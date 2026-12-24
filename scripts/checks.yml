@@ -328,11 +328,6 @@ jobs:
           - name: benchmarks with every feature
             scope: -p ponko_bench
             args: --all-features
-          # The editor as an app (`ponko editor`): the inspector's panels in
-          # edit mode, saving scenes and prefabs.
-          - name: editor feature
-            scope: -p ponko
-            args: --features editor
           # A game drawn inside another program's window.
           - name: embed feature
             scope: -p ponko
@@ -372,7 +367,7 @@ jobs:
             scope: -p ponko_lobby
             args: --features webrtc
           # Every export of the C library on, so each feature's C functions
-          # are linted: the editor, accessibility, Basis Universal, system
+          # are linted: accessibility, Basis Universal, system
           # fonts and WebRTC ones.
           - name: C library with every feature
             scope: -p ponko_ffi
@@ -864,15 +859,6 @@ jobs:
         run: |
           cargo test -p ponko --no-fail-fast --features 3d,system-fonts --test text_shaping
           cargo test -p ponko --no-fail-fast --features 3d,system-fonts --lib text
-      # The editor as an app: documents, undo, saving scenes and prefabs,
-      # cooking and play mode, all without a window; then its panels (the
-      # inspector's modules with the editor on: file picker, path field,
-      # keys after a dialog, asset panel).
-      - name: Tests, editor
-        if: ${{ !cancelled() }}
-        run: |
-          cargo test -p ponko --no-fail-fast --features editor --lib editor
-          cargo test -p ponko --no-fail-fast --features editor --lib inspector
       # A game drawn into its host's texture (skipped without a GPU).
       - name: Tests, embed
         if: ${{ !cancelled() }}
@@ -907,12 +893,12 @@ jobs:
           cargo test -p ponko --no-fail-fast --features lobby,webrtc --lib net::rtc
           cargo test -p ponko_lobby --no-fail-fast --features webrtc --test webrtc
           cargo test -p ponko_ffi --no-fail-fast --features webrtc --test rtc
-      # The C library's optional features: the editor, system fonts,
+      # The C library's optional features: system fonts,
       # accessibility and Basis Universal (their C functions fail with an
       # error naming the feature without them).
       - name: Tests, C library with optional features
         if: ${{ !cancelled() }}
-        run: cargo test -p ponko_ffi --no-fail-fast --features editor,system-fonts,accessibility,basis-universal --test text_shaping --test ui_access --test access --test compressed_textures
+        run: cargo test -p ponko_ffi --no-fail-fast --features system-fonts,accessibility,basis-universal --test text_shaping --test ui_access --test access --test compressed_textures
       # Code mods from C: looking up and calling a mod's function, the
       # entities and prefabs a mod may reach (without the feature the calls
       # say code mods are not compiled in, which the default run covers).
@@ -1040,11 +1026,11 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo doc --workspace --no-deps
       # The features docs.rs builds (Cargo.toml, [package.metadata.docs.rs]),
-      # with the editor as well: their docs must build without warnings
+      # with `embed` as well: their docs must build without warnings
       # (RUSTDOCFLAGS denies them).
       - name: Docs with every public feature
         run: |
-          cargo doc -p ponko --no-deps --features physics,physics3d,physics-determinism,steam,3d,navmesh,accessibility,control-env,profiling,video,lobby,webrtc,mods-wasm,mesh-simplify,editor,embed
+          cargo doc -p ponko --no-deps --features physics,physics3d,physics-determinism,steam,3d,navmesh,accessibility,control-env,profiling,video,lobby,webrtc,mods-wasm,mesh-simplify,embed
           cargo doc -p ponko_ecs -p ponko_ffi --no-deps --all-features
       # Every published crate as docs.rs builds it: the features of its
       # [package.metadata.docs.rs] table, warnings denied, one crate at a
@@ -1515,11 +1501,6 @@ jobs:
       # Shaping works in the browser; system fonts build and report that the
       # web has none.
       - run: cargo check -p ponko --target wasm32-unknown-unknown --features system-fonts
-      # The editor in the browser: Open and Save as ask for a path in a
-      # field (no system dialog), and model thumbnails stay the software
-      # ones (no offscreen readback or disk cache there).
-      - run: cargo clippy -p ponko --target wasm32-unknown-unknown --features editor -- -D warnings
-      - run: cargo clippy -p ponko --target wasm32-unknown-unknown --features editor,3d -- -D warnings
       # The threaded web configuration (atomics, std rebuilt, nightly): the
       # nightly clippy has lints the stable one lacks, and some code is only
       # compiled with atomics. `web/build.sh --threads --clippy` lints the
@@ -1617,8 +1598,6 @@ jobs:
           web/build.sh --features physics ember_hop
           web/build.sh lights2d
           web/build.sh web_lifecycle
-          web/build.sh --features editor web_editor_save
-          web/build.sh --features editor,3d web_editor_unloaded
           web/build.sh lockstep
           cargo build --example lockstep
           web/build.sh net_arena
@@ -1648,48 +1627,6 @@ jobs:
         timeout-minutes: 5
         if: ${{ !cancelled() }}
         run: node web/smoke/smoke.mjs --fixture lights2d --browser chromium --backend webgl2
-      # Saving with the editor in a web build (examples/web_editor_save):
-      # scenes it saves (a new one and one over a file the build ships) are
-      # read back at once from the browser's storage; after a reload they
-      # come back over the fetched files and the one over the build's file is
-      # reverted; after another reload the revert held. Persistent storage is
-      # asked for at the first save, not at start: run it once more with
-      # `--persist granted` and with `--persist refused` (the runner answers
-      # for the browser) to check the first load asks once and the reloads,
-      # which save nothing, never ask. The editor's panel of glTF scenes that
-      # didn't load, with its Retry, is the web_editor_unloaded fixture
-      # (its own step below).
-      - name: Chromium, WebGL2, editor saves kept in the browser
-        timeout-minutes: 5
-        if: ${{ !cancelled() }}
-        run: node web/smoke/smoke.mjs --fixture web_editor_save --browser chromium --backend webgl2
-      # The same fixture with the browser granting the request for persistent
-      # storage (the runner answers `navigator.storage.persist()`): the first
-      # load's saves ask once and get a yes, the status bar's warning that
-      # the browser may clear saves is gone, and the reloads, which save
-      # nothing, never ask again and find the storage persistent.
-      - name: Chromium, WebGL2, editor saves, persistent storage granted
-        timeout-minutes: 5
-        if: ${{ !cancelled() }}
-        run: node web/smoke/smoke.mjs --fixture web_editor_save --browser chromium --backend webgl2 --persist granted
-      # And with the browser refusing it: the first save asks once, the answer
-      # is a no, the warning stays (saves may be cleared when space runs
-      # low), and the reloads never ask again.
-      - name: Chromium, WebGL2, editor saves, persistent storage refused
-        timeout-minutes: 5
-        if: ${{ !cancelled() }}
-        run: node web/smoke/smoke.mjs --fixture web_editor_save --browser chromium --backend webgl2 --persist refused
-      # The editor's panel of glTF scenes that didn't load (examples/
-      # web_editor_unloaded, opened in edit mode on a scene whose post file
-      # was replaced by a broken copy in the browser's storage): the scene
-      # is left out and listed with why and a Retry; the runner asks the page
-      # where the Retry button is (`<html data-ponko-retry>`, so the status
-      # bar's layout can change) and clicks it; the post spawns where it was
-      # saved and the yard's wall hangs off it again.
-      - name: Chromium, WebGL2, editor, a glTF scene that didn't load and its Retry
-        timeout-minutes: 5
-        if: ${{ !cancelled() }}
-        run: node web/smoke/smoke.mjs --fixture web_editor_unloaded --browser chromium --backend webgl2
       # The complete-game reference (examples/coin_dash): its coin picture is
       # fetched and decoded, a click and keys reach it, and the screens it
       # reports follow them (play, pause, title, the retained-UI settings

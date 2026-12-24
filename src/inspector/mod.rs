@@ -1,15 +1,13 @@
 //! The runtime inspector: an egui overlay, toggled with the
-//! backquote key (`` ` ``, left of 1), that shows the
-//! running game. Sim controls (pause, step, speed), frame and system times,
-//! every entity with its components, live editing of reflected components
-//! and resources, and picking units in the world.
+//! backquote key (`` ` ``, left of 1), that shows the running game: sim
+//! controls (pause, step, speed), frame and system times, the tree of
+//! entities, each entity with its components, live editing of reflected
+//! components and resources, and picking units in the world.
 //!
-//! Paused, it's an editor ([`crate::editor`]): select, drag, duplicate and
-//! delete entities in the world, add and remove components, undo and redo,
-//! place prefabs, save and load scenes, and Play / Stop. A hierarchy panel
-//! parents entities by drag and drop, and an asset browser drags meshes,
-//! prefabs and materials into the world. In 3D, a click picks along the
-//! mouse ray and a gizmo moves, turns and scales the selection.
+//! It is for looking into a game and trying values. Levels are made with
+//! the editor (`crates/ponko_editor`). What is changed here goes through
+//! [`crate::editor`], so it can be undone, by an agent at the control
+//! endpoint too.
 //!
 //! Built with the `inspector` feature; turned on per game with
 //! [`Game::inspector`](crate::game::Game::inspector) (on in debug builds). While
@@ -23,73 +21,15 @@ use ponko_ecs::{ComponentId, Entity, World};
 use serde_json::Value;
 
 use crate::console::Console;
-use crate::d2::Transform as Transform2D;
 use crate::input::Key;
 use crate::{ctx::Ctx, reflect::WorldReflect};
 
-#[cfg(feature = "editor")]
-#[path = "inspector_app.rs"]
-pub(crate) mod app;
-#[cfg(feature = "editor")]
-#[path = "inspector_arrange.rs"]
-mod arrange;
-#[cfg(feature = "editor")]
-#[path = "inspector_assets.rs"]
-mod assets_panel;
-#[cfg(feature = "editor")]
-#[path = "inspector_author.rs"]
-pub(crate) mod author;
-#[cfg(all(test, feature = "editor"))]
-#[path = "inspector_author_harness.rs"]
-pub(crate) mod author_harness;
-#[path = "inspector_clipboard.rs"]
-mod clipboard;
-#[path = "inspector_debug.rs"]
-mod debug_panel;
-#[cfg(feature = "editor")]
-#[path = "inspector_file_picker.rs"]
-mod file_picker;
-#[cfg(all(feature = "editor", feature = "3d"))]
-#[path = "inspector_gltf.rs"]
-mod gltf_panel;
-#[cfg(feature = "editor")]
-#[path = "inspector_graph.rs"]
-pub(crate) mod graph_panel;
-#[path = "inspector_keys.rs"]
-pub(crate) mod keys;
+mod debug;
 #[cfg(any(feature = "physics", feature = "physics3d"))]
-#[path = "inspector_layers.rs"]
-mod layers_panel;
-#[cfg(all(feature = "editor", feature = "3d"))]
-#[path = "inspector_material.rs"]
-pub(crate) mod material_panel;
-#[path = "inspector_net.rs"]
-mod net_panel;
-#[cfg(feature = "editor")]
-#[path = "inspector_particles.rs"]
-pub(crate) mod particles_panel;
-#[cfg(feature = "editor")]
-#[path = "inspector_play.rs"]
-mod play;
-#[cfg(feature = "editor")]
-#[path = "inspector_prefab.rs"]
-mod prefab_panel;
-#[cfg(feature = "editor")]
-#[path = "inspector_prefs.rs"]
-mod prefs;
-#[path = "inspector_scene.rs"]
-mod scene;
-#[path = "inspector_box.rs"]
-mod select_box;
-#[cfg(feature = "editor")]
-#[path = "inspector_settings.rs"]
-pub(crate) mod settings;
-#[cfg(all(feature = "editor", feature = "3d"))]
-#[path = "inspector_terrain.rs"]
-pub(crate) mod terrain_panel;
-#[cfg(feature = "editor")]
-#[path = "inspector_tilemap.rs"]
-pub(crate) mod tilemap_panel;
+mod layers;
+mod net;
+mod tree;
+mod view;
 
 /// Environment variable that turns the inspector on (`1`) or off (`0`),
 /// overriding [`Game::inspector`](crate::game::Game::inspector).
@@ -153,16 +93,8 @@ pub(crate) fn enabled(game_default: bool) -> (bool, bool) {
 
 /// Frames kept for the frame-time graph.
 const HISTORY: usize = 240;
-/// How close (window pixels) a click must be to an entity to pick it.
-const PICK_RADIUS: f32 = 24.0;
 /// Height of one row in the entity list.
 const ROW_HEIGHT: f32 = 18.0;
-/// Where Ctrl+D puts the copy, from the original (world units).
-const DUPLICATE_OFFSET: Vec2 = Vec2::new(16.0, 16.0);
-/// Folder of `assets/` the prefab palette lists.
-const PREFAB_FOLDER: &str = "prefabs";
-/// Scene file used when none is typed.
-const DEFAULT_SCENE: &str = "levels/level.json";
 
 /// What the overlay draws this frame: egui's triangles and texture changes.
 pub(crate) struct Overlay {
@@ -195,8 +127,11 @@ pub(crate) struct Panels {
     pub selected: Option<Entity>,
     /// The rest of a multi-selection (Shift-click), without `selected`.
     others: Vec<Entity>,
-    /// Hierarchy, asset browser, and the 3D view's gizmo and camera.
-    scene: scene::SceneEdit,
+    /// The world has 3D entities: picking and looking around are 3D.
+    view3d: bool,
+    /// The right button went down over the 3D world: it looks around and
+    /// WASD/QE fly until it goes up.
+    flying: bool,
     /// Only list entities with this component.
     filter: Option<ComponentId>,
     /// The next click in the world selects the entity under it.
@@ -210,30 +145,16 @@ pub(crate) struct Panels {
     /// Non-empty archetypes that pass the filter, and the first row of each.
     rows: Vec<(usize, usize)>,
     reflected: HashSet<String>,
-    /// Paused with the panels open: clicks and shortcut keys in the world
-    /// go to the editor, not the game.
-    pub editing: bool,
-    /// A prefab the next click in the world places.
-    placing: Option<String>,
-    /// Prefab files in `assets/prefabs/`; `None` until listed.
-    prefabs: Option<Vec<String>>,
-    scene_path: String,
-    prefab_path: String,
-    /// What the last scene or prefab action did.
-    status: Option<String>,
-    /// What Copy or Cut took last.
-    clipboard: Option<clipboard::Held>,
+    /// Paused with the panels open: the mouse in the world picks and looks
+    /// around, and the game doesn't see it.
+    pub looking: bool,
+    /// What the tree is searched for.
+    tree_search: String,
     /// What **Add component**'s list is filtered by.
     add_search: String,
     /// `Ctx::scene_loads` when the panels last ran: a load since then
     /// replaced the entities, so the selection may name another one.
     scene_loads: u64,
-    /// The editor's shortcuts (rebindable in the editor app).
-    pub keys: keys::Keymap,
-    /// Edit mode: the panels are the editor's whole window (see
-    /// `inspector_app.rs`), not an overlay on the game.
-    #[cfg(feature = "editor")]
-    pub app: Option<app::App>,
     /// The next frame starts with no key or modifier held (see
     /// [`Panels::input_lost`]).
     forget_held: bool,
@@ -270,11 +191,6 @@ impl Panels {
 
     /// Draws the inspector into `ui` and applies what was changed in it to `ctx`.
     pub fn show(&mut self, ui: &mut Ui, ctx: &mut Ctx) {
-        #[cfg(feature = "editor")]
-        if self.app.is_some() {
-            self.show_app(ui, ctx);
-            return;
-        }
         self.begin_frame(ui, ctx);
         egui::Panel::right("ponko-inspector")
             .default_size(360.0)
@@ -286,20 +202,14 @@ impl Panels {
                     if let Some(error) = &self.error {
                         ui.colored_label(Color32::LIGHT_RED, error);
                     }
-                    CollapsingHeader::new("Edit")
-                        .default_open(true)
-                        .show(ui, |ui| self.edit_tools(ui, ctx));
                     if let Some(e) = self.selected {
                         ui.separator();
                         self.entity(ui, ctx, e);
                         ui.separator();
                     }
                     CollapsingHeader::new("Hierarchy")
-                        .default_open(ctx.world.len() <= scene::HIERARCHY_OPEN_UP_TO)
-                        .show(ui, |ui| self.hierarchy_panel(ui, ctx));
-                    CollapsingHeader::new("Assets")
-                        .default_open(false)
-                        .show(ui, |ui| self.asset_browser(ui, ctx));
+                        .default_open(ctx.world.len() <= tree::OPEN_UP_TO)
+                        .show(ui, |ui| self.tree(ui, ctx));
                     CollapsingHeader::new("Entities")
                         .default_open(true)
                         .show(ui, |ui| self.entity_list(ui, ctx));
@@ -311,51 +221,31 @@ impl Panels {
                     CollapsingHeader::new("Systems")
                         .default_open(true)
                         .show(ui, |ui| systems(ui, ctx));
-                    net_panel::network(ui, ctx);
+                    net::network(ui, ctx);
                     CollapsingHeader::new("GPU passes")
                         .default_open(false)
                         .show(ui, |ui| gpu_passes(ui, ctx));
                     #[cfg(any(feature = "physics", feature = "physics3d"))]
                     CollapsingHeader::new("Collision layers")
                         .default_open(false)
-                        .show(ui, |ui| layers_panel::panel(ui, ctx));
+                        .show(ui, |ui| layers::panel(ui, ctx));
                     let toggles = ctx.debug.toggles().next().is_some();
                     CollapsingHeader::new("Debug drawing")
                         .default_open(toggles)
-                        .show(ui, |ui| debug_panel::panel(ui, ctx));
+                        .show(ui, |ui| debug::panel(ui, ctx));
                 });
             });
-        self.world_and_keys(ui, ctx);
-    }
-
-    /// The mouse and keys in the world (while editing), and the selection
-    /// and gizmo drawn over it.
-    pub(crate) fn world_and_keys(&mut self, ui: &mut Ui, ctx: &mut Ctx) {
-        if self.editing {
-            if self.scene.active3d {
-                self.world_input_3d(ui, ctx);
-            } else {
-                self.world_input(ui, ctx);
-            }
-            if !self.capturing_key() {
-                self.shortcuts(ui, ctx);
-            }
-        } else {
-            self.end_gizmo_drag2(ctx);
-            self.end_gizmo_drag(ctx);
+        if self.looking {
+            self.look_around(ui, ctx);
         }
-        if self.scene.active3d {
-            self.highlight_3d(ui, ctx);
-        } else {
-            self.highlight(ui, ctx);
-        }
+        self.highlight(ui, ctx);
     }
 
     /// What every frame of the panels starts with: the frame time, the
     /// reflected names, and a selection that still names live entities of
     /// this world.
     pub(crate) fn begin_frame(&mut self, ui: &Ui, ctx: &mut Ctx) {
-        self.editing = ctx.time.is_paused();
+        self.looking = ctx.time.is_paused();
         self.record_frame(ctx.time.dt() * 1000.0);
         // A number dragged in the panels is one undo step until the button
         // goes up.
@@ -368,37 +258,55 @@ impl Panels {
         if self.scene_loads != ctx.scene_loads {
             self.scene_loads = ctx.scene_loads;
             self.select(None, false);
-            self.scene.forget_drag();
-            self.scene.renaming = None;
         }
         if self.selected.is_some_and(|e| !ctx.world.is_alive(e)) {
             self.selected = None;
         }
-        self.scene_frame(ctx);
+        self.others
+            .retain(|&e| ctx.world.is_alive(e) && Some(e) != self.selected);
+        if self.selected.is_none() && !self.others.is_empty() {
+            self.selected = Some(self.others.remove(0));
+        }
+        self.view3d = view::is_3d(ctx);
         if let Some(at) = self.pick_at.take() {
             self.picking = false;
-            if let Some(e) = self.pick_any(ctx, at) {
+            if let Some(e) = self.pick(ctx, at) {
                 self.select(Some(e), false);
             }
         }
     }
 
-    /// Whether the panels are the editor's window (edit mode).
-    pub(crate) fn is_app(&self) -> bool {
-        #[cfg(feature = "editor")]
-        {
-            self.app.is_some()
+    /// The selection: the primary entity first, then the others.
+    fn selection(&self) -> Vec<Entity> {
+        let mut out: Vec<Entity> = self.selected.into_iter().collect();
+        for &e in &self.others {
+            if !out.contains(&e) {
+                out.push(e);
+            }
         }
-        #[cfg(not(feature = "editor"))]
-        {
-            false
-        }
+        out
     }
 
-    /// The Shortcuts window is waiting for a key (never in the overlay).
-    #[cfg(not(feature = "editor"))]
-    fn capturing_key(&self) -> bool {
-        false
+    /// Selects `e` alone, or with `add` toggles it in the selection.
+    fn select(&mut self, e: Option<Entity>, add: bool) {
+        match (e, add) {
+            (Some(e), true) => {
+                if self.selected == Some(e) {
+                    self.selected = self.others.pop();
+                } else if let Some(at) = self.others.iter().position(|&o| o == e) {
+                    self.others.remove(at);
+                } else {
+                    if let Some(old) = self.selected {
+                        self.others.push(old);
+                    }
+                    self.selected = Some(e);
+                }
+            }
+            (e, _) => {
+                self.selected = e;
+                self.others.clear();
+            }
+        }
     }
 
     /// Shows an edit's error, or forgets the last one.
@@ -415,278 +323,6 @@ impl Panels {
         }
     }
 
-    /// Mouse in the world while paused: a gizmo handle drags, a click
-    /// selects (or places the armed prefab) and dragging what was clicked
-    /// moves the selection, right or middle drag pans, the wheel zooms.
-    fn world_input(&mut self, ui: &Ui, ctx: &mut Ctx) {
-        let (pos, pressed, down, pan, scroll, shift) = ui.input(|i| {
-            let p = &i.pointer;
-            let pan = if p.secondary_down() || p.middle_down() {
-                p.delta()
-            } else {
-                egui::Vec2::ZERO
-            };
-            let pos = p.latest_pos().map(|p| Vec2::new(p.x, p.y));
-            (
-                pos,
-                p.primary_pressed(),
-                p.primary_down(),
-                pan,
-                i.smooth_scroll_delta.y,
-                i.modifiers.shift,
-            )
-        });
-        let Some(pos) = pos else { return };
-        if self.drop_asset(ui, ctx, pos) {
-            return;
-        }
-        let over_ui = ui.ctx().is_pointer_over_egui();
-        if !over_ui {
-            if pan != egui::Vec2::ZERO {
-                ctx.camera.position -= Vec2::new(pan.x, pan.y) / ctx.camera.zoom;
-            }
-            if scroll != 0.0 {
-                ctx.camera.zoom_at(pos, 1.1f32.powf(scroll / 50.0));
-            }
-        }
-        // A brush of an authoring window (tiles) paints instead.
-        #[cfg(feature = "editor")]
-        if self.author_viewport(ui, ctx, pos) {
-            return;
-        }
-        // A drag in progress follows the mouse until the button goes up.
-        if self.scene.gizmo2.drag.is_some() {
-            if down {
-                self.update_gizmo_drag2(ctx, pos);
-                return;
-            }
-            self.end_gizmo_drag2(ctx);
-        }
-        if self.box_drag(ctx, pos, down) {
-            return;
-        }
-        self.scene.gizmo2.hover = if over_ui { None } else { self.gizmo_hit2(ctx, pos) };
-        if !pressed || over_ui {
-            return;
-        }
-        if let Some(handle) = self.scene.gizmo2.hover {
-            let mode = self.scene.gizmo2.mode;
-            self.begin_gizmo_drag2(ctx, mode, handle, pos);
-            return;
-        }
-        let add = ui.input(|i| i.modifiers.command);
-        self.click(ctx, pos, shift, add);
-    }
-
-    /// A click in the world at window point `at`: places the armed prefab,
-    /// or selects what's there and starts moving the selection with it.
-    fn click(&mut self, ctx: &mut Ctx, at: Vec2, keep_placing: bool, add: bool) {
-        let world_at = crate::d2::View::camera_at(&ctx.camera, &ctx.views2d, at).screen_to_world(at);
-        if let Some(path) = self.placing.clone() {
-            let world_at = if self.scene.gizmo2.snap.on {
-                let step = self.scene.gizmo2.snap.step;
-                world_at.map(|v| crate::edit2d::snap(v, step))
-            } else {
-                world_at
-            };
-            let placed = ctx.edit(|ed, ctx| ed.spawn_prefab(ctx, &path, world_at));
-            if let Some(e) = self.report(placed) {
-                self.select(Some(e), false);
-            }
-            if !keep_placing {
-                self.placing = None;
-            }
-            return;
-        }
-        let picked = pick(ctx, at);
-        if picked.is_none() {
-            // Empty space: a box to select with, adding with Shift or Ctrl.
-            self.begin_box(at, add || keep_placing);
-            return;
-        }
-        // Ctrl-click (or Shift-click on an entity) adds to the selection.
-        let add = add || (keep_placing && picked.is_some());
-        self.select(picked, add);
-        if add || picked.is_none() {
-            return;
-        }
-        self.begin_gizmo_drag2(ctx, crate::edit2d::Mode::Translate, crate::edit2d::Handle::Center, at);
-    }
-
-    /// Keys while paused (by default): Delete, Ctrl+D (duplicate), Ctrl+Z
-    /// (undo), Ctrl+Shift+Z or Ctrl+Y (redo), Esc; W, E, R, and in 3D F.
-    /// See [`keys::Keymap`].
-    fn shortcuts(&mut self, ui: &Ui, ctx: &mut Ctx) {
-        if ui.ctx().egui_wants_keyboard_input() {
-            return;
-        }
-        if self.clipboard_keys(ui, ctx) || self.selection_keys(ui, ctx) {
-            return;
-        }
-        if self.scene.active3d {
-            self.keys_3d(ui, ctx);
-        }
-        let (delete, duplicate, undo, escape) = ui.input(|i| {
-            use keys::Action;
-            (
-                self.keys.pressed(i, Action::Delete),
-                self.keys.pressed(i, Action::Duplicate),
-                self.keys.pressed(i, Action::Undo),
-                self.keys.pressed(i, Action::Cancel),
-            )
-        });
-        if escape {
-            self.placing = None;
-        }
-        if undo {
-            self.undo(ctx);
-        }
-        if !self.scene.active3d {
-            self.keys_2d(ui);
-        }
-        let Some(e) = self.selected else { return };
-        if delete {
-            let deleted = ctx.edit(|ed, ctx| ed.delete(ctx, e));
-            self.report(deleted);
-            self.select(None, false);
-        } else if duplicate {
-            self.duplicate(ctx, &[e]);
-        }
-    }
-
-    fn undo(&mut self, ctx: &mut Ctx) {
-        let undone = ctx.edit(|ed, ctx| ed.undo(ctx));
-        self.report(undone);
-    }
-
-    /// A menu entry with its shortcut, as bound now: "Save  (Ctrl+S)".
-    pub(crate) fn labelled(&self, text: &str, action: keys::Action) -> String {
-        match self.keys.keys(action).first() {
-            Some(key) => format!("{text}  ({})", keys::text(key)),
-            None => text.to_string(),
-        }
-    }
-
-    /// The keys bound to `action` now, for a tooltip: "Delete or Backspace",
-    /// or "no shortcut".
-    pub(crate) fn key_hint(&self, action: keys::Action) -> String {
-        let bound: Vec<String> = self.keys.keys(action).iter().map(keys::text).collect();
-        if bound.is_empty() {
-            "no shortcut".into()
-        } else {
-            bound.join(" or ")
-        }
-    }
-
-    /// Undo, new entity, scenes, and the prefab palette.
-    fn edit_tools(&mut self, ui: &mut Ui, ctx: &mut Ctx) {
-        ui.horizontal(|ui| {
-            if ui.add_enabled(ctx.editor.can_undo(), Button::new("Undo")).clicked() {
-                self.undo(ctx);
-            }
-            if ui
-                .button("New entity")
-                .on_hover_text("An entity with only a transform, mid-screen")
-                .clicked()
-            {
-                let at = ctx.camera.center();
-                let e = ctx.edit(|ed, ctx| ed.spawn_empty(ctx, at));
-                self.select(Some(e), false);
-            }
-        });
-        self.scene_tools(ui, ctx);
-        if !self.editing {
-            ui.label(RichText::new("Pause to edit in the world").weak());
-        } else {
-            ui.label(
-                RichText::new(format!(
-                    "Click selects (Ctrl adds), drag moves, right-drag pans, wheel zooms. {} deletes, {} \
-                     duplicates, {} undoes.",
-                    self.key_hint(keys::Action::Delete),
-                    self.key_hint(keys::Action::Duplicate),
-                    self.key_hint(keys::Action::Undo),
-                ))
-                .weak(),
-            );
-        }
-
-        ui.horizontal(|ui| {
-            ui.label("Scene");
-            // An empty field means the scene loaded last, else the default.
-            let current = ctx.scene_file.clone().unwrap_or_else(|| DEFAULT_SCENE.to_owned());
-            ui.add(
-                TextEdit::singleline(&mut self.scene_path)
-                    .hint_text(&current)
-                    .desired_width(150.0),
-            );
-            let path = if self.scene_path.is_empty() {
-                current
-            } else {
-                self.scene_path.clone()
-            };
-            if ui.button("Save").clicked() {
-                self.save_scene(ctx, &path);
-            }
-            if ui
-                .button("Load")
-                .on_hover_text("Replaces the world; clears undo")
-                .clicked()
-            {
-                self.open_file(ctx, &path);
-            }
-        });
-
-        ui.horizontal(|ui| {
-            ui.label("Prefab");
-            let hint = format!("{PREFAB_FOLDER}/thing.json");
-            ui.add(
-                TextEdit::singleline(&mut self.prefab_path)
-                    .hint_text(hint)
-                    .desired_width(150.0),
-            );
-            let save = ui.add_enabled(
-                self.selected.is_some() && !self.prefab_path.is_empty(),
-                Button::new("Save"),
-            );
-            if let Some(e) = self.selected
-                && save.on_hover_text("Saves the selected entity as this prefab").clicked()
-            {
-                let path = self.prefab_path.clone();
-                let saved = ctx
-                    .save_prefab(e, &path)
-                    .map_err(String::from)
-                    .map(|()| format!("saved {path}"));
-                self.status = self.report(saved);
-                self.prefabs = None;
-                self.scene.forget_assets();
-            }
-        });
-        let prefabs = self
-            .prefabs
-            .get_or_insert_with(|| crate::assets::list(PREFAB_FOLDER, "json"))
-            .clone();
-        ui.horizontal_wrapped(|ui| {
-            for path in &prefabs {
-                let name = path.rsplit('/').next().unwrap_or(path).trim_end_matches(".json");
-                let armed = self.placing.as_deref() == Some(path.as_str());
-                let tip = "Click, then click in the world to place it (hold Shift to place more)";
-                if ui.selectable_label(armed, name).on_hover_text(tip).clicked() {
-                    self.placing = if armed { None } else { Some(path.clone()) };
-                }
-            }
-            if ui
-                .small_button("⟳")
-                .on_hover_text(format!("List assets/{PREFAB_FOLDER}/ again"))
-                .clicked()
-            {
-                self.prefabs = None;
-            }
-        });
-        if let Some(status) = &self.status {
-            ui.label(RichText::new(status).weak());
-        }
-    }
-
     fn record_frame(&mut self, ms: f32) {
         if self.frame_ms.len() < HISTORY {
             self.frame_ms.push(ms);
@@ -699,34 +335,11 @@ impl Panels {
     fn sim_controls(&mut self, ui: &mut Ui, ctx: &mut Ctx) {
         ui.horizontal(|ui| {
             if ctx.time.is_paused() {
-                let tip = if ctx.editor.playing() {
-                    "Resume"
-                } else {
-                    "Run the game; Stop puts the world back as it is now"
-                };
-                if ui.button("Play").on_hover_text(tip).clicked() {
-                    let played = ctx.edit(|ed, ctx| ed.play(ctx));
-                    self.report(played);
+                if ui.button("Resume").clicked() {
+                    ctx.time.resume();
                 }
             } else if ui.button("Pause").clicked() {
                 ctx.time.pause();
-            }
-            if ctx.editor.playing() {
-                let stop = ui
-                    .button("Stop")
-                    .on_hover_text("Pause and put the world back as it was at Play");
-                if stop.clicked() {
-                    let stopped = ctx.edit(|ed, ctx| ed.stop(ctx));
-                    self.report(stopped);
-                    self.scene.forget_drag();
-                }
-                if ui
-                    .button("Keep")
-                    .on_hover_text("Keep the world as it is: Stop won't go back")
-                    .clicked()
-                {
-                    ctx.edit(|ed, _| ed.keep());
-                }
             }
             if ui.button("Step").on_hover_text("Run one tick (pauses)").clicked() {
                 ctx.time.pause();
@@ -736,6 +349,14 @@ impl Panels {
             let drag = DragValue::new(&mut speed).range(0.0..=16.0).speed(0.02).suffix("×");
             if ui.add(drag).on_hover_text("Simulation speed").changed() {
                 ctx.time.set_speed(speed);
+            }
+            let undo = ui.add_enabled(ctx.editor.can_undo(), Button::new("Undo"));
+            if undo
+                .on_hover_text("Take back the last change made here or by a tool")
+                .clicked()
+            {
+                let undone = ctx.edit(|ed, ctx| ed.undo(ctx));
+                self.report(undone);
             }
         });
         ui.label(format!(
@@ -862,22 +483,12 @@ impl Panels {
     }
 
     fn entity(&mut self, ui: &mut Ui, ctx: &mut Ctx, e: Entity) {
-        let position = ctx.world.get::<Transform2D>(e).map(|t| t.position);
         ui.horizontal(|ui| {
             ui.heading(format!("{e:?}"));
-            if let Some(at) = position
-                && ui.button("Look at").clicked()
-            {
-                ctx.camera.look_at(at);
+            if ui.button("Look at").on_hover_text("Move the camera to it").clicked() {
+                self.look_at(ctx, e);
             }
-            let (duplicate_keys, delete_keys) = (
-                self.key_hint(keys::Action::Duplicate),
-                self.key_hint(keys::Action::Delete),
-            );
-            if ui.button("Duplicate").on_hover_text(duplicate_keys).clicked() {
-                self.duplicate(ctx, &[e]);
-            }
-            if ui.button("Despawn").on_hover_text(delete_keys).clicked() {
+            if ui.button("Despawn").clicked() {
                 let deleted = ctx.edit(|ed, ctx| ed.delete(ctx, e));
                 self.report(deleted);
                 self.select(None, false);
@@ -939,7 +550,7 @@ impl Panels {
                     field.request_focus();
                 }
                 // After the field, so what was typed this frame counts.
-                let found = crate::editor::find::components_matching(addable.iter().copied(), &self.add_search);
+                let found = matching(&addable, &self.add_search);
                 if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                     add = found.first().map(|n| (*n).clone());
                     ui.close();
@@ -970,34 +581,19 @@ impl Panels {
                 });
         }
     }
+}
 
-    /// A ring around each selected entity, in the world (the primary one
-    /// stronger).
-    fn highlight(&self, ui: &Ui, ctx: &Ctx) {
-        let painter = ui
-            .ctx()
-            .layer_painter(egui::LayerId::new(
-                egui::Order::Background,
-                egui::Id::unique("inspector-highlight"),
-            ))
-            // Only over the world: never over the panels around it.
-            .with_clip_rect(ui.available_rect_before_wrap());
-        for (i, e) in self.selection().into_iter().enumerate() {
-            let Some(t) = ctx.world.get::<Transform2D>(e) else {
-                continue;
-            };
-            let at = ctx.camera.world_to_screen(t.position);
-            let center = egui::pos2(at.x, at.y);
-            let width = if i == 0 { 2.0 } else { 1.0 };
-            painter.circle_stroke(center, 14.0, Stroke::new(width, Color32::from_rgb(255, 200, 40)));
-            painter.circle_stroke(center, 16.0, Stroke::new(1.0, Color32::from_black_alpha(160)));
-        }
-        if self.editing {
-            self.draw_gizmo2(&painter, ctx);
-            self.draw_guides2(&painter, ctx);
-            self.draw_box(&painter);
-        }
-    }
+/// The names that hold every word of `query` (any case), sorted; those that
+/// start with it come first.
+fn matching<'a>(names: &[&'a String], query: &str) -> Vec<&'a String> {
+    let query = query.trim().to_lowercase();
+    let mut found: Vec<&String> = names
+        .iter()
+        .copied()
+        .filter(|n| query.split_whitespace().all(|word| n.to_lowercase().contains(word)))
+        .collect();
+    found.sort_by_key(|n| (!n.to_lowercase().starts_with(&query), *n));
+    found
 }
 
 /// Short name of component `id`, as reflection and the control endpoint name it.
@@ -1040,29 +636,6 @@ fn entity_at(world: &World, rows: &[(usize, usize)], row: usize) -> Option<Entit
     let k = rows.partition_point(|&(_, start)| start <= row).checked_sub(1)?;
     let (arch, start) = rows[k];
     world.raw_ref().archetypes()[arch].entities().get(row - start).copied()
-}
-
-/// The entity under window point `at`: the top sprite there, else
-/// the entity with a `Transform2D` closest to it, within [`PICK_RADIUS`]
-/// pixels.
-fn pick(ctx: &mut Ctx, at: Vec2) -> Option<Entity> {
-    if let Some((e, _)) = ctx.top_sprite(at, true, None) {
-        return Some(e);
-    }
-    let camera = *crate::d2::View::camera_at(&ctx.camera, &ctx.views2d, at);
-    let mut best: Option<(f32, Entity)> = None;
-    for (e, t) in (ctx
-        .world
-        .query::<(Entity, &Transform2D)>()
-        .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>())
-    .iter()
-    {
-        let d = camera.world_to_screen(t.position).distance_squared(at);
-        if d <= PICK_RADIUS * PICK_RADIUS && best.is_none_or(|(b, _)| d < b) {
-            best = Some((d, e));
-        }
-    }
-    best.map(|(_, e)| e)
 }
 
 /// The names a value of `schema` can be, if it is one of a few.
@@ -1465,30 +1038,13 @@ impl Inspector {
             event,
             WindowEvent::KeyboardInput { .. } | WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. }
         );
-        if self.panels.editing && input {
-            // Paused: the editor has the mouse in the world, and its keys
-            // (in edit mode every key: the game waits for Play).
+        if self.panels.looking && input {
+            // Paused: the mouse in the world is the inspector's, and the
+            // keys while it flies.
             let mouse = !matches!(event, WindowEvent::KeyboardInput { .. });
-            return consumed || mouse || self.panels.is_app() || self.is_editor_key(event);
+            return consumed || mouse || self.panels.flying;
         }
         consumed && input
-    }
-
-    /// Whether `event` is one of the editor's keys (see `Panels::shortcuts`).
-    fn is_editor_key(&self, event: &winit::event::WindowEvent) -> bool {
-        use winit::keyboard::{KeyCode, PhysicalKey};
-        let winit::event::WindowEvent::KeyboardInput { event: key, .. } = event else {
-            return false;
-        };
-        let PhysicalKey::Code(code) = key.physical_key else {
-            return false;
-        };
-        let command = self.egui.input(|i| i.modifiers.command);
-        match code {
-            KeyCode::Delete | KeyCode::Backspace | KeyCode::Escape => true,
-            KeyCode::KeyD | KeyCode::KeyZ => command,
-            _ => self.panels.scene.claims_key(code, command),
-        }
     }
 
     /// Runs the panels for this frame and hands their drawing to the renderer.
@@ -1513,14 +1069,6 @@ impl Inspector {
                 pixels_per_point: output.pixels_per_point,
             });
         }
-        #[cfg(feature = "editor")]
-        if panels.run_file_picker(ctx, |request, folder, name| {
-            file_picker::system_picker(window, request, folder, name)
-        }) {
-            // The dialog had the keyboard (focus events may not say so);
-            // `run_file_picker` told the panels to forget what was held.
-            self.forget_modifiers(window);
-        }
     }
 
     /// With [`Panels::input_lost`]: egui-winit stamps the modifiers it saw
@@ -1534,7 +1082,7 @@ impl Inspector {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use egui::Key;
+    use crate::d2::Transform as Transform2D;
     use ponko_ecs::Component;
     use serde::{Deserialize, Serialize};
     use serde_json::json;
@@ -1575,17 +1123,7 @@ mod tests {
 
     /// Runs one frame of `panels` on a lasting egui context (pointer state
     /// carries over between frames) with these input events.
-    fn frame(egui: &egui::Context, panels: &mut Panels, ctx: &mut Ctx, mut events: Vec<egui::Event>) {
-        // egui keeps held modifiers from ModifiersChanged, not from key events.
-        let command = events
-            .iter()
-            .any(|e| matches!(e, egui::Event::Key { modifiers, .. } if modifiers.command));
-        let held = if command {
-            egui::Modifiers::COMMAND
-        } else {
-            Default::default()
-        };
-        events.insert(0, egui::Event::ModifiersChanged(held));
+    fn frame(egui: &egui::Context, panels: &mut Panels, ctx: &mut Ctx, events: Vec<egui::Event>) {
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(1280.0, 720.0))),
             events,
@@ -1602,19 +1140,6 @@ mod tests {
             modifiers: Default::default(),
         }
     }
-    fn key(key: Key, command: bool) -> egui::Event {
-        egui::Event::Key {
-            key,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: if command {
-                egui::Modifiers::COMMAND
-            } else {
-                Default::default()
-            },
-        }
-    }
     fn edit_scene() -> (egui::Context, Panels, Ctx, Entity) {
         let (mut ctx, _) = game();
         ctx.time.pause();
@@ -1629,51 +1154,44 @@ mod tests {
     }
 
     #[test]
-    fn paused_a_click_selects_a_drag_moves_and_undo_puts_it_back() {
+    fn paused_a_click_selects_and_a_right_drag_pans() {
         let (egui, mut panels, mut ctx, e) = edit_scene();
-        let at = |ctx: &Ctx| ctx.world.get::<Transform2D>(e).unwrap().position;
+        let at = egui::pos2(305.0, 302.0);
         frame(
             &egui,
             &mut panels,
             &mut ctx,
-            vec![
-                egui::Event::PointerMoved(egui::pos2(305.0, 302.0)),
-                button(305.0, 302.0, true),
-            ],
+            vec![egui::Event::PointerMoved(at), button(at.x, at.y, true)],
         );
         assert_eq!(panels.selected, Some(e));
+        frame(&egui, &mut panels, &mut ctx, vec![button(at.x, at.y, false)]);
+        let right = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        let before = ctx.camera.position;
+        frame(&egui, &mut panels, &mut ctx, vec![right(true)]);
         frame(
             &egui,
             &mut panels,
             &mut ctx,
-            vec![egui::Event::PointerMoved(egui::pos2(355.0, 322.0))],
+            vec![egui::Event::PointerMoved(at + vec2(-50.0, 0.0))],
         );
+        assert_eq!(ctx.camera.position, before + Vec2::new(50.0, 0.0));
         assert_eq!(
-            at(&ctx),
-            Vec2::new(350.0, 320.0),
-            "moved by the drag, not snapped to the cursor"
+            ctx.world.get::<Transform2D>(e).unwrap().position,
+            Vec2::new(300.0, 300.0)
         );
-        frame(&egui, &mut panels, &mut ctx, vec![button(355.0, 322.0, false)]);
-        assert!(ctx.editor.can_undo());
-        frame(&egui, &mut panels, &mut ctx, vec![key(Key::Z, true)]);
-        assert_eq!(at(&ctx), Vec2::new(300.0, 300.0));
     }
 
     #[test]
-    fn paused_keys_duplicate_and_delete_the_selection() {
-        let (egui, mut panels, mut ctx, e) = edit_scene();
-        panels.selected = Some(e);
-        let before = ctx.world.len();
-        frame(&egui, &mut panels, &mut ctx, vec![key(Key::D, true)]);
-        let copy = panels.selected.unwrap();
-        assert_ne!(copy, e);
-        assert_eq!(
-            ctx.world.get::<Transform2D>(copy).unwrap().position,
-            Vec2::new(316.0, 316.0)
-        );
-        frame(&egui, &mut panels, &mut ctx, vec![key(Key::Delete, false)]);
-        assert!(!ctx.world.is_alive(copy) && panels.selected.is_none());
-        assert_eq!(ctx.world.len(), before);
+    fn the_tree_and_add_component_find_names_by_their_words() {
+        let names = ["Transform2D", "Health", "ParticleEmitter2D"].map(String::from);
+        let names: Vec<&String> = names.iter().collect();
+        assert_eq!(matching(&names, "2d em"), ["ParticleEmitter2D"]);
+        assert_eq!(matching(&names, "").len(), 3);
     }
 
     #[test]
@@ -1690,7 +1208,7 @@ mod tests {
             ],
         );
         assert_eq!(panels.selected, None);
-        assert!(!panels.editing);
+        assert!(!panels.looking);
         let _ = e;
     }
 
@@ -1709,19 +1227,6 @@ mod tests {
         panels.selected = Some(e);
         frame(&egui, &mut panels, &mut ctx, vec![]);
         assert_eq!(panels.selected, Some(e), "a new selection stays");
-    }
-
-    #[test]
-    fn play_then_stop_from_the_panels_restores_the_world() {
-        let (egui, mut panels, mut ctx, e) = edit_scene();
-        ctx.edit(|ed, ctx| ed.play(ctx)).unwrap();
-        ctx.world.despawn(e);
-        frame(&egui, &mut panels, &mut ctx, vec![]);
-        ctx.edit(|ed, ctx| ed.stop(ctx)).unwrap();
-        assert!(
-            ctx.world.get::<Health>(e).is_some(),
-            "back, with the same id (the world was reloaded)"
-        );
     }
 
     #[test]
@@ -1783,7 +1288,7 @@ mod tests {
         assert!(!panels.picking, "picking ends after one click");
 
         let far = ctx.camera.world_to_screen(Vec2::new(55.0, -300.0));
-        assert_eq!(pick(&mut ctx, far), None, "nothing within reach");
+        assert_eq!(view::pick2d(&mut ctx, far), None, "nothing within reach");
     }
 
     #[test]
@@ -2076,15 +1581,11 @@ mod tests {
     /// What a person can see change after using a button.
     fn overlay_state(panels: &Panels, ctx: &Ctx) -> String {
         format!(
-            "status {:?} error {:?} selection {:?} picking {} prefabs {:?} undo {} playing {} paused {} \
-             camera {:?} world {:?}",
-            panels.status,
+            "error {:?} selection {:?} picking {} undo {} paused {} camera {:?} world {:?}",
             panels.error,
             panels.selection(),
             panels.picking,
-            panels.prefabs,
             ctx.editor.can_undo(),
-            ctx.editor.playing(),
             ctx.time.is_paused(),
             ctx.camera.center(),
             ctx.world.save().unwrap(),
@@ -2094,9 +1595,7 @@ mod tests {
     #[test]
     fn every_section_opens_onto_something_even_in_an_empty_game() {
         let sections = [
-            "Edit",
             "Hierarchy",
-            "Assets",
             "Entities",
             "Resources",
             "Systems",
@@ -2144,32 +1643,15 @@ mod tests {
 
     #[test]
     fn every_button_of_the_overlay_does_what_it_says() {
-        struct Removed(std::path::PathBuf);
-        impl Drop for Removed {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_file(&self.0);
-            }
-        }
-        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
-        let scene = format!("ponko-test-overlay-{}.json", std::process::id());
-        let prefab = format!("{PREFAB_FOLDER}/ponko-test-overlay-{}.json", std::process::id());
-        let _files = (Removed(assets.join(&scene)), Removed(assets.join(&prefab)));
-
         type Check = fn(&Panels, &mut Ctx, Entity, usize) -> bool;
-        let cases: [(&str, &[&str], Check); 13] = [
-            ("Play", &[], |_, ctx, _, _| {
-                ctx.editor.playing() && !ctx.time.is_paused()
-            }),
-            ("Pause", &["Play"], |_, ctx, _, _| ctx.time.is_paused()),
-            ("Stop", &["Play", "Pause"], |_, ctx, _, _| !ctx.editor.playing()),
-            ("Keep", &["Play", "Pause"], |_, ctx, _, _| !ctx.editor.playing()),
+        let cases: [(&str, &[&str], Check); 8] = [
+            ("Resume", &[], |_, ctx, _, _| !ctx.time.is_paused()),
+            ("Pause", &["Resume"], |_, ctx, _, _| ctx.time.is_paused()),
             ("Step", &[], |_, ctx, _, _| ctx.take_pending_steps() == 1),
-            ("Undo", &["Duplicate"], |_, ctx, _, n| ctx.world.len() == n - 1),
-            ("New entity", &[], |_, ctx, _, n| ctx.world.len() == n + 1),
+            ("Undo", &["Despawn"], |_, ctx, _, n| ctx.world.len() == n + 1),
             ("Look at", &[], |_, ctx, _, _| {
                 ctx.camera.center() == Vec2::new(300.0, 300.0)
             }),
-            ("Duplicate", &[], |_, ctx, _, n| ctx.world.len() == n + 1),
             ("Despawn", &[], |_, ctx, e, _| !ctx.world.is_alive(e)),
             ("Pick", &[], |p, _, _, _| p.picking),
             // The first component's Remove (the panel lists them in the
@@ -2177,7 +1659,6 @@ mod tests {
             ("Remove", &[], |_, ctx, e, _| {
                 ctx.world.components_of(e).map(<[_]>::len) == Some(1)
             }),
-            ("Save", &[], |_, _, _, _| true),
         ];
         for (name, first, check) in cases {
             let (egui, mut panels, mut ctx, e) = small_scene();
@@ -2185,9 +1666,6 @@ mod tests {
                 click_on(&egui, &mut panels, &mut ctx, step);
             }
             let count = ctx.world.len();
-            if name == "Save" {
-                panels.scene_path = scene.clone();
-            }
             let before = overlay_state(&panels, &ctx);
             click_on(&egui, &mut panels, &mut ctx, name);
             if name != "Step" {
@@ -2200,38 +1678,5 @@ mod tests {
                 overlay_state(&panels, &ctx)
             );
         }
-        assert!(assets.join(&scene).is_file(), "Save wrote the scene");
-
-        // Load reads it back; the prefab row's Save writes the selection,
-        // and ⟳ lists the prefab folder again.
-        let (egui, mut panels, mut ctx, _) = small_scene();
-        panels.scene_path = scene.clone();
-        click_on(&egui, &mut panels, &mut ctx, "New entity");
-        click_on(&egui, &mut panels, &mut ctx, "Load");
-        assert_eq!(ctx.world.len(), 2, "the saved scene: {:?}", panels.error);
-        let (egui, mut panels, mut ctx, _) = small_scene();
-        let listed = panels.prefabs.clone().unwrap();
-        panels.prefab_path = prefab.clone();
-        let texts = overlay_texts(&egui, &mut panels, &mut ctx);
-        // The second Save on the panel is the prefab row's.
-        let at = texts
-            .iter()
-            .filter(|(t, _)| t == "Save")
-            .nth(1)
-            .expect("the prefab row's Save")
-            .1;
-        tall_frame(&egui, &mut panels, &mut ctx, vec![egui::Event::PointerMoved(at)]);
-        tall_frame(&egui, &mut panels, &mut ctx, vec![button(at.x, at.y, true)]);
-        tall_frame(&egui, &mut panels, &mut ctx, vec![button(at.x, at.y, false)]);
-        tall_frame(&egui, &mut panels, &mut ctx, vec![]);
-        assert!(assets.join(&prefab).is_file(), "{:?}", panels.error);
-        assert_eq!(
-            panels.prefabs.as_ref().map(Vec::len),
-            Some(listed.len() + 1),
-            "listed again after a save"
-        );
-        std::fs::remove_file(assets.join(&prefab)).unwrap();
-        click_on(&egui, &mut panels, &mut ctx, "⟳");
-        assert_eq!(panels.prefabs, Some(listed), "⟳ lists the folder again");
     }
 }

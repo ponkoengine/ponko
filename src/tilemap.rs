@@ -44,8 +44,6 @@ pub use level::{
     Properties, TileInfo, TileLayer, Tileset,
 };
 pub(crate) use level::{TilePacking, repack};
-#[cfg(feature = "editor")]
-pub(crate) use tiled::gids as tile_layer_gids;
 
 use std::cell::RefCell;
 
