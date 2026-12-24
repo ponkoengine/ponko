@@ -20,6 +20,7 @@ use ponko::gfx::Graphics;
 use ponko::locale::Strings;
 use ponko::prelude::*;
 use ponko::terrain::TerrainTile;
+use ponko::visibility::Visibility;
 use ponko::{d2, d3};
 use serde_json::{Value, json};
 
@@ -1634,6 +1635,11 @@ impl Stage {
     pub fn engine(&mut self) -> &mut Ctx {
         self.frames = self.frames.max(2);
         self.game.ctx()
+    }
+
+    /// Why its picture doesn't show an entity. Asks for no new frame.
+    pub fn why_not_visible(&mut self, id: Id) -> Visibility {
+        self.game.ctx().why_not_visible(Entity::from_bits(id))
     }
 
     /// The entities, for what only looks or says itself what is to be drawn.
