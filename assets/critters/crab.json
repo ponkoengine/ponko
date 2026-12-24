@@ -1,0 +1,13 @@
+{
+  "format": "ponko-prefab",
+  "version": 1,
+  "components": {
+    "Transform2D": {},
+    "Sprite": {
+      "texture": "crab.png"
+    },
+    "Critter": {
+      "speed": 70.0
+    }
+  }
+}
