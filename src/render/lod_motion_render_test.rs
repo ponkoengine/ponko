@@ -102,6 +102,7 @@ impl Rig {
     fn draw(&mut self) -> Vec<u8> {
         let ctx = &mut self.ctx;
         let mut skins = std::mem::take(&mut self.frame.skins);
+        crate::three::joints::pose_skeletons(&mut ctx.world, &mut skins, &ctx.gfx.assets3d);
         skins.collect(&mut ctx.world, &ctx.gfx.assets3d);
         let frame = &mut self.frame;
         frame.lod = ctx.scene3d.lod;

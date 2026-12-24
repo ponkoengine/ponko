@@ -902,7 +902,7 @@ pub(crate) struct ParticleFrame {
     /// Ribbons and lines, drawn with the particles.
     pub strips: super::strips::StripFrame,
     /// 3D text, drawn after them (collected by `Ctx::collect_text3d`).
-    pub texts: super::text3d::TextFrame,
+    pub texts: super::text_frame::TextFrame,
     /// Each emitter's particles, emitter by emitter, and where they are.
     staged: Vec<ParticleInstance>,
     emitters: Vec<Staged>,

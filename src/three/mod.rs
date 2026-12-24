@@ -66,7 +66,10 @@ pub(crate) mod gltf_motion;
 mod gltf_parts;
 pub(crate) mod gltf_props;
 mod gltf_scene;
+pub(crate) mod held_item;
 mod ik;
+pub(crate) mod joints;
+pub use held_item::HeldItem;
 pub(crate) mod instances;
 mod retarget;
 #[cfg(test)]
@@ -153,6 +156,7 @@ pub use text3d::Text3D;
 mod far_cells;
 mod far_terrain;
 mod ground_entity;
+pub(crate) mod text_frame;
 pub(crate) use ground_entity::GroundVersions;
 pub(crate) mod large_terrain;
 pub use far_cells::FarCellBuilder;
@@ -186,7 +190,7 @@ mod texture_transforms;
 use texture_transforms::OrmMaps;
 pub use texture_transforms::{TextureMap, TextureTransformOverrides};
 pub(crate) mod view_model;
-pub use view_model::{HeldItem, VIEW_MODEL_LAYER, ViewModel};
+pub use view_model::{VIEW_MODEL_LAYER, ViewModel};
 
 pub(crate) use animator::character;
 pub use animator::character::{CharacterAnimator, PlayOnce};

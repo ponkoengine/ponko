@@ -3742,7 +3742,7 @@ impl Ctx {
             || self.gfx.frame_generation();
         // Held items in front of the camera as it is now, after every system.
         let view_model = self.scene3d.view_model;
-        super::view_model::place_held_items(&mut self.world, &self.scene3d.camera, view_model.as_ref());
+        super::held_item::place_held_items(&mut self.world, &self.scene3d.camera, view_model.as_ref());
         let mut skins = std::mem::take(&mut self.gfx.frame3d.skins);
         // The last frame's poses are kept only while something reads motion.
         skins.motion = motion;
@@ -3750,6 +3750,7 @@ impl Ctx {
         self.list_viewers(&mut skins.viewers, &captures);
         {
             crate::profile_scope!("render/collect/skins");
+            crate::three::joints::pose_skeletons(&mut self.world, &mut skins, &self.gfx.assets3d);
             skins.collect(&mut self.world, &self.gfx.assets3d);
         }
         {
