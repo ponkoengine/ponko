@@ -74,7 +74,7 @@ pub use crate::smooth::SmoothMotion;
 pub use crate::state::{DespawnOnExit, in_stack, in_state};
 pub use crate::text::{Font, TextParams, TextShaping};
 pub use crate::texture::{DrawParams, Texture, TextureFilter};
-pub use crate::time::{Time, Turns};
+pub use crate::time::{RealTime, Time, Turns};
 pub use crate::timers::{Cooldown, Lifetime, Recent, Repeat};
 pub use crate::{d2, systems};
 pub use ponko_ecs::{Added, Changed, Commands, Component, Entity, HookWorld, Or, Query, Tick, With, Without, World};

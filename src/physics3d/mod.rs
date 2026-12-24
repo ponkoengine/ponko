@@ -2730,6 +2730,7 @@ mod tests {
             seconds: 0.01,
             fixed_steps: 0,
             alpha,
+            game: 0.01,
         });
         Drawn3D::undraw(&mut ctx.world);
         interpolate_physics3d(ctx);

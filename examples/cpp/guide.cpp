@@ -1450,6 +1450,12 @@ static void think(ponko::ctx& ctx) {
 }
 // ANCHOR_END: turns
 
+// ANCHOR: real_time
+static void wave_in_the_menu(ponko::ctx& ctx, ponko::entity crab) {
+    ctx.world().set_real_time(crab); // its animation goes on while the game is paused
+}
+// ANCHOR_END: real_time
+
 // ANCHOR: smooth_motion
 struct Lift { float speed; };
 
@@ -1465,6 +1471,8 @@ static void smooth_motion_runs() {
         ponko::entity lift = 0;
         ctx.world().each([&](ponko::entity e, Lift&) { lift = e; });
         if (!ctx.world().smooth_motion(lift)) std::abort();
+        wave_in_the_menu(ctx, lift);
+        if (!ctx.world().real_time(lift)) std::abort();
     });
 }
 

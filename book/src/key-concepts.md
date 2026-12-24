@@ -111,7 +111,7 @@ There are two kinds of systems, and the difference matters:
 | | `sim_system` | `system` |
 |---|---|---|
 | Runs | at the fixed rate, 60 times a second unless `.fixed_hz` says otherwise; 0 or more times per drawn frame | once per drawn frame |
-| `ctx.time.dt()` | the fixed step (1/60 s by default) | the real time since the last frame |
+| `ctx.time.dt()` | the fixed step (1/60 s by default) | the real time since the last frame (`game_dt()` stands in a [pause](sim-clock.md#what-a-pause-stops)) |
 | Use for | game rules, physics, AI: anything that must behave the same at any frame rate | input, the camera, drawing |
 | In `run_headless` | runs | doesn't run |
 
