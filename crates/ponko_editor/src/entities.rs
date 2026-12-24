@@ -1027,7 +1027,9 @@ presets! {
     20 "Light" "Point Light" LIGHTBULB Some(Kind::Solid) => { "PointLight3D": {} };
     21 "Light" "Spot Light" LIGHTBULB Some(Kind::Solid) => { "SpotLight3D": {} };
     30 "Effects" "Particles" SPARKLE Some(Kind::Flat) => { "ParticleEmitter2D": {} };
-    30 "Effects" "Particles" SPARKLE Some(Kind::Solid) => { "ParticleEmitter3D": {} };
+    30 "Effects" "Particles" SPARKLE Some(Kind::Solid) => {
+        "ParticleEmitter3D": crate::effects::gallery::spray(true),
+    };
     35 "Text and sound" "Text" TEXT_T Some(Kind::Flat) => { "Text2D": { "text": "Text", "size": 48.0 } };
     35 "Text and sound" "Text" TEXT_T Some(Kind::Solid) => { "Text3D": { "text": "Text" } };
     36 "Text and sound" "Sound" SPEAKER_HIGH Some(Kind::Flat) => { "AudioSource2D": { "looping": true } };

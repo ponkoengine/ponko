@@ -355,6 +355,11 @@ period, when its action ends (`succeed`, `fail`), when it gets a new tree,
 or when you `wake()` it (it heard a shot). `ai::lod_period(distance,
 bands, beyond)` picks a period from a distance, as in the senses above.
 
+The whole system can run less often too:
+`.add(Phase::AfterPhysics, ai::think.every(4))`. Waits, cooldowns and timeouts
+keep their seconds, and a brain with a period still thinks about once per
+period, at one of the runs.
+
 ## Seeing what it thinks
 
 `Brain` and `Blackboard` are reflected components: the

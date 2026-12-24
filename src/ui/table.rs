@@ -1052,6 +1052,7 @@ impl Ui {
         let Some(b) = self.node(body) else { return moved };
         let bar = if b.max_scroll.y > 0.0 { BAR } else { 0.0 };
         moved |= self.restyle_data(header, |s| {
+            s.direction = taffy::Direction::Ltr;
             s.flex_direction = if rtl {
                 FlexDirection::RowReverse
             } else {
@@ -1141,6 +1142,7 @@ impl Ui {
             let range = state.range;
             let item = self.list_item(row);
             moved |= self.restyle_data(strip, |s| {
+                s.direction = taffy::Direction::Ltr;
                 s.flex_direction = if rtl {
                     FlexDirection::RowReverse
                 } else {

@@ -19,6 +19,7 @@ use ponko::embed::{self, Embedded};
 use ponko::gfx::Graphics;
 use ponko::locale::Strings;
 use ponko::prelude::*;
+use ponko::terrain::TerrainTile;
 use ponko::{d2, d3};
 use serde_json::{Value, json};
 
@@ -169,9 +170,11 @@ enum Loading {
 }
 
 /// Components that name an asset, with the field.
-const ASSET_FIELDS: [(&str, &str, AssetKind); 6] = [
+const ASSET_FIELDS: [(&str, &str, AssetKind); 8] = [
     ("Sprite", "texture", AssetKind::Texture),
     ("ParticleEmitter2D", "texture", AssetKind::Texture),
+    ("ParticleEmitter3D", "texture", AssetKind::Texture),
+    ("ParticleEmitter3D", "mesh", AssetKind::Mesh),
     ("Animation", "texture", AssetKind::Texture),
     ("ModelMaterial", "texture", AssetKind::Texture),
     ("Model", "mesh", AssetKind::Mesh),
@@ -264,6 +267,8 @@ pub struct Stage {
     /// The project's assets folder.
     assets: Option<PathBuf>,
     shapes: HashMap<String, Option<Arc<Shape>>>,
+    /// Terrain files whose ground was made at least once, layers and all.
+    grounds: HashSet<String>,
     /// Which pixels of the images can be seen, once a thread read them.
     pictures: HashMap<String, Option<Arc<Picture>>>,
     send: Sender<Read>,
@@ -337,6 +342,7 @@ impl Stage {
             problems: BTreeMap::new(),
             assets: assets.map(Path::to_path_buf),
             shapes: HashMap::new(),
+            grounds: HashSet::new(),
             pictures: HashMap::new(),
             send,
             read,
@@ -398,7 +404,8 @@ impl Stage {
 
     /// Why component `name` of `id` isn't shown, if something is wrong.
     pub fn problem(&self, id: Id, name: &str) -> Option<&str> {
-        self.problems.get(&(id, name.to_string())).map(String::as_str)
+        let why = self.problems.get(&(id, name.to_string()))?;
+        Some(crate::log::ours(why))
     }
 
     /// Component `name` of `id` as the engine holds it, with every field.
@@ -411,7 +418,7 @@ impl Stage {
         self.problems
             .iter()
             .filter(|((id, _), _)| self.owners.get(id) != Some(&AROUND))
-            .map(|((id, component), why)| (*id, component.as_str(), why.as_str()))
+            .map(|((id, component), why)| (*id, component.as_str(), crate::log::ours(why)))
     }
 
     /// Everything that is there, by entity: its components, where it is and
@@ -796,6 +803,7 @@ impl Stage {
         let mut ids = doc.ids().to_vec();
         // Ground that didn't load may now: its file, or one that names.
         self.shapes.retain(|_, shape| shape.is_some());
+        self.grounds.clear();
         ids.retain(|&id| {
             doc.entity(id).and_then(|e| e.prefab()).is_some_and(uses) || self.problem(id, "TerrainFile").is_some()
         });
@@ -1168,10 +1176,9 @@ impl Stage {
             // The engine despawns an entity whose ground doesn't load.
             if name == "TerrainFile"
                 && let Some(path) = value.get("path").and_then(Value::as_str)
-                && self.ground(path).is_none()
+                && let Err(why) = self.try_ground(path)
             {
                 let _ = self.game.ctx().world.remove_json(entity, name);
-                let why = format!("no ground can be read from \"{path}\"");
                 self.problems.insert((id, name.clone()), why);
                 continue;
             }
@@ -1359,7 +1366,7 @@ impl Stage {
         let ctx = self.game.ctx();
         self.mood.show(ctx, look.background);
         camera.apply(ctx);
-        let usual = self.mood.before(ctx, options, solid);
+        let usual = self.mood.before(ctx, options, solid, look.night);
         let mut lights: Vec<Entity> = Vec::new();
         lights.extend(ctx.world.query::<(Entity, &d3::PointLight)>().iter().map(|(e, _)| e));
         lights.extend(ctx.world.query::<(Entity, &d3::SpotLight)>().iter().map(|(e, _)| e));
@@ -1585,6 +1592,11 @@ impl Stage {
         self.game.ctx()
     }
 
+    /// The entities, for what only looks or says itself what is to be drawn.
+    pub fn world(&mut self) -> &mut World {
+        &mut self.game.ctx().world
+    }
+
     /// The picture last drawn, to copy it.
     pub fn picture_drawn(&self) -> Option<&wgpu::Texture> {
         self.game.texture()
@@ -1639,6 +1651,26 @@ impl Stage {
         let shape = ground.and_then(Shape::of_ground).map(Arc::new);
         self.shapes.insert(name.to_string(), shape.clone());
         shape
+    }
+
+    /// Makes the ground of terrain file `name` once, with the pictures of
+    /// its layers.
+    ///
+    /// # Errors
+    /// Says what is wrong with it.
+    fn try_ground(&mut self, name: &str) -> Result<(), String> {
+        if self.grounds.contains(name) {
+            return Ok(());
+        }
+        if self.ground(name).is_none() {
+            return Err(format!("no ground can be read from \"{name}\""));
+        }
+        let ctx = self.game.ctx();
+        // The entity it is for takes over what was made here.
+        let made = TerrainTile::spawn_from_file(ctx, name, Vec3::ZERO).map_err(|e| e.to_string())?;
+        ctx.world.despawn(made);
+        self.grounds.insert(name.to_string());
+        Ok(())
     }
 
     /// The part of model `name` that triangle `face` is of: its name, or its
@@ -1744,6 +1776,8 @@ pub struct Look {
     /// What the game's camera sees when it starts, small in a corner.
     pub inset: Option<Inset>,
     pub background: Color,
+    /// Without the sky and the fog of a level that has no look of its own.
+    pub night: bool,
     pub options: Options,
     pub line: Color,
     pub axes: [Color; 3],

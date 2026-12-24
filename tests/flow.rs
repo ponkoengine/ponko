@@ -2,7 +2,7 @@
 #[allow(unused_imports)]
 use ponko::d2::Transform as Transform2D;
 #[allow(unused_imports)]
-use ponko::flow::{FlowField, NavGrid};
+use ponko::flow::{FlowField, FlowStatus, NavGrid};
 use ponko::prelude::*;
 
 /// Follows the field from `start` one cell at a time; returns the cells visited.
@@ -55,13 +55,13 @@ fn diagonal_moves_never_squeeze_between_walls() {
     nav.set_cost(0, 0, NavGrid::WALL);
     nav.set_cost(1, 1, NavGrid::WALL);
     let mut flow = FlowField::new();
-    flow.compute(&nav, &[vec2(1.5, 0.5)]);
+    flow.compute_exact(&nav, &[vec2(1.5, 0.5)]);
     assert_eq!(flow.direction_at(vec2(0.5, 1.5)), Vec2::ZERO);
     assert_eq!(flow.distance_at(vec2(0.5, 1.5)), None);
 }
 
 #[test]
-fn unreachable_cells_and_walls_have_no_direction() {
+fn an_exact_field_has_no_direction_on_walls_and_where_no_goal_can_be_reached() {
     let mut nav = NavGrid::new(10, 10, 1.0);
     // Box in the top-left 3 × 3 corner.
     for i in 0..4 {
@@ -69,7 +69,7 @@ fn unreachable_cells_and_walls_have_no_direction() {
         nav.set_cost(i, 3, NavGrid::WALL);
     }
     let mut flow = FlowField::new();
-    flow.compute(&nav, &[vec2(8.5, 8.5)]);
+    flow.compute_exact(&nav, &[vec2(8.5, 8.5)]);
     assert_eq!(flow.direction_at(vec2(1.5, 1.5)), Vec2::ZERO);
     assert_eq!(flow.distance_at(vec2(1.5, 1.5)), None);
     assert_eq!(flow.direction_at(vec2(3.5, 0.5)), Vec2::ZERO, "a wall");
@@ -132,11 +132,46 @@ fn origin_and_cell_size_map_world_points_to_cells() {
 }
 
 #[test]
-fn goals_on_walls_or_outside_are_skipped() {
+fn units_go_as_near_as_they_can_to_a_goal_on_a_wall_or_outside() {
+    // A house of 7 × 7 cells with a closed room of 3 × 3 in it.
+    let mut nav = NavGrid::new(30, 20, 1.0);
+    for y in 6..13 {
+        for x in 10..17 {
+            if !(12..15).contains(&x) || !(8..11).contains(&y) {
+                nav.set_cost(x, y, NavGrid::WALL);
+            }
+        }
+    }
+    let mut flow = FlowField::new();
+    let end = |flow: &FlowField, from: Vec2| {
+        let cell = *walk(&nav, flow, from, 100).last().unwrap();
+        (cell, flow.status_at(nav.center_of(cell)))
+    };
+    let near = FlowStatus::AsNearAsPossible;
+    // Someone leans on the house from the left: their cell is a wall.
+    flow.compute(&nav, &[vec2(10.1, 9.5)]);
+    assert_eq!(end(&flow, vec2(25.5, 9.5)), (uvec2(9, 9), near));
+    assert_eq!(flow.status_at(vec2(25.5, 9.5)), FlowStatus::Moving);
+    // In the closed room: from outside to the wall next to it, from inside there.
+    flow.compute(&nav, &[vec2(12.5, 9.5)]);
+    assert_eq!(end(&flow, vec2(2.5, 2.5)), (uvec2(9, 9), near));
+    assert_eq!(end(&flow, vec2(14.5, 10.5)), (uvec2(12, 9), FlowStatus::Arrived));
+    // Off the map, next to a goal that can be reached: both count.
+    flow.compute(&nav, &[vec2(40.0, 3.5), vec2(0.5, 19.5)]);
+    assert_eq!(end(&flow, vec2(25.5, 5.5)), (uvec2(29, 3), near));
+    assert_eq!(end(&flow, vec2(4.5, 15.5)), (uvec2(0, 19), FlowStatus::Arrived));
+    // Whoever is on a wall is led out the short way, and on to the goal.
+    let out = walk(&nav, &flow, vec2(15.5, 6.5), 100);
+    assert_eq!(nav.cost(out[1].x, out[1].y), Some(1), "one step out: {out:?}");
+    assert_eq!(*out.last().unwrap(), uvec2(29, 3));
+}
+
+#[test]
+fn an_exact_field_skips_goals_on_walls_or_outside() {
     let mut nav = NavGrid::new(5, 5, 1.0);
     nav.set_cost(2, 2, NavGrid::WALL);
     let mut flow = FlowField::new();
-    flow.compute(&nav, &[vec2(2.5, 2.5), vec2(-3.0, 0.0)]);
+    flow.compute_exact(&nav, &[vec2(2.5, 2.5), vec2(-3.0, 0.0)]);
     assert_eq!(
         flow.distance_at(vec2(0.5, 0.5)),
         None,
@@ -220,4 +255,38 @@ fn a_field_computed_on_the_frame_pool_matches_one_computed_on_one_thread() {
     }
     let path = walk(&nav, &shared, vec2(1.0, 1.0), 2_000);
     assert!(path.len() > 100, "it walks around both walls: {} cells", path.len());
+}
+
+#[test]
+#[cfg(feature = "physics")]
+fn a_level_bakes_what_is_solid_and_stands_still() {
+    use ponko::d2::{Collider, RigidBody};
+    Game::new("t", 1, 1).physics(Vec2::ZERO).run_headless_with(0, |ctx| {
+        let mut put = |x: f32, body: RigidBody, shape: Collider| {
+            ctx.world.spawn((Transform2D::at(vec2(x, 50.0)), body, shape));
+        };
+        let post = Collider::rect(vec2(10.0, 10.0));
+        put(15.0, RigidBody::fixed(), post);
+        put(35.0, RigidBody::fixed(), post.sensor());
+        put(55.0, RigidBody::dynamic(), post);
+        put(75.0, RigidBody::fixed(), post.one_way(Vec2::NEG_Y));
+        let area = Rect::new(0.0, 0.0, 100.0, 95.0);
+        let walls = |nav: &NavGrid| {
+            let size = nav.size();
+            let cells = (0..size.y).flat_map(move |y| (0..size.x).map(move |x| (x, y)));
+            cells
+                .filter(|&(x, y)| nav.cost(x, y) == Some(NavGrid::WALL))
+                .collect::<Vec<_>>()
+        };
+        let nav = NavGrid::bake_level(ctx, area, 10.0, 4.0);
+        assert_eq!(nav.size(), uvec2(10, 10), "the last row reaches over the edge");
+        assert_eq!(walls(&nav), [(1, 4), (1, 5)]);
+        let wide = NavGrid::bake_level(ctx, area, 10.0, 6.0);
+        assert_eq!(
+            walls(&wide).len(),
+            6,
+            "who is wider touches it from the next cell: {:?}",
+            walls(&wide)
+        );
+    });
 }

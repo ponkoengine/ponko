@@ -1154,11 +1154,7 @@ impl Inspector {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = space::S;
             ui.horizontal(|ui| {
-                let icon = if level.doc.is_prefab() {
-                    icons::PACKAGE
-                } else {
-                    icons::MAP_TRIFOLD
-                };
+                let icon = crate::effects::icon_of(&level.doc);
                 ui.label(RichText::new(icon).size(18.0).color(t.text_dim));
                 ui.label(RichText::new(words(level.title())).font(theme::medium(14.0)));
             });

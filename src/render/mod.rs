@@ -288,9 +288,12 @@ pub struct RenderStats {
     /// 3D models in the camera's view that weren't drawn because something
     /// hid them (see `Camera3D::occlusion_culling`).
     pub occluded: usize,
-    /// 3D pipeline variants built while drawing (crossfading level-of-detail
-    /// models, buffer-driven instances), each the first time a frame needed
-    /// it. Each one costs several milliseconds inside its frame; call
+    /// Pipelines the frame built, or waited for, because something in it
+    /// needed them: a material shader's variant (counted once with all its
+    /// passes), a screen effect's pass turned on for the first time. Each
+    /// costs several milliseconds inside its frame. The engine builds what
+    /// the loaded content needs in the background, so this is 0 once a scene
+    /// has loaded; on the web, which has no thread for that, call
     #[cfg_attr(
         feature = "3d",
         doc = " [`Graphics::warm_render_pipelines`](crate::gfx::Graphics::warm_render_pipelines)"
@@ -649,6 +652,8 @@ mod oit_render_test;
 #[cfg(all(test, feature = "window", feature = "gpu-tests", feature = "compressed-textures"))]
 mod packaged_normals_render_test;
 #[cfg(all(test, feature = "window", feature = "gpu-tests"))]
+mod particle_kinds_render_test;
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod pass_timing_render_test;
 #[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod planet_render_test;
@@ -731,6 +736,8 @@ mod model_fade_render_test;
 mod normal_map_render_test;
 #[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod path_levels_render_test;
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
+mod pipelines_ahead_render_test;
 #[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod prompt_row_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]

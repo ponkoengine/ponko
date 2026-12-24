@@ -388,6 +388,7 @@ pub fn look(back: Color32) -> Look {
     Look {
         inset: None,
         background: color(back),
+        night: false,
         options: Options {
             grid: false,
             ..Options::default()
@@ -510,6 +511,7 @@ impl Sound {
             let look = Look {
                 inset: None,
                 background: Color::BLACK,
+                night: false,
                 options: Options::default(),
                 line: Color::BLACK,
                 axes: [Color::BLACK; 3],

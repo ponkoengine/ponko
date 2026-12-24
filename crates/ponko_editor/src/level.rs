@@ -9,6 +9,7 @@ use ponko::prelude::*;
 use serde_json::json;
 
 use crate::document::{Document, Id};
+use crate::effects;
 use crate::folders::{FolderId, Item};
 use crate::ids::Ids;
 use crate::inside::Within;
@@ -196,6 +197,8 @@ pub struct Level {
     kept: u64,
     /// The world is drawn new: a file it uses has changed.
     stale: bool,
+    /// How the particles in it play.
+    pub effects: effects::Player,
     /// The prefab that is edited in its view now; see `inside.rs`.
     pub inner: Option<String>,
     /// For a prefab that is edited in another level's view: where.
@@ -263,6 +266,7 @@ impl Level {
             known: 0,
             kept: 0,
             stale: false,
+            effects: effects::Player::default(),
             inner: None,
             within: None,
             home: None,
@@ -695,7 +699,23 @@ impl Level {
             Framing::Everything | Framing::Start => self.doc.ids().to_vec(),
             Framing::Selection | Framing::Reveal => self.selection.ids().to_vec(),
         };
-        let Some((min, max)) = self.extent(&ids, kind) else {
+        let extent = self.extent(&ids, kind);
+        // Particles go far from where they come from.
+        let reach = self
+            .stage
+            .as_mut()
+            .and_then(|stage| effects::player::reach(stage, &ids));
+        let all = match (extent, reach) {
+            (Some((min, max)), Some([a, b])) => Some((min.min(a), max.max(b))),
+            (extent, reach) => extent.or(reach.map(|[a, b]| (a, b))),
+        };
+        // Over the bar with which it plays.
+        let all = all.map(|(min, max)| match (reach, kind) {
+            (Some(_), Kind::Flat) => (min, max + Vec3::Y * (max.y - min.y) * 0.16),
+            (Some(_), Kind::Solid) => (min - Vec3::Y * (max.y - min.y) * 0.1, max),
+            _ => (min, max),
+        });
+        let Some((min, max)) = all else {
             // Nothing there yet: the place where the game begins.
             if matches!(framing, Framing::Everything | Framing::Start) {
                 match kind {
