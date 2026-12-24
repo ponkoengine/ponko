@@ -8,8 +8,10 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use eframe::egui::{self, Color32, Rect, pos2};
 use egui_wgpu::wgpu;
 use ponko::actions::InputEvent;
+use ponko::assets::AssetSource;
 use ponko::embed::Embedded;
 use ponko::input::{Key, MouseButton};
+use ponko::locale::{StringTable, Strings};
 use ponko::prelude::{Color, Game};
 use ponko::ui::{ScreenMode, UiDirection, UiFile, UiFlawKind, UiId, UiLimits, UiPose, UiVar};
 use ponko::window::SafeInsets;
@@ -181,7 +183,12 @@ impl Preview {
             .embed(&gpu.engine, 64, 64)
             .map_err(|e| e.to_string())?;
         let ctx = game.ctx();
-        ctx.assets.add_background_source(Folder(project.assets_folder()));
+        let folder = Folder(project.assets_folder());
+        if [Strings::PSEUDO, Strings::PSEUDO_RTL].contains(&look.language.as_str()) {
+            ctx.assets.add_background_source(Tested(folder, look.language.clone()));
+        } else {
+            ctx.assets.add_background_source(folder);
+        }
         let mut preview = Self {
             game,
             gpu: gpu.clone(),
@@ -207,6 +214,10 @@ impl Preview {
         preview.set(project, look);
         preview.speak(editor);
         Ok(preview)
+    }
+
+    pub fn texture(&self) -> Option<egui::TextureId> {
+        self.texture
     }
 
     /// Whether it is still being drawn.
@@ -377,9 +388,10 @@ impl Preview {
         }
     }
 
-    /// The picture of `look`, with all changes in it.
-    pub fn show(&mut self, editor: &Editor, look: Look) -> Option<egui::TextureId> {
-        let project = editor.project.as_ref()?;
+    /// Brings the picture up to date: it is that of `look` then, with all
+    /// changes in it.
+    pub fn show(&mut self, editor: &Editor, look: Look) {
+        let Some(project) = editor.project.as_ref() else { return };
         self.follow(editor, project);
         self.set(project, look);
         self.speak(editor);
@@ -400,7 +412,6 @@ impl Preview {
             self.draw(seconds);
             editor.ctx.request_repaint();
         }
-        self.texture
     }
 
     fn draw(&mut self, seconds: f32) {
@@ -445,12 +456,13 @@ impl Preview {
     /// Finds what is wrong on this screen, and the ways of a controller.
     fn look_over(&mut self) {
         let Some(screen) = self.screen else { return };
-        let limits = if self.look.touch {
+        let route = self.look.route;
+        let mut limits = if self.look.touch {
             UiLimits::touch()
         } else {
             UiLimits::default()
         };
-        let route = self.look.route;
+        limits.controller |= route;
         let ui = &self.game.ctx().ui;
         let own = |id: UiId| self.placed.iter().find(|p| p.id == id).map(|p| p.path.clone());
         let around = |id: UiId| std::iter::successors(Some(id), |id| ui.parent(*id)).find_map(own);
@@ -558,6 +570,67 @@ impl Preview {
         });
         if !typed.is_empty() {
             input.feed_text(&typed);
+        }
+    }
+}
+
+/// The project's files for a test of its languages: what menus say without
+/// the tables of texts is longer there too, as it will be once they are
+/// translated.
+struct Tested(Folder, String);
+
+impl AssetSource for Tested {
+    fn id(&self) -> &str {
+        self.0.id()
+    }
+
+    fn contains(&self, name: &str) -> bool {
+        self.0.contains(name)
+    }
+
+    fn read(&self, name: &str) -> Result<Vec<u8>, ponko::error::Error> {
+        let bytes = self.0.read(name)?;
+        if !name.ends_with(".json") {
+            return Ok(bytes);
+        }
+        Ok(match serde_json::from_slice::<Value>(&bytes) {
+            Ok(mut json) if json["format"] == super::FORMAT => {
+                test(&self.1, &mut json);
+                json.to_string().into_bytes()
+            }
+            _ => bytes,
+        })
+    }
+}
+
+/// Has the menu `json` say everything as test `language` does.
+fn test(language: &str, json: &mut Value) {
+    let mut paths = Vec::new();
+    tree::each(json, &mut |path, _| paths.push(path.to_vec()));
+    for path in paths {
+        let mut texts = Vec::new();
+        let Some(node) = tree::node_mut(json, &path).and_then(Value::as_object_mut) else {
+            continue;
+        };
+        for (key, value) in node {
+            let said = matches!(key.as_str(), "text" | "placeholder" | "tooltip" | "items" | "headers");
+            match value {
+                Value::String(text) if said => texts.push(text),
+                Value::Array(all) if said => texts.extend(all.iter_mut().filter_map(|text| match text {
+                    Value::String(text) => Some(text),
+                    _ => None,
+                })),
+                _ => {}
+            }
+        }
+        for text in texts.drain(..) {
+            // The engine's own way to do it.
+            let mut table = StringTable::new("en");
+            table.set("text", text);
+            let mut strings = Strings::default();
+            strings.insert(table);
+            strings.set_language(language);
+            *text = strings.get("text").to_string();
         }
     }
 }
@@ -901,6 +974,18 @@ mod tests {
                 "root": { "kind": "label", "text": "{title} {n}" } }),
             _ => Value::Null,
         }
+    }
+
+    #[test]
+    fn a_test_of_languages_makes_every_text_longer() {
+        let mut menu = json!({ "root": { "kind": "column", "children": [
+            { "kind": "button", "name": "play", "text": "Play {n}" }, { "kind": "dropdown", "items": ["A choice"] } ] } });
+        test(Strings::PSEUDO, &mut menu);
+        let [play, choice] = [0, 1].map(|i| menu["root"]["children"][i].clone());
+        assert_eq!(play["name"], "play");
+        let text = play["text"].as_str().unwrap();
+        assert!(text.len() > "Play {n}".len() && text.contains("{n}"), "{text}");
+        assert_ne!(choice["items"][0], "A choice");
     }
 
     #[test]

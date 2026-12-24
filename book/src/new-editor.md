@@ -390,6 +390,33 @@ listens to, to copy.
 The file stays as somebody wrote it: only what you changed is written anew, and
 what the editor doesn't know is kept.
 
+### On every screen
+
+The buttons above the picture show the menu in other ways. In all of them it can
+be edited, and all pictures follow while you drag.
+
+![A menu on three screens at once](images/new-editor-sizes.jpg)
+
+- **Sizes**: on several screens side by side. Choose which; one may have a size
+  of your own. The choice is yours and isn't in the file.
+- **Languages**: in every language of the [string tables](localization.md), in
+  longer words, and from right to left. It also says which texts are in no table.
+- **Controller**: where the arrow keys and a controller lead. Thin arrows are what
+  the game finds by itself; drag one to another control to change it, and it is
+  thick. The flag is what has the focus first and can be dragged, too. What is
+  red is never reached. The arrow keys walk the same way. **Back to Automatic**
+  is in the menu of the right button.
+
+The eye beside them shows the menu with larger text, as a player may choose it,
+and with other values: none at all, or 9,999,999 coins, very long names and 500
+rows. The examples themselves are in the inspector.
+
+The line under the pictures says what a player would stumble over: text that is
+cut, things under the camera, small letters, small buttons on a touch screen,
+controls that a controller doesn't reach. Click it for the list, and a line of
+the list to go there. **It's Fine** keeps in the file that something is
+[meant to be so](ui-files.md#what-a-player-stumbles-over).
+
 ## Project settings
 
 **File > Project Settings…** (**Ctrl+Alt+,**, on a Mac **⌥⌘,**) shows what counts for

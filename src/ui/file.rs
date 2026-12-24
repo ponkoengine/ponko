@@ -430,9 +430,10 @@ impl Takes {
                 return Some(format!("a list of {}", words.join(", ")));
             }
             Takes::Neighbors => (
-                value
-                    .as_object()
-                    .is_some_and(|o| o.iter().all(|(way, name)| WAYS.contains(&way.as_str()) && name.is_string())),
+                value.as_object().is_some_and(|o| {
+                    o.iter()
+                        .all(|(way, name)| WAYS.contains(&way.as_str()) && name.is_string())
+                }),
                 "the names of nodes, { \"up\": \"play\", \"down\": \"quit\" }, or \"left\" and \"right\"",
             ),
             Takes::Length => (

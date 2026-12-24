@@ -15,8 +15,8 @@ use crate::camera::Rect;
 pub(super) const WORDS: &[&str] = &["cut", "outside", "covered", "letters", "unreachable", "target"];
 /// How much of a font's size a capital letter is high.
 const CAPITAL: f32 = 0.7;
-/// Less than this is rounding.
-const NOTHING: f32 = 0.75;
+/// Less than this nobody sees.
+const NOTHING: f32 = 1.5;
 
 /// What is wrong with a node ([`UiFlaw`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -154,7 +154,10 @@ impl Ui {
                 if let Some(over) = self.sticks_out(id, n.rect).filter(|_| cut.is_none()) {
                     found(UiFlawKind::Outside, format!("sticks {} out of its box", points(over)));
                 } else if let Some(over) = beyond(n.rect, window) {
-                    found(UiFlawKind::Outside, format!("sticks {} out of the window", points(over)));
+                    found(
+                        UiFlawKind::Outside,
+                        format!("sticks {} out of the window", points(over)),
+                    );
                 } else if let Some(over) = self.safe_area.and_then(|safe| beyond(n.rect, safe)) {
                     let what = format!("is {} where the device may cover it", points(over));
                     found(UiFlawKind::Covered, what);

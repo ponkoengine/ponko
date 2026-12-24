@@ -600,7 +600,15 @@ fn a_check_finds_what_a_player_would_stumble_over() {
     still(&mut ui);
     let all = found(&mut ui, menu, &UiLimits::default());
     let all: Vec<_> = all.iter().map(|(name, word)| (name.as_str(), *word)).collect();
-    assert_eq!(all, [("long", "cut"), ("small", "letters"), ("out", "outside"), ("flat", "cut")]);
+    assert_eq!(
+        all,
+        [
+            ("long", "cut"),
+            ("small", "letters"),
+            ("out", "outside"),
+            ("flat", "cut")
+        ]
+    );
     // A finger wants more than a mouse.
     let touch = found(&mut ui, menu, &UiLimits::touch());
     assert!(touch.contains(&("fits".into(), "target")), "{touch:?}");
@@ -612,9 +620,15 @@ fn a_check_finds_what_a_player_would_stumble_over() {
           { "kind": "label", "name": "coins", "text": "60", "layout": { "pin": "top" } } ] }"#,
     );
     let hud = ui.open_hud(&path);
-    ui.set_safe_area(Some(Rect { min: vec2(0.0, 47.0), max: VIEW }));
+    ui.set_safe_area(Some(Rect {
+        min: vec2(0.0, 47.0),
+        max: VIEW,
+    }));
     still(&mut ui);
-    assert_eq!(found(&mut ui, hud, &UiLimits::default()), [("coins".to_string(), "covered")]);
+    assert_eq!(
+        found(&mut ui, hud, &UiLimits::default()),
+        [("coins".to_string(), "covered")]
+    );
 }
 
 #[test]
@@ -644,7 +658,10 @@ fn the_focus_goes_the_ways_that_the_file_names() {
     folder.write("menu.json", &only);
     ui.read_file_again(&path).unwrap();
     still(&mut ui);
-    assert_eq!(found(&mut ui, screen, &UiLimits::default()), [("b".to_string(), "unreachable")]);
+    assert_eq!(
+        found(&mut ui, screen, &UiLimits::default()),
+        [("b".to_string(), "unreachable")]
+    );
     // Back to where they lie.
     folder.write("menu.json", &menu(""));
     ui.read_file_again(&path).unwrap();
