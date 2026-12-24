@@ -51,11 +51,12 @@ rustdoc-args = ["--cfg", "docsrs"]
 ponko_base = { path = "crates/ponko_base", version = "0.2.0" }
 ponko_anim = { path = "crates/ponko_anim", version = "0.2.0" }
 ponko_net = { path = "crates/ponko_net", version = "0.2.0" }
+ponko_render = { path = "crates/ponko_render", version = "0.2.0" }
 # Player keys (src/net/player_key.rs): a keyed hash, as `ponko_net` uses.
 siphasher = "1.0.4"
 ponko_aseprite = { path = "crates/ponko_aseprite", version = "0.2.0", optional = true }
 taffy = { version = "0.15.1", default-features = false, features = ["std", "taffy_tree", "flexbox", "grid", "content_size"] }
-navmesh-rs = { version = "0.2.1", optional = true, default-features = false, features = ["std", "libm", "recast", "detour", "crowd", "tilecache", "polyref64"] }
+navmesh-rs = { version = "0.2.6", optional = true, default-features = false, features = ["std", "libm", "recast", "detour", "crowd", "tilecache", "polyref64"] }
 # Obstacle turns use the same platform-independent sin/cos as the navmesh backend.
 libm = { version = "0.2.16", optional = true }
 renet = "2.0.0"
@@ -78,9 +79,7 @@ image = { version = "0.25.10", default-features = false, features = ["png"] }
 # The PNG decoder `image` uses, row by row: asset groups decode a large PNG
 # in slices across frames where there are no worker threads (the web).
 png = "0.18.1"
-# `glsl` (naga's GLSL reader and `pp-rs`, about a second of the first build)
-# is for SMAA, whose published shader is a GLSL file (src/render/smaa/shader.rs).
-wgpu = { version = "30.0.1", optional = true, features = ["glsl"] }
+wgpu = { version = "30.0.1", optional = true }
 winit = { version = "0.30.13", optional = true }
 puffin = { version = "0.20.0", optional = true }
 puffin_http = { version = "0.17.0", optional = true }
@@ -122,7 +121,6 @@ kira = { version = "0.12.6", default-features = false, features = ["ogg", "vorbi
 # web, where Kira's decoder thread can't run: already built for Kira.
 symphonia = { version = "0.6.1", default-features = false, optional = true }
 egui = { version = "0.37", default-features = false, features = ["default_fonts"], optional = true }
-egui-wgpu = { version = "0.37", default-features = false, optional = true }
 egui-winit = { version = "0.37", default-features = false, optional = true }
 subsecond = { version = "0.7.10", optional = true }
 # `Instant` that also works in browsers; on desktop it is std's own type.
@@ -231,34 +229,17 @@ objc2-metal = { version = "0.3.2", optional = true, default-features = false, fe
 # Native panel modes. Reuse the CoreGraphics bindings that wgpu and winit build.
 objc2-core-foundation = { version = "0.3.2", optional = true, default-features = false, features = ["std", "CFArray", "CFDictionary", "CFNumber", "CFString"] }
 objc2-core-graphics = { version = "0.3.2", optional = true, default-features = false, features = ["std", "CGDirectDisplay", "CGDisplayConfiguration"] }
-# MetalFX upscaling (`Upscaler::MetalFxSpatial`, src/render/metalfx): its
-# classes are reached by name with Objective-C messages, so no MetalFX
-# binding crate is needed. The objc2 release wgpu's Metal backend already
-# uses: nothing new is built.
+# Those pictures, and the iOS bindings below: the objc2 release wgpu's Metal
+# backend already uses.
 objc2_06 = { package = "objc2", version = "0.6.3", optional = true }
 # Pictures of a game that another program shows (src/shown/pictures.rs): GPU
 # memory of two processes. The bindings of the objc2 release already used.
 objc2-io-surface = { version = "0.3.2", optional = true, default-features = false, features = ["std", "libc", "objc2", "objc2-core-foundation", "IOSurfaceRef", "IOSurfaceTypes"] }
-# Frame generation's paced presentation (src/render/paced_present.rs): the
-# drawables' presented handlers are blocks. The release wgpu's Metal
-# backend already uses: nothing new is built.
-block2 = { version = "0.6.2", optional = true }
 
-# Vulkan's memory budget (`Graphics::video_memory`, src/render/memory.rs):
-# `vkGetPhysicalDeviceMemoryProperties2` with the `VK_EXT_memory_budget`
-# structs, on the Vulkan device wgpu opened (its hal exposes the raw handles).
-# The release wgpu's Vulkan backend already uses: nothing new is built.
-[target.'cfg(any(windows, target_os = "linux", target_os = "android", target_os = "freebsd"))'.dependencies]
-ash = { version = "0.38", optional = true, default-features = false, features = ["std"] }
-
-# Apple GPUs: the Metal device's own allocated size, for the GPU memory
-# report (`GpuMemory::adapter_bytes`), which wgpu doesn't report on Metal.
-# The release wgpu's Metal backend already uses: nothing new is built.
+# Metal textures that another program shows (src/shown/pictures.rs). The
+# release wgpu's Metal backend already uses: nothing new is built.
 [target.'cfg(target_vendor = "apple")'.dependencies]
 objc2-metal = { version = "0.3.2", optional = true, default-features = false, features = ["std", "MTLDevice", "MTLTexture", "MTLResource", "MTLPixelFormat", "MTLCommandBuffer"] }
-# HDR10 metadata on the window's layer (`CAMetalLayer.EDRMetadata`) for PQ
-# output. The release wgpu's Metal backend already uses: nothing new is built.
-objc2-quartz-core = { version = "0.3.2", optional = true, default-features = false, features = ["std", "CALayer", "CAMetalLayer", "CAEDRMetadata", "objc2-metal"] }
 
 # iOS: the window's scene, the general pasteboard for the clipboard and
 # the on-screen keyboard's frame (feature `window`), and the audio session's category
@@ -285,22 +266,9 @@ jni = { version = "0.22.4", optional = true }
 # `windows` crate is the release wgpu already brings in.
 [target.'cfg(target_os = "windows")'.dependencies]
 accesskit_windows = { version = "0.35.2", optional = true }
-# HDR10 metadata on the window's swap chain (`IDXGISwapChain4::SetHDRMetaData`).
-# The `windows` release wgpu's DX12 backend already uses. Gdi and Registry:
-# the display's EDID, for its variable refresh range (`Monitor::variable_refresh`).
-# Direct3D 12 and Dxc: the Direct3D 12 shader cache's DXC calls and the
-# device's shader model (src/render/dx12_shaders), on wgpu's device.
-windows = { version = "0.62.2", optional = true, default-features = false, features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D12", "Win32_Graphics_Direct3D_Dxc", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_System_Registry", "Win32_UI_WindowsAndMessaging"] }
-# The Direct3D 12 shader cache (src/render/dx12_shaders): DXC loaded the way
-# wgpu loads it (libloading), modules parsed and validated as wgpu-core does
-# (wgpu-naga-bridge), 128-bit keys and checksums for its file (xxh3). All
-# three are releases wgpu or the workspace's tools already build.
-libloading = { version = "0.8", optional = true }
-wgpu-naga-bridge = { version = "30.0.1", optional = true }
-xxhash-rust = { version = "0.8.19", optional = true, features = ["xxh3"] }
-# Feature `dlss`: Vulkan barriers and handles around NVIDIA NGX's commands,
-# in the `ash` release wgpu's Vulkan backend already uses.
-ash = { version = "0.38.0", optional = true, default-features = false, features = ["std"] }
+# Whether the player asked for less motion (src/platform/motion.rs). The
+# release wgpu's DX12 backend already uses.
+windows = { version = "0.62.2", optional = true, default-features = false, features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
 
 # Linux and the BSDs: AT-SPI over D-Bus (Orca). Pure Rust (zbus); it runs
 # its own small executor thread, so the engine needs no async runtime.
@@ -339,13 +307,17 @@ orx-parallel-wasm-allocator = "0.2.1"
 # Every test build pays for these, whatever it tests: what takes long to
 # compile and few tests need belongs in a crate of its own.
 [dev-dependencies]
+# The offscreen tests wait for the GPU.
+pollster = "1.0.1"
+# The unit tests look into the renderer.
+ponko_render = { path = "crates/ponko_render", version = "0.2.0", features = ["test-support"] }
 ponko_image_diff = { path = "crates/ponko_image_diff", version = "0.2.0" }
 # The renderer's tests translate its shaders to GLSL ES 3.0, as wgpu does for
-# WebGL2 (src/render/gpu3d/webgl2_shaders_test.rs). The naga wgpu already uses.
+# WebGL2 (crates/ponko_render/src/render/gpu3d/webgl2_shaders_test.rs). The naga wgpu already uses.
 naga = { version = "30.0.1", features = ["wgsl-in", "glsl-out"] }
 # The GPU timers' tests count the timestamp query sets a device really
 # holds (`Device::get_internal_counters`), which wgpu only counts with this
-# feature (src/render/query_sets.rs). The wgpu the engine already uses.
+# feature (crates/ponko_render/src/render/query_sets.rs). The wgpu the engine already uses.
 wgpu = { version = "30.0.1", features = ["counters"] }
 # The Direct3D 12 shader cache's test compares its HLSL with the HLSL
 # wgpu-hal logs (src/render/dx12_shaders_render_test.rs). The `log` wgpu
@@ -392,19 +364,19 @@ aseprite-source = ["dep:ponko_aseprite"]
 # Unstable benchmark drivers for `crates/ponko_bench` (`ponko::render::SceneBench`,
 # `LodBench`, `RecordBench`, `ExtractionBench`). Not part of the public API:
 # they change without notice in any release.
-bench-internals = ["ponko_base/bench-internals"]
+bench-internals = ["ponko_base/bench-internals", "ponko_render/bench-internals", "dep:pollster"]
 # Contributors only: builds the offscreen GPU tests and the renderer's
 # benchmarks (`src/render/*_render_test.rs`, `*_bench.rs`; the guide's "GPU
 # regression tests") into the engine's unit tests. They are a sixth of the
 # engine's lines, so without this feature the unit tests build faster. It
 # changes nothing outside `cargo test`.
-gpu-tests = ["3d", "window"]
+gpu-tests = ["3d", "window", "ponko_render/gpu-tests"]
 # Pure Rust Recast baking and Detour queries; no window, Bevy or async runtime.
 navmesh = ["3d", "dep:navmesh-rs", "dep:libm"]
 default = ["audio", "window", "inspector", "gamepad", "image-jpeg"]
 # A window and GPU rendering (winit + wgpu). Off: `Game::run_headless` only,
 # for simulation servers and CI; drawing calls do nothing, `Game::run` panics.
-window = ["dep:arboard", "dep:wgpu", "dep:ash", "dep:winit", "dep:pollster", "dep:objc2-metal", "dep:objc2-quartz-core", "dep:objc2-core-graphics", "dep:windows", "dep:libloading", "dep:wgpu-naga-bridge", "dep:xxhash-rust", "dep:xkeysym", "dep:x11rb", "dep:wayland-client", "dep:wayland-backend", "dep:objc2_06", "dep:block2", "dep:objc2-core-foundation", "dep:objc2-foundation", "dep:objc2-ui-kit", "dep:jni", "dep:objc2-io-surface", "dep:memmap2"]
+window = ["ponko_render/window", "dep:arboard", "dep:wgpu", "dep:winit", "dep:objc2-metal", "dep:objc2-core-graphics", "dep:windows", "dep:xkeysym", "dep:x11rb", "dep:wayland-client", "dep:wayland-backend", "dep:objc2_06", "dep:block2", "dep:objc2-core-foundation", "dep:objc2-foundation", "dep:objc2-ui-kit", "dep:jni", "dep:objc2-io-surface", "dep:memmap2"]
 # Sound with kira. Off: the sound API stays and is silent (for servers).
 audio = [
     "dep:kira",
@@ -419,11 +391,11 @@ audio = [
 # The runtime inspector (egui overlay, toggled with the ` key): entities and their
 # components with live editing, resources, system timings, sim controls.
 # Off: no egui in the build.
-inspector = ["window", "dep:egui", "dep:egui-wgpu", "dep:egui-winit"]
+inspector = ["window", "ponko_render/inspector", "dep:egui", "dep:egui-winit"]
 # A game drawn inside another program's window (`ponko::embed`): the host
 # opens the GPU device, the game draws into a texture the host shows. For
 # editors and tools. Does nothing on the web.
-embed = ["window"]
+embed = ["window", "ponko_render/embed"]
 # Screen-reader support for the retained UI (`ctx.ui`): roles, names, values
 # and focus are given to the system's accessibility API, and its requests
 # (press, focus, set value) reach the UI. macOS (VoiceOver), Windows (UI
@@ -473,7 +445,7 @@ steam = ["ponko_net/steam"]
 # NVIDIA's DLSS SDK in PONKO_DLSS_SDK at build time, read by build/dlss.rs;
 # nothing of NVIDIA's is in this repository or shipped. Windows only;
 # elsewhere it builds and reports unavailable (FSR upscales instead).
-dlss = ["3d", "window", "dep:ash"]
+dlss = ["3d", "window", "ponko_render/dlss"]
 # Physics that gives bit-identical results on every platform (for lockstep
 # networking and replays), a little slower: rapier's enhanced-determinism
 # (for 3D physics too, when `physics3d` is on).
@@ -495,7 +467,7 @@ webrtc = ["ponko_net/webrtc"]
 # 3D: meshes, materials, glTF models, a perspective camera and sun light,
 # drawn under the 2D layer (`Transform3D`, `Model`, `ctx.scene3d`).
 # Off: no 3D pass, no glTF loader in the build.
-3d = ["dep:gltf", "dep:half", "dep:rustfft", "image-jpeg", "image-hdr"]
+3d = ["ponko_render/3d", "dep:gltf", "dep:half", "dep:rustfft", "image-jpeg", "image-hdr"]
 # WASM SIMD for the water kit's CPU wave spectrum (with `3d`): rustfft's
 # simd128 FFT in web builds, for a WebGL2 sea and buoyancy in the browser
 # (book/src/water.md, "Waves from a spectrum", has the measured gain). A web
@@ -571,7 +543,7 @@ image-formats = [
 # RGBA8's video memory. A GPU without the format gets the file decoded to
 # RGBA8 on the CPU. Pure Rust: works on the web. `ponko textures` makes the
 # files. See the guide's "Compressed textures".
-compressed-textures = ["dep:ktx2", "dep:ruzstd", "dep:texture2ddecoder"]
+compressed-textures = ["ponko_render/compressed-textures", "dep:ktx2", "dep:ruzstd", "dep:texture2ddecoder"]
 # Basis Universal UASTC textures in KTX2, transcoded at load to what the GPU
 # samples (BC7/BC5, ASTC 4x4, ETC2/EAC, or RGBA8). Builds Basis Universal's
 # C++ transcoder; desktop and native only: on the web UASTC files fail to
@@ -592,7 +564,7 @@ mesh-simplify = ["3d", "dep:meshopt"]
 # Vorbis sound into a texture, the sound through the mixer. Decoded by
 # rav1d on the desktop (converted to RGBA on the GPU), by the browser's own
 # decoder (WebCodecs) on the web. See the guide's "Video" chapter.
-video = ["dep:matroska-demuxer", "dep:rav1d", "symphonia?/mkv"]
+video = ["ponko_render/video", "dep:matroska-demuxer", "dep:rav1d", "symphonia?/mkv"]
 
 # Runs on the main thread (AppKit requires it), so it is its own program
 # without the test harness. Does nothing off macOS.
@@ -754,7 +726,7 @@ name = "web_video"
 required-features = ["video"]
 
 [workspace]
-members = [".", "crates/ponko_base", "crates/ponko_anim", "crates/ponko_net", "crates/ponko_image_diff", "crates/ponko_ecs", "crates/ponko_macros", "crates/ponko_bench", "crates/ponko_mcp", "crates/ponko_ffi", "crates/ponko_unity", "crates/ponko_cli", "crates/ponko_aseprite", "crates/ponko_lobby", "crates/ponko_editor"]
+members = [".", "crates/ponko_base", "crates/ponko_anim", "crates/ponko_net", "crates/ponko_render", "crates/ponko_image_diff", "crates/ponko_ecs", "crates/ponko_macros", "crates/ponko_bench", "crates/ponko_mcp", "crates/ponko_ffi", "crates/ponko_unity", "crates/ponko_cli", "crates/ponko_aseprite", "crates/ponko_lobby", "crates/ponko_editor"]
 
 [workspace.package]
 edition = "2024"

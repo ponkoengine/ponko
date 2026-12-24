@@ -124,7 +124,7 @@ fn sky_filter_wraps_longitude_and_keeps_both_poles_inside_its_region() {
             let uv = array<vec2<f32>, {}>({uv_list});
             return vec4<f32>(sample_sky(image, linear_sampler, uv[min(u32(p.x), {}u)]), 1.0);
         }}",
-        include_str!("../sky_sampling.wgsl"),
+        include_str!("../../../crates/ponko_render/src/render/sky_sampling.wgsl"),
         cases.len(),
         cases.len() - 1,
     );

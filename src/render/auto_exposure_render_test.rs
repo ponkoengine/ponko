@@ -60,11 +60,11 @@ fn walls(setup: Setup) -> Option<Stage> {
 }
 
 fn glow(level: f32) -> MaterialDesc {
-    MaterialDesc {
+    literal!(MaterialDesc {
         color: Color::BLACK,
         emissive: Color::rgb(level, level, level),
         ..Default::default()
-    }
+    })
 }
 
 /// The stage's camera at the origin, facing the bright wall or the dark one.

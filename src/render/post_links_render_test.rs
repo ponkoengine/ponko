@@ -144,11 +144,11 @@ fn each_post_link_replaces_images_and_counts_draws_as_its_own() {
         (false, plain + 9),
         "and bloom reading where they left the frame"
     );
-    rig.ctx.scene3d.post = crate::d3::Post {
+    rig.ctx.scene3d.post = literal!(crate::d3::Post {
         bloom: 0.0,
         anti_aliasing: AntiAliasing::None,
         ..Default::default()
-    };
+    });
     DOF.with(|on| on.set(false));
     BLUR.with(|on| on.set(false));
     assert_eq!(frame(&mut rig), (false, plain), "both off");

@@ -1935,7 +1935,8 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
             "fixed_dt": ctx.time.fixed_dt(),
             // Headless games have no frames, so no frame rate.
             "fps": if ctx.headless { Value::Null } else { json!(ctx.time.fps()) },
-            "frame": if ctx.headless { Value::Null } else { json!(ctx.time.frame()) },
+            // Only one with a frame rate of its own counts them.
+            "frame": if ctx.draws_between_ticks() { json!(ctx.time.frame()) } else { Value::Null },
             "entities": ctx.world.len(),
             "render": if ctx.headless { Value::Null } else {
                 let r = ctx.perf.render_stats();
@@ -2768,14 +2769,14 @@ mod tests {
     #[test]
     fn perf_reports_list_the_frames_gpu_uploads_and_reallocations() {
         let mut ctx = ctx();
-        ctx.perf.last_render_stats.uploads = crate::render::GpuUploads {
+        ctx.perf.last_render_stats.uploads = literal!(crate::render::GpuUploads {
             instances: 640,
             uniforms: 80,
             buffers_created: 3,
             reallocations: 2,
             buffer_bytes_created: 4096,
             ..Default::default()
-        };
+        });
         let perf = handle(&mut ctx, "perf.get", &json!({})).unwrap();
         let u = &perf["render"]["uploads"];
         assert_eq!(u["bytes"], 720, "{u}");

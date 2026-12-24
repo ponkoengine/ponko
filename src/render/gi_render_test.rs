@@ -1036,10 +1036,10 @@ fn far_cells(path: BatchPath, count: impl Fn(&Rig, u32) -> u32) -> Option<([[u32
         Quat::IDENTITY,
         vec3(15.0, 0.5, 15.0),
     ));
-    let options = crate::render::InstanceBatchOptions {
+    let options = literal!(crate::render::InstanceBatchOptions {
         cell_size: 2.0,
         ..Default::default()
-    };
+    });
     let one = rig.ctx.gfx.create_instance_batch(cube, &field, options);
     let level = |min_distance, max_distance| crate::render::InstanceLevel {
         mesh: cube,
@@ -1180,10 +1180,10 @@ fn gi_cost_in(glass: Option<crate::render::Blend>, with_bushes: bool, unshadowed
     let pane = glass.map(|blend| {
         rig.mesh(
             &MeshData::cube(1.0),
-            MaterialDesc {
+            literal!(MaterialDesc {
                 blend,
                 ..MaterialDesc::color(Color::rgba(0.6, 0.8, 0.9, 0.4))
-            },
+            }),
         )
     });
     rig.block(white, vec3(-60.0, -1.0, -60.0), vec3(60.0, 0.0, 60.0));
@@ -1460,10 +1460,10 @@ fn gi_cost_far_cells() {
             .map(|_| Mat4::from_translation(vec3(next() * 1000.0 - 500.0, 0.15, next() * 1000.0 - 500.0)))
             .collect();
         rig.renderer.batching.path = path;
-        let options = crate::render::InstanceBatchOptions {
+        let options = literal!(crate::render::InstanceBatchOptions {
             cell_size: 16.0,
             ..Default::default()
-        };
+        });
         let batch = rig.ctx.gfx.create_instance_batch(rock, &rocks, options);
         rig.sync_row(batch.id);
         let gpu = rig.renderer.batch_route(batch.id) == Some(Route::Gpu);
@@ -2353,10 +2353,10 @@ fn a_glowing_panel_lights_a_closed_room_through_the_probes() {
         let white = rig.mesh(&MeshData::cube(1.0), MaterialDesc::color(Color::WHITE));
         let glow = rig.mesh(
             &MeshData::cube(1.0),
-            MaterialDesc {
+            literal!(MaterialDesc {
                 emissive: Color::rgb(1.0, 0.6, 0.2),
                 ..MaterialDesc::color(Color::BLACK)
-            },
+            }),
         );
         let (inner, outer) = (3.5, 3.9);
         let walls = [
@@ -2421,11 +2421,11 @@ enum Lamps {
 fn lamp_room(lamps: Lamps, gi: bool) -> Option<[i32; 2]> {
     let mut rig = Rig::new(true)?;
     let white = rig.mesh(&MeshData::cube(1.0), MaterialDesc::color(Color::WHITE));
-    let glowing = MaterialDesc {
+    let glowing = literal!(MaterialDesc {
         color: Color::BLACK,
         emissive: Color::rgb(1.0, 0.6, 0.2),
         ..Default::default()
-    };
+    });
     let lamp = rig.mesh(&MeshData::cube(1.0), glowing);
     let (inner, outer) = (3.5, 3.9);
     let walls = [
@@ -2449,10 +2449,10 @@ fn lamp_room(lamps: Lamps, gi: bool) -> Option<[i32; 2]> {
         Lamps::Materials => {
             let unlit = rig.mesh(
                 &MeshData::cube(1.0),
-                MaterialDesc {
+                literal!(MaterialDesc {
                     emissive: Color::BLACK,
                     ..glowing
-                },
+                }),
             );
             rig.ctx.world.spawn((place(at[0]), Model::new(lamp)));
             rig.ctx.world.spawn((place(at[1]), Model::new(unlit)));

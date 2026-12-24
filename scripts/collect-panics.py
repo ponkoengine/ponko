@@ -21,7 +21,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 LIMITS = ROOT / "scripts" / "bare-panics.txt"
-SOURCES = ("src", "crates/ponko_base/src", "crates/ponko_anim/src", "crates/ponko_net/src", "crates/ponko_ecs/src")
+SOURCES = ("src", "crates/ponko_base/src", "crates/ponko_anim/src", "crates/ponko_net/src", "crates/ponko_render/src", "crates/ponko_ecs/src")
 TESTS = re.compile(r"(?:_test|_tests|/tests|(?:_|/)conformance|_bench|/fuzz|/scripted|render_test_support|regression_stage)\.rs$")
 LITERAL = re.compile(
     r"""//[^\n]*|/\*.*?\*/|r(?P<hash>\#*)".*?"(?P=hash)|'(?:\\.|[^'\\])'|"(?:\\.|[^"\\])*" """.rstrip(),
@@ -56,9 +56,9 @@ def closing(code, opening):
 
 
 def production(text):
-    """`text` with its `#[cfg(test)]` items blanked."""
+    """`text` without its test items: `#[cfg(test)]`, or the renderer's `test-support`."""
     code = code_only(text)
-    for match in reversed(list(re.finditer(r"#\[cfg\((?:test|all\([^\n]*\btest\b[^\n]*)\)\]", text))):
+    for match in reversed(list(re.finditer(r'#\[cfg\((?:test|any\(test, feature = "test-support"\)|all\([^\n]*\btest\b[^\n]*)\)\]', text))):
         start = match.end()
         following = text[start:].lstrip()
         if re.match(r"\w+\s*:", following):

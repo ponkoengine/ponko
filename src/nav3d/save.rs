@@ -31,17 +31,17 @@ use super::carve::{CachedLayer, LayerCache};
 use super::{NavBakeSettings, NavMesh3D, NavSource, NavState, check_settings};
 use crate::ctx::Ctx;
 use crate::error::{Error, ErrorKind};
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 use navmesh_rs::detour::{self, content_hash};
 use navmesh_rs::{Limits, Workspace, tilecache};
 
 const MAGIC: &[u8; 8] = b"PONKONAV";
-/// Version 3: the layout above. No other version loads: bake again.
-const VERSION: u32 = 3;
+/// Version 4: the layout above. No other version loads: bake again.
+const VERSION: u32 = 4;
 /// Counted into [`NavMesh3D::hash_inputs`]: raise it when a change to the baker
 /// changes what a bake of the same inputs makes, so files baked before it
 /// no longer match.
-const BAKE_REVISION: u32 = 1;
+const BAKE_REVISION: u32 = 2;
 /// Bytes of the checksum that ends a file.
 const CHECKSUM: usize = 32;
 /// Most polygons one tile of the layout may hold (the backend's 64-bit
@@ -148,7 +148,7 @@ impl WordHash {
 
 impl NavMesh3D {
     /// A hash of what a bake is made from: the bake settings, every triangle
-    /// of `sources` in order (how they are split into sources doesn't
+    /// and zone of `sources` in order (how they are split into sources doesn't
     /// matter), and the baker itself, so a newer engine whose baker makes
     /// something else from the same inputs hashes them differently. A mesh
     /// remembers it ([`inputs_hash`](Self::inputs_hash)) and a saved file keeps
@@ -186,11 +186,22 @@ impl NavMesh3D {
         h.word(settings.tile_size);
         h.word(u32::from(settings.carving));
         let mut triangles = 0u64;
-        for triangle in sources.iter().flat_map(|s| &s.triangles) {
-            triangles += 1;
-            for p in triangle {
-                p.to_array().into_iter().for_each(|v| h.float(v));
+        for source in sources {
+            for triangle in &source.triangles {
+                triangles += 1;
+                for p in triangle {
+                    p.to_array().into_iter().for_each(|v| h.float(v));
+                }
+                h.word(u32::from(source.area.number()));
             }
+        }
+        for zone in sources.iter().flat_map(|s| &s.zones) {
+            for v in zone.points.iter().flat_map(Vec2::to_array) {
+                h.float(v);
+            }
+            h.float(zone.bottom);
+            h.float(zone.top);
+            h.word(u32::from(zone.area.number()));
         }
         h.word(triangles as u32);
         h.word((triangles >> 32) as u32);
@@ -311,7 +322,8 @@ impl NavState {
     /// mesh's tile slots are in that order; a carving bake keeps the order
     /// in its layers and the tile a rebuilt layer had before it was carved.
     fn baked_tiles(&self) -> Vec<&[u8]> {
-        let in_mesh = |i: usize| self.mesh.tile(i).map(|t| t.data.as_slice());
+        let ground = |t: &&detour::MeshTile| t.header.layer != super::link::LINK_LAYER;
+        let in_mesh = |i: usize| self.mesh.tile(i).filter(ground).map(|t| t.data.as_slice());
         match &self.cache {
             None => (0..self.mesh.max_tiles() as usize).filter_map(in_mesh).collect(),
             Some(cache) => cache
@@ -424,8 +436,7 @@ impl NavState {
             max_tiles: i32::try_from(r.u32()?).unwrap_or(i32::MAX),
             max_polys: i32::try_from(r.u32()?).unwrap_or(i32::MAX),
         };
-        // A carving bake gives its layers' tiles four times the grid's slots.
-        let most_tiles = super::MAX_TILES as i32 * if settings.carving { 4 } else { 1 };
+        let most_tiles = super::slots(super::MAX_TILES as i32, settings.carving);
         let sized = |v: f32| v.is_finite() && v > 0.0;
         if !params.orig.iter().all(|v| v.is_finite())
             || !sized(params.tile_width)

@@ -1,3 +1,5 @@
+//! What `src/three/bake/tests.rs` in `crates/ponko_render` leaves to the engine.
+
 use super::*;
 use crate::three::Transform3D;
 
@@ -23,19 +25,19 @@ fn block(lo: Vec3, hi: Vec3, tpu: f32) -> (MeshData, Mat4) {
 }
 
 fn gray_sky(level: f32, sun: f32) -> LightBakeScene {
-    let lighting = Lighting {
+    let lighting = literal!(Lighting {
         sun_intensity: sun,
         sun_direction: Vec3::new(-1.0, -1.0, 0.0),
         ambient_intensity: 1.0,
         ..Default::default()
-    };
-    let sky = Sky {
+    });
+    let sky = literal!(Sky {
         sky_color: Color::rgb(level, level, level),
         ground_color: Color::rgb(level, level, level),
         equator_color: None,
         atmosphere: false,
         ..Default::default()
-    };
+    });
     LightBakeScene::new(&lighting, &sky)
 }
 
@@ -105,397 +107,6 @@ fn room(opening: bool, scene: &mut LightBakeScene, tpu: f32) -> Vec<usize> {
             scene.add(BakeModel::new(&mesh, m).with_albedo(color))
         })
         .collect()
-}
-
-#[test]
-fn a_closed_room_bakes_dark_inside_however_bright_outside() {
-    let mut scene = gray_sky(1.0, 10.0);
-    let ids = room(false, &mut scene, 2.0);
-    let baked = bake_lighting(&scene, &settings()).unwrap();
-    for p in [
-        Vec3::new(0.0, 0.0, 0.0),
-        Vec3::new(1.5, 0.0, 1.5),
-        Vec3::new(-1.9, 0.0, 0.0),
-    ] {
-        let l = light_near(&baked, &scene, ids[0], p);
-        assert!(l.max_element() < 1e-3, "light leaked into the room at {p}: {l}");
-    }
-    // The roof's top, outside, takes the sky's light (white: 1).
-    let top = light_near(&baked, &scene, ids[5], Vec3::new(0.0, 3.3, 0.0));
-    assert!(top.min_element() > 0.9, "{top}");
-}
-
-#[test]
-fn bounced_light_tints_the_floor_beside_a_red_wall() {
-    let mut scene = gray_sky(0.2, 6.0);
-    let ids = room(true, &mut scene, 2.0);
-    let baked = bake_lighting(&scene, &settings()).unwrap();
-    let floor = light_near(&baked, &scene, ids[0], Vec3::new(-1.6, 0.0, 0.0));
-    assert!(
-        floor.x > floor.y * 1.3,
-        "the floor beside the sunlit red wall is red: {floor}"
-    );
-    // The east wall, across the room, takes some bounced light too.
-    let east = light_near(&baked, &scene, ids[2], Vec3::new(2.0, 1.5, 0.0));
-    assert!(east.max_element() > 0.01, "{east}");
-}
-
-#[test]
-fn bakes_are_the_same_on_any_number_of_threads() {
-    let mut scene = gray_sky(0.4, 4.0);
-    room(true, &mut scene, 1.5);
-    let s = settings()
-        .with_texels_per_unit(1.5)
-        .with_samples(8)
-        .with_probe_spacing(1.5);
-    let bake = |threads| {
-        rayon::ThreadPoolBuilder::new()
-            .num_threads(threads)
-            .build()
-            .unwrap()
-            .install(|| bake_lighting(&scene, &s).unwrap())
-    };
-    let (one, four) = (bake(1), bake(4));
-    assert_eq!(one.to_bytes(), four.to_bytes());
-}
-
-#[test]
-fn every_texel_a_lightmap_lookup_reads_is_baked() {
-    let mut scene = gray_sky(0.5, 3.0);
-    let ids = room(true, &mut scene, 2.0);
-    let mut ball = MeshData::sphere(0.6, 12);
-    ball.generate_lightmap_uvs(2.0);
-    let ball_id = scene.add(BakeModel::new(&ball, Mat4::from_translation(Vec3::new(0.0, 0.6, 0.0))));
-    let baked = bake_lighting(&scene, &settings()).unwrap();
-    let mut checked = 0;
-    for &m in ids.iter().chain([&ball_id]) {
-        let model = &scene.models[m];
-        let rect = baked.rect(m).unwrap();
-        for [a, b, c] in model.triangles() {
-            let q = [a, b, c].map(|i| model.uvs1[i] * Vec2::new(rect.width as f32, rect.height as f32));
-            // The corners, the edges' middles and the middle: what the GPU's
-            // bilinear filter reads there (the four texels around each).
-            let points = [
-                q[0],
-                q[1],
-                q[2],
-                (q[0] + q[1]) * 0.5,
-                (q[1] + q[2]) * 0.5,
-                (q[2] + q[0]) * 0.5,
-                (q[0] + q[1] + q[2]) / 3.0,
-            ];
-            for p in points {
-                let p = p.clamp(Vec2::splat(0.5), Vec2::new(rect.width as f32, rect.height as f32) - 0.5);
-                let base = (p - 0.5).floor();
-                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                    let x = rect.x + (base.x as u32 + dx).min(rect.width - 1);
-                    let y = rect.y + (base.y as u32 + dy).min(rect.height - 1);
-                    let (light, baked_here) = baked.texel(rect.page, x, y).unwrap();
-                    assert!(baked_here, "model {m}: texel ({x}, {y}) is read but was never baked");
-                    assert!(light.is_finite());
-                    checked += 1;
-                }
-            }
-        }
-    }
-    assert!(checked > 1000);
-    let stats = baked.stats();
-    assert!(stats.texels > 0 && stats.rays > stats.texels * 24);
-    assert!(stats.inside_texels > 0, "texels under the walls are found inside them");
-}
-
-#[test]
-fn an_open_floor_takes_the_skys_light_and_white_sky_bounces_nothing_extra() {
-    let mut scene = gray_sky(1.0, 0.0);
-    let mut floor = MeshData::plane(6.0);
-    floor.generate_lightmap_uvs(2.0);
-    let f = scene.add(BakeModel::new(&floor, Mat4::IDENTITY));
-    let baked = bake_lighting(&scene, &settings().with_probe_spacing(1.0)).unwrap();
-    let l = light_near(&baked, &scene, f, Vec3::ZERO);
-    assert!((l - Vec3::ONE).abs().max_element() < 0.02, "{l}");
-    // A probe above the floor: the sky above, the floor (white, lit by the
-    // white sky: as bright) below; all 1 within the probes' accuracy.
-    for n in [Vec3::Y, Vec3::NEG_Y, Vec3::X] {
-        let p = baked.probe_light(Vec3::new(0.3, 0.7, -0.2), n).unwrap();
-        assert!((p - Vec3::ONE).abs().max_element() < 0.15, "{n}: {p}");
-    }
-    assert!(baked.probe_light(Vec3::new(50.0, 0.0, 0.0), Vec3::Y).is_none());
-}
-
-#[test]
-fn probes_see_which_way_the_light_comes_from() {
-    // A red floor under a black sky, lit by a sun from straight above:
-    // the probes' light comes up from the floor.
-    let lighting = Lighting {
-        sun_direction: Vec3::NEG_Y,
-        sun_intensity: 3.0,
-        ..Default::default()
-    };
-    let sky = Sky {
-        sky_color: Color::BLACK,
-        ground_color: Color::BLACK,
-        equator_color: None,
-        atmosphere: false,
-        ..Default::default()
-    };
-    let mut scene = LightBakeScene::new(&lighting, &sky);
-    let mut floor = MeshData::plane(8.0);
-    floor.generate_lightmap_uvs(1.0);
-    scene.add(BakeModel::new(&floor, Mat4::IDENTITY).with_albedo(Color::rgb(1.0, 0.0, 0.0)));
-    let baked = bake_lighting(&scene, &settings().with_probe_spacing(1.0)).unwrap();
-    let down = baked.probe_light(Vec3::new(0.0, 0.5, 0.0), Vec3::NEG_Y).unwrap();
-    let up = baked.probe_light(Vec3::new(0.0, 0.5, 0.0), Vec3::Y).unwrap();
-    assert!(down.x > 0.5 && down.y < 1e-3, "{down}");
-    assert!(up.x < down.x * 0.25, "facing away from the floor: {up} vs {down}");
-}
-
-#[test]
-fn a_lightmapped_model_needs_lightmap_coordinates() {
-    let mut scene = gray_sky(1.0, 1.0);
-    scene.add(BakeModel::new(&MeshData::cube(1.0), Mat4::IDENTITY));
-    let err = bake_lighting(&scene, &settings()).unwrap_err();
-    assert_eq!(err.kind(), ErrorKind::Invalid);
-    assert!(err.to_string().contains("generate_lightmap_uvs"), "{err}");
-    // As an occluder alone it needs none.
-    let mut scene = gray_sky(1.0, 1.0);
-    let i = scene.add(BakeModel::new(&MeshData::cube(1.0), Mat4::IDENTITY).with_lightmapped(false));
-    let baked = bake_lighting(&scene, &settings()).unwrap();
-    assert!(baked.lightmap(i).is_none());
-    assert_eq!(baked.pages(), 0);
-    assert!(bake_lighting(&scene, &settings().with_page_size(16)).is_err());
-}
-
-#[test]
-fn baked_lighting_survives_bytes() {
-    let mut scene = gray_sky(0.4, 4.0);
-    room(true, &mut scene, 1.0);
-    let baked = bake_lighting(
-        &scene,
-        &settings()
-            .with_texels_per_unit(1.0)
-            .with_samples(4)
-            .with_probe_spacing(2.0),
-    )
-    .unwrap();
-    let mut back = BakedLighting::from_bytes(&baked.to_bytes()).unwrap();
-    back.stats = baked.stats;
-    assert_eq!(back, baked);
-    let bytes = baked.to_bytes();
-    assert_eq!(
-        BakedLighting::from_bytes(&bytes[..bytes.len() - 1]).unwrap_err().kind(),
-        ErrorKind::Decode
-    );
-}
-
-#[test]
-fn files_of_version_1_still_load() {
-    let mut scene = gray_sky(0.4, 4.0);
-    room(true, &mut scene, 1.0);
-    let baked = bake_lighting(
-        &scene,
-        &settings()
-            .with_texels_per_unit(1.0)
-            .with_samples(4)
-            .with_probe_spacing(2.0)
-            .with_compress(false),
-    )
-    .unwrap();
-    let mut back = BakedLighting::from_bytes(&baked.to_bytes_v1()).unwrap();
-    back.stats = baked.stats;
-    assert_eq!(back, baked);
-    // A later version is refused.
-    let mut later = baked.to_bytes();
-    later[8] = 3;
-    assert_eq!(BakedLighting::from_bytes(&later).unwrap_err().kind(), ErrorKind::Decode);
-}
-
-#[test]
-fn compressed_bakes_take_an_eighth_of_the_space_and_stay_within_two_percent() {
-    let mut scene = gray_sky(0.4, 4.0);
-    room(true, &mut scene, 1.0);
-    let plain = bake_lighting(
-        &scene,
-        &settings()
-            .with_texels_per_unit(4.0)
-            .with_samples(16)
-            .with_probe_spacing(2.0)
-            .with_compress(false),
-    )
-    .unwrap();
-    let packed = plain.clone().compress();
-    assert!(!plain.is_compressed() && packed.is_compressed());
-    // Compressing again changes nothing, and a compressed bake survives
-    // bytes exactly.
-    assert_eq!(packed.clone().compress(), packed);
-    let mut back = BakedLighting::from_bytes(&packed.to_bytes()).unwrap();
-    back.stats = packed.stats;
-    assert_eq!(back, packed);
-    // The pages: a byte a texel on disk (with a bit for which are baked)
-    // instead of 8, and on a GPU with BC6H.
-    let side = u64::from(plain.page_size());
-    let pages = 2 * u64::from(plain.pages());
-    let (v1, disk_plain, disk_packed) = (
-        plain.to_bytes_v1().len() as u64,
-        plain.to_bytes().len() as u64,
-        packed.to_bytes().len() as u64,
-    );
-    assert!(
-        disk_packed * 8 <= v1 && disk_packed * 2 < disk_plain,
-        "on disk: {disk_packed} compressed, {disk_plain} not, {v1} in version 1 ({pages} pages of {side})"
-    );
-    let (a, b) = (plain.gpu_layers().unwrap(), packed.gpu_layers().unwrap());
-    use super::PageFormat;
-    let header = a.bytes(PageFormat::Half) - pages.max(2) * side * side * 8;
-    assert_eq!(b.bytes(PageFormat::Bc6h), header + pages.max(2) * side * side);
-    assert_eq!(
-        b.bytes(PageFormat::SharedExponent),
-        header + pages.max(2) * side * side * 4
-    );
-    // The light it holds: within 2 % on average (relative mean absolute).
-    let (mut diff, mut total) = (0.0, 0.0);
-    for page in 0..plain.pages() {
-        for y in 0..plain.page_size() {
-            for x in 0..plain.page_size() {
-                let (l, baked) = plain.texel(page, x, y).unwrap();
-                let (m, kept) = packed.texel(page, x, y).unwrap();
-                assert_eq!(baked, kept);
-                if baked {
-                    diff += (l - m).abs().element_sum();
-                    total += l.element_sum();
-                }
-            }
-        }
-    }
-    let error = diff / total;
-    assert!(error < 0.02, "{error}");
-    assert!(
-        plain.direction_error(&packed) < 0.02,
-        "{}",
-        plain.direction_error(&packed)
-    );
-    // A file whose data claims to unpack to more than any bake is refused
-    // before it unpacks.
-    let mut huge = packed.to_bytes();
-    huge[12..16].copy_from_slice(&u32::MAX.to_le_bytes());
-    assert_eq!(BakedLighting::from_bytes(&huge).unwrap_err().kind(), ErrorKind::Decode);
-}
-
-#[test]
-fn the_gpu_layers_start_with_the_header_and_the_rectangle_table() {
-    let mut scene = gray_sky(0.4, 0.0);
-    let ids = room(true, &mut scene, 1.0);
-    let baked = bake_lighting(
-        &scene,
-        &settings()
-            .with_texels_per_unit(1.0)
-            .with_samples(4)
-            .with_probe_spacing(2.0),
-    )
-    .unwrap();
-    let layers = baked.gpu_layers().unwrap();
-    assert_eq!(layers.pages.len() as u32, 2 * baked.pages());
-    let side = baked.page_size() as usize;
-    assert!(layers.pages.iter().all(|l| l.len() == side * side * 4));
-    let (header, rows) = (layers.header_side as usize, layers.header_rows as usize);
-    assert!(rows <= header);
-    assert_eq!(layers.header.len(), header * rows * 4);
-    let texel = |i: usize| -> [f32; 4] { std::array::from_fn(|k| f16_to_f32(layers.header[i * 4 + k])) };
-    assert_eq!(texel(0), [-1.0, baked.pages() as f32, 1.0, 1.0]);
-    assert_eq!(texel(4), [side as f32, 2.0 * baked.pages() as f32, 0.0, 0.0]);
-    let r = baked.rect(ids[3]).unwrap();
-    let at = HEADER_TEXELS as usize + 2 * ids[3];
-    assert_eq!(texel(at), [r.x as f32, r.y as f32, r.width as f32, r.height as f32]);
-    assert_eq!(texel(at + 1)[0], r.page as f32);
-    // The probe grid: its spacing here, its lowest probe beside the header.
-    assert_eq!(texel(1)[3], 2.0);
-    assert_eq!(layers.probe_origin, baked.probes.as_ref().unwrap().origin);
-    // Compressed: the two-layer header, and a byte a texel for the pages
-    // (two layers at least).
-    assert!(baked.is_compressed());
-    let pages = (2 * baked.pages()).max(2) as usize;
-    assert_eq!(baked.gpu_bytes(), (header * rows * 8 * 2 + side * side * pages) as u64);
-}
-
-#[test]
-fn half_floats_round_to_nearest() {
-    for v in [0.0f32, 1.0, -1.0, 0.5, 1000.25, 65504.0, 1e-5, 2048.0, 2.345_678_9] {
-        let back = f16_to_f32(f32_to_f16(v));
-        assert!((back - v).abs() <= v.abs() * 1e-3 + 1e-7, "{v} -> {back}");
-    }
-    assert_eq!(f32_to_f16(1.0), 0x3c00);
-    assert_eq!(f32_to_f16(-2.0), 0xc000);
-    assert!(f16_to_f32(f32_to_f16(1e6)).is_infinite());
-    for i in 0..=2048 {
-        assert_eq!(
-            f16_to_f32(f32_to_f16(i as f32)),
-            i as f32,
-            "whole numbers to 2048 are exact"
-        );
-    }
-}
-
-#[test]
-fn each_texel_bakes_the_spot_its_lightmap_coordinates_point_at() {
-    // A flat floor: its texels form an even grid on it, each texel one
-    // step from the next.
-    let mut floor = MeshData::plane(6.0);
-    floor.generate_lightmap_uvs(4.0);
-    let model = BakeModel::new(&floor, Mat4::from_translation(Vec3::new(1.0, 0.5, -2.0)));
-    let side = 64;
-    let rect = LightmapRect {
-        page: 0,
-        x: 1,
-        y: 1,
-        width: 40,
-        height: 40,
-    };
-    let mut page = vec![None; (side * side) as usize];
-    for [a, b, c] in model.triangles() {
-        rasterize(&model, [a, b, c], Vec3::Y, 0, rect, side, &mut page);
-    }
-    let at = |x: u32, y: u32| {
-        page[(y * side + x) as usize]
-            .filter(|t: &Texel| t.exact)
-            .map(|t| t.position)
-    };
-    let (mut steps, mut checked) = (Vec::new(), 0);
-    for y in rect.y..rect.y + rect.height {
-        for x in rect.x..rect.x + rect.width - 1 {
-            if let (Some(p), Some(q)) = (at(x, y), at(x + 1, y)) {
-                assert!((p.y - 0.5).abs() < 1e-5, "on the floor: {p}");
-                steps.push(q - p);
-                checked += 1;
-            }
-        }
-    }
-    assert!(checked > 500, "{checked}");
-    let first = steps[0];
-    assert!(first.length() > 0.05, "texels apart: {first}");
-    for s in &steps {
-        assert!((*s - first).length() < 1e-3, "an even grid: {s} vs {first}");
-    }
-}
-
-#[test]
-fn a_small_bake_takes_the_smallest_page_that_holds_it() {
-    let mut scene = gray_sky(1.0, 0.0);
-    let mut floor = MeshData::plane(4.0);
-    floor.generate_lightmap_uvs(4.0);
-    scene.add(BakeModel::new(&floor, Mat4::IDENTITY));
-    let small = settings().with_page_size(1024).with_samples(4);
-    // 16 x 16 texels of floor: the smallest page there is.
-    let baked = bake_lighting(&scene, &small).unwrap();
-    assert_eq!((baked.page_size(), baked.pages()), (64, 1));
-    // Too many texels for 128: 256, still below the largest.
-    let baked = bake_lighting(&scene, &small.with_texels_per_unit(40.0)).unwrap();
-    assert_eq!((baked.page_size(), baked.pages()), (256, 1));
-    // More than the largest page holds: pages of the largest (a model
-    // larger than a page shrinks to fit one).
-    scene.add(BakeModel::new(&floor, Mat4::from_translation(Vec3::new(5.0, 0.0, 0.0))));
-    let big = small.with_texels_per_unit(40.0).with_page_size(128);
-    let baked = bake_lighting(&scene, &big).unwrap();
-    assert_eq!((baked.page_size(), baked.pages()), (128, 2));
-    assert_eq!(baked.rect(0).unwrap().width, 126);
 }
 
 /// The room of [`room`] (with the opening) as entities drawn with meshes
@@ -787,89 +398,6 @@ fn a_gltf_bake_takes_the_level_geometry_with_its_materials_and_lightmaps_the_spa
 }
 
 #[test]
-fn an_albedo_map_of_one_color_bakes_as_a_flat_material_of_that_color() {
-    let red = [200u8, 40, 30];
-    let with = |textured: bool| {
-        let mut scene = gray_sky(0.2, 6.0);
-        let ids = room(true, &mut scene, 2.0);
-        let wall = &mut scene.models[ids[1]];
-        if textured {
-            wall.albedo = Color::WHITE;
-            wall.albedo_map = Some(std::sync::Arc::new(
-                BakeTexture::from_rgba(1, 1, &[red[0], red[1], red[2], 255]).unwrap(),
-            ));
-            // Coordinates for the map (the cube's own).
-            wall.uvs = vec![Vec2::new(0.3, 0.6); wall.positions.len()];
-        } else {
-            wall.albedo = Color::rgb(
-                f32::from(red[0]) / 255.0,
-                f32::from(red[1]) / 255.0,
-                f32::from(red[2]) / 255.0,
-            );
-        }
-        bake_lighting(&scene, &settings()).unwrap().to_bytes()
-    };
-    assert!(with(true) == with(false), "a one-color map bounces as its color");
-}
-
-/// The floor's red minus blue light 0.4 units in front of a wall lit by
-/// the sun, at z -1 and z +1: the wall's albedo map is red on its z < 0
-/// half and blue on the other (or white with `white`).
-fn floor_tints_by_a_textured_wall(white: bool) -> (f32, f32) {
-    let lighting = Lighting {
-        sun_intensity: 6.0,
-        sun_color: Color::WHITE,
-        sun_direction: Vec3::new(-1.0, -1.0, 0.0),
-        ambient_intensity: 1.0,
-        ..Default::default()
-    };
-    let gray = Color::rgb(0.1, 0.1, 0.1);
-    let sky = Sky {
-        sky_color: gray,
-        ground_color: gray,
-        equator_color: None,
-        atmosphere: false,
-        ..Default::default()
-    };
-    let mut scene = LightBakeScene::new(&lighting, &sky);
-    let mut floor = MeshData::plane(6.0);
-    floor.generate_lightmap_uvs(4.0);
-    let f = scene.add(BakeModel::new(&floor, Mat4::IDENTITY));
-    // A 4 x 4 wall facing +x at x = -1: its texture's v runs along z.
-    let wall = Mat4::from_translation(Vec3::new(-1.0, 2.0, 0.0)) * Mat4::from_rotation_z(-std::f32::consts::FRAC_PI_2);
-    let pixels: Vec<u8> = if white {
-        vec![255; 8]
-    } else {
-        vec![230, 20, 20, 255, 20, 20, 230, 255]
-    };
-    let map = BakeTexture::from_rgba(1, 2, &pixels).unwrap();
-    scene.add(
-        BakeModel::new(&MeshData::plane(4.0), wall)
-            .with_albedo_map(map)
-            .with_lightmapped(false),
-    );
-    let baked = bake_lighting(&scene, &settings().with_texels_per_unit(4.0).with_samples(64)).unwrap();
-    let tint = |z: f32| {
-        let l = light_near(&baked, &scene, f, Vec3::new(-0.6, 0.0, z));
-        l.x - l.z
-    };
-    (tint(-1.0), tint(1.0))
-}
-
-#[test]
-fn each_half_of_a_textured_wall_bounces_its_own_color() {
-    let (red_side, blue_side) = floor_tints_by_a_textured_wall(false);
-    let (white_a, white_b) = floor_tints_by_a_textured_wall(true);
-    eprintln!(
-        "red minus blue on the floor: {red_side} by the red half, {blue_side} by the blue half; white wall {white_a}, {white_b}"
-    );
-    // The negative control: a white map tints neither side.
-    assert!(white_a.abs() < 0.01 && white_b.abs() < 0.01, "{white_a} {white_b}");
-    assert!(red_side > 0.03, "red by the red half: {red_side}");
-    assert!(blue_side < -0.03, "blue by the blue half: {blue_side}");
-}
-
-#[test]
 fn a_world_bake_reads_its_materials_textures() {
     crate::game::Game::new("world bake", 1, 1).run_headless_with(0, |ctx| {
         ctx.gfx.keep_bake_sources(true);
@@ -890,10 +418,10 @@ fn a_world_bake_reads_its_materials_textures() {
 fn a_world_bake_takes_each_copys_emissive_strength() {
     crate::game::Game::new("world bake", 1, 1).run_headless_with(0, |ctx| {
         ctx.gfx.keep_bake_sources(true);
-        let lamp = MaterialDesc {
+        let lamp = literal!(MaterialDesc {
             emissive: crate::color::Color::rgb(1.0, 1.0, 1.0),
             ..Default::default()
-        };
+        });
         let lamp_material = ctx.gfx.create_material(lamp);
         let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), lamp_material);
         // A lit and a dark model, then a batch of a dark and a bright copy.
@@ -933,16 +461,4 @@ fn bakes_run_on_the_frame_pool_inside_their_scope() {
         scope.is_some_and(|s| s.calls_per_frame >= 1.0),
         "three/shared_bake didn't run: {report}"
     );
-}
-
-#[test]
-fn a_mirrored_models_triangles_still_face_out() {
-    for signs in [Vec3::ONE, Vec3::new(-1.0, 1.0, 1.0), Vec3::splat(-1.0)] {
-        let model = BakeModel::new(&MeshData::cube(1.0), Mat4::from_scale(signs));
-        for [a, b, c] in model.triangles() {
-            let p = &model.positions;
-            let face = (p[b] - p[a]).cross(p[c] - p[a]);
-            assert!(face.dot(model.normals[a]) > 0.0, "scale {signs}: a triangle faces in");
-        }
-    }
 }

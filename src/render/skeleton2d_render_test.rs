@@ -60,8 +60,11 @@ impl Rig {
             bind_group_layouts: &[Some(&camera_layout), Some(&texture_layout)],
             immediate_size: 0,
         });
-        let shader =
-            crate::render::shader_code::ShaderCode::new(&device, Some("sprite.wgsl"), include_str!("sprite.wgsl"));
+        let shader = crate::render::shader_code::ShaderCode::new(
+            &device,
+            Some("sprite.wgsl"),
+            include_str!("../../crates/ponko_render/src/render/sprite.wgsl"),
+        );
         let pipeline = sprite_pipeline(&device, &layout, &shader, FORMAT);
         let looks = SpritePipelines::new(&device, &queue, &shader, &layout, &camera_layout, &texture_layout);
         Some(Self {

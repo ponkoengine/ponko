@@ -55,11 +55,11 @@ fn three_figures(
         .create_shader(&rig.gpu.device, "crowd look", shader)
         .expect("compiles");
     let (skeleton, data) = figure();
-    let material = MaterialDesc {
+    let material = literal!(MaterialDesc {
         color: Color::WHITE,
         shader: Some(handle),
         ..Default::default()
-    };
+    });
     let mesh = skinned_mesh(&mut rig, &data, material, &skeleton);
     let animation = CrowdAnimation::bake(&skeleton, &[bend(&skeleton).into()], 30.0);
     let people: Vec<CrowdInstance> = XS
@@ -279,11 +279,11 @@ fn far_crowd(at: Vec3, relative: bool, recolor: bool) -> Option<Image> {
     ctx.gfx.set_camera_relative(relative);
     ctx.scene3d.sky.atmosphere = false;
     let shader = ctx.gfx.create_shader("crowd look", GLOW_CUSTOM);
-    let material = ctx.gfx.create_material(MaterialDesc {
+    let material = ctx.gfx.create_material(literal!(MaterialDesc {
         color: Color::WHITE,
         shader: Some(shader),
         ..Default::default()
-    });
+    }));
     let (skeleton, data) = figure();
     let mesh = ctx.gfx.create_skinned_mesh(&data, material, &skeleton);
     let animation = CrowdAnimation::bake(&skeleton, &[bend(&skeleton).into()], 30.0);

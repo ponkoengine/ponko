@@ -62,7 +62,7 @@ fn per_frame(ctx: &mut Ctx, draw: fn(&mut Ctx)) -> f64 {
     for _ in 0..WARMUP {
         frame(ctx, draw);
     }
-    let ((), allocations) = crate::three::lights::tests::count_allocations(|| {
+    let ((), allocations) = crate::three::test_alloc::count_allocations(|| {
         for _ in 0..FRAMES {
             frame(ctx, draw);
         }

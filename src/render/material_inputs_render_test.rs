@@ -102,11 +102,12 @@ fn material_inputs_read_all_extra_values_images_and_shared_vectors() {
     let array = ctx
         .gfx
         .create_texture_array(1, 1, &[&[0, 0, 0, 255], &[0, 0, 255, 255]], TextureKind::Data);
-    let inputs = MaterialInputs {
+    let inputs = literal!(MaterialInputs {
         values: std::array::from_fn(|i| vec4(i as f32, -2.0, 3.0, -4.0)),
         textures: [Some(red), Some(green)],
         array: Some(array),
-    };
+        ..Default::default()
+    });
     let globals = std::array::from_fn(|i| vec4(-(i as f32), 5.0, -6.0, 7.0));
     let mut desc = MaterialDesc::default()
         .with_shader(shader)
@@ -127,15 +128,15 @@ fn material_inputs_read_all_extra_values_images_and_shared_vectors() {
     wrong_values.values[11] = Vec4::ZERO;
     for wrong in [
         wrong_values,
-        MaterialInputs {
+        literal!(MaterialInputs {
             textures: [None, Some(green)],
             ..inputs
-        },
-        MaterialInputs {
+        }),
+        literal!(MaterialInputs {
             textures: [Some(red), None],
             ..inputs
-        },
-        MaterialInputs { array: None, ..inputs },
+        }),
+        literal!(MaterialInputs { array: None, ..inputs }),
     ] {
         desc.custom_inputs = Some(wrong);
         ctx.gfx.try_update_material(material, desc).unwrap();

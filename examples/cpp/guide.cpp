@@ -4256,6 +4256,31 @@ static void navigation_guide() {
             // A world-space box; move it or remove it to reopen polygons.
             ctx.set_nav_obstacle(ctx.world().spawn(), {0, 1, 8}, {2, 2, 2});
             // ANCHOR_END: nav_agent_spawn
+            // ANCHOR: nav_ground
+            constexpr std::uint8_t mud = 1, water = 2;
+            ponko::nav_sources field;
+            field.add_mesh(ponko::mesh_data::plane(30), ponko::transform3d_at({0, 0, 0}));
+            field.set_area(water); // what is added from here on is water
+            field.add_mesh(ponko::mesh_data::plane(4), ponko::transform3d_at({-9, 0.1f, -9}));
+            field.add_zone({0, 0, 5}, {8, 2, 4}, mud); // paints the ground inside the box
+            ctx.bake_navmesh(field);
+            ctx.navmesh_set_area_cost(mud, 4); // for everybody
+            // One agent's own rules:
+            ctx.set_nav_rules(agent, ponko::nav_rules().never(water));
+            // ANCHOR_END: nav_ground
+            // ANCHOR: nav_links
+            // Up and down between the yard and the roof, 3 m higher.
+            ctx.set_nav_link(ctx.world().spawn(),
+                             ponko::make_nav_link(PONKO_NAV_LINK_LADDER, {8.4f, 0, -2}, {8.6f, 3, -2}));
+            // Over the ditch, one way.
+            ctx.set_nav_link(ctx.world().spawn(),
+                             ponko::make_nav_link(PONKO_NAV_LINK_JUMP, {-1.1f, 0, 1}, {1.1f, 0, 1}));
+            // Later, for its animation:
+            if (auto on = ctx.nav_crossing_of(agent)) {
+                std::printf("%s, %.0f%%\n", on->kind == PONKO_NAV_LINK_LADDER ? "climbs" : "jumps", on->progress * 100);
+            }
+            // ANCHOR_END: nav_links
+            ctx.bake_navmesh(sources, settings);
             // ANCHOR: nav_order
             std::vector<ponko::entity> squad{agent}; // those the player chose
             auto order = ctx.order_move(squad, {8, 0, 0}); // std::nullopt: no ground there

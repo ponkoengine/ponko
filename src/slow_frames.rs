@@ -6,12 +6,12 @@
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::fmt::Write as _;
-use std::sync::{Mutex, PoisonError};
 
 use serde::Serialize;
 
 use crate::perf::{GpuPass, Instant, SystemTiming};
 use crate::profiler::FrameSample;
+use crate::render::pipeline_stats::take_shader_built;
 
 /// Frames the usual time is the median of.
 const USUAL: usize = 120;
@@ -274,20 +274,6 @@ fn builds_shaders(call: &str) -> bool {
     ["shader", "effect", "compute"].iter().any(|s| call.contains(s))
 }
 
-/// The game's shader whose pipelines were built last, on any thread.
-static SHADER: Mutex<String> = Mutex::new(String::new());
-
-/// The pipelines of the shader called `name` were just built.
-pub(crate) fn shader_built(name: &str) {
-    // The engine's own, which no game chose to use.
-    if name == "built-in" {
-        return;
-    }
-    let mut last = SHADER.lock().unwrap_or_else(PoisonError::into_inner);
-    last.clear();
-    last.push_str(name);
-}
-
 // ------------------------------------------------------------------- frames
 
 /// What was measured in one frame. How long it took is known when the next
@@ -459,8 +445,7 @@ impl SlowFrames {
         (m.pipelines, m.pipelines_ms) = now.pipelines;
         m.shader.clear();
         if m.pipelines > 0 {
-            let mut last = SHADER.lock().unwrap_or_else(PoisonError::into_inner);
-            std::mem::swap(&mut m.shader, &mut last);
+            take_shader_built(&mut m.shader);
             // The next one starts empty: `m.shader` was cleared above.
         }
         let loaded_outside = (m.loaded.ms - m.loaded.by_system.iter().sum::<f32>()).max(0.0);
@@ -905,7 +890,7 @@ mod tests {
     #[test]
     fn a_shaders_first_use_is_named() {
         let mut play = Play::new();
-        shader_built("shaders/water.wgsl");
+        crate::render::pipeline_stats::shader_built("shaders/water.wgsl");
         play.frame([1.0, 0.4], (3, 64.0), 1);
         play.usual(1);
         let said = &play.said[0];

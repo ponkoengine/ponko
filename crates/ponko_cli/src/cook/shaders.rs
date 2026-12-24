@@ -11,7 +11,7 @@
 //! Before compiling, [`validate`] checks the engine's rules for the kind
 //! (a hook's signature, no entry points or bindings of its own) from the
 //! engine's own rule table: `shaders/rules.rs` is the engine's
-//! `src/render/shader_rules.rs`, kept so by the engine's test
+//! `crates/ponko_render/src/render/shader_rules.rs`, kept so by the engine's test
 //! `the_cooks_shader_rules_are_the_engines`. So a shader that cooks also
 //! loads.
 //!
@@ -27,7 +27,7 @@ use super::ShaderKind;
 #[path = "shaders/material_inputs.rs"]
 mod material_inputs;
 /// The engine's wording of validation errors, by the names in the source
-/// (a copy of `src/render/shader_diagnostics/names.rs`).
+/// (a copy of `crates/ponko_render/src/render/shader_diagnostics/names.rs`).
 #[path = "shaders/names.rs"]
 #[allow(dead_code, reason = "the cook prints one line per error: no caret labels")]
 mod names;
@@ -238,7 +238,7 @@ mod tests {
         std::fs::read_to_string(path).unwrap()
     }
 
-    /// The engine's test of the same name (`src/render/shader_diagnostics.rs`)
+    /// The engine's test of the same name (`crates/ponko_render/src/render/shader_diagnostics.rs`)
     /// reads the same files: both accept `accept-*` and reject `reject-*`.
     #[test]
     fn engine_and_cook_judge_material_input_shaders_alike() {

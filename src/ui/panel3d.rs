@@ -244,14 +244,14 @@ impl Graphics {
         let texture = target.texture();
         let mut panel = UiPanel3D::new(target, size);
         self.ui_files.lend(&mut panel.ui);
-        let material = self.create_material(crate::render::MaterialDesc {
+        let material = self.create_material(literal!(crate::render::MaterialDesc {
             color: crate::color::Color::BLACK,
             texture: Some(texture),
             emissive: crate::color::Color::WHITE,
             emissive_map: Some(texture),
             blend: crate::render::Blend::Transparent,
             ..Default::default()
-        });
+        }));
         let mesh = self.create_mesh(&panel.mesh(), material);
         Ok((panel, crate::render::Model::new(mesh)))
     }
