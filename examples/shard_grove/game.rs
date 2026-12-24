@@ -1192,13 +1192,14 @@ impl Plugin for Presentation {
 /// It stays in front of the walls between them, and comes round behind the
 /// warden (its `CameraTarget`) some time after the player last turned it.
 pub fn chase_camera() -> ThirdPersonCamera {
-    let mut chase = ThirdPersonCamera::default();
-    chase.height = 1.4;
-    chase.distance = 6.0; // inside the walls when the warden starts at one
-    chase.pitch = -0.28; // looking down a little
-    chase.follow_smoothing = 0.07;
-    chase.behind = Some(Behind::default());
-    chase
+    ThirdPersonCamera {
+        height: 1.4,
+        distance: 6.0, // inside the walls when the warden starts at one
+        pitch: -0.28,  // looking down a little
+        follow_smoothing: 0.07,
+        behind: Some(Behind::default()),
+        ..default()
+    }
 }
 
 /// The camera circling the grove on the title. Not a rig resource of its

@@ -30,10 +30,10 @@ fn main() {
     let sim_ticks = ticks.clone();
     Game::new("Ponko: web lifecycle", 800, 600)
         .app_id("ponko-web-lifecycle")
-        .sim_system(move |_ctx| {
+        .sim_system(move |_ctx: &mut Ctx| {
             sim_ticks.fetch_add(1, Ordering::Relaxed);
         })
-        .system(move |ctx| frame(ctx, ticks.load(Ordering::Relaxed)))
+        .system(move |ctx: &mut Ctx| frame(ctx, ticks.load(Ordering::Relaxed)))
         .setup(|ctx| {
             let hum: Vec<f32> = (0..8000)
                 .map(|i| (i as f32 * 200.0 / 8000.0 * std::f32::consts::TAU).sin() * 0.2)

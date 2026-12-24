@@ -63,7 +63,6 @@ pub enum Bend {
 /// else as usual.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-#[non_exhaustive]
 pub struct RoadOptions {
     /// Which of the network's kinds it is.
     pub kind: usize,

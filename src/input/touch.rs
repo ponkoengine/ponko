@@ -250,7 +250,6 @@ pub struct GestureEvent {
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-#[non_exhaustive]
 pub struct GestureSettings {
     /// A touch that moves farther than this from its start is a drag, not
     /// a tap or a long press. Default 10.

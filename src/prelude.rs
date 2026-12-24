@@ -93,3 +93,15 @@ pub use serde_json::json;
 #[cfg(feature = "3d")]
 pub use crate::render::Model;
 pub use crate::ui::{Ui, UiEvent, UiId, UiLayout};
+
+/// `Default::default()`, shorter: for the settings you don't name.
+///
+/// ```
+/// use ponko::prelude::*;
+/// let quiet = SoundParams { volume: 0.3, ..default() };
+/// assert_eq!(quiet.speed, 1.0);
+/// ```
+#[must_use]
+pub fn default<T: Default>() -> T {
+    T::default()
+}

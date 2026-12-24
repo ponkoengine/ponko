@@ -43,7 +43,6 @@ use crate::error::{Error, ErrorKind};
 /// New fields may be added in any release: start from [`Default`] and the
 /// `with_*` methods, or set the public fields of a `mut` value.
 #[derive(Clone, Copy)]
-#[non_exhaustive]
 pub struct SweepOptions<'a> {
     /// Connects the last path point back to the first, which is supplied once.
     pub closed_path: bool,

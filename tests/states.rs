@@ -198,7 +198,7 @@ fn setting_the_current_state_leaves_and_enters_it_again() {
 fn ticks_count_the_ticks_on_top_and_a_pushed_state_stops_the_count_below() {
     let world = Game::new("t", 1, 1)
         .state(Screen::Playing)
-        .sim_system(|ctx| {
+        .sim_system(|ctx: &mut Ctx| {
             let seen = (*ctx.state::<Screen>(), ctx.world.resource::<State<Screen>>().ticks());
             ctx.world.resource_mut::<Vec<(Screen, u64)>>().push(seen);
         })
@@ -922,7 +922,7 @@ fn belongings() -> Game {
 /// The names alive on each tick.
 fn alive_each_tick(game: Game, ticks: u64) -> Vec<Vec<u8>> {
     let mut world = game
-        .sim_system(|ctx| {
+        .sim_system(|ctx: &mut Ctx| {
             let mut all: Vec<u8> = ctx
                 .world
                 .query::<&Named>()

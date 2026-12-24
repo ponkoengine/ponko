@@ -157,7 +157,6 @@ impl StencilFace {
 /// reflections and motion vectors read, and the depth target gets its stencil
 /// bits only once a material asks for them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub struct Stencil {
     /// The front faces' test and operations.
     pub front: StencilFace,

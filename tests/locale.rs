@@ -517,7 +517,7 @@ fn a_running_game_changes_its_language_when_a_tool_asks() {
         let mut last = String::new();
         Game::new("languages", 1, 1)
             .control_endpoint(true)
-            .sim_system(move |ctx| {
+            .sim_system(move |ctx: &mut Ctx| {
                 let now = ctx.world.resource::<Strings>().get("play").into_owned();
                 if now != last {
                     last.clone_from(&now);

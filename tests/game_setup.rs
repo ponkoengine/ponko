@@ -1,4 +1,4 @@
-use ponko::prelude::{Component, Game};
+use ponko::prelude::{Component, Ctx, Game};
 
 #[derive(Component)]
 struct Marker;
@@ -6,7 +6,7 @@ struct Marker;
 #[test]
 fn builder_setups_run_once_in_order_and_apply_commands_between_callbacks() {
     let world = Game::new("setup", 1, 1)
-        .sim_system(|ctx| *ctx.world.resource_mut::<usize>() += 1)
+        .sim_system(|ctx: &mut Ctx| *ctx.world.resource_mut::<usize>() += 1)
         .setup(|ctx| {
             ctx.world.insert_resource(0usize);
             ctx.commands.spawn((Marker,));
@@ -50,7 +50,7 @@ fn a_game_of_plugins_and_systems_runs_without_a_setup_closure() {
     struct Counting;
     impl ponko::prelude::Plugin for Counting {
         fn build(&self, game: Game) -> Game {
-            game.sim_system(|ctx| ctx.world.resource_mut::<Ticks>().0 += 1)
+            game.sim_system(|ctx: &mut Ctx| ctx.world.resource_mut::<Ticks>().0 += 1)
         }
         fn setup(&self, ctx: &mut ponko::prelude::Ctx) {
             ctx.world.insert_resource(Ticks(0));
@@ -58,7 +58,7 @@ fn a_game_of_plugins_and_systems_runs_without_a_setup_closure() {
     }
     let world = Game::new("plugins", 1, 1)
         .plugin(Counting)
-        .sim_system(|ctx| ctx.world.resource_mut::<Ticks>().0 += 10)
+        .sim_system(|ctx: &mut Ctx| ctx.world.resource_mut::<Ticks>().0 += 10)
         .run_headless(2);
     assert_eq!(world.resource::<Ticks>().0, 22);
     // A game with nothing in it runs too.
@@ -78,7 +78,7 @@ fn setups_return_frame_closures_that_run_in_order_after_the_frame_systems() {
             }
         })
         .try_setup(|_| Ok(|ctx: &mut ponko::prelude::Ctx| ctx.world.resource_mut::<String>().push('b')))
-        .system(|ctx| ctx.world.resource_mut::<String>().push('s'))
+        .system(|ctx: &mut Ctx| ctx.world.resource_mut::<String>().push('s'))
         .run_headless(2);
     assert_eq!(*world.resource::<String>(), "sa1bsa2b");
 }
@@ -106,7 +106,7 @@ mod template {
 
     pub fn game() -> Game {
         Game::new("Template", 640, 480)
-            .system(|ctx| {
+            .system(|ctx: &mut Ctx| {
                 if ctx.input.key_pressed(Key::Right) {
                     ctx.world.resource_mut::<Steps>().0 += 1;
                 }
@@ -155,8 +155,8 @@ fn a_finished_game_takes_headless_frames_a_scenario_and_a_data_folder() {
         .headless_frames(true)
         .data_dir(&dir)
         .input_scenario(scenario)
-        .system(|ctx| ctx.world.resource_mut::<template::Steps>().0 += 10)
-        .sim_system(|ctx| ctx.world.resource_mut::<template::Steps>().0 += 100)
+        .system(|ctx: &mut Ctx| ctx.world.resource_mut::<template::Steps>().0 += 10)
+        .sim_system(|ctx: &mut Ctx| ctx.world.resource_mut::<template::Steps>().0 += 100)
         .run_headless(5);
     assert_eq!(world.resource::<template::Steps>().0, 1 + 5 * 10 + 5 * 100);
     let _ = std::fs::remove_dir_all(&dir);

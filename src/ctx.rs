@@ -1141,12 +1141,12 @@ impl Ctx {
     /// ```
     /// use ponko::prelude::*;
     /// let world = Game::new("t", 1, 1)
-    ///     .sim_system(|ctx| {
+    ///     .sim_system(|ctx: &mut Ctx| {
     ///         if ctx.time.sim_tick() == 3 {
     ///             ctx.quit();
     ///         }
     ///     })
-    ///     .sim_system(|ctx| {
+    ///     .sim_system(|ctx: &mut Ctx| {
     ///         let quit = ctx.quit_requested();
     ///         ctx.world.resource_mut::<Vec<bool>>().push(quit);
     ///     })

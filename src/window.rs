@@ -83,7 +83,6 @@ pub enum WindowMode {
 /// Persistable window preferences. Sizes use logical window pixels, the
 /// position physical ones, as its name says.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
 pub struct WindowSettings {
     /// Fullscreen choice.
     pub mode: WindowMode,
