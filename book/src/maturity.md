@@ -29,7 +29,7 @@ are written in `STABILITY.md`; here they are again:
   `python3 scripts/maturity.py` fails when a chapter or a top-level module
   has no level, and regenerates the list and the module docs (`--write`).
 
-Chapters: 0 proven, 94 tested, 13 experimental.
+Chapters: 0 proven, 95 tested, 13 experimental.
 
 ## Chapters
 
@@ -46,6 +46,7 @@ Chapters: 0 proven, 94 tested, 13 experimental.
 | [In 3D](cookbook/three-d.md) | **tested** | none | — |
 | [Levels and objects](cookbook/world.md) | **tested** | none | — |
 | [Sound and saves](cookbook/sound-and-saves.md) | **tested** | none | — |
+| [Bigger systems](cookbook/systems.md) | **tested** | none | — |
 | [Ctx and its services](services.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
 | [Entities, components, queries](ecs.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
 | [Systems and the frame](systems.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |

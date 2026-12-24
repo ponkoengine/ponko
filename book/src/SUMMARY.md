@@ -19,6 +19,7 @@
   - [In 3D](cookbook/three-d.md)
   - [Levels and objects](cookbook/world.md)
   - [Sound and saves](cookbook/sound-and-saves.md)
+  - [Bigger systems](cookbook/systems.md)
 - [Troubleshooting](troubleshooting.md)
 - [Coming from Bevy](from-bevy.md)
 - [Ponko vs Bevy vs Unity](comparison.md)

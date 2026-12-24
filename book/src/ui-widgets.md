@@ -123,6 +123,9 @@ When a dragged node is let go on a drop target, the UI raises
 `Dropped(item, onto)` and moves nothing itself: the game decides. If it
 accepts the drop, it moves the node with `set_parent`.
 
+The cookbook has a whole one, with stacks, a menu made of files and saves:
+[A bag with slots](cookbook/systems.md#a-bag-with-slots).
+
 ## Events
 
 <div class="lang-pair">
