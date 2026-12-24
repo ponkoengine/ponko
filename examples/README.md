@@ -28,6 +28,7 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 | [tiles](tiles.rs) | A large tilemap with animated sprites on it | – |
 | [tactics](tactics.rs) | A turn-based game on hexagons: ranges, ways and units among trees and mountains | – |
 | [level](level.rs) | A level from the Tiled map editor, with tile colliders | `physics` |
+| [aseprite](aseprite.rs) | A fox drawn in Aseprite: its tags, frame times, layers and a slice, reloaded when the drawing is saved | – |
 | [skeleton2d](skeleton2d.rs) | 2D skeletal animation: blending, a skinned tail and two-bone IK | – |
 | [prefabs](prefabs/) | Prefabs with children, from one file that includes another | – |
 | [bunnymark](bunnymark.rs) / [bunnymark_ecs](bunnymark_ecs.rs) | Sprite throughput, drawn directly and from the ECS | – |
@@ -96,6 +97,8 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 | [ui_data](ui_data.rs) | The retained UI's data widgets: a sortable table of 100 000 rows, a line chart, a bar chart and a sparkline | – |
 | [menus](menus.rs) | A small game whose title menu, pause menu, options page and HUD are files: change `assets/menus/*.json` while it runs | – |
 | [ui_menu](ui_menu.rs) | A settings menu a screen reader can read (add `accessibility` for the screen reader) | – |
+| [accessibility](accessibility.rs) | What players need to be able to play: keys to change, text size, captions, less movement, a volume for each kind of sound | – |
+| [save_slots](save_slots.rs) | A load menu: every save with its picture, a line of text, when it was made and how long it was played | – |
 | [ui_shop](ui_shop.rs) | A shop made of files: a grid of cards that the game fills, and a dialog that asks first | – |
 | [ui_cards](ui_cards.rs) | A hand of cards that fans out: cards are cut from one picture, lift, are dragged onto a table, turn over and fly to a pile | – |
 | [ui_panel](ui_panel.rs) | Retained UI on a screen in the 3D world | `3d` |
@@ -147,6 +150,8 @@ Write your own protocol (an ordinary game takes [replication](../book/src/replic
 
 | Example | What it shows | Features |
 |---|---|---|
+| [console](console.rs) | A developer console with two commands and a variable of the game's own | – |
+| [mods](mods/) | A game that takes mods: one adds an animal, one replaces the game's crab, one is refused with the reason | – |
 | [inspector](inspector.rs) | A playground for the inspector: look into a running game, pause it, change values | – |
 | [hotpatch](hotpatch.rs) | Changing a system while the game runs, with `ponko run --hot --example hotpatch` | – |
 | [validation_bundle](../crates/ponko_mcp/examples/validation_bundle/) | Writes a validation bundle (`cargo run -p ponko_mcp --example validation_bundle`): a build, a scenario, what was observed and file hashes | – |

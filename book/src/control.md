@@ -335,7 +335,8 @@ with `Game::console_variable`. Commands receive the running `Ctx` and a slice
 of checked arguments. They return output text or an engine error. Each entry
 has a help line and a unique name. Names use lowercase ASCII letters, digits,
 underscores and dot-separated segments, such as `paths.show`. The name
-`help` and `why` are reserved: `why Crab` or `why 1234` says [why an entity can't be seen](troubleshooting.md#i-spawned-it-and-i-cant-see-it). See the [developer console recipe](cookbook/menus.md#add-a-developer-console).
+`help` and `why` are reserved: `why Crab` or `why 1234` says [why an entity can't be seen](troubleshooting.md#i-spawned-it-and-i-cant-see-it). See the [developer console recipe](cookbook/menus.md#add-a-developer-console)
+and the example `console` (`cargo run --example console`).
 
 Press **F8** (**Fn+F8** on many laptops) to open or close the console, or pick
 another physical key with `Game::console_key`. Backquote belongs to the

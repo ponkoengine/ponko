@@ -1,0 +1,18 @@
+{
+  "format": "ponko-prefab",
+  "version": 1,
+  "components": {
+    "Transform2D": {
+      "scale": [
+        3,
+        3
+      ]
+    },
+    "Sprite": {
+      "texture": "critters/snail.png"
+    },
+    "Critter": {
+      "speed": 14.0
+    }
+  }
+}
