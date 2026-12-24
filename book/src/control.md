@@ -268,7 +268,8 @@ cheap with thousands of entities:
   `search`, it is a plain list of the entities whose names have those words.
 - `entity`: whether it is `alive`, its `name`, its `components`, those `closed`
   to reflection, whether it is `replicated`, and `from`: the `level`, or the
-  `prefab` with the `part` of it and its `root`.
+  `prefab` with the `part` of it and its `root`. `corners` are where it is in the
+  window: the four of its sprite, or the eight of the box around its model.
 - `watch`: a list of `[entity, component, path]`, like
   `[4, "Transform2D", "position.0"]`. `watched` has those numbers in the same
   order, `null` for what isn't there.

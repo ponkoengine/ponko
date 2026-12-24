@@ -330,6 +330,10 @@ impl Editor {
 
     /// Ends the games, and shows what was there before them.
     pub fn stop_playing(&mut self) {
+        if self.runner.attached().is_some() {
+            // It goes on, and what is known of it here soon isn't true.
+            self.running.shown = false;
+        }
         self.runner.stop();
         self.game.coming.clear();
         self.game.shut();

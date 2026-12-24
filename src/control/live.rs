@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use super::usize_param;
 use crate::ctx::Ctx;
+use crate::ecs::{Sprite, Transform2D};
 use crate::hierarchy::{EntityName, PrefabInstance};
 use crate::reflect::{WorldReflect, name_of};
 use crate::scene::PrefabParts;
@@ -354,7 +355,37 @@ fn entity(ctx: &Ctx, e: Entity) -> Value {
         "closed": closed,
         "from": origin(ctx, e),
         "replicated": world.has::<crate::net::Replicated>(e) || world.has::<crate::net::Replica>(e),
+        "corners": corners(ctx, e),
     })
+}
+
+/// Where `e` is in the window: the four corners of its sprite, one after the
+/// other, or the eight of the box around its model, each number's bits saying
+/// which side of x, y and z it is on. `null` for what isn't in front of the
+/// camera, and for what isn't drawn.
+fn corners(ctx: &Ctx, e: Entity) -> Value {
+    let world = &ctx.world;
+    if let (Some(t), Some(sprite)) = (world.get::<Transform2D>(e), world.get::<Sprite>(e)) {
+        let covers = ctx.gfx.sprite_box(sprite, world.get::<crate::d2::SpriteSlice>(e));
+        let (min, max) = (covers.min, covers.max);
+        let around = [min, Vec2::new(max.x, min.y), max, Vec2::new(min.x, max.y)];
+        let place = |corner: Vec2| t.position + Vec2::from_angle(t.rotation).rotate(corner * t.scale);
+        return json!(around.map(|corner| ctx.camera.world_to_screen(place(corner)).to_array()));
+    }
+    #[cfg(feature = "3d")]
+    if let (Some(t), Some(model)) = (world.get::<crate::d3::Transform>(e), world.get::<crate::render::Model>(e))
+        && let Some((min, max)) = ctx.gfx.assets3d.live_box(model.mesh.id)
+    {
+        let matrix = t.matrix();
+        let corner = |i: usize| {
+            let side = |bit: usize, min: f32, max: f32| if i & bit == 0 { min } else { max };
+            let at = glam::Vec3::new(side(1, min.x, max.x), side(2, min.y, max.y), side(4, min.z, max.z));
+            let at = matrix.transform_point3(at);
+            ctx.scene3d.camera.world_to_screen(at).map(|at| at.to_array())
+        };
+        return json!(std::array::from_fn::<_, 8, _>(corner));
+    }
+    Value::Null
 }
 
 /// The file `e` was loaded from, and what it is called there.

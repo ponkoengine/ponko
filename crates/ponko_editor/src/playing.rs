@@ -196,6 +196,7 @@ impl Editor {
                 self.running_began();
                 self.game_view_began();
             }
+            Event::Attached(name) => self.attached(&name),
             Event::Looked(player, answer) => self.take_look(player, answer),
             Event::Times(player, times) => self.take_times(player, &times),
             Event::Refused(why) => self.toast(Weight::Warn, why),
@@ -418,7 +419,7 @@ pub fn buttons(ui: &mut Ui, editor: &mut Editor) {
         }
         None => {
             ui.painter().rect_filled(rect, round, fill);
-            let again = editor.runner.game().is_some();
+            let again = editor.runner.game().is_some() && editor.runner.attached().is_none();
             let (icon, word) = if again {
                 (icons::ARROW_CLOCKWISE, "Restart")
             } else {
@@ -439,7 +440,13 @@ pub fn buttons(ui: &mut Ui, editor: &mut Editor) {
     more(ui, editor);
     ui.spacing_mut().item_spacing.x = space::S;
     if editor.runner.is_playing() {
-        widgets::command_button(ui, editor, "play.stop", false);
+        if editor.runner.attached().is_some() {
+            if widgets::icon_button(ui, icons::LINK_BREAK, false, "Let go of the game, which goes on").clicked() {
+                editor.request(Request::Command("play.stop"));
+            }
+        } else {
+            widgets::command_button(ui, editor, "play.stop", false);
+        }
         let paused = editor.runner.game().is_some_and(|g| g.paused);
         widgets::command_button(ui, editor, "play.pause", paused);
         widgets::command_button(ui, editor, "play.step", false);
@@ -543,7 +550,38 @@ fn more(ui: &mut Ui, editor: &mut Editor) {
             if let Some(own) = elsewhere {
                 editor.play_where(own);
             }
+            started_elsewhere(ui, editor);
         });
+}
+
+/// The games that run without the editor's doing, to look into.
+fn started_elsewhere(ui: &mut Ui, editor: &mut Editor) {
+    editor.look_elsewhere();
+    // Others come and go while the menu is open.
+    ui.ctx().request_repaint_after(Duration::from_secs(1));
+    if editor.elsewhere.found.is_empty() || editor.runner.attached().is_some() {
+        return;
+    }
+    let t = theme(ui);
+    ui.separator();
+    ui.label(RichText::new("Started elsewhere").size(size::SMALL).color(t.text_dim));
+    for found in editor.elsewhere.found.clone() {
+        let text = format!("{}  {}", found.name, found.age());
+        let can = found.ours && !editor.runner.is_playing();
+        let place = found.folder.as_ref().map_or_else(|| "In a browser".into(), |f| f.display().to_string());
+        let hint = if !found.ours {
+            format!("Of another project: {place}")
+        } else if can {
+            format!("Look into it, and change its values. {place}")
+        } else {
+            "Stop the game that runs in the editor first".to_string()
+        };
+        let row = widgets::menu_item(ui, icons::MAGNIFYING_GLASS, &text, None, can);
+        if row.on_hover_text(&hint).on_disabled_hover_text(&hint).clicked() {
+            editor.attach(&found);
+            ui.close();
+        }
+    }
 }
 
 /// The connections `PONKO_NET_LINK` knows by name, and what each is like.
@@ -599,7 +637,9 @@ pub fn status(ui: &mut Ui, editor: &Editor) -> bool {
         } else {
             ""
         };
-        ui.label(small(format!("{old}{players}{text}")));
+        let whose = editor.runner.attached();
+        let whose = whose.map_or_else(String::new, |name| format!("{name}, started elsewhere  ·  "));
+        ui.label(small(format!("{old}{whose}{players}{text}")));
     }
     if let Some(now) = editor.runner.building() {
         any = true;
