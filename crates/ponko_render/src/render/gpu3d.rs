@@ -2849,6 +2849,11 @@ impl Renderer3D {
         self.lists.computes.len()
             + (parts + view_parts) * 2
             + held_parts
+            + self
+                .particles
+                .held()
+                .filter(|_| !self.extra)
+                .map_or(0, |v| v.draw_count())
             + self.lists.views.len() * usize::from(self.atmosphere)
             + self
                 .particles
@@ -2963,7 +2968,7 @@ impl Renderer3D {
     pub fn has_draws(&self) -> bool {
         self.static_batches.iter().any(Option::is_some)
             || !self.lists.views.is_empty()
-            || (!self.extra && !self.view_model_runs().is_empty())
+            || (!self.extra && (!self.view_model_runs().is_empty() || self.particles.held().is_some()))
             || self.crowds.has_draws()
             || !self.lists.runs.is_empty()
             || self.particles.has_draws()

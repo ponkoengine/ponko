@@ -100,6 +100,7 @@ impl Renderer3D {
         }
         let Some(vm_frame) = frame.view_model.as_deref() else {
             self.view_model = None;
+            self.particles.drop_held();
             return;
         };
         let pass = self.view_model.get_or_insert_with(|| {
@@ -213,6 +214,7 @@ impl Renderer3D {
         encoder: &mut wgpu::CommandEncoder,
         targets: &Targets,
         time: &PassTimer<'_, '_>,
+        textures: &dyn TextureTable,
     ) {
         passes::mark("view model see-through");
         let (color, resolve) = self.frame_color(targets);
@@ -243,7 +245,7 @@ impl Renderer3D {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        self.draw_view_model(&mut pass, targets.size, false, true);
+        self.draw_view_model(&mut pass, targets.size, textures, (false, true));
     }
 
     /// Step 6, for the view model: its held items' motion instances (all
@@ -365,6 +367,7 @@ impl Renderer3D {
     /// `past`: the last frame is a past of this one (no history reset).
     pub(super) fn upload_view_model(
         &mut self,
+        device: &wgpu::Device,
         queue: &wgpu::Queue,
         frame: &Frame3D,
         main: &FrameUniform,
@@ -411,6 +414,10 @@ impl Renderer3D {
         )
         .to_cols_array_2d();
         sync_frame(queue, &pass.frame_buffer, 0, &mut pass.frame_mirror, &theirs);
+        // What is on them, collected from the same origin.
+        let eye = glam::Vec3::from_slice(&main.camera[..3]);
+        self.particles
+            .prepare_held(device, queue, &vm_frame.particles, view_proj, eye);
     }
 
     /// The instances of the view model's runs, for the skinning and the
@@ -421,16 +428,22 @@ impl Renderer3D {
 
     /// Draws the held items into `pass` (the main view's color pass, on
     /// the scene depth): with `solid`, their solid surfaces; with
-    /// `blended`, their see-through ones. Leaves the pass's viewport and
+    /// `blended`, their see-through ones, then the ribbons, lines,
+    /// particles and text on them. Leaves the pass's viewport and
     /// group 0 and 2 changed: the caller draws nothing after it.
     pub(super) fn draw_view_model(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         size: (u32, u32),
-        solid: bool,
-        blended: bool,
+        textures: &dyn TextureTable,
+        (solid, blended): (bool, bool),
     ) {
-        let Some(vm) = self.view_model.as_ref().filter(|p| !self.extra && !p.runs.is_empty()) else {
+        let effects = self.particles.held();
+        let Some(vm) = self
+            .view_model
+            .as_ref()
+            .filter(|p| !self.extra && (!p.runs.is_empty() || effects.is_some()))
+        else {
             return;
         };
         // Part of the pass's "color" step: the same color and depth.
@@ -459,6 +472,10 @@ impl Renderer3D {
         }
         if blended {
             draw(pass, record::Kind::ViewModelBlended);
+            if let Some(effects) = effects {
+                pass.set_bind_group(2, &self.no_scene, &[]);
+                self.particles.draw_view(effects, pass, textures, self.resources.white);
+            }
         }
     }
 
