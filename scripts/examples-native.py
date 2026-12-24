@@ -142,6 +142,7 @@ EXAMPLES = {
     "ui": {"keys": []},
     "menus": {"keys": ["Enter", "Right", "Escape", "Down", "Enter"]},
     "ui_menu": {"keys": ["Tab", "Down", "Enter", "Escape"]},
+    "ui_cards": {"keys": ["Right", "Right", "Enter", "Up", "Enter"]},
     "ui_panel": {"keys": []},
     "ui_shop": {"keys": ["Tab", "Right", "Enter", "Escape"]},
     "ui_widgets": {"keys": ["Tab", "Down", "T", "T", "Escape"]},

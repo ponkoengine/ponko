@@ -1087,6 +1087,7 @@ impl Ui {
     /// The link of rich node `id` under `point` (window units), if any.
     pub(super) fn link_under(&mut self, id: UiId, point: Vec2) -> Option<u32> {
         let rect = self.text_box(id)?;
+        let point = self.node(id)?.motion.hit.back(point);
         // The node from its field, so the measure and scratch borrow apart.
         let n = self.nodes.get(id.slot())?.as_ref().filter(|n| n.id == id)?;
         let rich = n.rich()?;

@@ -274,7 +274,7 @@ fn a_texture_can_pick_up_hover_and_press_colours() {
             background: Color::WHITE,
             hover: Color::RED,
             pressed: Color::GREEN,
-            texture: Some(Texture::new(BUTTON_TEXTURE, 32, 32)),
+            texture: Some(Texture::new(BUTTON_TEXTURE, 32, 32).into()),
             color: base,
             ..UiPaint::default()
         },
@@ -565,7 +565,7 @@ fn a_texture_built_with_state_tint_follows_hover_and_a_plain_one_does_not() {
                 background: Color::WHITE,
                 hover: Color::RED,
                 pressed: Color::GREEN,
-                texture: Some(Texture::new(BUTTON_TEXTURE, 32, 32)),
+                texture: Some(Texture::new(BUTTON_TEXTURE, 32, 32).into()),
                 color: Color::rgb(0.5, 1.0, 1.0),
                 ..UiPaint::default()
             });

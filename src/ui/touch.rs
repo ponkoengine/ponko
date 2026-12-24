@@ -540,7 +540,7 @@ impl Ctx {
             pressed: Color::TRANSPARENT,
             disabled: Color::TRANSPARENT,
             color,
-            texture: Some(image.unwrap_or(texture)),
+            texture: Some(image.unwrap_or(texture).into()),
             ..Default::default()
         };
         let controls = &self.input.touch.controls;
