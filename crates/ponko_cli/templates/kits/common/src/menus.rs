@@ -1,6 +1,7 @@
 //! The menus: title, pause, lost and won. How they look is in `assets/ui`;
 //! what their buttons do is here.
 
+use ponko::options::OptionsPage;
 use ponko::prelude::*;
 use ponko::ui::ScreenMode;
 
@@ -39,7 +40,7 @@ impl Plugin for Menus {
 
 fn pause_key(ctx: &mut Ctx) {
     let playing = *ctx.state::<Screen>() == Screen::Playing;
-    if playing && ctx.input.action_pressed("pause") && !ctx.wipe_covers() {
+    if playing && ctx.input.action_pressed("pause") && !ctx.wipe_covers() && !ctx.ui.wants_keyboard() {
         ctx.push_state(Screen::Paused);
     }
 }
@@ -56,6 +57,9 @@ fn buttons(ctx: &mut Ctx) {
         }
         if ctx.ui.action(screen, "continue") {
             level::continue_run(ctx);
+        }
+        if ctx.ui.action(screen, "options") {
+            ctx.open_options(OptionsPage::default());
         }
         if ctx.ui.action(screen, "title") {
             level::back_to_title(ctx);
@@ -75,9 +79,10 @@ fn values(ctx: &mut Ctx) {
         ctx.ui.set(title, "can_quit", cfg!(not(target_arch = "wasm32")));
     }
     let run = ctx.world.resource::<Run>().clone();
-    for file in [HUD, WON] {
-        if let Some(screen) = ctx.ui.file_screen(file) {
-            run.show(&mut ctx.ui, screen);
-        }
+    if let Some(hud) = ctx.ui.file_screen(HUD) {
+        run.show_hud(&mut ctx.ui, hud);
+    }
+    if let Some(won) = ctx.ui.file_screen(WON) {
+        run.show_won(&mut ctx.ui, won);
     }
 }

@@ -17,6 +17,7 @@ mod things;
 
 pub use level::Level;
 pub use player::Player;
+pub use things::Coin;
 
 /// Where a new run starts.
 pub const FIRST_LEVEL: &str = "levels/meadow.json";
@@ -53,12 +54,17 @@ impl Default for Run {
 }
 
 impl Run {
-    /// The values of `ui/hud.json` and `ui/won.json`.
-    pub fn show(&self, ui: &mut Ui, screen: UiId) {
+    /// The values of `ui/hud.json`.
+    pub fn show_hud(&self, ui: &mut Ui, screen: UiId) {
         for i in 0..HEARTS {
             let full = i < self.hearts;
             ui.set(screen, &format!("heart{i}"), if full { "art/heart.png" } else { "art/heart_empty.png" });
         }
+        ui.set(screen, "coins", self.coins);
+    }
+
+    /// The values of `ui/won.json`.
+    pub fn show_won(&self, ui: &mut Ui, screen: UiId) {
         ui.set(screen, "coins", self.coins);
         let seconds = self.seconds as u32;
         ui.set(screen, "time", format!("{}:{:02}", seconds / 60, seconds % 60));

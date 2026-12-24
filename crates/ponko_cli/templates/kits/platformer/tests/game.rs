@@ -31,8 +31,8 @@ fn play(test: &str, keys: &[(u64, Key, bool)], ticks: u64) -> World {
 }
 
 fn player(world: &mut World) -> Vec2 {
-    let at = world.query::<(&d2::Transform, &Player)>().iter().next().map(|(t, _)| t.position);
-    at.expect("the player is there")
+    let at = world.query::<&d2::Transform>().filter::<With<Player>>().single();
+    at.expect("the player is there").position
 }
 
 #[test]
@@ -45,7 +45,7 @@ fn a_new_game_starts_in_the_first_level() {
 
 #[test]
 fn holding_jump_goes_higher() {
-    let mut highest = |up: u64| {
+    let highest = |up: u64| {
         let keys = [(1, Key::Space, true), (up, Key::Space, false)];
         let heights = (8..26).map(|ticks| player(&mut play("jump", &keys, ticks)).y);
         heights.fold(f32::MAX, f32::min)

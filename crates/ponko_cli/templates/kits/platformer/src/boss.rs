@@ -36,7 +36,7 @@ pub struct Toad {
 impl Default for Toad {
     fn default() -> Self {
         Self {
-            health: 5,
+            health: 4,
             wakes: 130.0,
             mood: Mood::Asleep,
             left: 0.0,
@@ -84,7 +84,8 @@ fn think(ctx: &mut Ctx) {
                 hopped.push(e);
                 (Mood::Hopping, 0.2)
             }
-            Mood::Hopping if over && body.grounded => {
+            // It is too heavy for planks and falls through them.
+            Mood::Hopping if over && body.grounded && !ctx.physics.drop_through(e) => {
                 body.velocity.x = 0.0;
                 landed.push((e, at));
                 if toad.hops >= 3 { (Mood::Spitting, 0.7) } else { (Mood::Ready, 0.5) }
@@ -100,8 +101,6 @@ fn think(ctx: &mut Ctx) {
         (toad.mood, toad.left) = (mood, seconds);
     }
     for e in hopped {
-        // It is too heavy for planks.
-        ctx.physics.drop_through(e);
         effects::squash(ctx, e, vec2(0.8, 1.2));
     }
     for (e, at) in landed {

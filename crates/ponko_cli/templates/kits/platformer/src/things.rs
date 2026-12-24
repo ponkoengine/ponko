@@ -150,6 +150,7 @@ fn bounce(ctx: &mut Ctx, player: Entity, speed: f32) {
     if let Some(player) = ctx.world.get_mut::<Player>(player) {
         player.falling = 0.0;
         player.dash_ready = true;
+        player.rising = false; // letting go of jump doesn't shorten this
     }
     effects::squash(ctx, player, vec2(0.7, 1.3));
 }

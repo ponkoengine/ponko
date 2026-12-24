@@ -2,7 +2,7 @@
   "format": "ponko-world",
   "version": 1,
   "resources": {
-    "LevelLook": {"background": "#4a8a6c", "camera_2d": {"bounds": {"min": [0, 0], "max": [2176, 320]}}}
+    "LevelLook": {"background": "#4a8a6c", "light_2d": "#ffffff", "camera_2d": {"bounds": {"min": [0, 0], "max": [2176, 320]}}}
   },
   "entities": [
     {"entity": 0, "components": {"EntityName": "Level", "Level": {"title": "The meadow", "music": "music/meadow.ogg"}}},
@@ -54,7 +54,7 @@
     {"entity": 46, "prefab": "prefabs/slug.json", "components": {"EntityName": "Slug 3", "Transform2D": {"position": [1480, 184]}, "Slug": {"reach": 70.0}}},
     {"entity": 47, "prefab": "prefabs/slug.json", "components": {"EntityName": "Slug 4", "Transform2D": {"position": [2056, 200]}, "Slug": {"reach": 50.0}}},
     {"entity": 48, "prefab": "prefabs/hint.json", "components": {"EntityName": "Hint 2", "Transform2D": {"position": [488, 216]}, "Hint": {"text": "{dash} to dash. It takes you further, and through slugs."}}},
-    {"entity": 49, "prefab": "prefabs/bat.json", "components": {"EntityName": "Bat 1", "Transform2D": {"position": [1080, 72]}}},
+    {"entity": 49, "prefab": "prefabs/bat.json", "components": {"EntityName": "Bat 1", "Transform2D": {"position": [1432, 72]}}},
     {"entity": 50, "prefab": "prefabs/bat.json", "components": {"EntityName": "Bat 2", "Transform2D": {"position": [1736, 24]}}},
     {"entity": 51, "prefab": "prefabs/spring.json", "components": {"EntityName": "Spring", "Transform2D": {"position": [888, 232]}}},
     {"entity": 52, "prefab": "prefabs/checkpoint.json", "components": {"EntityName": "Checkpoint 1", "Transform2D": {"position": [984, 120]}}},
@@ -64,13 +64,13 @@
     {"entity": 56, "prefab": "prefabs/hint.json", "components": {"EntityName": "Hint 3", "Transform2D": {"position": [1544, 184]}, "Hint": {"text": "Jump against a wall and jump again to climb it."}}},
     {"entity": 57, "prefab": "prefabs/door.json", "components": {"EntityName": "Door", "Transform2D": {"position": [2136, 192]}, "Door": {"to": "levels/cave.json"}}},
     {"entity": 58, "prefab": "prefabs/lamp.json", "components": {"EntityName": "Lamp", "Transform2D": {"position": [2104, 200]}}},
-    {"entity": 59, "prefab": "prefabs/tree.json", "components": {"EntityName": "Tree 1", "Transform2D": {"position": [200, 168]}}},
-    {"entity": 60, "prefab": "prefabs/tree.json", "components": {"EntityName": "Tree 2", "Transform2D": {"position": [664, 152]}}},
-    {"entity": 61, "prefab": "prefabs/tree.json", "components": {"EntityName": "Tree 3", "Transform2D": {"position": [1048, 56]}}},
-    {"entity": 62, "prefab": "prefabs/tree.json", "components": {"EntityName": "Tree 4", "Transform2D": {"position": [1128, 56]}}},
-    {"entity": 63, "prefab": "prefabs/tree.json", "components": {"EntityName": "Tree 5", "Transform2D": {"position": [1384, 120]}}},
-    {"entity": 64, "prefab": "prefabs/tree.json", "components": {"EntityName": "Tree 6", "Transform2D": {"position": [1768, 8]}}},
-    {"entity": 65, "prefab": "prefabs/tree.json", "components": {"EntityName": "Tree 7", "Transform2D": {"position": [1992, 136]}}},
+    {"entity": 59, "prefab": "prefabs/tree.json", "components": {"EntityName": "Tree 1", "Transform2D": {"position": [200, 200]}}},
+    {"entity": 60, "prefab": "prefabs/tree.json", "components": {"EntityName": "Tree 2", "Transform2D": {"position": [664, 184]}}},
+    {"entity": 61, "prefab": "prefabs/tree.json", "components": {"EntityName": "Tree 3", "Transform2D": {"position": [1048, 88]}}},
+    {"entity": 62, "prefab": "prefabs/tree.json", "components": {"EntityName": "Tree 4", "Transform2D": {"position": [1128, 88]}}},
+    {"entity": 63, "prefab": "prefabs/tree.json", "components": {"EntityName": "Tree 5", "Transform2D": {"position": [1384, 152]}}},
+    {"entity": 64, "prefab": "prefabs/tree.json", "components": {"EntityName": "Tree 6", "Transform2D": {"position": [1768, 40]}}},
+    {"entity": 65, "prefab": "prefabs/tree.json", "components": {"EntityName": "Tree 7", "Transform2D": {"position": [1992, 168]}}},
     {"entity": 66, "prefab": "prefabs/bush.json", "components": {"EntityName": "Bush 1", "Transform2D": {"position": [120, 232]}}},
     {"entity": 67, "prefab": "prefabs/bush.json", "components": {"EntityName": "Bush 2", "Transform2D": {"position": [296, 200]}}},
     {"entity": 68, "prefab": "prefabs/bush.json", "components": {"EntityName": "Bush 3", "Transform2D": {"position": [520, 216]}}},

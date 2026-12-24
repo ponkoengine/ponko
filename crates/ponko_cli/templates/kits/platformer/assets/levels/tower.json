@@ -7,7 +7,7 @@
   "entities": [
     {"entity": 0, "components": {"EntityName": "Level", "Level": {"title": "The top of the tower", "music": "music/tower.ogg"}}},
     {"entity": 1, "components": {"EntityName": "Map", "Transform2D": {"position": [0, 0]}, "TileMapFile": {"path": "maps/tower.tmj", "z": 0.0}}},
-    {"entity": 2, "prefab": "prefabs/player.json", "components": {"EntityName": "Player", "Transform2D": {"position": [72, 216]}}},
+    {"entity": 2, "prefab": "prefabs/player.json", "components": {"EntityName": "Player", "Transform2D": {"position": [72, 216]}, "PointLight2D": {"color": {"r": 1.0, "g": 0.82, "b": 0.56, "a": 1.0}, "range": 110.0, "intensity": 0.8, "falloff": 2.0}}},
     {"entity": 3, "prefab": "prefabs/toad.json", "components": {"EntityName": "Toad", "Transform2D": {"position": [392, 204]}}},
     {"entity": 4, "prefab": "prefabs/coin.json", "components": {"EntityName": "Coin 1", "Transform2D": {"position": [104, 168]}}},
     {"entity": 5, "prefab": "prefabs/coin.json", "components": {"EntityName": "Coin 2", "Transform2D": {"position": [120, 168]}}},

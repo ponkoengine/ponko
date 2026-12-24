@@ -33,7 +33,7 @@
         "children": [
           {
             "kind": "panel", "style": "hint", "shown": "{has_hint}",
-            "children": [{ "kind": "label", "text": "{hint}", "live": true }]
+            "children": [{ "kind": "label", "text": "{hint}", "live": "polite" }]
           },
           { "kind": "progress", "value": "{boss_health}", "accent": "danger", "shown": "{boss}", "layout": { "width": 420, "height": 18 } }
         ]

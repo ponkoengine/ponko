@@ -93,16 +93,15 @@ impl Walk {
 
     /// Stops where it is.
     pub(super) fn stand(&mut self, ctx: &mut Ctx) {
-        let world = &mut ctx.world;
         #[cfg(feature = "navmesh")]
         if let Some(speed) = self.agent_speed.take()
-            && let Some(agent) = world.get_mut::<crate::d3::NavAgent>(self.who)
+            && let Some(agent) = ctx.world.get_mut::<crate::d3::NavAgent>(self.who)
         {
             agent.speed = speed;
             agent.destination = None;
         }
         #[cfg(feature = "physics3d")]
-        if let Some(c) = world.get_mut::<crate::d3::Character>(self.who) {
+        if let Some(c) = ctx.world.get_mut::<crate::d3::Character>(self.who) {
             c.velocity = Vec3::Y * c.velocity.y;
         }
         #[cfg(feature = "physics")]

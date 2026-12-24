@@ -46,7 +46,8 @@ pub struct Player {
     on_wall: Recent,
     wall: f32,
     pushed_off: Recent,
-    rising: bool,
+    /// Rises from a jump, which is lower if the button is let go.
+    pub rising: bool,
     safe: Cooldown,
 }
 

@@ -11,3 +11,13 @@ pub use glam::{DVec3, dvec3};
 /// coordinates, camera turns and frames of the
 /// `ponko::planet` module (feature `3d`).
 pub use glam::{DMat3, DQuat, DVec2, dvec2};
+
+/// More for `f32`: `move_towards`, `remap`, `lerp` and others.
+///
+/// ```
+/// use ponko_base::math::FloatExt;
+///
+/// // Speed up by at most 2 in this step.
+/// assert_eq!(5.0_f32.move_towards(10.0, 2.0), 7.0);
+/// ```
+pub use glam::FloatExt;

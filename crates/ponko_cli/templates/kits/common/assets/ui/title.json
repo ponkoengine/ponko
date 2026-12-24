@@ -20,6 +20,7 @@
         "children": [
           { "kind": "button", "name": "continue", "text": "Continue", "action": "continue", "shown": "{saved}", "style": "primary" },
           { "kind": "button", "name": "new", "text": "New game", "action": "new" },
+          { "kind": "button", "name": "options", "text": "Options", "action": "options" },
           { "kind": "button", "name": "quit", "text": "Quit", "action": "quit", "shown": "{can_quit}" }
         ]
       }

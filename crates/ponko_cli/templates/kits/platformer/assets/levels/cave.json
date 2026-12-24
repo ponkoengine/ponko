@@ -2,12 +2,12 @@
   "format": "ponko-world",
   "version": 1,
   "resources": {
-    "LevelLook": {"background": "#12121f", "light_2d": "#5a5480", "camera_2d": {"bounds": {"min": [0, 0], "max": [1344, 544]}}}
+    "LevelLook": {"background": "#12121f", "light_2d": "#7d78ab", "camera_2d": {"bounds": {"min": [0, 0], "max": [1344, 544]}}}
   },
   "entities": [
     {"entity": 0, "components": {"EntityName": "Level", "Level": {"title": "The cave", "music": "music/cave.ogg"}}},
     {"entity": 1, "components": {"EntityName": "Map", "Transform2D": {"position": [0, 0]}, "TileMapFile": {"path": "maps/cave.tmj", "z": 0.0}}},
-    {"entity": 2, "prefab": "prefabs/player.json", "components": {"EntityName": "Player", "Transform2D": {"position": [56, 136]}}},
+    {"entity": 2, "prefab": "prefabs/player.json", "components": {"EntityName": "Player", "Transform2D": {"position": [56, 136]}, "PointLight2D": {"color": {"r": 1.0, "g": 0.82, "b": 0.56, "a": 1.0}, "range": 110.0, "intensity": 0.8, "falloff": 2.0}}},
     {"entity": 3, "prefab": "prefabs/coin.json", "components": {"EntityName": "Coin 1", "Transform2D": {"position": [136, 120]}}},
     {"entity": 4, "prefab": "prefabs/coin.json", "components": {"EntityName": "Coin 2", "Transform2D": {"position": [152, 104]}}},
     {"entity": 5, "prefab": "prefabs/coin.json", "components": {"EntityName": "Coin 3", "Transform2D": {"position": [168, 120]}}},
