@@ -73,7 +73,7 @@ impl Ctx {
         match self.gfx.sprite_clips(file, layer) {
             Err(e) if missing == Missing::StandsIn => {
                 if self.gfx.stand_in_clips(file, layer) {
-                    eprintln!("ponko: error: {e}");
+                    ponko_base::say!(Error in file, "error: {e}");
                 }
             }
             loaded => drop(loaded?),
@@ -96,8 +96,8 @@ impl Ctx {
         };
         if new {
             match who_needs(json, name).or_else(|| self.assets.prepared.who_needs(name)) {
-                Some(who) => eprintln!("ponko: error: {e} ({who} needs it)"),
-                None => eprintln!("ponko: error: {e}"),
+                Some(who) => ponko_base::say!(Error in name, "error: {e} ({who} needs it)"),
+                None => ponko_base::say!(Error in name, "error: {e}"),
             }
         }
         Ok(())

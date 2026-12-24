@@ -2026,6 +2026,9 @@ pub struct Assets {
     pub(crate) reloaded_files: Vec<String>,
     /// Scratch for the watcher's changes, kept so checks don't allocate.
     pub(crate) reload_pending: Vec<(Asset, PathBuf, String)>,
+    /// When this frame's reloading began: what was said of a file before is
+    /// settled once it loads.
+    pub(crate) reload_began: Option<web_time::Instant>,
     /// How to apply each loaded data file's text (`load_resource`).
     pub(crate) data_loaders: Vec<DataLoader>,
     /// Parsed prefab files, by name (`Ctx::spawn_prefab`).
@@ -2660,13 +2663,22 @@ impl Assets {
         &self.reloaded_textures
     }
 
+    /// File `name` was read again without a mistake: what was said about it
+    /// before is settled.
+    pub(crate) fn settle(&self, name: &str) {
+        if let Some(began) = self.reload_began {
+            ponko_base::messages::repaired(name, began);
+        }
+    }
+
     pub(crate) fn report_reload(&mut self, name: String, applied: Result<(), String>) {
         match applied {
             Ok(()) => {
-                eprintln!("ponko: reloaded {name}");
+                self.settle(&name);
+                ponko_base::say!(Done in &name, "reloaded {name}");
                 self.reloaded_files.push(name);
             }
-            Err(e) => eprintln!("ponko: could not reload {name} (keeping the old one): {e}"),
+            Err(e) => ponko_base::say!(Error in &name, "could not reload {name} (keeping the old one): {e}"),
         }
     }
 }
@@ -2691,8 +2703,8 @@ pub(crate) fn drop_references(
         } else {
             format!("{component}.{field}")
         };
-        eprintln!(
-            "ponko: prefab {path}: `{place}` of {} names {}, which isn't in the prefab, so in a spawned copy it names \
+        ponko_base::say!(Warn in path,
+            "prefab {path}: `{place}` of {} names {}, which isn't in the prefab, so in a spawned copy it names \
              nobody: set it after spawning, or attach that entity to the prefab's root before saving",
             label(e),
             label(to)

@@ -243,7 +243,7 @@ impl Inner {
         let prefab = thing.prefab.as_ref().map_or(0, |path| {
             let at = self.looks.prefabs.iter().position(|p| p == path);
             if at.is_none() && self.broken.insert(path.clone()) {
-                eprintln!("ponko: a thing of the save is of the prefab {path}, which the Replication doesn't declare any more: the others see it without its look");
+                ponko_base::say!(Warn, "a thing of the save is of the prefab {path}, which the Replication doesn't declare any more: the others see it without its look");
             }
             at.map_or(0, |at| at as u16 + 1)
         });

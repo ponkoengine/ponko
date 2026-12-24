@@ -43,14 +43,14 @@ impl LevelClasses {
             if !self.reported.insert(class.to_string()) {
                 continue;
             }
-            eprintln!("ponko: {}", unknown_message(class, count, &self.names()));
+            ponko_base::say!(Warn, "{}", unknown_message(class, count, &self.names()));
         }
     }
 
     /// Says something about a level, once however often the level spawns.
     pub(crate) fn say_once(&mut self, message: String) {
         if !self.reported.contains(&message) {
-            eprintln!("ponko: {message}");
+            ponko_base::say!(Warn, "{message}");
             self.reported.insert(message);
         }
     }
