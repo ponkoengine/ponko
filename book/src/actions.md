@@ -100,6 +100,11 @@ press for simulation systems.
 To bind one action without a map, `ctx.input.set_action("jump",
 Action::button(Key::Space))`; `Action::axis`, `axis2` and `move2d` go with it.
 
+`feed_input` supplies events manually for headless tests and replay. Live
+keyboard, mouse and gamepad input updates the same action state automatically.
+A press or a release is seen in one frame by frame systems and in one tick by
+simulation systems ([Presses in simulation systems](input.md#presses-in-simulation-systems)).
+
 ### Actions in a file
 
 The editor has [a page for the controls](new-editor.md#controls) that writes
@@ -139,11 +144,6 @@ bindings by hand yet.
 A key may do one thing in each group, so `shared_bindings` only names keys that
 two actions of the same group have. Groups are for lists and for this check:
 they don't switch actions off while a menu is open.
-
-`feed_input` supplies events manually for headless tests and replay. Live
-keyboard, mouse and gamepad input updates the same action state automatically.
-A press or a release is seen in one frame by frame systems and in one tick by
-simulation systems ([Presses in simulation systems](input.md#presses-in-simulation-systems)).
 
 ## Input scenarios
 
