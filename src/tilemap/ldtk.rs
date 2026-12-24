@@ -301,10 +301,11 @@ pub(super) fn read(text_: &str, path: &str, wanted: Option<&str>, reader: &mut R
                         continue;
                     };
                     let at = |i: usize| px.get(i).and_then(Value::as_f64).unwrap_or(0.0) as f32;
-                    let cell = (Vec2::new(at(0), at(1)) / grid).floor();
-                    if cell.x < 0.0 || cell.y < 0.0 {
-                        continue;
-                    }
+                    // A rule may move its tiles off the grid, also past the
+                    // edge of the level.
+                    let px = Vec2::new(at(0), at(1));
+                    let last = size.max(UVec2::ONE).as_vec2() - 1.0;
+                    let cell = (px / grid).floor().clamp(Vec2::ZERO, last);
                     let f = num_or(t, "f", 0.0) as u8;
                     let mut flip = 0;
                     if f & 1 != 0 {
@@ -318,6 +319,7 @@ pub(super) fn read(text_: &str, path: &str, wanted: Option<&str>, reader: &mut R
                         tileset: set,
                         id: num_or(t, "t", 0.0) as u32,
                         flip,
+                        offset: (px - cell * grid).round().as_ivec2(),
                     });
                 }
                 let int_grid: Vec<u32> = list(l, "intGridCsv")
@@ -377,6 +379,7 @@ pub(super) fn read(text_: &str, path: &str, wanted: Option<&str>, reader: &mut R
             .and_then(Value::as_str)
             .and_then(parse_color),
         parallax_origin: px * 0.5,
+        tile_order: Default::default(),
         properties: fields(level),
         tilesets,
         layers,
