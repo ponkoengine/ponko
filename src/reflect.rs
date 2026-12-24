@@ -1641,6 +1641,7 @@ const FEATURE_COMPONENTS: [(&str, &[&str]); 4] = [
             "SpotLight3D",
             "TerrainFile",
             "Transform3D",
+            "Water",
         ],
     ),
 ];

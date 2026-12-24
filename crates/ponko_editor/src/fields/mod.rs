@@ -30,6 +30,7 @@ mod transform;
 mod vector;
 
 pub use choice::fit;
+pub use color::by_keys;
 pub use entity::{picked, picking};
 pub use object::rows;
 pub use text::{KEYS, escaped, tick};
@@ -132,6 +133,9 @@ pub struct Env<'e> {
     pub heard: Option<String>,
     /// Whether the code of the component can be opened.
     pub code: bool,
+    /// Whether a colour can't be brighter than the screen's white, as where
+    /// it is a code.
+    pub dull: bool,
     /// Set by a field for the change that is going on to be taken back.
     pub cancel: bool,
     pub asks: Vec<Ask>,
@@ -167,6 +171,7 @@ impl<'e> Env<'e> {
             picked: Vec::new(),
             heard: None,
             code: false,
+            dull: false,
             cancel: false,
             asks: Vec::new(),
             left: 0.0,

@@ -23,10 +23,9 @@ use ponko_ecs::{ComponentId, Entity, World};
 use serde_json::Value;
 
 use crate::console::Console;
-use crate::d2::Sprite;
 use crate::d2::Transform as Transform2D;
 use crate::input::Key;
-use crate::{camera::Rect, ctx::Ctx, reflect::WorldReflect};
+use crate::{ctx::Ctx, reflect::WorldReflect};
 
 #[cfg(feature = "editor")]
 #[path = "inspector_app.rs"]
@@ -1043,29 +1042,14 @@ fn entity_at(world: &World, rows: &[(usize, usize)], row: usize) -> Option<Entit
     world.raw_ref().archetypes()[arch].entities().get(row - start).copied()
 }
 
-/// The entity under window point `at`: the top sprite there (by `z`), else
+/// The entity under window point `at`: the top sprite there, else
 /// the entity with a `Transform2D` closest to it, within [`PICK_RADIUS`]
-/// pixels. Sprites are hit by their unrotated rectangle.
+/// pixels.
 fn pick(ctx: &mut Ctx, at: Vec2) -> Option<Entity> {
-    let camera = *crate::d2::View::camera_at(&ctx.camera, &ctx.views2d, at);
-    let world_at = camera.screen_to_world(at);
-    let mut top: Option<(f32, Entity)> = None;
-    for (e, t, s) in (ctx
-        .world
-        .query::<(Entity, &Transform2D, &Sprite)>()
-        .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>())
-    .iter()
-    {
-        let size = ctx.gfx.resized.drawn_size(s.texture, s.region) * t.scale.abs();
-        let min = t.position - size * s.pivot;
-        let rect = Rect { min, max: min + size };
-        if rect.contains(world_at) && top.is_none_or(|(z, _)| s.z >= z) {
-            top = Some((s.z, e));
-        }
-    }
-    if let Some((_, e)) = top {
+    if let Some((e, _)) = ctx.top_sprite(at, true, None) {
         return Some(e);
     }
+    let camera = *crate::d2::View::camera_at(&ctx.camera, &ctx.views2d, at);
     let mut best: Option<(f32, Entity)> = None;
     for (e, t) in (ctx
         .world
