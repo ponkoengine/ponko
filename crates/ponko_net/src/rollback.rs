@@ -193,7 +193,8 @@ pub struct RollbackDesync {
 ///
 /// `I` is one player's input for one tick (encoded in packets with serde as
 /// JSON, at most [`MAX_INPUT_BYTES`](crate::MAX_INPUT_BYTES)); its
-/// `Default` is "no input", used for the first `input_delay` ticks. `S` is
+/// `Default` is "no input", used for the first `input_delay` ticks and for
+/// an input that can't be read back from a packet (a NaN). `S` is
 /// the game's saved state ([`RollbackGame::State`]).
 ///
 /// ```
@@ -451,7 +452,7 @@ where
         let me = self.player;
         let due = self.frame + u64::from(self.delay);
         if self.have[me] == due {
-            self.inputs[me][slot(due)] = input;
+            self.inputs[me][slot(due)] = self.as_received(&input);
             self.have[me] += 1;
         }
         let mut resimulated = 0;
@@ -494,6 +495,14 @@ where
         };
         self.check::<G>();
         advance
+    }
+
+    /// `input` as the other peers read it from a packet: a number can come
+    /// back a hair off, or a field isn't sent, and every peer must run the
+    /// tick with the same one.
+    fn as_received(&mut self, input: &I) -> I {
+        encode(input, &mut self.scratch);
+        serde_json::from_slice(&self.scratch).unwrap_or_default()
     }
 
     fn state_slot(&self, tick: u64) -> usize {
@@ -610,9 +619,7 @@ where
         out.extend_from_slice(&0u16.to_le_bytes());
         let mut count = 0u16;
         for tick in first..self.have[me] {
-            self.scratch.clear();
-            serde_json::to_writer(&mut self.scratch, &self.inputs[me][slot(tick)])
-                .expect("Rollback: input serialization failed; fix the input type serializer");
+            encode(&self.inputs[me][slot(tick)], &mut self.scratch);
             assert!(
                 self.scratch.len() <= crate::MAX_INPUT_BYTES,
                 "input is over {} bytes; send a smaller input type",
@@ -702,6 +709,12 @@ where
         }
         Some(())
     }
+}
+
+/// Writes `input` over `out`, as packets carry it.
+fn encode<I: Serialize>(input: &I, out: &mut Vec<u8>) {
+    out.clear();
+    serde_json::to_writer(out, input).expect("Rollback: input serialization failed; fix the input type serializer");
 }
 
 fn slot(tick: u64) -> usize {
