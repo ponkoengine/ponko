@@ -445,7 +445,7 @@ impl Frame3D {
         let lo = grid.position(grid.origin) - margin;
         let hi = grid.position(grid.origin + grid.counts.as_ivec3() - 1) + margin;
         let (center, half) = ((lo + hi) * 0.5, (hi - lo) * 0.5);
-        gi.near = 0.05;
+        gi.near = 0.01;
         gi.far = (hi - lo).length();
 
         // Collected with a camera high above that box, looking straight

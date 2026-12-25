@@ -320,6 +320,27 @@ impl Renderer3D {
         )
     }
 
+    /// The variant `kind`'s pass draws a `variant` material with in `role`:
+    /// itself, but in global illumination's probe views solid one-sided
+    /// surfaces show their backs too, once those pipelines are built (see
+    /// `shaders/ahead.rs`): that tells a probe that it is inside something.
+    pub(super) fn seen_variant(
+        shader: &super::shaders::ShaderPipelines,
+        kind: Kind,
+        role: PipelineRole,
+        variant: ShaderVariant,
+    ) -> ShaderVariant {
+        let both = ShaderVariant {
+            sides: Sides::Both,
+            ..variant
+        };
+        if kind == Kind::Capture && role == PipelineRole::OpaqueSolid && shader.built(both) {
+            both
+        } else {
+            variant
+        }
+    }
+
     /// The pipeline material `id` draws with: its stencil pipeline in the
     /// color passes and the view model's when it has a stencil, its
     /// shader's otherwise.
@@ -1958,6 +1979,7 @@ impl Renderer3D {
                     ShaderVariant::new(Sides::of(m.double_sided), Instancing::of(fading, storage.is_some()))
                         .facing(mirrored),
                 );
+                let variant = Self::seen_variant(shader, kind, role, variant);
                 lookups += 1;
                 let Some(pipeline) = self.draw_pipeline(shader, *material, variant, kind, role) else {
                     continue;

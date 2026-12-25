@@ -89,7 +89,7 @@ What to expect:
   looked, a frame or two late), so the light that bounces around a room
   after a change settles sooner: with a lamp switched on in a closed room
   inside the default grid, at the default 4 probes a frame, the roof is
-  within 5% of where it settles from 400 frames on, where taking turns by
+  within 5% of where it settles from 600 frames on, where taking turns by
   age and distance alone took 1200
   (`probes_whose_light_changes_take_more_turns_so_a_lamp_settles_sooner`
   in `src/render/gi_render_test.rs`). The probes that haven't seen a
@@ -112,65 +112,45 @@ What to expect:
   light grew the last two times it looked, and surfaces take the light it
   heads for (the bounces still to come, added up from how much each one
   keeps), while the probes' own views keep bouncing the light as it is.
-  In a closed white room lit by a lamp, where a bounce keeps 94% of the
-  light, the roof is within 6% of where it settles from 400 frames on
-  (25 rounds of the probes), never more than 2% over it, while the
-  probes' latest light alone is 17% short then
-  (`probe_light_in_a_bright_closed_room_settles_within_400_frames` in
+  In a closed room with bright walls lit by a lamp, the roof is within 6%
+  of where it settles from 200 frames on (13 rounds of the probes), never
+  more than 2% over it, while the probes' latest light alone is 13% short
+  then
+  (`probe_light_in_a_bright_closed_room_settles_within_200_frames` in
   `src/render/gi_render_test.rs`). When the light changes, the estimate
   can run a few percent off for a few rounds.
 - **Coarse light.** It is diffuse light at the probes' spacing: it can't
-  tell apart spaces much smaller than that. A probe inside a wall thinner
-  than the spacing (one that runs through a plane of probes) would see the
-  light on both sides of it; the distances its neighbours saw give it away,
-  and surfaces leave it out. So a 10 cm wall on a plane of probes 2 units
-  apart keeps the room behind it dark, where before the floor beside it
-  took half the lit room's light
+  tell apart spaces much smaller than that. Walls hold it when they are
+  at least about a tenth of the spacing thick; for thin walls, use a
+  smaller `spacing`. A probe inside a wall gives no light. Its views show
+  it the backs of the surfaces around it (of one-sided materials), and a
+  probe behind a single plane that shows only its front counts as inside
+  something too. In a
+  closed room of light grey walls 20 cm thick, under the sun and a bright
+  sky, the walls just under the roof are at 13 of 765 (the sum of the 8-bit
+  channels) with probes 1 unit apart and at 129 with them 2 units apart,
+  against 515 with one side open
+  (`a_closed_room_catches_no_sky_light_along_its_edges`). Little light gets
+  lost in the walls either: a closed grey room lit by a lamp comes within
+  17% of a path tracer's light, with probes 2 units apart
+  (`a_light_grey_room_is_as_bright_as_the_path_tracer_has_it`).
+  A wall thinner than the views' near plane (a centimeter) the probe
+  itself doesn't see. The distances its neighbours saw give it away: when
+  the ones on both sides see a surface just before the probe, over at least
+  half of the narrow cone of directions around it, it is in a wall. So a
+  10 cm wall on a plane of probes 2 units apart keeps the room behind it
+  dark, its floor at 1.4% of the lit one's
   (`a_thin_wall_on_a_plane_of_coarse_probes_keeps_the_dark_room_dark`).
-  A neighbour tells it sees a surface that way from the distances it keeps
-  for a cone of directions some 12 degrees wide, and near a wall's top
-  part of that cone passes over the wall into the next room: the probes
-  half a unit below the top of that wall weren't found, and lit the dark
-  room with the lit one's light. So each neighbour also keeps how much of
-  each cone stops just before the next probe, and half of it stopping is
-  enough. That took the dark floor from 5% of the lit one to 1.4% (the
-  sums of the image's 8-bit channels; in linear light from 0.8% to 0.2%),
-  and the lit room's walls beside the wall, which those probes darkened,
-  got their light back. The probes above the wall's top see over it into
-  the lit room, but they hardly light the dark room: leaving them out of
-  every lookup made its floor no darker (5.7% instead of 5.0% before the
-  change above). Some light can still get through where the wall meets
-  the floor or the walls that run on into the next room: the probes'
-  small multisampled views shade such a surface once per pixel, at a
-  point that can lie on the far side of the wall. Shading every sample
-  instead (tried for every pass) takes that part out: with the walls
-  raised past the probes the dark floor went from 3.3% of the lit one to
-  1.1%. With the floor at 1.4% already, that isn't worth a second set of
-  pipelines for the probes' views, so they still shade once per pixel.
-  A wall that stops short of the floor, or hangs from above, has a bottom
-  edge, and a doorway side edges, where the cones lean the other way or
-  sideways. A neighbour reads the four distance texels around the way to
-  the probe, whose cone is centred on it (any one of them leans some 4
-  degrees off it): every probe in a raised partition is found, down to
-  0.1 above its bottom edge, and the dark floor is nowhere brighter than
-  the path tracer's
-  (`a_raised_partition_buries_the_probes_just_inside_its_bottom_edge`;
-  it is darker: little of what comes through a gap narrower than the
-  spacing gets carried, since the probes on that plane are in the wall).
-  Reading one texel, probes in open air 0.1 under such a wall's edge were
-  taken for buried, and the floor beside the gap got about half the
-  light it should
-  (`probes_in_open_air_just_under_a_walls_bottom_edge_are_not_taken_for_buried`).
-  Within about 0.1 of a door's frame (half a pixel of the neighbours'
-  views away) a probe in the wall can still go unfound, but it lights the
-  next room no more than a probe just inside the doorway does: probes 2
-  units apart carry a doorway's light a unit or more into the dark room
-  (there up to a fifth of the lit floor over the path tracer's), wall or
-  no wall
-  (`a_probe_in_a_doorways_frame_lights_the_next_room_no_more_than_one_in_the_doorway`).
-  Taking less of the cone as enough (0.4 instead of half) found that
-  probe, but took the ones in open air under a wall's edge for buried
-  again.
+  Where two surfaces meet in one pixel of a probe's small views, a floor
+  that runs on under a wall is shaded under the wall, or past it. Such a
+  pixel takes the light of the one beside it that shows a single surface.
+  At a wall's edges the same holds: the probes in a raised wall are found
+  down to 0.1 above its bottom edge, the ones in open air 0.1 under it stay
+  lit
+  (`a_raised_partition_buries_the_probes_just_inside_its_bottom_edge`,
+  `probes_in_open_air_just_under_a_walls_bottom_edge_are_not_taken_for_buried`),
+  and one in a doorway's frame lights the next room no more than one in the
+  doorway does, which carries the light a unit or more into the room.
   Small things within a cell don't get their own bounced light, which is
   what ambient occlusion is for.
 - **What the probes see.** Their views draw the opaque surfaces of models,

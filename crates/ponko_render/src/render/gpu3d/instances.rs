@@ -3768,6 +3768,7 @@ impl Renderer3D {
                 Instancing::of(false, shared)
             };
             let variant = ShaderVariant::new(Sides::of(m.double_sided), instancing).facing(batch.level_facing(level).0);
+            let variant = Self::seen_variant(shader, kind, role, variant);
             state.lookups += 1;
             let Some(pipeline) = self.draw_pipeline(shader, material, variant, kind, role) else {
                 continue;

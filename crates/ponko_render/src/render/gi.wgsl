@@ -98,10 +98,11 @@ fn gi_light(world: vec3<f32>, n: vec3<f32>, view: vec3<f32>) -> vec4<f32> {
         if light.a < 0.0 {
             continue; // in a wall: it sees both sides (see gi_update.wgsl)
         }
-        // Probes behind the surface count less.
+        // Probes behind the surface hardly count: the surface itself is in
+        // their way, so they only stand in where there are no others.
         let toward = normalize(probe - world);
         var w = (dot(toward, n) + 1.0) * 0.5;
-        w = w * w + 0.2;
+        w = w * w + 0.02;
         // Only as far as the probe can see the point: Chebyshev's
         // inequality on the distances it saw that way.
         let away = p - probe;

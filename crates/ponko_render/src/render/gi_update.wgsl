@@ -99,6 +99,12 @@ fn gi_inside(p: vec2<i32>, size: i32) -> vec2<i32> {
     return clamp(q, vec2<i32>(0), vec2<i32>(size - 1));
 }
 
+// Nothing past this many spacings is told apart: no point a probe lights is
+// further (a cell's diagonal and the offset `gi_light` looks up at). Kept as
+// it was, a sliver of sky past a roof's edge counted as so far away that the
+// mean distance reached under the roof, and the probe above lit the room.
+const GI_FARTHEST: f32 = 2.1;
+
 // Each probe view's width and height (`VIEW_SIZE` in gi.rs), and the
 // texels of a probe's six views.
 const GI_VIEW: u32 = 16u;
@@ -109,7 +115,8 @@ const GI_TEXELS: u32 = 6u * GI_VIEW * GI_VIEW;
 // zeroing took FXC minutes to compile). Keep it so when changing them.
 //
 // The probe's six views, loaded once per workgroup: rg and b of the light
-// seen that way, and the distance to it, as half floats.
+// seen that way, and the distance to it (below 0 where it is the back of a
+// one-sided surface), as half floats.
 var<workgroup> gi_seen: array<vec2<u32>, GI_TEXELS>;
 // Each tile texel's sum is split between 4 threads (a quarter of each
 // view's rows each, so the GPU has enough threads to keep busy); threads
@@ -122,23 +129,27 @@ var<workgroup> gi_brightness: array<vec2<f32>, 64>;
 var<workgroup> gi_ahead: f32; // the settled tile over the light tile
 var<workgroup> gi_buried: bool;
 
-// A probe inside a wall thinner than the views' near plane, or thicker but
-// seen from inside (its back faces are culled), sees through it into the
-// rooms on both sides, and would light each with the other's light: its
-// own views can't tell. Its neighbours can: when both neighbours along one
+// A probe inside a wall gives no light: it is marked (its code negated). Its
+// own views tell where it is: they also draw the backs of one-sided
+// surfaces, dark and marked (GI_BACK_FACE), and a probe that sees them over
+// more than GI_INSIDE of the sphere is inside something.
+//
+// A wall thinner than the views' near plane they miss. The probe sees
+// through it into the rooms on both sides, and would light each with the
+// other's light. Its neighbours can tell: when both neighbours along one
 // axis see a surface just before reaching the probe (closer than the
 // spacing by between GI_BURIED.x and GI_BURIED.y of it), the probe sits in
-// a wall between them. Such a probe is marked (its code negated) and gives
-// no light.
+// a wall between them.
 //
 // What a neighbour sees that way is told by its distance tile's texel for
-// it, which sums a cone of directions some 12 degrees wide: near the top
+// it, which sums a cone of directions some 5 degrees wide: near the top
 // of a wall, part of that cone passes over the wall and sees the far room,
 // which lifts the mean distance past the band though most of the cone
 // stops at the wall. So each distance texel also keeps (in b) how much of
 // its cone sees a surface within the band, and the probe counts as seen
 // that way when at least GI_BURIED_SHARE of the cone does, or the mean is
 // in the band.
+const GI_INSIDE: f32 = 0.25;
 const GI_BURIED: vec2<f32> = vec2<f32>(-0.03, 0.25);
 const GI_BURIED_SHARE: f32 = 0.5;
 
@@ -203,44 +214,62 @@ fn gi_ray(i: u32) -> vec3<f32> {
 // Where a view pixel's samples see surfaces this much further apart (as a
 // fraction of the distance), one surface hides part of another there.
 const GI_EDGE: f32 = 0.02;
+// Where a view pixel's four samples' depths are further from one plane than
+// this (as a fraction of them), two surfaces meet there.
+const GI_SEAM: f32 = 0.001;
 
-// The light of view pixel `at` (`depth` its first sample's, `radiance` what
-// it resolved to), from the surface in front where one hides another
-// there. With multisampling a triangle is shaded once per pixel, at the
-// pixel's center, for all the samples it covers; where it is partly hidden,
-// that center can lie on its hidden part, on the far side of what hides it
-// (a room's long wall seen past the end of a thin partition: its hidden
-// part is in the next room, lit by that room's lamp and probes). Such a
-// pixel's light came from somewhere the probe can't see, and a white room
-// passes it on bounce after bounce. Instead it takes the light of the
-// neighbouring pixel (in the same view) whose surface is nearest the
-// pixel's front sample.
-fn gi_front_light(at: vec2<i32>, depth: f32, radiance: vec3<f32>, near: f32, far: f32) -> vec3<f32> {
+// Whether view pixel `at` shows more than one surface. With four samples:
+// a plane's depth is linear across the image, and samples 0 and 3 are as
+// far to either side of the pixel's center as 1 and 2 are, so on one plane
+// both pairs have the same sum.
+fn gi_mixed(at: vec2<i32>, near: f32, far: f32) -> bool {
     let samples = i32(textureNumSamples(gi_view_depth));
-    var front = depth;
-    var back = depth;
+    var front = textureLoad(gi_view_depth, at, 0);
+    var back = front;
+    var bend = front;
     for (var k = 1; k < samples; k++) {
         let d = textureLoad(gi_view_depth, at, k);
         front = max(front, d);
         back = min(back, d);
+        bend += select(-d, d, k == 3);
     }
     // Reverse-Z: larger is nearer. Against the sky, nothing is hidden.
     if back <= 0.0 {
+        return false;
+    }
+    if samples == 4 {
+        return abs(bend) > front * GI_SEAM;
+    }
+    return gi_along(back, near, far) > gi_along(front, near, far) * (1.0 + GI_EDGE);
+}
+
+// The light of view pixel `at` (`radiance` what it resolved to), from a
+// pixel beside it where more than one surface shows there. With
+// multisampling a triangle is shaded once per pixel, at the pixel's center,
+// for all the samples it covers; where it is partly hidden, that center can
+// lie on its hidden part, on the far side of what hides it (a room's long
+// wall seen past the end of a thin partition, or the floor where it runs on
+// under a wall: the hidden part is in the next room, or outdoors, lit by
+// what is there). Such a pixel's light came from somewhere the probe can't
+// see, and a white room passes it on bounce after bounce. Instead it takes
+// the light of the neighbouring pixel (in the same view) that shows one
+// surface only, the nearest to the pixel's front sample.
+fn gi_front_light(at: vec2<i32>, radiance: vec3<f32>, near: f32, far: f32) -> vec3<f32> {
+    if !gi_mixed(at, near, far) {
         return radiance;
+    }
+    var front = 0.0;
+    for (var k = 0; k < i32(textureNumSamples(gi_view_depth)); k++) {
+        front = max(front, textureLoad(gi_view_depth, at, k));
     }
     let front_along = gi_along(front, near, far);
-    if gi_along(back, near, far) <= front_along * (1.0 + GI_EDGE) {
-        return radiance;
-    }
     // The view's pixels around it, inside the view.
     let corner = (at / i32(GI_VIEW)) * i32(GI_VIEW);
     var best = radiance;
     var closest = 1e30;
-    for (var k = 0; k < 4; k++) {
-        var step = vec2<i32>(0, 0);
-        step[k / 2] = select(-1, 1, (k & 1) == 1);
-        let q = at + step;
-        if any(q < corner) || any(q >= corner + vec2<i32>(i32(GI_VIEW))) {
+    for (var k = 0; k < 9; k++) {
+        let q = at + vec2<i32>(k % 3, k / 3) - 1;
+        if k == 4 || any(q < corner) || any(q >= corner + vec2<i32>(i32(GI_VIEW))) {
             continue;
         }
         let d = textureLoad(gi_view_depth, q, 0);
@@ -248,7 +277,7 @@ fn gi_front_light(at: vec2<i32>, depth: f32, radiance: vec3<f32>, near: f32, far
             continue;
         }
         let off = abs(gi_along(d, near, far) - front_along);
-        if off < closest {
+        if off < closest && !gi_mixed(q, near, far) {
             closest = off;
             best = textureLoad(gi_views, q, 0).rgb;
         }
@@ -290,18 +319,20 @@ fn cs_update(
         let ray = gi_ray(i);
         let length1 = length(ray);
         let depth = textureLoad(gi_view_depth, at, 0);
-        var radiance = textureLoad(gi_views, at, 0).rgb;
+        let drawn = textureLoad(gi_views, at, 0);
+        var radiance = drawn.rgb;
+        let back = drawn.a > 0.5 * (1.0 + GI_BACK_FACE);
         if depth <= 0.0 {
             // Nothing there: the sky.
             radiance = gi_soft_sky(environment_sample(0.0, ray / length1, 0.3, false));
         } else {
-            radiance = gi_front_light(at, depth, radiance, near, far);
+            radiance = gi_front_light(at, radiance, near, far);
         }
         // Distance along the view (reverse-Z: 1 near, 0 far), then along
         // the ray.
         let along = near * far / max(near + depth * (far - near), 1e-6);
-        let distance = min(along * length1, far);
-        gi_seen[i] = vec2<u32>(pack2x16float(radiance.rg), pack2x16float(vec2<f32>(radiance.b, distance)));
+        let distance = min(along * length1, GI_FARTHEST * gi_updates.grid.w);
+        gi_seen[i] = vec2<u32>(pack2x16float(radiance.rg), pack2x16float(vec2<f32>(radiance.b, select(distance, -distance, back))));
     }
     workgroupBarrier();
 
@@ -319,6 +350,7 @@ fn cs_update(
     var sum = vec4<f32>(0.0);
     // The distances that tell a neighbour sits in a wall (see GI_BURIED).
     let band = gi_updates.grid.w * (1.0 - GI_BURIED);
+    var inside_share = 0.0;
     let part = local.z;
     let rows_each = GI_VIEW / GI_PARTS;
     for (var face = 0u; face < 6u; face++) {
@@ -335,6 +367,10 @@ fn cs_update(
                 i++;
                 let length2 = dot(ray, ray);
                 let length1 = sqrt(length2);
+                if light && unpack2x16float(seen.y).y < 0.0 {
+                    inside_share += 1.0 / (length2 * length1);
+                    continue;
+                }
                 let c = dot(dir, ray) / length1;
                 if c <= 0.0 {
                     continue;
@@ -345,15 +381,21 @@ fn cs_update(
                     let rgb = vec3<f32>(unpack2x16float(seen.x), unpack2x16float(seen.y).x);
                     sum += vec4<f32>(rgb * (c * solid), 0.0);
                 } else {
-                    let w = pow(c, 50.0) * solid;
+                    // Narrow: a wide cone near a roof's edge sees past it, and
+                    // the probe would light the room under the roof.
+                    let w = pow(c, 400.0) * solid;
                     if w > 1e-7 {
-                        let distance = unpack2x16float(seen.y).y;
+                        let distance = abs(unpack2x16float(seen.y).y);
                         let in_band = distance < band.x && distance > band.y;
                         sum += vec4<f32>(distance * w, distance * distance * w, select(0.0, w, in_band), w);
                     }
                 }
             }
         }
+    }
+    if light {
+        // Of the whole sphere: 4 / views² of it per unit of solid angle.
+        sum.w = inside_share * 4.0 / (f32(GI_VIEW * GI_VIEW) * 4.0 * PI);
     }
     let own = local.x + 8u * local.y;
     if part > 0u {
@@ -448,7 +490,7 @@ fn cs_update(
                 step[axis] = 1.0;
                 buried = buried || (gi_blocked(cell + step, -step) && gi_blocked(cell - step, step));
             }
-            gi_buried = buried;
+            gi_buried = buried || sum.w > GI_INSIDE;
             gi_ahead = clamp(expected / max(now, 1e-6), 0.0, 1.0 / (1.0 - GI_MAX_GAIN));
         }
         workgroupBarrier();

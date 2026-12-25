@@ -12,6 +12,6 @@
   "adapter": "Apple M4 Max",
   "backend": "Metal",
   "driver": "unknown",
-  "checksum": "0fdff2d302f0570f",
-  "reason": "Realtime GI no longer lets the sky's ambient light into its probe views (#112): the closed room's floor and walls keep only the light that comes in through the opening, as the path-traced reference does."
+  "checksum": "2ebf294efdc158e2",
+  "reason": "Bounced light no longer leaks in where the walls meet the floor: the probes take no light from the floor under and past a wall."
 }
