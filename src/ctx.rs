@@ -1910,7 +1910,12 @@ impl Ctx {
             self.reload_materials(&mut changed);
         }
         // Images first: a level or a prefab saved with one is cut by its new size.
-        changed.sort_by_key(|(asset, ..)| !matches!(asset, Asset::Texture(_) | Asset::PackedTileset(..)));
+        // Levels last: one saved with a prefab changes parts the prefab has only now.
+        changed.sort_by_key(|(asset, ..)| match asset {
+            Asset::Texture(_) | Asset::PackedTileset(..) => 0,
+            Asset::SceneFile => 2,
+            _ => 1,
+        });
         let mut resized = Vec::new();
         for (asset, file, name) in changed.drain(..) {
             let texture = match asset {

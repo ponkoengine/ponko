@@ -473,6 +473,12 @@ impl<'a> Spawner<'a> {
             for &e in &gone {
                 world.despawn(e);
             }
+            let names: HashSet<&str> = members
+                .iter()
+                .filter(|m| gone.contains(&m.1))
+                .map(|m| m.0.as_str())
+                .collect();
+            let above = super::level::with_above(&members, |name| names.contains(name));
             members.retain(|m| !gone.contains(&m.1));
             for &(_, e) in &members {
                 if let Some(parts) = world.get_mut::<PrefabParts>(e) {
@@ -480,6 +486,7 @@ impl<'a> Spawner<'a> {
                 }
                 crate::hierarchy::prune(world, e);
             }
+            super::level::point_above(world, members.iter().map(|m| m.1), &above)?;
         }
         for (i, member) in members.iter_mut().enumerate() {
             member.0 = if i == 0 {
@@ -520,10 +527,40 @@ impl<'a> Spawner<'a> {
 
     /// Turns every part's transforms, relative to its root's, into world ones.
     pub(crate) fn compose(&self, world: &mut World) {
-        // Parents first: a part's parent is placed before the part.
-        for &(part, parent) in self.relative.iter().rev() {
-            super::compose(world, part, parent);
+        let mut placing = Placing {
+            relative: self.relative.iter().copied().collect(),
+            left: self.spawned.iter().copied().collect(),
+        };
+        for &(part, _) in self.relative.iter().rev() {
+            placing.place(world, part);
         }
+    }
+}
+
+/// Spawned entities on their way to where they are in the world.
+struct Placing {
+    /// The root each part's transform is relative to.
+    relative: HashMap<Entity, Entity>,
+    /// Those not placed yet.
+    left: HashSet<Entity>,
+}
+
+impl Placing {
+    /// Places `e` after what it depends on: the root it is a part of, and
+    /// what it hangs off, which may be a part of something else. A root
+    /// takes its loose parts to where its parent puts it.
+    fn place(&mut self, world: &mut World, e: Entity) {
+        if !self.left.remove(&e) {
+            return;
+        }
+        if let Some(&root) = self.relative.get(&e) {
+            self.place(world, root);
+            super::compose(world, e, root);
+        }
+        for on in super::attached_to(world, e) {
+            self.place(world, on);
+        }
+        super::hang(world, e);
     }
 }
 

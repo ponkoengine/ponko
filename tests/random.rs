@@ -1,6 +1,6 @@
 //! Random programs: they do hundreds of random things to the UI, to a world
-//! full of physics and hierarchies, to saves and to rollbacks, and check what
-//! must always hold.
+//! full of physics and hierarchies, to saves, to rollbacks and to the files of
+//! a running level, and check what must always hold.
 //!
 //! They run a few seconds with fixed seeds. For longer, or for one seed
 //! again:
@@ -1296,5 +1296,392 @@ mod rollback {
     #[test]
     fn random_games_with_rollback_are_the_offline_game() {
         hunt(6, 160, play);
+    }
+}
+
+/// Levels and prefabs edited while a game runs them.
+#[path = "common/reload.rs"]
+mod files;
+
+mod reloads {
+    use std::cell::RefCell;
+    use std::collections::BTreeMap;
+    use std::path::PathBuf;
+    use std::rc::Rc;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    use super::files::{FRAME, rewrite};
+    use super::{Dice, hunt, tell};
+    use ponko::attach::Attached;
+    use ponko::prelude::*;
+    use serde_json::{Map, Value, json};
+
+    #[derive(Clone, Debug, PartialEq, Component, serde::Serialize, serde::Deserialize)]
+    struct Coin {
+        worth: u32,
+        taken: u32,
+    }
+
+    #[derive(Clone, Debug, PartialEq, Component, serde::Serialize, serde::Deserialize)]
+    struct Opens(Entity);
+
+    /// What a level or a prefab changes of a part of the prefab it links to.
+    #[derive(Clone, Default)]
+    struct Change {
+        x: Option<i32>,
+        worth: Option<u32>,
+        no_coin: bool,
+        gone: bool,
+    }
+
+    /// An entity of a file.
+    #[derive(Clone, Default)]
+    struct Thing {
+        id: u64,
+        x: i32,
+        worth: Option<u32>,
+        opens: Option<String>,
+        on: Option<String>,
+        /// Whether it ever hung off another: where a file says it is doesn't
+        /// count then, and the world doesn't know it.
+        hung: bool,
+        /// The file it links to, and what it changes of its parts.
+        link: Option<usize>,
+        parts: BTreeMap<String, Change>,
+    }
+
+    /// `cart.json`, `train.json`, which may hold carts, and `level.json`,
+    /// which may hold both.
+    const NAMES: [&str; 3] = ["cart.json", "train.json", "level.json"];
+    const LEVEL: usize = 2;
+
+    #[derive(Clone)]
+    struct Folder {
+        at: PathBuf,
+        files: [Vec<Thing>; 3],
+        /// The id the next thing of each gets: none is used twice.
+        next: [u64; 3],
+    }
+
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    struct Dir(PathBuf);
+
+    fn reference(to: &str) -> Value {
+        to.parse::<u64>().map_or_else(|_| to.into(), Value::from)
+    }
+
+    impl Folder {
+        fn new(at: PathBuf) -> Self {
+            let root = |id, x| Thing {
+                id,
+                x,
+                worth: Some(1),
+                ..Thing::default()
+            };
+            Self {
+                at,
+                files: [vec![root(1, 0), root(2, 4)], vec![root(1, 0)], vec![root(1, 100)]],
+                next: [3, 2, 2],
+            }
+        }
+
+        fn name(&self, file: usize) -> String {
+            self.at.join(NAMES[file]).to_str().expect("text").replace('\\', "/")
+        }
+
+        fn hung(&self, file: usize, part: &str) -> bool {
+            let (first, rest) = part.split_once('/').map_or((part, None), |(a, b)| (a, Some(b)));
+            let thing = self.files[file].iter().find(|t| t.id.to_string() == first);
+            thing.is_some_and(|thing| match (thing.link, rest) {
+                (Some(link), Some(rest)) => self.hung(link, rest),
+                _ => thing.hung,
+            })
+        }
+
+        fn json(&self, file: usize) -> String {
+            let coin = |worth: u32| json!({ "worth": worth, "taken": 0 });
+            let entities: Vec<Value> = (self.files[file].iter())
+                .map(|thing| {
+                    let mut components = Map::new();
+                    let place = json!({ "position": [thing.x, 0.0] });
+                    components.insert("Transform2D".into(), place);
+                    if let Some(on) = &thing.on {
+                        let on = json!({ "to": reference(on), "offset": [thing.x, 5.0], "rotation": 0.0 });
+                        components.insert("Attached".into(), on);
+                    }
+                    if let Some(worth) = thing.worth {
+                        components.insert("Coin".into(), coin(worth));
+                    }
+                    if let Some(to) = &thing.opens {
+                        components.insert("Opens".into(), reference(to));
+                    }
+                    let mut out = json!({ "entity": thing.id, "components": components });
+                    if let Some(link) = thing.link {
+                        out["prefab"] = self.name(link).into();
+                        let mut parts = Map::new();
+                        for (part, change) in &thing.parts {
+                            let mut to = json!({});
+                            if change.gone {
+                                to["gone"] = true.into();
+                            }
+                            if let Some(x) = change.x.filter(|_| !self.hung(link, part)) {
+                                to["components"]["Transform2D"] = json!({ "position": [x, 0.0] });
+                            }
+                            if change.no_coin {
+                                to["remove"] = json!(["Coin"]);
+                            } else if let Some(worth) = change.worth {
+                                to["components"]["Coin"] = coin(worth);
+                            }
+                            parts.insert(part.clone(), to);
+                        }
+                        out["parts"] = parts.into();
+                    }
+                    out
+                })
+                .collect();
+            let (format, version) = if file == LEVEL {
+                ("ponko-world", 1)
+            } else {
+                ("ponko-prefab", 2)
+            };
+            json!({ "format": format, "version": version, "entities": entities }).to_string()
+        }
+
+        /// Names of things of `file` that others in it may point at. What is
+        /// gone stays so: only the file, not the world, has what was said
+        /// of a part that isn't there.
+        fn names(&self, file: usize) -> Vec<String> {
+            let mut names = Vec::new();
+            for thing in &self.files[file] {
+                names.push(thing.id.to_string());
+                if let Some(link) = thing.link {
+                    let parts = self.names(link);
+                    let there = |part: &&String| !thing.parts.get(*part).is_some_and(|change| change.gone);
+                    let parts = parts.iter().skip(1).filter(there);
+                    names.extend(parts.map(|part| format!("{}/{part}", thing.id)));
+                }
+            }
+            names
+        }
+
+        fn change(&mut self, seed: u64) -> String {
+            if seed == 0 {
+                return "nothing".into();
+            }
+            let dice = &mut Dice(seed);
+            let file = dice.below(3);
+            let what = NAMES[file];
+            let names = self.names(file);
+            let next = self.next[file];
+            let count = self.files[file].len();
+            let at = dice.below(count);
+            let id = self.files[file][at].id;
+            let link = self.files[file][at].link;
+            let mut inside = link.map(|link| self.names(link)).unwrap_or_default();
+            inside.retain(|part| !self.files[file][at].parts.get(part).is_some_and(|c| c.gone));
+            let things = &mut self.files[file];
+            // Another number in each file: a change to what it is already
+            // isn't seen in the world.
+            let x = (2 + dice.below(50) + 100 * file) as i32;
+            match dice.below(12) {
+                0..=2 if count < 6 => {
+                    // Its first entity is what a prefab hangs from.
+                    self.next[file] += 1;
+                    let link = (file > 0 && dice.one_in(2)).then(|| dice.below(file));
+                    things.push(Thing {
+                        id: next,
+                        x,
+                        worth: (link.is_none() || dice.one_in(2)).then_some(x as u32),
+                        link,
+                        ..Thing::default()
+                    });
+                    format!("{what}: {next} is new at {x}, linked to {link:?}")
+                }
+                3 if at > 0 => {
+                    things.remove(at);
+                    let (whole, part) = (id.to_string(), format!("{id}/"));
+                    let is = |to: &String| *to == whole || to.starts_with(&part);
+                    for thing in things.iter_mut() {
+                        thing.on.take_if(|to| is(to));
+                        thing.opens.take_if(|to| is(to));
+                    }
+                    format!("{what}: {id} is taken out")
+                }
+                4 => {
+                    things[at].x = x;
+                    format!("{what}: {id} moves to {x}")
+                }
+                5 => {
+                    things[at].worth = (!dice.one_in(3)).then_some(x as u32);
+                    format!("{what}: {id} is worth {:?}", things[at].worth)
+                }
+                6 => {
+                    things[at].opens = dice.pick(&names).filter(|_| !dice.one_in(4));
+                    format!("{what}: {id} opens {:?}", things[at].opens)
+                }
+                // Loose parts of a prefab stay where they are when what its
+                // root is on moves: only a loaded one has them with it.
+                7 if at > 0 && link.is_none() => {
+                    // Only on earlier ones, so none is on itself.
+                    let mine = |name: &&String| {
+                        let of = name.split('/').next().and_then(|n| n.parse::<u64>().ok());
+                        of.is_some_and(|of| of < id)
+                    };
+                    let homes: Vec<String> = names.iter().filter(mine).cloned().collect();
+                    things[at].on = dice.pick(&homes).filter(|_| !dice.one_in(3));
+                    things[at].hung |= things[at].on.is_some();
+                    format!("{what}: {id} is on {:?}", things[at].on)
+                }
+                8 | 9 if inside.len() > 1 => {
+                    let part = inside[1 + dice.below(inside.len() - 1)].clone();
+                    let change = Change {
+                        x: dice.one_in(2).then_some(x),
+                        worth: dice.one_in(2).then_some(x as u32),
+                        no_coin: dice.one_in(4),
+                        gone: dice.one_in(6),
+                    };
+                    let told = format!(
+                        "{what}: {id}/{part} is at {:?}, worth {:?}, without coin {}, gone {}",
+                        change.x, change.worth, change.no_coin, change.gone
+                    );
+                    things[at].parts.insert(part, change);
+                    told
+                }
+                10 if !things[at].parts.is_empty() => {
+                    things[at].parts.retain(|_, change| change.gone);
+                    format!("{what}: {id} has its parts as they come")
+                }
+                11 if at > 0 && count > 2 => {
+                    let other = 1 + dice.below(count - 1);
+                    things.swap(at, other);
+                    format!("{what}: {id} changes places")
+                }
+                _ => "nothing".into(),
+            }
+        }
+    }
+
+    fn setup(ctx: &mut Ctx) {
+        ctx.world.reflect::<Coin>();
+        ctx.world.reflect::<Opens>();
+    }
+
+    /// All there is in the world, whatever the entities' numbers are.
+    fn picture(ctx: &mut Ctx) -> Vec<String> {
+        ctx.world.update_hierarchy();
+        let place = |world: &World, e: Entity| match world.get::<d2::Transform>(e) {
+            Some(t) => format!("{:.2} {:.2}", t.position.x, t.position.y),
+            None => "nowhere".to_string(),
+        };
+        let world = &ctx.world;
+        let all = world.query_ref::<(Entity, &d2::Transform)>();
+        let mut out: Vec<String> = all
+            .iter()
+            .map(|(e, _)| {
+                let coin = world.get::<Coin>(e);
+                let on = world.get::<Attached>(e).map(|a| place(world, a.to));
+                let opens = world.get::<Opens>(e).map(|o| place(world, o.0));
+                let parts = world.get::<PrefabParts>(e).map(|p| p.0.len());
+                format!(
+                    "at {}: {coin:?} on {on:?} opens {opens:?} parts {parts:?}",
+                    place(world, e)
+                )
+            })
+            .collect();
+        out.sort_unstable();
+        out.push(format!("{} entities", world.len()));
+        out
+    }
+
+    /// The picture of the level `file` as it loads, unless it doesn't.
+    fn loaded(file: &str) -> Option<Vec<String>> {
+        let mut fresh = None;
+        Game::new("fresh", 1, 1).run_headless_with(0, |ctx| {
+            setup(ctx);
+            if ctx.load_scene(file).is_ok() {
+                fresh = Some(picture(ctx));
+            }
+        });
+        fresh
+    }
+
+    fn play(_: u64, steps: &[u64]) -> Result<(), String> {
+        static DIRS: AtomicU64 = AtomicU64::new(0);
+        let n = DIRS.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("ponko-random-reload-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let dir = Dir(dir);
+        let mut folder = Folder::new(dir.0.clone());
+        for &step in &steps[..steps.len().min(6)] {
+            tell(folder.change(step));
+        }
+        for file in 0..3 {
+            std::fs::write(dir.0.join(NAMES[file]), folder.json(file)).expect("written");
+        }
+        tell("the level is loaded".into());
+        // What each save makes of the files, then what the game has.
+        let mut saves = Vec::new();
+        for steps in steps[steps.len().min(6)..].chunks(4) {
+            for &step in steps {
+                tell(folder.change(step));
+            }
+            tell(format!("saved, {}", saves.len()));
+            saves.push([0, 1, 2].map(|file| folder.json(file)));
+        }
+        let (count, level) = (saves.len() as u64, folder.name(LEVEL));
+        let pictures = Rc::new(RefCell::new(Vec::new()));
+        let (got, todo, at) = (pictures.clone(), saves.clone(), dir.0.clone());
+        let mut now = [0, 1, 2].map(|file| std::fs::read_to_string(dir.0.join(NAMES[file])).expect("there"));
+        let loads = Rc::new(RefCell::new(true));
+        let (fine, name) = (loads.clone(), level.clone());
+        Game::new("reloads", 1, 1)
+            .hot_reload(true)
+            .headless_frame_duration(FRAME)
+            .sim_system(move |ctx: &mut Ctx| {
+                if ctx.time.sim_tick() % 3 != 2 || !*fine.borrow() {
+                    return;
+                }
+                let done = got.borrow().len();
+                got.borrow_mut().push(picture(ctx));
+                let out = at.join(format!("{done}.json"));
+                ctx.save_scene(out.to_str().expect("text")).expect("it saves");
+                if let Some(files) = todo.get(done) {
+                    for (file, text) in files.iter().enumerate() {
+                        if now[file] != *text {
+                            rewrite(&at.join(NAMES[file]), text);
+                            now[file].clone_from(text);
+                        }
+                    }
+                }
+            })
+            .run_headless_with(3 * count + 3, move |ctx| {
+                setup(ctx);
+                *loads.borrow_mut() = ctx.load_scene(&name).is_ok();
+            });
+        for (i, (files, got)) in saves.iter().zip(pictures.borrow().iter().skip(1)).enumerate() {
+            for (file, text) in files.iter().enumerate() {
+                std::fs::write(dir.0.join(NAMES[file]), text).expect("written");
+            }
+            let differs = |file: &str| super::worlds::difference(&loaded(file)?, got);
+            if let Some(why) = differs(&level) {
+                return Err(format!("a reloaded level isn't as a loaded one: after save {i}: {why}"));
+            }
+            let saved = dir.0.join(format!("{}.json", i + 1));
+            if let Some(why) = differs(saved.to_str().expect("text")) {
+                return Err(format!(
+                    "the reloaded level isn't saved as it is: after save {i}: {why}"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn random_saves_of_a_running_level_are_the_level_loaded_again() {
+        hunt(12, 40, play);
     }
 }

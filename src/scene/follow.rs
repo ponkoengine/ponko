@@ -2,7 +2,7 @@
 //! since it was last read is brought into the world, and nothing else: what
 //! the game itself changed, or took away, stays as the game has it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -79,6 +79,16 @@ pub(crate) struct OpenLevel {
     /// The entities by what the file calls them: `12`, and `12/wheel` for a
     /// part of the prefab it links to.
     entities: HashMap<String, Entity>,
+}
+
+impl OpenLevel {
+    pub(super) fn root(&self) -> Option<Entity> {
+        self.root
+    }
+
+    pub(super) fn is_whole(&self) -> bool {
+        self.whole
+    }
 }
 
 /// A level file put together in a world of its own.
@@ -396,13 +406,15 @@ impl Ctx {
             open.entities.insert(name.clone(), e);
             added.push(e);
         }
+        // The names what goes away had, too: what the world has is compared
+        // with what the old file said, which may name them.
+        let names = Rc::new(names_of(&open.entities));
         let mut gone = Vec::new();
         for (name, _) in old.members.iter().filter(|(name, _)| new.find(name).is_none()) {
             let there = here(&self.world, open, name);
             gone.extend(open.entities.remove(name).filter(|_| there));
         }
 
-        let names = Rc::new(names_of(&open.entities));
         let poses = Poses::of(&self.world);
         let mut touched: HashMap<Entity, Vec<FileChange>> = HashMap::new();
         let mut kept = Vec::new();
@@ -475,7 +487,12 @@ impl Ctx {
         for &e in &added {
             self.world.remove::<Spawning>(e);
         }
+        let stays: HashSet<Entity> = open.entities.values().copied().collect();
         for &e in &gone {
+            // A loose part stays when only the root of its prefab goes.
+            if let Some(parts) = self.world.get_mut::<PrefabParts>(e) {
+                parts.0.retain(|part| !stays.contains(part));
+            }
             self.despawn_with_all(e);
         }
         crate::hierarchy::list_in_order(&mut self.world, added.iter().copied());

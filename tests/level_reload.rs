@@ -300,3 +300,183 @@ fn a_level_the_game_saves_itself_is_as_it_was() {
         ],
     );
 }
+
+/// A cart whose wheel is part 2, with `more` parts at the end.
+fn cart(more: &[Value]) -> String {
+    let mut entities = vec![
+        json!({ "entity": 1, "components": { "Transform2D": at(0.0), "Coin": { "worth": 1, "taken": 0 } } }),
+        json!({ "entity": 2, "components": { "Transform2D": at(4.0), "Coin": { "worth": 2, "taken": 0 } } }),
+    ];
+    entities.extend_from_slice(more);
+    json!({ "format": "ponko-prefab", "version": 2, "entities": entities }).to_string()
+}
+
+#[test]
+fn files_saved_together_are_read_in_the_order_they_need_each_other() {
+    let files = Rc::new(Files::new("together"));
+    files.write("cart.json", &cart(&[]));
+    let link = files.name("cart.json");
+    let train = {
+        let link = link.clone();
+        move |parts: Value| {
+            json!({ "format": "ponko-prefab", "version": 2, "entities": [
+                { "entity": 1, "components": { "Transform2D": at(0.0) } },
+                { "entity": 2, "prefab": link, "components": { "Transform2D": at(100.0) }, "parts": parts },
+            ] })
+            .to_string()
+        }
+    };
+    files.write("train.json", &train(json!({})));
+    files.level(&[(1, coin(10.0, 1))]);
+    let name = files.name("level.json");
+    let (f, g) = (files.clone(), files.clone());
+    let again = (link.clone(), files.name("train.json"));
+    play(
+        move |ctx| ctx.go_to_level(&name, LevelOptions::default()).unwrap(),
+        vec![
+            // The level comes first in what is watched, then the train.
+            step(move |_| {
+                f.level(&[
+                    (1, coin(10.0, 1)),
+                    (
+                        2,
+                        json!({ "prefab": again.1, "components": { "Transform2D": at(1000.0) } }),
+                    ),
+                    (
+                        3,
+                        json!({ "prefab": again.0, "components": { "Transform2D": at(20.0) } }),
+                    ),
+                ]);
+            }),
+            step(move |ctx| {
+                assert_eq!(coins(ctx).len(), 5);
+                let third = json!({ "entity": 3, "components": { "Transform2D": at(8.0), "Coin": { "worth": 3, "taken": 0 } } });
+                let worth = |n: u32| json!({ "3": { "components": { "Coin": { "worth": n, "taken": 0 } } } });
+                g.level(&[
+                    (1, coin(10.0, 1)),
+                    (
+                        2,
+                        json!({ "prefab": g.name("train.json"), "components": { "Transform2D": at(1000.0) } }),
+                    ),
+                    (
+                        3,
+                        json!({ "prefab": link, "components": { "Transform2D": at(20.0) }, "parts": worth(30) }),
+                    ),
+                ]);
+                g.write("train.json", &train(worth(40)));
+                g.write("cart.json", &cart(&[third]));
+            }),
+            step(move |ctx| {
+                assert_eq!(
+                    coins(ctx),
+                    [
+                        (10.0, 1, 0),
+                        (20.0, 1, 0),
+                        (24.0, 2, 0),
+                        (28.0, 30, 0),
+                        (1100.0, 1, 0),
+                        (1104.0, 2, 0),
+                        (1108.0, 40, 0),
+                    ]
+                );
+            }),
+        ],
+    );
+}
+
+#[test]
+fn a_prefab_that_loses_things_takes_nothing_else_with_it() {
+    let files = Rc::new(Files::new("loses"));
+    files.write("cart.json", &cart(&[]));
+    let link = files.name("cart.json");
+    let on = |to: &str| json!({ "to": to, "offset": [0.0, 5.0], "rotation": 0.0 });
+    let level = files.name("level.json");
+    let entities = [
+        // The second cart hangs off the first one's wheel, with its own loose
+        // wheel.
+        (
+            1,
+            json!({ "prefab": link, "components": { "Transform2D": at(100.0), "Coin": { "worth": 10, "taken": 0 } } }),
+        ),
+        (2, json!({ "prefab": link, "components": { "Attached": on("1/2") } })),
+        (3, json!({ "Transform2D": at(0.0), "Opens": "1/2" })),
+    ];
+    files.level(&entities);
+    let g = files.clone();
+    let (saved, all, last) = (files.name("saved.json"), files.name("saved.json"), level.clone());
+    files.write(
+        "empty.json",
+        &json!({ "format": "ponko-world", "version": 1, "entities": [] }).to_string(),
+    );
+    let empty = files.name("empty.json");
+    play(
+        move |ctx| ctx.go_to_level(&level, LevelOptions::default()).unwrap(),
+        vec![
+            step(move |ctx| {
+                let mut all = coins(ctx);
+                all.sort_by_key(|&(x, worth, _)| (x as i32, worth));
+                assert_eq!(all, [(100.0, 10, 0), (104.0, 1, 0), (104.0, 2, 0), (108.0, 2, 0)]);
+                // No coin any more, and another wheel.
+                let entities = json!([
+                    { "entity": 1, "components": { "Transform2D": at(0.0) } },
+                    { "entity": 3, "components": { "Transform2D": at(6.0), "Coin": { "worth": 3, "taken": 0 } } },
+                ]);
+                let cart = json!({ "format": "ponko-prefab", "version": 2, "entities": entities });
+                g.write("cart.json", &cart.to_string());
+            }),
+            step(move |ctx| {
+                // The first was given a worth, so it still has it.
+                assert_eq!(coins(ctx), [(100.0, 10, 0), (106.0, 3, 0), (106.0, 3, 0)]);
+                let first = ctx
+                    .world
+                    .query_ref::<(Entity, &Coin)>()
+                    .iter()
+                    .find(|(_, c)| c.worth == 10);
+                let first = first.unwrap().0;
+                let door = ctx.world.query_ref::<&Opens>().iter().next().cloned();
+                assert_eq!(door, Some(Opens(first)));
+                let on = ctx.world.query_ref::<&Attached>().iter().next().copied();
+                assert_eq!(on.unwrap().to, first);
+                // The new wheels are the level's, as the old ones were.
+                ctx.save_scene(&saved).unwrap();
+                ctx.go_to_level(&empty, LevelOptions::default()).unwrap();
+            }),
+            step(move |ctx| {
+                assert_eq!(coins(ctx), []);
+                ctx.load_scene(&all).unwrap();
+                assert_eq!(coins(ctx), []);
+                ctx.load_scene(&last).unwrap();
+                ctx.world.update_hierarchy();
+                assert_eq!(coins(ctx), [(100.0, 10, 0), (106.0, 3, 0), (106.0, 3, 0)]);
+                ctx.save_scene(&all).unwrap();
+                ctx.load_scene(&all).unwrap();
+                ctx.world.update_hierarchy();
+                assert_eq!(coins(ctx), [(100.0, 10, 0), (106.0, 3, 0), (106.0, 3, 0)]);
+            }),
+        ],
+    );
+}
+
+#[test]
+fn a_part_that_names_one_the_level_took_out_names_the_root() {
+    let files = Rc::new(Files::new("names"));
+    let door = json!({ "entity": 3, "components": { "Transform2D": at(8.0), "Opens": 2 } });
+    files.write("cart.json", &cart(&[door]));
+    let link = files.name("cart.json");
+    let level = files.name("level.json");
+    files.level(&[(
+        1,
+        json!({ "prefab": link, "components": { "Transform2D": at(100.0) }, "parts": { "2": { "gone": true } } }),
+    )]);
+    let path = files.0.join("saved.json");
+    play(
+        move |ctx| ctx.load_scene(&level).unwrap(),
+        vec![step(move |ctx| {
+            let door = ctx.world.query_ref::<&Opens>().iter().next().cloned();
+            assert_eq!(door, Some(Opens(id(1))));
+            ctx.save_scene(path.to_str().unwrap()).unwrap();
+            let saved: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            assert_eq!(saved["entities"][0]["parts"], json!({ "2": { "gone": true } }));
+        })],
+    );
+}
