@@ -2,8 +2,13 @@
   "format": "ponko-prefab",
   "version": 1,
   "components": {
-    "Transform2D": {},
-    "Sprite": {"texture": "art/lamp.png", "region": {"min": [0, 0], "max": [16, 16]}, "z": -0.2},
-    "PointLight2D": {"color": {"r": 1.0, "g": 0.74, "b": 0.42, "a": 1.0}, "range": 96.0, "intensity": 1.0, "falloff": 2.0}
+    "PointLight2D": {
+      "color": { "a": 1.0, "b": 0.42, "g": 0.74, "r": 1.0 },
+      "falloff": 2.0,
+      "intensity": 1.0,
+      "range": 96.0
+    },
+    "Sprite": { "region": { "max": [16, 16], "min": [0, 0] }, "texture": "art/lamp.png", "z": -0.2 },
+    "Transform2D": {}
   }
 }

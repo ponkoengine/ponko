@@ -2,9 +2,15 @@
   "format": "ponko-prefab",
   "version": 2,
   "entities": [
-    { "entity": 0, "components": {
-      "Transform3D": {"position": [0.0, 0.0, 0.0], "scale": [9.0, 9.0, 9.0]},
-      "Model": {"mesh": "models/hills_A_trees.glb", "color": {"r": 0.55, "g": 0.78, "b": 0.72, "a": 1.0}}
-    } }
+    {
+      "entity": 0,
+      "components": {
+        "Model": {
+          "color": { "a": 1.0, "b": 0.72, "g": 0.78, "r": 0.55 },
+          "mesh": "models/hills_A_trees.glb"
+        },
+        "Transform3D": { "position": [0.0, 0.0, 0.0], "scale": [9.0, 9.0, 9.0] }
+      }
+    }
   ]
 }

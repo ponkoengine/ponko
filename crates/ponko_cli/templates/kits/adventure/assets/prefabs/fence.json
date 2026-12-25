@@ -2,11 +2,17 @@
   "format": "ponko-prefab",
   "version": 2,
   "entities": [
-    { "entity": 0, "components": {
-      "Transform3D": {"position": [0.0, 0.0, 0.0], "scale": [2.6, 2.6, 2.6]},
-      "Model": {"mesh": "models/fence_wood_straight.glb"},
-      "RigidBody3D": {"kind": "Fixed"},
-      "Collider3D": {"shape": {"Cuboid": {"size": [0.1, 0.5, 1.16]}}, "offset": [-1, 0.25, 0]}
-    } }
+    {
+      "entity": 0,
+      "components": {
+        "Collider3D": {
+          "offset": [-1, 0.25, 0],
+          "shape": { "Cuboid": { "size": [0.1, 0.5, 1.16] } }
+        },
+        "Model": { "mesh": "models/fence_wood_straight.glb" },
+        "RigidBody3D": { "kind": "Fixed" },
+        "Transform3D": { "position": [0.0, 0.0, 0.0], "scale": [2.6, 2.6, 2.6] }
+      }
+    }
   ]
 }

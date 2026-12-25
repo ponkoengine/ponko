@@ -2,27 +2,41 @@
   "format": "ponko-world",
   "version": 1,
   "resources": {
-    "LevelLook": {"background": "#3d7040", "light_2d": "#dcd8e6", "camera_2d": {"bounds": {"min": [0, 0], "max": [640, 416]}, "center": [320.0, 192.0]}}
+    "LevelLook": {
+      "background": "#3d7040",
+      "camera_2d": { "bounds": { "max": [640, 416], "min": [0, 0] }, "center": [320.0, 192.0] },
+      "light_2d": "#dcd8e6"
+    }
   },
   "entities": [
-    {"entity": 0, "components": {"EntityName": "Level", "Level": {"title": "", "music": "music/forest.ogg"}}},
-    {"entity": 1, "components": {"EntityName": "Map", "Transform2D": {"position": [0, 0]}, "TileMapFile": {"path": "maps/garden.tmj", "z": -0.5}}},
-    {"entity": 2, "prefab": "prefabs/tree.json", "components": {"EntityName": "Tree 1", "Transform2D": {"position": [72, 72]}}},
-    {"entity": 3, "prefab": "prefabs/tree.json", "components": {"EntityName": "Tree 2", "Transform2D": {"position": [240.0, 72]}}},
-    {"entity": 4, "prefab": "prefabs/tree.json", "components": {"EntityName": "Tree 3", "Transform2D": {"position": [408, 64.0]}}},
-    {"entity": 5, "prefab": "prefabs/tree.json", "components": {"EntityName": "Tree 4", "Transform2D": {"position": [568, 72]}}},
-    {"entity": 6, "prefab": "prefabs/tree.json", "components": {"EntityName": "Tree 5", "Transform2D": {"position": [72, 360]}}},
-    {"entity": 7, "prefab": "prefabs/tree.json", "components": {"EntityName": "Tree 6", "Transform2D": {"position": [248, 352.0]}}},
-    {"entity": 8, "prefab": "prefabs/tree.json", "components": {"EntityName": "Tree 7", "Transform2D": {"position": [408, 352.0]}}},
-    {"entity": 9, "prefab": "prefabs/tree.json", "components": {"EntityName": "Tree 8", "Transform2D": {"position": [576.0, 360]}}},
-    {"entity": 10, "prefab": "prefabs/tree.json", "components": {"EntityName": "Tree 9", "Transform2D": {"position": [168, 160.0]}}},
-    {"entity": 11, "prefab": "prefabs/tree.json", "components": {"EntityName": "Tree 10", "Transform2D": {"position": [480.0, 160.0]}}},
-    {"entity": 12, "prefab": "prefabs/tree.json", "components": {"EntityName": "Tree 11", "Transform2D": {"position": [168, 272.0]}}},
-    {"entity": 13, "prefab": "prefabs/tree.json", "components": {"EntityName": "Tree 12", "Transform2D": {"position": [480.0, 272.0]}}},
-    {"entity": 14, "prefab": "prefabs/slime.json", "components": {"EntityName": "Slime", "Transform2D": {"position": [216, 232]}}},
-    {"entity": 15, "prefab": "prefabs/wasp.json", "components": {"EntityName": "Wasp", "Transform2D": {"position": [392, 160.0]}}},
-    {"entity": 16, "prefab": "prefabs/mushroom.json", "components": {"EntityName": "Mushroom", "Transform2D": {"position": [256.0, 288.0]}}},
-    {"entity": 17, "prefab": "prefabs/gem.json", "components": {"EntityName": "Gem 1", "Transform2D": {"position": [280, 184]}}},
-    {"entity": 18, "prefab": "prefabs/gem.json", "components": {"EntityName": "Gem 2", "Transform2D": {"position": [368.0, 248]}}}
+    {
+      "entity": 0,
+      "components": { "EntityName": "Level", "Level": { "music": "music/forest.ogg", "title": "" } }
+    },
+    {
+      "entity": 1,
+      "components": {
+        "EntityName": "Map",
+        "TileMapFile": { "path": "maps/garden.tmj", "z": -0.5 },
+        "Transform2D": { "position": [0, 0] }
+      }
+    },
+    { "entity": 2, "prefab": "prefabs/tree.json", "components": { "EntityName": "Tree 1", "Transform2D": { "position": [72, 72] } } },
+    { "entity": 3, "prefab": "prefabs/tree.json", "components": { "EntityName": "Tree 2", "Transform2D": { "position": [240.0, 72] } } },
+    { "entity": 4, "prefab": "prefabs/tree.json", "components": { "EntityName": "Tree 3", "Transform2D": { "position": [408, 64.0] } } },
+    { "entity": 5, "prefab": "prefabs/tree.json", "components": { "EntityName": "Tree 4", "Transform2D": { "position": [568, 72] } } },
+    { "entity": 6, "prefab": "prefabs/tree.json", "components": { "EntityName": "Tree 5", "Transform2D": { "position": [72, 360] } } },
+    { "entity": 7, "prefab": "prefabs/tree.json", "components": { "EntityName": "Tree 6", "Transform2D": { "position": [248, 352.0] } } },
+    { "entity": 8, "prefab": "prefabs/tree.json", "components": { "EntityName": "Tree 7", "Transform2D": { "position": [408, 352.0] } } },
+    { "entity": 9, "prefab": "prefabs/tree.json", "components": { "EntityName": "Tree 8", "Transform2D": { "position": [576.0, 360] } } },
+    { "entity": 10, "prefab": "prefabs/tree.json", "components": { "EntityName": "Tree 9", "Transform2D": { "position": [168, 160.0] } } },
+    { "entity": 11, "prefab": "prefabs/tree.json", "components": { "EntityName": "Tree 10", "Transform2D": { "position": [480.0, 160.0] } } },
+    { "entity": 12, "prefab": "prefabs/tree.json", "components": { "EntityName": "Tree 11", "Transform2D": { "position": [168, 272.0] } } },
+    { "entity": 13, "prefab": "prefabs/tree.json", "components": { "EntityName": "Tree 12", "Transform2D": { "position": [480.0, 272.0] } } },
+    { "entity": 14, "prefab": "prefabs/slime.json", "components": { "EntityName": "Slime", "Transform2D": { "position": [216, 232] } } },
+    { "entity": 15, "prefab": "prefabs/wasp.json", "components": { "EntityName": "Wasp", "Transform2D": { "position": [392, 160.0] } } },
+    { "entity": 16, "prefab": "prefabs/mushroom.json", "components": { "EntityName": "Mushroom", "Transform2D": { "position": [256.0, 288.0] } } },
+    { "entity": 17, "prefab": "prefabs/gem.json", "components": { "EntityName": "Gem 1", "Transform2D": { "position": [280, 184] } } },
+    { "entity": 18, "prefab": "prefabs/gem.json", "components": { "EntityName": "Gem 2", "Transform2D": { "position": [368.0, 248] } } }
   ]
 }

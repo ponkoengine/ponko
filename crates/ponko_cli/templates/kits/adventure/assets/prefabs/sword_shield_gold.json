@@ -2,9 +2,12 @@
   "format": "ponko-prefab",
   "version": 2,
   "entities": [
-    { "entity": 0, "components": {
-      "Transform3D": {"position": [0.0, 0.0, 0.0]},
-      "Model": {"mesh": "models/sword_shield_gold.glb"}
-    } }
+    {
+      "entity": 0,
+      "components": {
+        "Model": { "mesh": "models/sword_shield_gold.glb" },
+        "Transform3D": { "position": [0.0, 0.0, 0.0] }
+      }
+    }
   ]
 }

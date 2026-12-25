@@ -2,9 +2,19 @@
   "format": "ponko-prefab",
   "version": 1,
   "components": {
-    "Transform2D": {},
-    "Sprite": {"texture": "art/tree.png", "region": {"min": [0, 0], "max": [40, 48]}, "z": 0.0, "pivot": [0.5, 0.96]},
-    "RigidBody": {"kind": "Fixed"},
-    "Collider": {"shape": {"Circle": {"radius": 5}}, "sensor": false, "offset": [0, -3], "friction": 0.0}
+    "Collider": {
+      "friction": 0.0,
+      "offset": [0, -3],
+      "sensor": false,
+      "shape": { "Circle": { "radius": 5 } }
+    },
+    "RigidBody": { "kind": "Fixed" },
+    "Sprite": {
+      "pivot": [0.5, 0.96],
+      "region": { "max": [40, 48], "min": [0, 0] },
+      "texture": "art/tree.png",
+      "z": 0.0
+    },
+    "Transform2D": {}
   }
 }

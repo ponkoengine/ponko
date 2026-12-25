@@ -2,10 +2,10 @@
   "format": "ponko-prefab",
   "version": 1,
   "components": {
-    "Transform2D": {},
-    "Hint": {"text": ""},
-    "Sprite": {"texture": "art/sign.png", "region": {"min": [0, 0], "max": [16, 16]}, "z": -0.1},
-    "RigidBody": {"kind": "Fixed"},
-    "Collider": {"shape": {"Rect": {"size": [40, 32]}}, "sensor": true, "offset": [0, 0]}
+    "Collider": { "offset": [0, 0], "sensor": true, "shape": { "Rect": { "size": [40, 32] } } },
+    "Hint": { "text": "" },
+    "RigidBody": { "kind": "Fixed" },
+    "Sprite": { "region": { "max": [16, 16], "min": [0, 0] }, "texture": "art/sign.png", "z": -0.1 },
+    "Transform2D": {}
   }
 }

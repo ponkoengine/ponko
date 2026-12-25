@@ -2,11 +2,16 @@
   "format": "ponko-prefab",
   "version": 1,
   "components": {
-    "Transform2D": {},
-    "Gate": {"to": "", "open": false},
-    "Sprite": {"texture": "art/gate.png", "region": {"min": [0, 0], "max": [32, 32]}, "z": 0.0},
-    "RigidBody": {"kind": "Fixed"},
-    "Collider": {"shape": {"Rect": {"size": [32, 14]}}, "sensor": false, "offset": [0, 6]},
-    "PointLight2D": {"color": {"r": 1.0, "g": 0.9, "b": 0.6, "a": 1.0}, "range": 60.0, "intensity": 0.7, "falloff": 2.0}
+    "Collider": { "offset": [0, 6], "sensor": false, "shape": { "Rect": { "size": [32, 14] } } },
+    "Gate": { "open": false, "to": "" },
+    "PointLight2D": {
+      "color": { "a": 1.0, "b": 0.6, "g": 0.9, "r": 1.0 },
+      "falloff": 2.0,
+      "intensity": 0.7,
+      "range": 60.0
+    },
+    "RigidBody": { "kind": "Fixed" },
+    "Sprite": { "region": { "max": [32, 32], "min": [0, 0] }, "texture": "art/gate.png", "z": 0.0 },
+    "Transform2D": {}
   }
 }

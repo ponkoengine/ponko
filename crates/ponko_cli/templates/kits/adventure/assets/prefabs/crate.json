@@ -2,11 +2,17 @@
   "format": "ponko-prefab",
   "version": 2,
   "entities": [
-    { "entity": 0, "components": {
-      "Transform3D": {"position": [0.0, 0.0, 0.0], "scale": [5.0, 5.0, 5.0]},
-      "Model": {"mesh": "models/crate_A_big.glb"},
-      "RigidBody3D": {"kind": "Fixed"},
-      "Collider3D": {"shape": {"Cuboid": {"size": [0.22, 0.21, 0.22]}}, "offset": [0, 0.105, 0]}
-    } }
+    {
+      "entity": 0,
+      "components": {
+        "Collider3D": {
+          "offset": [0, 0.105, 0],
+          "shape": { "Cuboid": { "size": [0.22, 0.21, 0.22] } }
+        },
+        "Model": { "mesh": "models/crate_A_big.glb" },
+        "RigidBody3D": { "kind": "Fixed" },
+        "Transform3D": { "position": [0.0, 0.0, 0.0], "scale": [5.0, 5.0, 5.0] }
+      }
+    }
   ]
 }

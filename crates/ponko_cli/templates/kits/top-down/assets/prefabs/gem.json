@@ -2,9 +2,9 @@
   "format": "ponko-prefab",
   "version": 1,
   "components": {
-    "Transform2D": {},
-    "Pickup": {"kind": "Gem"},
-    "Sprite": {"texture": "art/gem.png", "region": {"min": [0, 0], "max": [12, 12]}, "z": -0.05},
-    "SpriteAnimator": {"file": "art/gem.png", "clip": "spin"}
+    "Pickup": { "kind": "Gem" },
+    "Sprite": { "region": { "max": [12, 12], "min": [0, 0] }, "texture": "art/gem.png", "z": -0.05 },
+    "SpriteAnimator": { "clip": "spin", "file": "art/gem.png" },
+    "Transform2D": {}
   }
 }

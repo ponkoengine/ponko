@@ -2,11 +2,14 @@
   "format": "ponko-prefab",
   "version": 2,
   "entities": [
-    { "entity": 0, "components": {
-      "Transform3D": {"position": [0.0, 0.0, 0.0]},
-      "Model": {"mesh": "models/crates_stacked.glb"},
-      "RigidBody3D": {"kind": "Fixed"},
-      "Collider3D": {"shape": {"Cuboid": {"size": [2, 2.1, 2.2]}}, "offset": [0, 1.05, 0]}
-    } }
+    {
+      "entity": 0,
+      "components": {
+        "Collider3D": { "offset": [0, 1.05, 0], "shape": { "Cuboid": { "size": [2, 2.1, 2.2] } } },
+        "Model": { "mesh": "models/crates_stacked.glb" },
+        "RigidBody3D": { "kind": "Fixed" },
+        "Transform3D": { "position": [0.0, 0.0, 0.0] }
+      }
+    }
   ]
 }

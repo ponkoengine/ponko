@@ -2,13 +2,19 @@
   "format": "ponko-prefab",
   "version": 2,
   "entities": [
-    { "entity": 0, "components": {
-      "Transform3D": {"position": [0.0, 0.0, 0.0], "scale": [0.55, 0.55, 0.55]},
-      "Bottle": {},
-      "Usable": {"text": "Take", "within": 2.2, "height": 1.1},
-      "Model": {"mesh": "models/bottle_A_green.glb"},
-      "RigidBody3D": {"kind": "Dynamic"},
-      "Collider3D": {"shape": {"Capsule": {"height": 0.88, "radius": 0.17}}, "offset": [0, 0.44, 0]}
-    } }
+    {
+      "entity": 0,
+      "components": {
+        "Bottle": {},
+        "Collider3D": {
+          "offset": [0, 0.44, 0],
+          "shape": { "Capsule": { "height": 0.88, "radius": 0.17 } }
+        },
+        "Model": { "mesh": "models/bottle_A_green.glb" },
+        "RigidBody3D": { "kind": "Dynamic" },
+        "Transform3D": { "position": [0.0, 0.0, 0.0], "scale": [0.55, 0.55, 0.55] },
+        "Usable": { "height": 1.1, "text": "Take", "within": 2.2 }
+      }
+    }
   ]
 }

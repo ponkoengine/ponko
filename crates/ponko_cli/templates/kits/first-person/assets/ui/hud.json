@@ -2,49 +2,78 @@
   "format": "ponko-ui",
   "version": 1,
   "examples": {
-    "heart0": "art/heart.png", "heart1": "art/heart.png", "heart2": "art/heart_empty.png",
-    "gems": 2, "keys": 1, "has_key": true, "watched": true, "noticed": 0.6, "hurt": false,
-    "has_hint": true, "hint": "[action=crouch] to crouch, and you fit under the table."
+    "gems": 2,
+    "has_hint": true,
+    "has_key": true,
+    "heart0": "art/heart.png",
+    "heart1": "art/heart.png",
+    "heart2": "art/heart_empty.png",
+    "hint": "[action=crouch] to crouch, and you fit under the table.",
+    "hurt": false,
+    "keys": 1,
+    "noticed": 0.6,
+    "watched": true
   },
   "root": {
-    "kind": "column",
-    "layout": { "padding": 14 },
     "children": [
-      { "kind": "column", "background": "#c0202c70", "shown": "{hurt}", "layout": { "pin": "fill" } },
       {
-        "kind": "row",
-        "layout": { "pin": "top_left", "gap": 2 },
+        "background": "#c0202c70",
+        "kind": "column",
+        "layout": { "pin": "fill" },
+        "shown": "{hurt}"
+      },
+      {
         "children": [
-          { "kind": "image", "texture": "{heart0}", "layout": { "width": 40, "height": 40 } },
-          { "kind": "image", "texture": "{heart1}", "layout": { "width": 40, "height": 40 } },
-          { "kind": "image", "texture": "{heart2}", "layout": { "width": 40, "height": 40 } }
-        ]
-      },
-      {
+          { "kind": "image", "layout": { "height": 40, "width": 40 }, "texture": "{heart0}" },
+          { "kind": "image", "layout": { "height": 40, "width": 40 }, "texture": "{heart1}" },
+          { "kind": "image", "layout": { "height": 40, "width": 40 }, "texture": "{heart2}" }
+        ],
         "kind": "row",
-        "layout": { "pin": "top_left", "offset": [16, 64], "gap": 8, "align": "center" },
-        "children": [
-          { "kind": "image", "texture": "art/gem.png", "layout": { "width": 36, "height": 36 } },
-          { "kind": "label", "text": "{gems}", "style": "hud" },
-          { "kind": "image", "texture": "art/key.png", "shown": "{has_key}", "layout": { "width": 36, "height": 36 } },
-          { "kind": "label", "text": "{keys}", "style": "hud", "shown": "{has_key}" }
-        ]
+        "layout": { "gap": 2, "pin": "top_left" }
       },
       {
+        "children": [
+          { "kind": "image", "layout": { "height": 36, "width": 36 }, "texture": "art/gem.png" },
+          { "kind": "label", "style": "hud", "text": "{gems}" },
+          {
+            "kind": "image",
+            "layout": { "height": 36, "width": 36 },
+            "shown": "{has_key}",
+            "texture": "art/key.png"
+          },
+          { "kind": "label", "shown": "{has_key}", "style": "hud", "text": "{keys}" }
+        ],
         "kind": "row",
-        "shown": "{watched}",
-        "layout": { "pin": "top", "offset": [0, 18], "gap": 10, "align": "center" },
-        "children": [
-          { "kind": "image", "texture": "art/eye.png", "layout": { "width": 40, "height": 40 } },
-          { "kind": "progress", "value": "{noticed}", "accent": "danger", "layout": { "width": 180, "height": 12 } }
-        ]
+        "layout": { "align": "center", "gap": 8, "offset": [16, 64], "pin": "top_left" }
       },
       {
-        "kind": "panel", "style": "hint", "shown": "{has_hint}",
-        "layout": { "pin": "bottom", "offset": [0, -72] },
-        "children": [{ "kind": "label", "text": "{hint}", "rich": true, "live": "polite" }]
+        "children": [
+          { "kind": "image", "layout": { "height": 40, "width": 40 }, "texture": "art/eye.png" },
+          {
+            "accent": "danger",
+            "kind": "progress",
+            "layout": { "height": 12, "width": 180 },
+            "value": "{noticed}"
+          }
+        ],
+        "kind": "row",
+        "layout": { "align": "center", "gap": 10, "offset": [0, 18], "pin": "top" },
+        "shown": "{watched}"
       },
-      { "kind": "image", "texture": "art/dot.png", "layout": { "pin": "center", "width": 12, "height": 12 } }
-    ]
+      {
+        "children": [{ "kind": "label", "live": "polite", "rich": true, "text": "{hint}" }],
+        "kind": "panel",
+        "layout": { "offset": [0, -72], "pin": "bottom" },
+        "shown": "{has_hint}",
+        "style": "hint"
+      },
+      {
+        "kind": "image",
+        "layout": { "height": 12, "pin": "center", "width": 12 },
+        "texture": "art/dot.png"
+      }
+    ],
+    "kind": "column",
+    "layout": { "padding": 14 }
   }
 }

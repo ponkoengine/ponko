@@ -2,21 +2,28 @@
   "format": "ponko-prefab",
   "version": 2,
   "entities": [
-    { "entity": 0, "components": {
-      "Transform3D": {"position": [0.0, 0.0, 0.0]},
-      "Gem": {}
-    } },
-    { "entity": 1, "components": {
-      "EntityName": "Picture",
-      "Transform3D": {},
-      "Attached3D": {"to": 0, "offset": {"position": [0.0, 1.1, 0.0]}},
-      "Model": {"mesh": "models/gem.glb"}
-    } },
-    { "entity": 2, "components": {
-      "EntityName": "Glow",
-      "Transform3D": {},
-      "Attached3D": {"to": 0, "offset": {"position": [0.0, 1.2, 0.0]}},
-      "PointLight3D": {"color": {"r": 0.439, "g": 0.847, "b": 1.0, "a": 1.0}, "intensity": 5.0, "range": 5.0}
-    } }
+    { "entity": 0, "components": { "Gem": {}, "Transform3D": { "position": [0.0, 0.0, 0.0] } } },
+    {
+      "entity": 1,
+      "components": {
+        "Attached3D": { "offset": { "position": [0.0, 1.1, 0.0] }, "to": 0 },
+        "EntityName": "Picture",
+        "Model": { "mesh": "models/gem.glb" },
+        "Transform3D": {}
+      }
+    },
+    {
+      "entity": 2,
+      "components": {
+        "Attached3D": { "offset": { "position": [0.0, 1.2, 0.0] }, "to": 0 },
+        "EntityName": "Glow",
+        "PointLight3D": {
+          "color": { "a": 1.0, "b": 1.0, "g": 0.847, "r": 0.439 },
+          "intensity": 5.0,
+          "range": 5.0
+        },
+        "Transform3D": {}
+      }
+    }
   ]
 }

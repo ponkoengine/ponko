@@ -2,11 +2,14 @@
   "format": "ponko-prefab",
   "version": 2,
   "entities": [
-    { "entity": 0, "components": {
-      "Transform3D": {"position": [0.0, 0.0, 0.0], "scale": [1.0, 0.475, 1.0]},
-      "Model": {"mesh": "models/wall.glb"},
-      "RigidBody3D": {"kind": "Fixed"},
-      "Collider3D": {"shape": {"Cuboid": {"size": [4, 4, 1]}}, "offset": [0, 2.0, 0]}
-    } }
+    {
+      "entity": 0,
+      "components": {
+        "Collider3D": { "offset": [0, 2.0, 0], "shape": { "Cuboid": { "size": [4, 4, 1] } } },
+        "Model": { "mesh": "models/wall.glb" },
+        "RigidBody3D": { "kind": "Fixed" },
+        "Transform3D": { "position": [0.0, 0.0, 0.0], "scale": [1.0, 0.475, 1.0] }
+      }
+    }
   ]
 }

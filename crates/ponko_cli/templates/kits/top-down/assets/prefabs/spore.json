@@ -2,9 +2,14 @@
   "format": "ponko-prefab",
   "version": 1,
   "components": {
-    "Transform2D": {},
-    "Shot": {"hits_player": true, "damage": 1},
-    "Sprite": {"texture": "art/spore.png", "region": {"min": [0, 0], "max": [8, 8]}, "z": 0.3},
-    "PointLight2D": {"color": {"r": 1.0, "g": 0.4, "b": 0.25, "a": 1.0}, "range": 30.0, "intensity": 0.7, "falloff": 2.0}
+    "PointLight2D": {
+      "color": { "a": 1.0, "b": 0.25, "g": 0.4, "r": 1.0 },
+      "falloff": 2.0,
+      "intensity": 0.7,
+      "range": 30.0
+    },
+    "Shot": { "damage": 1, "hits_player": true },
+    "Sprite": { "region": { "max": [8, 8], "min": [0, 0] }, "texture": "art/spore.png", "z": 0.3 },
+    "Transform2D": {}
   }
 }

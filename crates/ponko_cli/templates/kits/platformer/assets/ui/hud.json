@@ -2,42 +2,61 @@
   "format": "ponko-ui",
   "version": 1,
   "examples": {
-    "heart0": "art/heart.png", "heart1": "art/heart.png", "heart2": "art/heart.png", "heart3": "art/heart_empty.png",
-    "coins": 7, "has_hint": true, "hint": "[action=jump] to jump", "boss": true, "boss_health": 0.6
+    "boss": true,
+    "boss_health": 0.6,
+    "coins": 7,
+    "has_hint": true,
+    "heart0": "art/heart.png",
+    "heart1": "art/heart.png",
+    "heart2": "art/heart.png",
+    "heart3": "art/heart_empty.png",
+    "hint": "[action=jump] to jump"
   },
   "root": {
-    "kind": "column",
-    "layout": { "padding": 14 },
     "children": [
       {
-        "kind": "row",
-        "layout": { "pin": "top_left", "gap": 0 },
         "children": [
-          { "kind": "image", "texture": "{heart0}", "layout": { "width": 48, "height": 48 } },
-          { "kind": "image", "texture": "{heart1}", "layout": { "width": 48, "height": 48 } },
-          { "kind": "image", "texture": "{heart2}", "layout": { "width": 48, "height": 48 } },
-          { "kind": "image", "texture": "{heart3}", "layout": { "width": 48, "height": 48 } }
-        ]
+          { "kind": "image", "layout": { "height": 48, "width": 48 }, "texture": "{heart0}" },
+          { "kind": "image", "layout": { "height": 48, "width": 48 }, "texture": "{heart1}" },
+          { "kind": "image", "layout": { "height": 48, "width": 48 }, "texture": "{heart2}" },
+          { "kind": "image", "layout": { "height": 48, "width": 48 }, "texture": "{heart3}" }
+        ],
+        "kind": "row",
+        "layout": { "gap": 0, "pin": "top_left" }
       },
       {
-        "kind": "row",
-        "layout": { "pin": "top_left", "offset": [14, 66], "gap": 6, "align": "center" },
-        "children": [
-          { "kind": "image", "texture": "art/coin_icon.png", "layout": { "width": 48, "height": 48 } },
-          { "kind": "label", "text": "{coins}", "style": "hud" }
-        ]
-      },
-      {
-        "kind": "column",
-        "layout": { "pin": "bottom", "offset": [0, -72], "gap": 10, "align": "center" },
         "children": [
           {
-            "kind": "panel", "style": "hint", "shown": "{has_hint}",
-            "children": [{ "kind": "label", "text": "{hint}", "rich": true, "live": "polite" }]
+            "kind": "image",
+            "layout": { "height": 48, "width": 48 },
+            "texture": "art/coin_icon.png"
           },
-          { "kind": "progress", "value": "{boss_health}", "accent": "danger", "shown": "{boss}", "layout": { "width": 420, "height": 18 } }
-        ]
+          { "kind": "label", "style": "hud", "text": "{coins}" }
+        ],
+        "kind": "row",
+        "layout": { "align": "center", "gap": 6, "offset": [14, 66], "pin": "top_left" }
+      },
+      {
+        "children": [
+          {
+            "children": [{ "kind": "label", "live": "polite", "rich": true, "text": "{hint}" }],
+            "kind": "panel",
+            "shown": "{has_hint}",
+            "style": "hint"
+          },
+          {
+            "accent": "danger",
+            "kind": "progress",
+            "layout": { "height": 18, "width": 420 },
+            "shown": "{boss}",
+            "value": "{boss_health}"
+          }
+        ],
+        "kind": "column",
+        "layout": { "align": "center", "gap": 10, "offset": [0, -72], "pin": "bottom" }
       }
-    ]
+    ],
+    "kind": "column",
+    "layout": { "padding": 14 }
   }
 }

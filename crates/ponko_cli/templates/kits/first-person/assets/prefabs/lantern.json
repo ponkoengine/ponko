@@ -2,16 +2,26 @@
   "format": "ponko-prefab",
   "version": 2,
   "entities": [
-    { "entity": 0, "components": {
-      "Transform3D": {"position": [0.0, 0.0, 0.0]},
-      "Model": {"mesh": "models/candle_triple.glb"}
-    } },
-    { "entity": 1, "components": {
-      "EntityName": "Flame",
-      "Transform3D": {},
-      "Attached3D": {"to": 0, "offset": {"position": [0.05, 0.95, 0.0]}},
-      "Fire": {"light": 5.0, "size": 0.5},
-      "PointLight3D": {"color": {"r": 1.0, "g": 0.816, "b": 0.627, "a": 1.0}, "intensity": 5.0, "range": 5.0}
-    } }
+    {
+      "entity": 0,
+      "components": {
+        "Model": { "mesh": "models/candle_triple.glb" },
+        "Transform3D": { "position": [0.0, 0.0, 0.0] }
+      }
+    },
+    {
+      "entity": 1,
+      "components": {
+        "Attached3D": { "offset": { "position": [0.05, 0.95, 0.0] }, "to": 0 },
+        "EntityName": "Flame",
+        "Fire": { "light": 5.0, "size": 0.5 },
+        "PointLight3D": {
+          "color": { "a": 1.0, "b": 0.627, "g": 0.816, "r": 1.0 },
+          "intensity": 5.0,
+          "range": 5.0
+        },
+        "Transform3D": {}
+      }
+    }
   ]
 }

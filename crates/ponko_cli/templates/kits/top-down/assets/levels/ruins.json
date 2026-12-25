@@ -2,34 +2,76 @@
   "format": "ponko-world",
   "version": 1,
   "resources": {
-    "LevelLook": {"background": "#1a1a2a", "light_2d": "#6d6a94", "camera_2d": {"bounds": {"min": [0, 0], "max": [640, 416]}}}
+    "LevelLook": {
+      "background": "#1a1a2a",
+      "camera_2d": { "bounds": { "max": [640, 416], "min": [0, 0] } },
+      "light_2d": "#6d6a94"
+    }
   },
   "entities": [
-    {"entity": 0, "components": {"EntityName": "Level", "Level": {"title": "The ruins", "music": "music/cave.ogg"}, "Waves": {"waves": [{"groups": [{"prefab": "prefabs/slime.json", "count": 5}, {"prefab": "prefabs/wasp.json", "count": 2}]}, {"groups": [{"prefab": "prefabs/mushroom.json", "count": 4}, {"prefab": "prefabs/wasp.json", "count": 3}]}, {"groups": [{"prefab": "prefabs/wasp.json", "count": 8}]}, {"groups": [{"prefab": "prefabs/slime.json", "count": 6}, {"prefab": "prefabs/mushroom.json", "count": 3}, {"prefab": "prefabs/wasp.json", "count": 3}]}, {"groups": [{"prefab": "prefabs/big_slime.json", "count": 1}]}]}}},
-    {"entity": 1, "components": {"EntityName": "Map", "Transform2D": {"position": [0, 0]}, "TileMapFile": {"path": "maps/ruins.tmj", "z": -0.5}}},
-    {"entity": 2, "prefab": "prefabs/player.json", "components": {"EntityName": "Player", "Transform2D": {"position": [320.0, 328]}}},
-    {"entity": 3, "prefab": "prefabs/spawner.json", "components": {"EntityName": "Spawner 1", "Transform2D": {"position": [72, 72]}}},
-    {"entity": 4, "prefab": "prefabs/spawner.json", "components": {"EntityName": "Spawner 2", "Transform2D": {"position": [568, 72]}}},
-    {"entity": 5, "prefab": "prefabs/spawner.json", "components": {"EntityName": "Spawner 3", "Transform2D": {"position": [72, 344]}}},
-    {"entity": 6, "prefab": "prefabs/spawner.json", "components": {"EntityName": "Spawner 4", "Transform2D": {"position": [568, 344]}}},
-    {"entity": 7, "prefab": "prefabs/spawner.json", "components": {"EntityName": "Spawner 5", "Transform2D": {"position": [320.0, 88]}}},
-    {"entity": 8, "prefab": "prefabs/spawner.json", "components": {"EntityName": "Spawner 6", "Transform2D": {"position": [152, 208.0]}}},
-    {"entity": 9, "prefab": "prefabs/spawner.json", "components": {"EntityName": "Spawner 7", "Transform2D": {"position": [488, 208.0]}}},
-    {"entity": 10, "prefab": "prefabs/pillar.json", "components": {"EntityName": "Pillar 1", "Transform2D": {"position": [216, 88]}}},
-    {"entity": 11, "prefab": "prefabs/pillar.json", "components": {"EntityName": "Pillar 2", "Transform2D": {"position": [424, 88]}}},
-    {"entity": 12, "prefab": "prefabs/pillar.json", "components": {"EntityName": "Pillar 3", "Transform2D": {"position": [216, 344]}}},
-    {"entity": 13, "prefab": "prefabs/pillar.json", "components": {"EntityName": "Pillar 4", "Transform2D": {"position": [424, 344]}}},
-    {"entity": 14, "prefab": "prefabs/pillar.json", "components": {"EntityName": "Pillar 5", "Transform2D": {"position": [184, 200]}}},
-    {"entity": 15, "prefab": "prefabs/pillar.json", "components": {"EntityName": "Pillar 6", "Transform2D": {"position": [456, 200]}}},
-    {"entity": 16, "prefab": "prefabs/lamp.json", "components": {"EntityName": "Lamp 1", "Transform2D": {"position": [56, 56]}}},
-    {"entity": 17, "prefab": "prefabs/lamp.json", "components": {"EntityName": "Lamp 2", "Transform2D": {"position": [584, 56]}}},
-    {"entity": 18, "prefab": "prefabs/lamp.json", "components": {"EntityName": "Lamp 3", "Transform2D": {"position": [56, 368.0]}}},
-    {"entity": 19, "prefab": "prefabs/lamp.json", "components": {"EntityName": "Lamp 4", "Transform2D": {"position": [584, 368.0]}}},
-    {"entity": 20, "prefab": "prefabs/lamp.json", "components": {"EntityName": "Lamp 5", "Transform2D": {"position": [320.0, 144.0]}}},
-    {"entity": 21, "prefab": "prefabs/lamp.json", "components": {"EntityName": "Lamp 6", "Transform2D": {"position": [136, 136]}}},
-    {"entity": 22, "prefab": "prefabs/lamp.json", "components": {"EntityName": "Lamp 7", "Transform2D": {"position": [504, 136]}}},
-    {"entity": 23, "prefab": "prefabs/lamp.json", "components": {"EntityName": "Lamp 8", "Transform2D": {"position": [136, 288.0]}}},
-    {"entity": 24, "prefab": "prefabs/lamp.json", "components": {"EntityName": "Lamp 9", "Transform2D": {"position": [504, 288.0]}}},
-    {"entity": 25, "prefab": "prefabs/lamp.json", "components": {"EntityName": "Lamp 10", "Transform2D": {"position": [320.0, 288.0]}}}
+    {
+      "entity": 0,
+      "components": {
+        "EntityName": "Level",
+        "Level": { "music": "music/cave.ogg", "title": "The ruins" },
+        "Waves": {
+          "waves": [
+            {
+              "groups": [
+                { "prefab": "prefabs/slime.json", "count": 5 },
+                { "prefab": "prefabs/wasp.json", "count": 2 }
+              ]
+            },
+            {
+              "groups": [
+                { "prefab": "prefabs/mushroom.json", "count": 4 },
+                { "prefab": "prefabs/wasp.json", "count": 3 }
+              ]
+            },
+            { "groups": [{ "prefab": "prefabs/wasp.json", "count": 8 }] },
+            {
+              "groups": [
+                { "prefab": "prefabs/slime.json", "count": 6 },
+                { "prefab": "prefabs/mushroom.json", "count": 3 },
+                { "prefab": "prefabs/wasp.json", "count": 3 }
+              ]
+            },
+            { "groups": [{ "prefab": "prefabs/big_slime.json", "count": 1 }] }
+          ]
+        }
+      }
+    },
+    {
+      "entity": 1,
+      "components": {
+        "EntityName": "Map",
+        "TileMapFile": { "path": "maps/ruins.tmj", "z": -0.5 },
+        "Transform2D": { "position": [0, 0] }
+      }
+    },
+    { "entity": 2, "prefab": "prefabs/player.json", "components": { "EntityName": "Player", "Transform2D": { "position": [320.0, 328] } } },
+    { "entity": 3, "prefab": "prefabs/spawner.json", "components": { "EntityName": "Spawner 1", "Transform2D": { "position": [72, 72] } } },
+    { "entity": 4, "prefab": "prefabs/spawner.json", "components": { "EntityName": "Spawner 2", "Transform2D": { "position": [568, 72] } } },
+    { "entity": 5, "prefab": "prefabs/spawner.json", "components": { "EntityName": "Spawner 3", "Transform2D": { "position": [72, 344] } } },
+    { "entity": 6, "prefab": "prefabs/spawner.json", "components": { "EntityName": "Spawner 4", "Transform2D": { "position": [568, 344] } } },
+    { "entity": 7, "prefab": "prefabs/spawner.json", "components": { "EntityName": "Spawner 5", "Transform2D": { "position": [320.0, 88] } } },
+    { "entity": 8, "prefab": "prefabs/spawner.json", "components": { "EntityName": "Spawner 6", "Transform2D": { "position": [152, 208.0] } } },
+    { "entity": 9, "prefab": "prefabs/spawner.json", "components": { "EntityName": "Spawner 7", "Transform2D": { "position": [488, 208.0] } } },
+    { "entity": 10, "prefab": "prefabs/pillar.json", "components": { "EntityName": "Pillar 1", "Transform2D": { "position": [216, 88] } } },
+    { "entity": 11, "prefab": "prefabs/pillar.json", "components": { "EntityName": "Pillar 2", "Transform2D": { "position": [424, 88] } } },
+    { "entity": 12, "prefab": "prefabs/pillar.json", "components": { "EntityName": "Pillar 3", "Transform2D": { "position": [216, 344] } } },
+    { "entity": 13, "prefab": "prefabs/pillar.json", "components": { "EntityName": "Pillar 4", "Transform2D": { "position": [424, 344] } } },
+    { "entity": 14, "prefab": "prefabs/pillar.json", "components": { "EntityName": "Pillar 5", "Transform2D": { "position": [184, 200] } } },
+    { "entity": 15, "prefab": "prefabs/pillar.json", "components": { "EntityName": "Pillar 6", "Transform2D": { "position": [456, 200] } } },
+    { "entity": 16, "prefab": "prefabs/lamp.json", "components": { "EntityName": "Lamp 1", "Transform2D": { "position": [56, 56] } } },
+    { "entity": 17, "prefab": "prefabs/lamp.json", "components": { "EntityName": "Lamp 2", "Transform2D": { "position": [584, 56] } } },
+    { "entity": 18, "prefab": "prefabs/lamp.json", "components": { "EntityName": "Lamp 3", "Transform2D": { "position": [56, 368.0] } } },
+    { "entity": 19, "prefab": "prefabs/lamp.json", "components": { "EntityName": "Lamp 4", "Transform2D": { "position": [584, 368.0] } } },
+    { "entity": 20, "prefab": "prefabs/lamp.json", "components": { "EntityName": "Lamp 5", "Transform2D": { "position": [320.0, 144.0] } } },
+    { "entity": 21, "prefab": "prefabs/lamp.json", "components": { "EntityName": "Lamp 6", "Transform2D": { "position": [136, 136] } } },
+    { "entity": 22, "prefab": "prefabs/lamp.json", "components": { "EntityName": "Lamp 7", "Transform2D": { "position": [504, 136] } } },
+    { "entity": 23, "prefab": "prefabs/lamp.json", "components": { "EntityName": "Lamp 8", "Transform2D": { "position": [136, 288.0] } } },
+    { "entity": 24, "prefab": "prefabs/lamp.json", "components": { "EntityName": "Lamp 9", "Transform2D": { "position": [504, 288.0] } } },
+    { "entity": 25, "prefab": "prefabs/lamp.json", "components": { "EntityName": "Lamp 10", "Transform2D": { "position": [320.0, 288.0] } } }
   ]
 }

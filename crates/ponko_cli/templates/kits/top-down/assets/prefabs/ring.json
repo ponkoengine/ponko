@@ -2,7 +2,7 @@
   "format": "ponko-prefab",
   "version": 1,
   "components": {
-    "Transform2D": {},
-    "Sprite": {"texture": "art/ring.png", "region": {"min": [0, 0], "max": [32, 32]}, "z": -0.2}
+    "Sprite": { "region": { "max": [32, 32], "min": [0, 0] }, "texture": "art/ring.png", "z": -0.2 },
+    "Transform2D": {}
   }
 }

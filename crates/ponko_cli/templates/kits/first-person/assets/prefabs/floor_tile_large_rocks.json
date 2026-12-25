@@ -2,12 +2,15 @@
   "format": "ponko-prefab",
   "version": 2,
   "entities": [
-    { "entity": 0, "components": {
-      "Transform3D": {"position": [0.0, 0.0, 0.0]},
-      "Surface": {"name": "stone"},
-      "Model": {"mesh": "models/floor_tile_large_rocks.glb"},
-      "RigidBody3D": {"kind": "Fixed"},
-      "Collider3D": {"shape": {"Cuboid": {"size": [4, 0.2, 4]}}, "offset": [0, -0.1, 0]}
-    } }
+    {
+      "entity": 0,
+      "components": {
+        "Collider3D": { "offset": [0, -0.1, 0], "shape": { "Cuboid": { "size": [4, 0.2, 4] } } },
+        "Model": { "mesh": "models/floor_tile_large_rocks.glb" },
+        "RigidBody3D": { "kind": "Fixed" },
+        "Surface": { "name": "stone" },
+        "Transform3D": { "position": [0.0, 0.0, 0.0] }
+      }
+    }
   ]
 }

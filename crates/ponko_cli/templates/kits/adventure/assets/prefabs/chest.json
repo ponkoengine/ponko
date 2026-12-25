@@ -2,20 +2,26 @@
   "format": "ponko-prefab",
   "version": 2,
   "entities": [
-    { "entity": 0, "components": {
-      "Transform3D": {"position": [0.0, 0.0, 0.0]},
-      "Chest": {"holds": []},
-      "Usable": {"text": "Open", "within": 2.6, "height": 1.7},
-      "Model": {"mesh": "models/chest.glb"},
-      "RigidBody3D": {"kind": "Fixed"},
-      "Collider3D": {"shape": {"Cuboid": {"size": [1.6, 1.2, 1.2]}}, "offset": [0, 0.6, 0]}
-    } },
-    { "entity": 1, "components": {
-      "EntityName": "Lid",
-      "Transform3D": {},
-      "Attached3D": {"to": 0, "offset": {"position": [0.0, 0.5, -0.565]}},
-      "Lid": {},
-      "Model": {"mesh": "models/chest_lid.glb"}
-    } }
+    {
+      "entity": 0,
+      "components": {
+        "Chest": { "holds": [] },
+        "Collider3D": { "offset": [0, 0.6, 0], "shape": { "Cuboid": { "size": [1.6, 1.2, 1.2] } } },
+        "Model": { "mesh": "models/chest.glb" },
+        "RigidBody3D": { "kind": "Fixed" },
+        "Transform3D": { "position": [0.0, 0.0, 0.0] },
+        "Usable": { "height": 1.7, "text": "Open", "within": 2.6 }
+      }
+    },
+    {
+      "entity": 1,
+      "components": {
+        "Attached3D": { "offset": { "position": [0.0, 0.5, -0.565] }, "to": 0 },
+        "EntityName": "Lid",
+        "Lid": {},
+        "Model": { "mesh": "models/chest_lid.glb" },
+        "Transform3D": {}
+      }
+    }
   ]
 }

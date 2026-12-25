@@ -2,10 +2,25 @@
   "format": "ponko-prefab",
   "version": 1,
   "components": {
-    "Transform2D": {},
-    "Sprite": {"texture": "art/lamp.png", "region": {"min": [0, 0], "max": [16, 16]}, "z": 0.0, "pivot": [0.5, 0.97]},
-    "RigidBody": {"kind": "Fixed"},
-    "Collider": {"shape": {"Circle": {"radius": 4}}, "sensor": false, "offset": [0, -3], "friction": 0.0},
-    "PointLight2D": {"color": {"r": 1.0, "g": 0.76, "b": 0.45, "a": 1.0}, "range": 110.0, "intensity": 1.1, "falloff": 2.0}
+    "Collider": {
+      "friction": 0.0,
+      "offset": [0, -3],
+      "sensor": false,
+      "shape": { "Circle": { "radius": 4 } }
+    },
+    "PointLight2D": {
+      "color": { "a": 1.0, "b": 0.45, "g": 0.76, "r": 1.0 },
+      "falloff": 2.0,
+      "intensity": 1.1,
+      "range": 110.0
+    },
+    "RigidBody": { "kind": "Fixed" },
+    "Sprite": {
+      "pivot": [0.5, 0.97],
+      "region": { "max": [16, 16], "min": [0, 0] },
+      "texture": "art/lamp.png",
+      "z": 0.0
+    },
+    "Transform2D": {}
   }
 }

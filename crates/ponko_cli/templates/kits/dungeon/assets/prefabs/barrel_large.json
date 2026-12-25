@@ -2,11 +2,14 @@
   "format": "ponko-prefab",
   "version": 2,
   "entities": [
-    { "entity": 0, "components": {
-      "Transform3D": {"position": [0.0, 0.0, 0.0]},
-      "Model": {"mesh": "models/barrel_large.glb"},
-      "RigidBody3D": {"kind": "Fixed"},
-      "Collider3D": {"shape": {"Cuboid": {"size": [1.62, 2, 1.62]}}, "offset": [0, 1.0, 0]}
-    } }
+    {
+      "entity": 0,
+      "components": {
+        "Collider3D": { "offset": [0, 1.0, 0], "shape": { "Cuboid": { "size": [1.62, 2, 1.62] } } },
+        "Model": { "mesh": "models/barrel_large.glb" },
+        "RigidBody3D": { "kind": "Fixed" },
+        "Transform3D": { "position": [0.0, 0.0, 0.0] }
+      }
+    }
   ]
 }

@@ -2,9 +2,14 @@
   "format": "ponko-prefab",
   "version": 1,
   "components": {
-    "Transform2D": {},
-    "Sprite": {"texture": "art/pillar.png", "region": {"min": [0, 0], "max": [16, 32]}, "z": 0.0, "pivot": [0.5, 0.97]},
-    "RigidBody": {"kind": "Fixed"},
-    "Collider": {"shape": {"Rect": {"size": [14, 10]}}, "sensor": false, "offset": [0, -4]}
+    "Collider": { "offset": [0, -4], "sensor": false, "shape": { "Rect": { "size": [14, 10] } } },
+    "RigidBody": { "kind": "Fixed" },
+    "Sprite": {
+      "pivot": [0.5, 0.97],
+      "region": { "max": [16, 32], "min": [0, 0] },
+      "texture": "art/pillar.png",
+      "z": 0.0
+    },
+    "Transform2D": {}
   }
 }

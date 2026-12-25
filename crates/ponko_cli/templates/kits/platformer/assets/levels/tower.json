@@ -2,27 +2,57 @@
   "format": "ponko-world",
   "version": 1,
   "resources": {
-    "LevelLook": {"background": "#2c2747", "light_2d": "#a79ccc", "camera_2d": {"bounds": {"min": [0, 0], "max": [544, 272]}}}
+    "LevelLook": {
+      "background": "#2c2747",
+      "camera_2d": { "bounds": { "max": [544, 272], "min": [0, 0] } },
+      "light_2d": "#a79ccc"
+    }
   },
   "entities": [
-    {"entity": 0, "components": {"EntityName": "Level", "Level": {"title": "The top of the tower", "music": "music/tower.ogg"}}},
-    {"entity": 1, "components": {"EntityName": "Map", "Transform2D": {"position": [0, 0]}, "TileMapFile": {"path": "maps/tower.tmj", "z": 0.0}}},
-    {"entity": 2, "prefab": "prefabs/player.json", "components": {"EntityName": "Player", "Transform2D": {"position": [72, 216]}, "PointLight2D": {"color": {"r": 1.0, "g": 0.82, "b": 0.56, "a": 1.0}, "range": 110.0, "intensity": 0.8, "falloff": 2.0}}},
-    {"entity": 3, "prefab": "prefabs/toad.json", "components": {"EntityName": "Toad", "Transform2D": {"position": [392, 204]}}},
-    {"entity": 4, "prefab": "prefabs/coin.json", "components": {"EntityName": "Coin 1", "Transform2D": {"position": [104, 168]}}},
-    {"entity": 5, "prefab": "prefabs/coin.json", "components": {"EntityName": "Coin 2", "Transform2D": {"position": [120, 168]}}},
-    {"entity": 6, "prefab": "prefabs/coin.json", "components": {"EntityName": "Coin 3", "Transform2D": {"position": [136, 168]}}},
-    {"entity": 7, "prefab": "prefabs/coin.json", "components": {"EntityName": "Coin 4", "Transform2D": {"position": [408, 168]}}},
-    {"entity": 8, "prefab": "prefabs/coin.json", "components": {"EntityName": "Coin 5", "Transform2D": {"position": [424, 168]}}},
-    {"entity": 9, "prefab": "prefabs/coin.json", "components": {"EntityName": "Coin 6", "Transform2D": {"position": [440, 168]}}},
-    {"entity": 10, "prefab": "prefabs/coin.json", "components": {"EntityName": "Coin 7", "Transform2D": {"position": [248, 120]}}},
-    {"entity": 11, "prefab": "prefabs/coin.json", "components": {"EntityName": "Coin 8", "Transform2D": {"position": [264, 120]}}},
-    {"entity": 12, "prefab": "prefabs/coin.json", "components": {"EntityName": "Coin 9", "Transform2D": {"position": [280, 120]}}},
-    {"entity": 13, "prefab": "prefabs/coin.json", "components": {"EntityName": "Coin 10", "Transform2D": {"position": [296, 120]}}},
-    {"entity": 14, "prefab": "prefabs/heart.json", "components": {"EntityName": "Heart", "Transform2D": {"position": [264, 104]}}},
-    {"entity": 15, "prefab": "prefabs/lamp.json", "components": {"EntityName": "Lamp 1", "Transform2D": {"position": [56, 216]}}},
-    {"entity": 16, "prefab": "prefabs/lamp.json", "components": {"EntityName": "Lamp 2", "Transform2D": {"position": [488, 216]}}},
-    {"entity": 17, "prefab": "prefabs/lamp.json", "components": {"EntityName": "Lamp 3", "Transform2D": {"position": [200, 216]}}},
-    {"entity": 18, "prefab": "prefabs/lamp.json", "components": {"EntityName": "Lamp 4", "Transform2D": {"position": [344, 216]}}}
+    {
+      "entity": 0,
+      "components": {
+        "EntityName": "Level",
+        "Level": { "music": "music/tower.ogg", "title": "The top of the tower" }
+      }
+    },
+    {
+      "entity": 1,
+      "components": {
+        "EntityName": "Map",
+        "TileMapFile": { "path": "maps/tower.tmj", "z": 0.0 },
+        "Transform2D": { "position": [0, 0] }
+      }
+    },
+    {
+      "entity": 2,
+      "prefab": "prefabs/player.json",
+      "components": {
+        "EntityName": "Player",
+        "PointLight2D": {
+          "color": { "a": 1.0, "b": 0.56, "g": 0.82, "r": 1.0 },
+          "falloff": 2.0,
+          "intensity": 0.8,
+          "range": 110.0
+        },
+        "Transform2D": { "position": [72, 216] }
+      }
+    },
+    { "entity": 3, "prefab": "prefabs/toad.json", "components": { "EntityName": "Toad", "Transform2D": { "position": [392, 204] } } },
+    { "entity": 4, "prefab": "prefabs/coin.json", "components": { "EntityName": "Coin 1", "Transform2D": { "position": [104, 168] } } },
+    { "entity": 5, "prefab": "prefabs/coin.json", "components": { "EntityName": "Coin 2", "Transform2D": { "position": [120, 168] } } },
+    { "entity": 6, "prefab": "prefabs/coin.json", "components": { "EntityName": "Coin 3", "Transform2D": { "position": [136, 168] } } },
+    { "entity": 7, "prefab": "prefabs/coin.json", "components": { "EntityName": "Coin 4", "Transform2D": { "position": [408, 168] } } },
+    { "entity": 8, "prefab": "prefabs/coin.json", "components": { "EntityName": "Coin 5", "Transform2D": { "position": [424, 168] } } },
+    { "entity": 9, "prefab": "prefabs/coin.json", "components": { "EntityName": "Coin 6", "Transform2D": { "position": [440, 168] } } },
+    { "entity": 10, "prefab": "prefabs/coin.json", "components": { "EntityName": "Coin 7", "Transform2D": { "position": [248, 120] } } },
+    { "entity": 11, "prefab": "prefabs/coin.json", "components": { "EntityName": "Coin 8", "Transform2D": { "position": [264, 120] } } },
+    { "entity": 12, "prefab": "prefabs/coin.json", "components": { "EntityName": "Coin 9", "Transform2D": { "position": [280, 120] } } },
+    { "entity": 13, "prefab": "prefabs/coin.json", "components": { "EntityName": "Coin 10", "Transform2D": { "position": [296, 120] } } },
+    { "entity": 14, "prefab": "prefabs/heart.json", "components": { "EntityName": "Heart", "Transform2D": { "position": [264, 104] } } },
+    { "entity": 15, "prefab": "prefabs/lamp.json", "components": { "EntityName": "Lamp 1", "Transform2D": { "position": [56, 216] } } },
+    { "entity": 16, "prefab": "prefabs/lamp.json", "components": { "EntityName": "Lamp 2", "Transform2D": { "position": [488, 216] } } },
+    { "entity": 17, "prefab": "prefabs/lamp.json", "components": { "EntityName": "Lamp 3", "Transform2D": { "position": [200, 216] } } },
+    { "entity": 18, "prefab": "prefabs/lamp.json", "components": { "EntityName": "Lamp 4", "Transform2D": { "position": [344, 216] } } }
   ]
 }

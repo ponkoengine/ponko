@@ -2,9 +2,12 @@
   "format": "ponko-prefab",
   "version": 2,
   "entities": [
-    { "entity": 0, "components": {
-      "Transform3D": {"position": [0.0, 0.0, 0.0]},
-      "Model": {"mesh": "models/coin_stack_medium.glb"}
-    } }
+    {
+      "entity": 0,
+      "components": {
+        "Model": { "mesh": "models/coin_stack_medium.glb" },
+        "Transform3D": { "position": [0.0, 0.0, 0.0] }
+      }
+    }
   ]
 }
