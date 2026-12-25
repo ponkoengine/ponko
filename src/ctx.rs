@@ -1330,6 +1330,9 @@ impl Ctx {
     /// Tick `tick`'s systems have run: what input comes now is the next one's.
     pub(crate) fn end_tick_input(&mut self, tick: u64) {
         self.input.recording_tick_ends(tick);
+        if self.input.end_paused_tick() {
+            return;
+        }
         self.input.end_tick();
         self.pointer.end_tick();
     }

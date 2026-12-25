@@ -297,6 +297,45 @@ fn a_press_is_seen_once_while_a_rollback_session_stalls_and_runs_ticks_again() {
     assert_eq!((seen.ticks.pressed[0], seen.ticks.released[0]), (expected, expected));
 }
 
+/// A tool steps a paused game whose session waits for the other player.
+#[test]
+fn a_step_asked_for_stays_until_a_waiting_session_ran_a_tick() {
+    use crate::net::GameRollback;
+    for scenario in [false, true] {
+        let (mut game, mut ctx) = game();
+        let mut clock = Clock::new(60);
+        let mut frame = |ctx: &mut Ctx| window_frame(&mut game, ctx, &mut clock, 1.0 / 60.0);
+        ctx.net
+            .start_rollback(GameRollback::<u8>::new(2, 0).input_delay(0).max_prediction(4));
+        while frame(&mut ctx) > 0 {} // as far as it can guess
+        ctx.time.pause();
+        if scenario {
+            // One tick a frame then.
+            ctx.start_scenario(crate::scenario::InputScenario::new().duration(50));
+        }
+        ctx.time.queue_steps(2);
+        for _ in 0..3 {
+            assert_eq!((frame(&mut ctx), ctx.time.queued_steps()), (0, 2));
+        }
+        let mut other = crate::net::Rollback::<u8, ()>::new(2, 1).input_delay(0);
+        struct Nothing;
+        impl crate::net::RollbackGame<u8> for Nothing {
+            type State = ();
+            fn save(&mut self, (): &mut ()) {}
+            fn load(&mut self, (): &()) {}
+            fn advance(&mut self, _: &[u8]) {}
+        }
+        let session = ctx.net.rollback::<u8>().unwrap();
+        other.receive(session.packet());
+        for _ in 0..4 {
+            let _ = other.advance(&mut Nothing, 0);
+        }
+        session.receive(other.packet());
+        let ran: u64 = (0..4).map(|_| frame(&mut ctx)).sum();
+        assert_eq!((ran, ctx.time.queued_steps()), (2, 0));
+    }
+}
+
 /// How the game stops while its menu is up.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Pause {

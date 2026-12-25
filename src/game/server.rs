@@ -10,7 +10,7 @@ use web_time::Instant;
 
 use ponko_ecs::World;
 
-use super::{Game, connect_hotpatch, end_timings, forget_seen_removals, run_setups};
+use super::{Game, connect_hotpatch, end_timings, forget_seen_removals, run_setups, session_waited};
 use crate::ctx::Ctx;
 use crate::server::{self, LogLevel, ServerConfig, ServerStatus, StopReason, TickStats, signals};
 use crate::time::{Clock, FrameTiming};
@@ -165,6 +165,8 @@ impl Game {
             }
 
             // Wait for the tick's time; tools and packets are served first.
+            // Whether this pass is a tick a tool asked a paused game for.
+            let mut stepped = false;
             let now = ctx.time.elapsed();
             ctx.net
                 .begin_frame(now, &mut ctx.world, &mut ctx.events, &mut ctx.storage);
@@ -176,13 +178,16 @@ impl Game {
                 if ctx.quit_requested() {
                     break stopping.map_or(StopReason::Quit, |(r, _)| r);
                 }
-                if ctx.time.paused_by_hand() && !ctx.take_one_step() {
+                stepped = ctx.time.paused_by_hand() && ctx.take_one_step();
+                if ctx.time.paused_by_hand() && !stepped {
+                    ctx.input.end_paused_frame();
                     control.wait(&mut ctx, PAUSED_WAIT);
                     next_tick = Instant::now();
                     continue;
                 }
             }
             if !self.lockstep_ready(&mut ctx) {
+                ctx.time.queue_steps(u64::from(stepped));
                 if !ctx.net.lockstep.wait() {
                     break stopping.map_or(StopReason::Quit, |(r, _)| r);
                 }
@@ -203,8 +208,10 @@ impl Game {
             let tick_start = Instant::now();
             ctx.begin_frame(timing);
             ctx.frame_prepare_services(Instant::now());
+            let before = ctx.time.sim_tick();
+            let mut checked = None;
             if self.headless_frames {
-                self.run_headless_frame(&mut ctx);
+                checked = self.run_headless_frame(&mut ctx);
             } else {
                 self.begin_timings(&mut ctx);
                 ctx.set_in_sim(true);
@@ -215,6 +222,10 @@ impl Game {
             }
             ctx.gfx.discard_draws();
             ctx.input.end_frame();
+            ctx.scenario_end_tick(checked);
+            if stepped && session_waited(&ctx, before) {
+                ctx.time.queue_steps(1); // it stays until a tick has run
+            }
             let tick_end = Instant::now();
             let work = tick_end - tick_start;
             if ctx.perf.state.on {

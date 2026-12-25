@@ -929,6 +929,7 @@ fn frame_timing_at(speed: f64, clock: &mut Clock, ctx: &mut Ctx, frame_dt: f64) 
         ctx.time.queue_steps(u64::from(asked));
     } else if asked > 0 {
         timing.fixed_steps = 1;
+        ctx.time.set_asked_steps(1);
         ctx.time.queue_steps(u64::from(asked - 1));
     }
     timing.game = f64::from(timing.fixed_steps) * ctx.time.fixed_step();
@@ -963,6 +964,12 @@ fn end_timings(ctx: &mut Ctx) {
     for t in &mut ctx.perf.timings {
         t.avg_ms += (t.last_ms - t.avg_ms) * 0.05;
     }
+}
+
+/// Whether a rollback session ran no new tick after `before`: it waits for
+/// the other players.
+fn session_waited(ctx: &Ctx, before: u64) -> bool {
+    ctx.net.rollback.is_some() && ctx.time.sim_tick() == before
 }
 
 fn in_lockstep(ctx: &Ctx) -> bool {
@@ -4033,22 +4040,24 @@ impl Game {
         let mut tick = |ctx: &mut Ctx| {
             // Lockstep: a tick waits for everyone's input; the frame goes on.
             let ready = self.lockstep_ready(ctx);
+            let before = ctx.time.sim_tick();
             if ready {
                 self.run_sim_tick(ctx);
             }
-            ready
+            (ready, ready && !session_waited(ctx, before))
         };
         let asked = ctx.time.asked_steps().min(fixed_steps);
         let due = fixed_steps - asked;
         let started = Instant::now();
-        let mut ran = run_due(due, max_sim_time, speed, || started.elapsed(), || tick(ctx));
+        let mut ran = run_due(due, max_sim_time, speed, || started.elapsed(), || tick(ctx).0);
         let at_once = if max_sim_time == Duration::MAX {
             max_sim_time
         } else {
             ASKED_PER_FRAME
         };
         let started = Instant::now();
-        let done = run_due(asked, at_once, 1.0, || started.elapsed(), || tick(ctx));
+        // One that was asked for stays until a tick has run.
+        let done = run_due(asked, at_once, 1.0, || started.elapsed(), || tick(ctx).1);
         ctx.time.queue_steps(u64::from(asked - done));
         ran += done;
         ctx.time.set_fixed_steps(ran);
@@ -4175,6 +4184,8 @@ impl Game {
                 self.change_states(ctx);
                 crate::timers::tick_paused(&mut ctx.world);
                 ctx.set_sim_steps(1);
+                // As a frame of a window without a tick.
+                ctx.input.tick_skipped(true, false, 0.0);
                 return false;
             }
             before_tick(ctx, tick);
@@ -4241,7 +4252,11 @@ impl Game {
     /// windowed frame of `run_systems` with one tick. The scenario's input
     /// for the tick comes first, as a window's input arrives before its
     /// frame, so the UI takes it too; its checks run after the whole frame.
-    fn run_headless_frame(&mut self, ctx: &mut Ctx) {
+    ///
+    /// Hand the result to `Ctx::scenario_end_tick` once the frame's input
+    /// ended: what a scenario lets go at its end is the next frame's.
+    #[must_use]
+    fn run_headless_frame(&mut self, ctx: &mut Ctx) -> Option<crate::scenario::CheckedTick> {
         self.ensure_schedule();
         let tick = ctx.time.sim_tick();
         self.install_input_scenario(ctx);
@@ -4277,9 +4292,9 @@ impl Game {
             if !ticked {
                 tick = ctx.time.sim_tick().wrapping_sub(1);
             }
-            let checked = ctx.scenario_check_tick(tick);
-            ctx.scenario_end_tick(checked);
+            return ctx.scenario_check_tick(tick);
         }
+        None
     }
 
     /// The part of a headless frame after its tick: the frame, late and draw
@@ -4739,6 +4754,9 @@ impl Game {
         // Lists the systems before the first tick, for tools asking a paused game.
         self.begin_timings(&mut ctx);
         while ran < total && !ctx.quit_requested() {
+            // Whether this pass is a tick a tool asked a paused game for.
+            let mut stepped = false;
+            let mut checked = None;
             // Messages are polled every pass: while paused, and while
             // lockstep waits for inputs.
             if frame_rate.is_none() {
@@ -4750,7 +4768,9 @@ impl Game {
                     break;
                 }
                 // A paused game runs only the ticks tools ask for.
-                if ctx.time.paused_by_hand() && !ctx.take_one_step() {
+                stepped = ctx.time.paused_by_hand() && ctx.take_one_step();
+                if ctx.time.paused_by_hand() && !stepped {
+                    ctx.input.end_paused_frame();
                     if frame_rate.is_some() {
                         poll_network(&mut ctx);
                     }
@@ -4776,12 +4796,14 @@ impl Game {
                 }
             }
             if frame_rate.is_none() && !self.lockstep_ready(&mut ctx) {
+                ctx.time.queue_steps(u64::from(stepped));
                 if !ctx.net.lockstep.wait() {
                     break;
                 }
                 continue;
             }
             let tick_start = Instant::now();
+            let before = ctx.time.sim_tick();
             #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
             let start_ns = crate::scope::now_ns();
             let mut timing = match frame_rate {
@@ -4820,7 +4842,7 @@ impl Game {
                     ctx.localize_ui();
                     ran += u64::from(ctx.time.fixed_steps());
                 } else {
-                    self.run_headless_frame(&mut ctx);
+                    checked = self.run_headless_frame(&mut ctx);
                 }
                 // As before a drawn frame, so a test finds them in the UI; one
                 // that is drawn does it itself.
@@ -4888,6 +4910,10 @@ impl Game {
             }
             ctx.gfx.discard_draws();
             ctx.input.end_frame();
+            ctx.scenario_end_tick(checked);
+            if stepped && frame_rate.is_none() && session_waited(&ctx, before) {
+                ctx.time.queue_steps(1); // it stays until a tick has run
+            }
             if ctx.perf.state.on {
                 // A drawn frame was recorded with its drawing above.
                 if !self.draws_offscreen() {
