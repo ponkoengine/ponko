@@ -50,7 +50,8 @@ static ALLOCATOR: CountingAllocator = CountingAllocator;
 fn applying_scenario_input_steps_allocates_nothing_once_the_run_started() {
     // A press and a release on every tick; tracking starts in tick 1's
     // systems (the engine's own set up their queries in tick 0) and ends in
-    // the last tick's, so the steps of ticks 2..=N-1 are applied (by the engine, between systems) inside the tracked window.
+    // the last tick's, so the steps of ticks 2..=N-1 are applied (by the
+    // engine, between systems) inside the tracked window.
     let mut scenario = InputScenario::new().duration(200);
     for tick in 0..200 {
         scenario = scenario

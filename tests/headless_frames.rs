@@ -359,3 +359,70 @@ fn headless_frame_duration_advances_the_frame_clock_without_changing_simulation_
         .run_headless(2);
     assert_eq!(*seen.borrow(), [(0.125, 0.125, 0.02, 1), (0.125, 0.25, 0.02, 2)]);
 }
+
+#[test]
+fn frame_systems_see_what_a_scenario_lets_go_at_its_end() {
+    let (sim, frames) = (Rc::new(RefCell::new(Vec::new())), Rc::new(RefCell::new(Vec::new())));
+    let log = |to: &Rc<RefCell<Vec<u64>>>| {
+        let to = to.clone();
+        move |ctx: &mut Ctx| {
+            if ctx.input.key_released(Key::D) {
+                to.borrow_mut().push(ctx.time.sim_tick());
+            }
+        }
+    };
+    let scenario = InputScenario::new()
+        .at(1, InputEvent::Key(Key::D, true))
+        .duration(3)
+        .release_when_done();
+    Game::new("let go", 1, 1)
+        .headless_frames(true)
+        .sim_system(log(&sim))
+        .system(log(&frames))
+        .input_scenario(scenario)
+        .run_headless(6);
+    // Both in the frame of tick 3, after which the clock is at 4.
+    assert_eq!(
+        (sim.borrow().as_slice(), frames.borrow().as_slice()),
+        (&[3][..], &[4][..])
+    );
+}
+
+/// What the ticks after a pause see of the keys used in it: a tap in the
+/// pause menu is none, a key still held is pressed.
+#[test]
+fn a_tick_after_a_pause_sees_only_how_the_pause_ended() {
+    #[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+    enum Screen {
+        Playing,
+        Paused,
+    }
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let log = seen.clone();
+    Game::new("paused", 1, 1)
+        .headless_frames(true)
+        .state(Screen::Playing)
+        .pause_in(Screen::Paused)
+        .sim_system(move |ctx: &mut Ctx| {
+            for key in [Key::Space, Key::D] {
+                if ctx.input.key_pressed(key) || ctx.input.key_released(key) {
+                    log.borrow_mut().push((key, ctx.input.key_down(key)));
+                }
+            }
+        })
+        .run_headless_with(12, |ctx| {
+            ctx.push_state(Screen::Paused);
+            let mut frame = 0;
+            move |ctx: &mut Ctx| {
+                match frame {
+                    2 => ctx.input.feed(InputEvent::Key(Key::Space, true)),
+                    3 => ctx.input.feed(InputEvent::Key(Key::Space, false)),
+                    4 => ctx.input.feed(InputEvent::Key(Key::D, true)),
+                    7 => ctx.pop_state::<Screen>(),
+                    _ => {}
+                }
+                frame += 1;
+            }
+        });
+    assert_eq!(seen.borrow().as_slice(), &[(Key::D, true)]);
+}

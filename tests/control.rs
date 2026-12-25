@@ -785,6 +785,40 @@ fn step(c: &mut Client, ticks: u64) {
     wait_for_tick(c, target);
 }
 
+/// A key tapped while the game stands paused is none for the next tick, and
+/// one still held is pressed, as in a window.
+#[test]
+fn a_step_after_a_pause_sees_how_the_pause_ended() {
+    let (addr_tx, addr_rx) = mpsc::channel();
+    let game = thread::spawn(move || {
+        Game::new("pause-keys", 1, 1)
+            .control_endpoint(true)
+            .developer_console(true)
+            .console_command("keys", "Taps Space and holds D", &[], |ctx, _| {
+                for (key, down) in [(Key::Space, true), (Key::Space, false), (Key::D, true)] {
+                    ctx.input.feed(ponko::actions::InputEvent::Key(key, down));
+                }
+                Ok(String::new())
+            })
+            .sim_system(|ctx: &mut Ctx| {
+                let input = &ctx.input;
+                let seen = [Key::Space, Key::D].map(|key| input.key_pressed(key) || input.key_released(key));
+                ctx.world.resource_mut::<Vec<[bool; 2]>>().push(seen);
+            })
+            .run_headless_with(u64::MAX, move |ctx| {
+                ctx.world.insert_resource(Vec::<[bool; 2]>::new());
+                ctx.time.pause();
+                addr_tx.send(ctx.control_addr().unwrap()).unwrap();
+            })
+    });
+    let mut c = connect(addr_rx.recv_timeout(Duration::from_secs(10)).unwrap());
+    c.call("debug.console.run", json!({ "line": "keys" })).unwrap();
+    step(&mut c, 2);
+    c.call("game.quit", json!({})).unwrap();
+    let world = game.join().unwrap();
+    assert_eq!(world.resource::<Vec<[bool; 2]>>()[..], [[false, true], [false, false]]);
+}
+
 fn scenario_status(c: &mut Client) -> ponko::reflect::json::Value {
     c.call("input.scenario.status", json!({})).unwrap()
 }

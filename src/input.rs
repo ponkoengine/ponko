@@ -1299,8 +1299,9 @@ impl Input {
     /// A frame of a paused simulation is over. What the player did in it is
     /// for the pause menu, so the next tick sees only how the pause ended: a
     /// key still held reads as pressed, one let go as released, and a click
-    /// on "Resume" is no click in the world.
-    fn end_paused_frame(&mut self) {
+    /// on "Resume" is no click in the world. Also called while a run without
+    /// a window waits, paused, for a tool.
+    pub(crate) fn end_paused_frame(&mut self) {
         self.recording_paused();
         self.actions.paused();
         self.keys.paused();
@@ -1323,6 +1324,16 @@ impl Input {
         if self.touch.end_tick_amounts() || moved {
             self.refresh_actions();
         }
+    }
+
+    /// After a tick of a run without a window that a state pauses: it counts
+    /// ticks there too, but none ran. False if this one did.
+    pub(crate) fn end_paused_tick(&mut self) -> bool {
+        let paused = std::mem::take(&mut self.paused);
+        if paused {
+            self.end_paused_frame();
+        }
+        paused
     }
 
     fn unmoved(&self) -> Moved {
