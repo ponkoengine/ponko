@@ -478,3 +478,44 @@ fn the_gl_backend_shaders_keep_every_line_and_read_no_shadow_depths() {
         "a shader without it is left alone"
     );
 }
+
+/// Ground with nothing on it is lit all over, also where one cascade goes
+/// over into the next (also at the far end of its depth, where its map is
+/// empty), at any height of the sun and way to look.
+#[test]
+fn open_ground_has_no_shadow_of_its_own_where_cascades_meet() {
+    let mut dark = Vec::new();
+    for (height, across) in [(0.9, 0.3), (0.5, 0.7), (0.35, -0.6), (0.2, 0.9), (1.0, -0.2)] {
+        for look in [vec3(0.0, -0.15, -1.0), vec3(1.0, -0.15, -0.35), vec3(-0.6, -0.3, 0.8)] {
+            let Some(mut stage) = new_stage((960, 540)) else { return };
+            mask_floor(&mut stage, vec2(-300.0, -300.0), vec2(300.0, 300.0));
+            let lighting = &mut stage.ctx.scene3d.lighting;
+            lighting.sun_direction = vec3(across, -height, -0.5);
+            lighting.shadows = true;
+            lighting.shadow_filter = ShadowFilter::ContactHardening;
+            let camera = &mut stage.ctx.scene3d.camera;
+            camera.position = vec3(0.3, 1.7, 0.2);
+            camera.look_at(vec3(0.3, 1.7, 0.2) + look);
+            let image = stage.settled(3);
+            let mut lowest = 255;
+            let mut at = Vec::new();
+            for y in 300..540 {
+                for x in 0..960 {
+                    let v = image.pixel(x, y)[0];
+                    lowest = lowest.min(v);
+                    if v < 250 {
+                        at.push((x, y));
+                    }
+                }
+            }
+            if !at.is_empty() {
+                dark.push(format!(
+                    "sun {height}/{across}, look {look}: {} pixels down to {lowest}, first {:?}",
+                    at.len(),
+                    at[0]
+                ));
+            }
+        }
+    }
+    assert!(dark.is_empty(), "{dark:#?}");
+}
