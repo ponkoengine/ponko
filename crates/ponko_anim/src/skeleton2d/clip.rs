@@ -419,6 +419,9 @@ pub struct SlotTrack {
     pub visible: Vec<Keyframe<bool>>,
     /// Its tint, replacing the slot's rest color.
     pub color: Vec<Keyframe<Color>>,
+    /// How opaque it is, with key times of its own: replaces the alpha of
+    /// `color`, or of the rest color.
+    pub alpha: Vec<Keyframe<f32>>,
 }
 
 impl SlotTrack {
@@ -608,7 +611,9 @@ impl Clip {
                     t.slot
                 )));
             }
-            if !t.color.iter().all(|k| k.curve.is_valid()) {
+            if !t.color.iter().all(|k| k.curve.is_valid())
+                || !t.alpha.iter().all(|k| k.curve.is_valid() && k.value.is_finite())
+            {
                 return Err(err(format!(
                     "clip \"{name}\": slot {}'s bezier handles must be numbers with times inside their keys (0..=1)",
                     t.slot
@@ -617,6 +622,7 @@ impl Clip {
             if !in_order(t.attachment.iter().map(|k| k.time))
                 || !in_order(t.visible.iter().map(|k| k.time))
                 || !in_order(t.color.iter().map(|k| k.time))
+                || !in_order(t.alpha.iter().map(|k| k.time))
             {
                 return Err(err(format!(
                     "clip \"{name}\": slot {}'s keys need to be in time order",

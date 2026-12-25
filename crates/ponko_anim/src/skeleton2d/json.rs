@@ -15,8 +15,8 @@ use super::clip::{
     SlotTrack, TransformTrack,
 };
 use super::data::{
-    Attachment, BonePose, ClippingMask, Constraint, IkConstraint, MeshVertex, SkeletonData, SkeletonError, SkinnedMesh,
-    SpritePart, TransformConstraint, err,
+    Attachment, BonePose, ClippingMask, Constraint, IkConstraint, Inherit, MeshVertex, SkeletonData, SkeletonError,
+    SkinnedMesh, SpritePart, TransformConstraint, err,
 };
 use super::graph::{SkeletonGraph, SkeletonMotion, SkeletonState};
 use super::path::{PathConstraint, PathPosition, PathRotate, PathShape, PathSpacing};
@@ -146,6 +146,13 @@ struct BoneJson {
     shear: [f64; 2],
     #[serde(default, skip_serializing_if = "is_zero")]
     length: f32,
+    /// `"noScale"` and so on.
+    #[serde(default, skip_serializing_if = "is_normal")]
+    inherit: Inherit,
+}
+
+fn is_normal(inherit: &Inherit) -> bool {
+    *inherit == Inherit::Normal
 }
 
 #[derive(Deserialize, Serialize)]
@@ -549,6 +556,8 @@ struct SlotTrackJson {
     visible: Keys<bool>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     color: Keys<ColorJson>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    alpha: Keys<f32>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -805,7 +814,8 @@ fn from_file(file: FileJson, path: &str) -> Result<SkeletonData, SkeletonError> 
         {
             return Err(err(format!("bone \"{}\" needs numbers", b.name)));
         }
-        data.add_bone(&b.name, parent, rest, b.length);
+        let bone = data.add_bone(&b.name, parent, rest, b.length);
+        data.set_bone_inherit(bone, b.inherit);
     }
     for s in &file.slots {
         if data.slot(&s.name).is_some() {
@@ -884,10 +894,10 @@ fn from_file(file: FileJson, path: &str) -> Result<SkeletonData, SkeletonError> 
     // What slots show at rest is what the file says, nothing without it.
     for (i, s) in file.slots.iter().enumerate() {
         if let Some(name) = &s.attachment
-            && data.find(0, i, name).is_none()
+            && !data.in_a_skin(i, name)
         {
             return Err(err(format!(
-                "slot \"{}\" shows \"{name}\" at rest, which isn't an attachment of the default skin",
+                "slot \"{}\" shows \"{name}\" at rest, which isn't an attachment of any skin",
                 s.name
             )));
         }
@@ -1199,10 +1209,12 @@ fn clip(data: &SkeletonData, influences: &Influences, c: &ClipJson) -> Result<Cl
         track.attachment = keys(&t.attachment, |v| Ok(v.as_deref().map(Arc::from)))?;
         track.visible = same(&t.visible)?;
         track.color = keys(&t.color, ColorJson::color)?;
+        track.alpha = same(&t.alpha)?;
         end = end
             .max(last(&track.attachment))
             .max(last(&track.visible))
-            .max(last(&track.color));
+            .max(last(&track.color))
+            .max(last(&track.alpha));
         clip.slots.push(track);
     }
     for d in &c.deform {
@@ -1437,6 +1449,7 @@ fn to_file(data: &SkeletonData, path: &str) -> Result<FileJson, SkeletonError> {
             scale: b.rest.scale.to_array(),
             shear: degrees2(b.rest.shear),
             length: b.length,
+            inherit: b.inherit,
         })
         .collect();
     let slots = data
@@ -1694,6 +1707,7 @@ fn clip_json(data: &SkeletonData, c: &Clip) -> Result<ClipJson, SkeletonError> {
             attachment: key_json(&t.attachment, |v| v.as_deref().map(String::from)),
             visible: key_json(&t.visible, |v| *v),
             color: key_json(&t.color, |v| ColorJson::of(*v)),
+            alpha: key_json(&t.alpha, |v| *v),
         })
         .collect();
     let deform = c

@@ -1077,3 +1077,26 @@ fn a_graph_lists_its_parameters_and_states_and_can_be_switched_by_hand() {
     assert_eq!(s.clip(), Some("wave"));
     near(s.bone_pose(1).rotation, 1.0);
 }
+
+#[test]
+fn a_clip_just_asked_for_starts_where_the_game_sets_it() {
+    let mut data = arm();
+    data.add_clip(Clip::new("idle", 2.0));
+    data.add_clip(Clip::new("walk", 1.0));
+    let mut s = Skeleton::new(Arc::new(data));
+    s.play("idle");
+    s.set_normalized_time(0.25);
+    s.update(0.0);
+    assert_eq!((s.clip(), s.normalized_time()), (Some("idle"), 0.25));
+    s.crossfade("walk", 0.5);
+    s.set_normalized_time(0.5);
+    s.update(0.25);
+    assert_eq!((s.clip(), s.normalized_time()), (Some("walk"), 0.75));
+    // Backwards, a clip played once stops at its start.
+    s.play_once("idle");
+    s.speed = -1.0;
+    s.update(5.0);
+    s.speed = 1.0;
+    s.update(1.0);
+    assert_eq!(s.normalized_time(), 0.5);
+}

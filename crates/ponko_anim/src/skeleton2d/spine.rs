@@ -14,7 +14,7 @@ use super::clip::{
     SlotTrack, TransformTrack,
 };
 use super::data::{
-    BonePose, ClippingMask, IkConstraint, MeshVertex, SkeletonData, SkeletonError, SkinnedMesh, SpritePart,
+    BonePose, ClippingMask, IkConstraint, Inherit, MeshVertex, SkeletonData, SkeletonError, SkinnedMesh, SpritePart,
     TransformConstraint, err,
 };
 use super::json::beside;
@@ -78,7 +78,25 @@ struct Import<'a> {
     /// vertex influences, in file order, the index of Ponko's bind it
     /// became (`4 * vertex + k`), or `None` if it was dropped (a fifth
     /// influence). How deform keys find their vertices.
-    influences: HashMap<(usize, usize, String), Vec<Option<usize>>>,
+    influences: HashMap<Place, Vec<Option<usize>>>,
+    /// Meshes with their uvs as the file has them: linked ones share them.
+    meshes: HashMap<Place, SkinnedMesh>,
+    /// Linked meshes that take the deform keys of another, each with that.
+    follow: Vec<(Place, Place)>,
+}
+
+/// An attachment: its skin, slot and name.
+type Place = (usize, usize, String);
+
+/// A mesh that is another one's with an image of its own, as it is read,
+/// before every skin is.
+struct Linked<'a> {
+    mesh: Place,
+    of: Place,
+    source: &'a str,
+    color: Color,
+    timelines: bool,
+    place: String,
 }
 
 impl Import<'_> {
@@ -115,7 +133,7 @@ impl SkeletonData {
     /// Read: bones (position, rotation, scale, shear, length), slots (rest
     /// attachment and color), every skin's region, mesh, clipping and path
     /// attachments (weighted meshes keep each vertex's four strongest
-    /// bones), IK constraints (two bones, or one as a look-at), transform
+    /// bones, linked meshes share another's shape and deforms), IK constraints (two bones, or one as a look-at), transform
     /// constraints (world or local, absolute or relative; 4.x and 3.x mix
     /// names), path constraints (every position, spacing and rotate mode)
     /// and physics constraints (4.2's springs, stepped at their own rate),
@@ -129,27 +147,26 @@ impl SkeletonData {
     /// turning the shorter way, as 3.x plays them.
     ///
     /// Not read, each reported in [`warnings`](Self::warnings) with the
-    /// file and where (the file still loads, without it): bone inherit
-    /// modes other than `normal`, skin-required bones and constraints, slot
-    /// blend modes, dark colors and hidden slots, linked meshes, sequences,
-    /// bounding boxes, points, IK softness/compress/stretch (and their
-    /// keys), physics settings marked global (an animation's keys for every
-    /// physics constraint key them all), inherit timelines, `rgb`, `alpha`
-    /// and two-color timelines, event values (events fire by name), and any
-    /// field this importer doesn't know.
+    /// file and where (the file still loads, without it): skin-required
+    /// bones and constraints, slot blend modes, dark colors (two-color
+    /// timelines key the light one) and hidden slots, sequences, bounding
+    /// boxes, points, IK softness/compress/stretch (and their keys),
+    /// physics settings marked global (an animation's keys for every
+    /// physics constraint key them all), inherit timelines, event values
+    /// (events fire by name), and any field this importer doesn't know.
     ///
     /// ```
     /// # use ponko_anim::ponko;
     /// use ponko::skeleton2d::SkeletonData;
     /// let data = SkeletonData::from_spine_json(
     ///     r#"{ "skeleton": { "spine": "4.2.0" },
-    ///          "bones": [{ "name": "root" }, { "name": "head", "parent": "root", "y": 40, "inherit": "noScale" }] }"#,
+    ///          "bones": [{ "name": "root" }, { "name": "head", "parent": "root", "y": 40, "skin": true }] }"#,
     ///     "hero.json",
     /// )
     /// .unwrap();
     /// // Spine's y-up becomes Ponko's y-down.
     /// assert_eq!(data.bones()[1].rest.translation.y, -40.0);
-    /// assert!(data.warnings()[0].starts_with("hero.json: Spine inherit mode"));
+    /// assert!(data.warnings()[0].starts_with("hero.json: Spine skin-required bones"));
     /// ```
     ///
     /// # Errors
@@ -196,6 +213,8 @@ impl SkeletonData {
             atlas,
             warnings: Vec::new(),
             influences: HashMap::new(),
+            meshes: HashMap::new(),
+            follow: Vec::new(),
         };
         let mut data = read(v, &mut import)?;
         data.warnings = import.warnings;
@@ -267,14 +286,21 @@ fn read(v: &Value, import: &mut Import) -> Result<SkeletonData, SkeletonError> {
             ],
             &format!("bone \"{name}\""),
         );
-        if let Some(mode) = text(b, "inherit").or(text(b, "transform"))
-            && mode != "normal"
-        {
-            import.warn(
-                &format!("inherit mode \"{mode}\" (bone \"{name}\")"),
-                "the bone inherits its parent's rotation and scale as \"normal\" does",
-            );
-        }
+        let mode = text(b, "inherit").or(text(b, "transform")).unwrap_or("normal");
+        let inherit = match mode {
+            "normal" => Inherit::Normal,
+            "onlyTranslation" => Inherit::OnlyTranslation,
+            "noRotationOrReflection" => Inherit::NoRotationOrReflection,
+            "noScale" => Inherit::NoScale,
+            "noScaleOrReflection" => Inherit::NoScaleOrReflection,
+            _ => {
+                import.warn(
+                    &format!("inherit mode \"{mode}\" (bone \"{name}\")"),
+                    "the bone inherits its parent's rotation and scale as \"normal\" does",
+                );
+                Inherit::Normal
+            }
+        };
         if present(b, "skin") {
             import.warn(
                 &format!("skin-required bones (bone \"{name}\")"),
@@ -294,7 +320,8 @@ fn read(v: &Value, import: &mut Import) -> Result<SkeletonData, SkeletonError> {
             Vec2::new(num(b, "scaleX", 1.0), num(b, "scaleY", 1.0)),
         )
         .with_shear(Vec2::new(angle(num(b, "shearX", 0.0)), angle(num(b, "shearY", 0.0))));
-        data.add_bone(name, parent, rest, num(b, "length", 0.0));
+        let bone = data.add_bone(name, parent, rest, num(b, "length", 0.0));
+        data.set_bone_inherit(bone, inherit);
     }
     let mut rest_attachments = Vec::new();
     for s in array(v, "slots") {
@@ -376,6 +403,7 @@ fn read(v: &Value, import: &mut Import) -> Result<SkeletonData, SkeletonError> {
         }
         _ => {}
     }
+    let mut linked = Vec::new();
     for (skin_name, slots) in skins {
         let skin = if skin_name == "default" {
             0
@@ -458,32 +486,46 @@ fn read(v: &Value, import: &mut Import) -> Result<SkeletonData, SkeletonError> {
                             &place,
                         );
                         let (mut mesh, influences) = spine_mesh(&data, slot, name, a)?;
-                        import.influences.insert((skin, slot, name.clone()), influences);
-                        match import.atlas {
-                            Some(atlas) => {
-                                let r = region(atlas, source, &place)?;
-                                let page = &atlas.pages[r.page];
-                                let size = page.size.ok_or_else(|| {
-                                    err(format!(
-                                        "{}: page {} needs a \"size\" for mesh {place}",
-                                        atlas.path(),
-                                        page.image
-                                    ))
-                                })?;
-                                for v in &mut mesh.vertices {
-                                    v.uv = r.mesh_uv(v.uv, size);
-                                }
-                                mesh.image = page.image.clone();
-                            }
-                            None => mesh.image = image(source),
-                        }
+                        let key = (skin, slot, name.clone());
+                        import.influences.insert(key.clone(), influences);
+                        import.meshes.insert(key, mesh.clone());
+                        show_image(&mut mesh, import.atlas, source, &image, &place)?;
                         mesh.color = c;
                         data.add_skin_attachment(skin, slot, name, mesh);
                     }
-                    "linkedmesh" => import.warn(
-                        &format!("linked mesh ({place})"),
-                        "the slot shows nothing for this attachment",
-                    ),
+                    "linkedmesh" => {
+                        import.unknown(
+                            a,
+                            &[
+                                "type",
+                                "name",
+                                "path",
+                                "skin",
+                                "parent",
+                                "timelines",
+                                "deform",
+                                "width",
+                                "height",
+                                "color",
+                                "sequence",
+                            ],
+                            &place,
+                        );
+                        linked.push((
+                            text(a, "skin").unwrap_or("default"),
+                            Linked {
+                                mesh: (skin, slot, name.clone()),
+                                of: (0, slot, text(a, "parent").unwrap_or("").to_string()),
+                                source,
+                                color: c,
+                                // 4.x `timelines`, 3.x `deform`.
+                                timelines: (a.get("timelines").or(a.get("deform")))
+                                    .and_then(Value::as_bool)
+                                    .unwrap_or(true),
+                                place,
+                            },
+                        ));
+                    }
                     "boundingbox" => import.warn(&format!("bounding box ({place})"), "it has no shape in Ponko"),
                     "path" => {
                         import.unknown(
@@ -538,8 +580,48 @@ fn read(v: &Value, import: &mut Import) -> Result<SkeletonData, SkeletonError> {
             }
         }
     }
+    let mut left = Vec::with_capacity(linked.len());
+    for (skin, mut mesh) in linked {
+        let Some(skin) = data.skin(skin) else {
+            return Err(err(format!(
+                "{} links to skin \"{skin}\", which isn't there",
+                mesh.place
+            )));
+        };
+        mesh.of.0 = skin;
+        left.push(mesh);
+    }
+    // One may link to another: those whose mesh is there, until all are.
+    while !left.is_empty() {
+        let count = left.len();
+        let mut wait = Vec::new();
+        for l in left {
+            let Some(raw) = import.meshes.get(&l.of).cloned() else {
+                wait.push(l);
+                continue;
+            };
+            let mut mesh = raw.clone();
+            show_image(&mut mesh, import.atlas, l.source, &image, &l.place)?;
+            mesh.color = l.color;
+            data.add_skin_attachment(l.mesh.0, l.mesh.1, &l.mesh.2, mesh);
+            let influences = import.influences[&l.of].clone();
+            import.influences.insert(l.mesh.clone(), influences);
+            import.meshes.insert(l.mesh.clone(), raw);
+            if l.timelines {
+                import.follow.push((l.mesh, l.of));
+            }
+        }
+        if wait.len() == count {
+            return Err(err(format!(
+                "{} links to mesh \"{}\", which isn't there",
+                wait[0].place, wait[0].of.2
+            )));
+        }
+        left = wait;
+    }
+    // Often only skins other than the default have it.
     for (slot, name) in rest_attachments.into_iter().enumerate() {
-        data.slots[slot].attachment = name.filter(|n| data.find(0, slot, n).is_some()).map(Arc::from);
+        data.slots[slot].attachment = name.filter(|n| data.in_a_skin(slot, n)).map(Arc::from);
     }
     // Constraints apply in their `order` (a stable sort: equal orders keep
     // IK, transform, path, physics, each kind in file order).
@@ -645,6 +727,35 @@ fn read(v: &Value, import: &mut Import) -> Result<SkeletonData, SkeletonError> {
         }
     }
     Ok(data)
+}
+
+/// Gives `mesh`, whose uvs are those of its whole image, the image `source`
+/// and where that is in the atlas.
+fn show_image(
+    mesh: &mut SkinnedMesh,
+    atlas: Option<&SpineAtlas>,
+    source: &str,
+    image: &impl Fn(&str) -> Arc<str>,
+    place: &str,
+) -> Result<(), SkeletonError> {
+    let Some(atlas) = atlas else {
+        mesh.image = image(source);
+        return Ok(());
+    };
+    let r = region(atlas, source, place)?;
+    let page = &atlas.pages[r.page];
+    let size = page.size.ok_or_else(|| {
+        err(format!(
+            "{}: page {} needs a \"size\" for mesh {place}",
+            atlas.path(),
+            page.image
+        ))
+    })?;
+    for v in &mut mesh.vertices {
+        v.uv = r.mesh_uv(v.uv, size);
+    }
+    mesh.image = page.image.clone();
+    Ok(())
 }
 
 fn region<'a>(atlas: &'a SpineAtlas, name: &str, place: &str) -> Result<&'a super::atlas::AtlasRegion, SkeletonError> {
@@ -1407,9 +1518,34 @@ fn channel(k: &Value, key: &str, default: f32) -> f64 {
     f64::from(num(k, key, default))
 }
 
-fn rgba(k: &Value) -> Result<[f64; 4], SkeletonError> {
-    let c = color(text(k, "color").unwrap_or("ffffffff"))?;
+/// The color a key has under `name`.
+fn rgba(k: &Value, name: &str) -> Result<[f64; 4], SkeletonError> {
+    let c = color(text(k, name).unwrap_or("ffffffff"))?;
     Ok([c.r, c.g, c.b, c.a].map(f64::from))
+}
+
+/// The channels of a two-color key, whose first are the light color's; the
+/// dark one's aren't read.
+fn light<const N: usize>(light: [f64; 4]) -> Result<[f64; N], SkeletonError> {
+    Ok(std::array::from_fn(|i| light.get(i).copied().unwrap_or(0.0)))
+}
+
+/// Frames of a color with an alpha that never changes.
+fn alpha_too(frames: Vec<Frame<3>>) -> Vec<Frame<4>> {
+    let four = |f: Frame<3>| {
+        let ([r, g, b], still) = (f.values, [f.time, 1.0, f.time, 1.0]);
+        Frame {
+            time: f.time,
+            values: [r, g, b, 1.0],
+            segment: match f.segment {
+                Segment::Linear => Segment::Linear,
+                Segment::Stepped => Segment::Stepped,
+                Segment::Normalized(n) => Segment::Normalized(n),
+                Segment::Absolute([r, g, b]) => Segment::Absolute([r, g, b, still]),
+            },
+        }
+    };
+    frames.into_iter().map(four).collect()
 }
 
 // ---- animations -----------------------------------------------------------------
@@ -1630,11 +1766,16 @@ fn spine_clip(data: &SkeletonData, name: &str, a: &Value, import: &mut Import) -
                 .ok_or_else(|| err(format!("{anim}: no slot named \"{slot}\"")))?;
             let place = format!("{anim}, slot \"{slot}\"");
             for (key, _) in timelines.as_object().into_iter().flatten() {
-                if !["attachment", "rgba", "color"].contains(&key.as_str()) {
-                    import.warn(
+                match key.as_str() {
+                    "attachment" | "rgba" | "color" | "rgb" | "alpha" => {}
+                    "rgba2" | "rgb2" | "twoColor" => import.warn(
+                        &format!("dark color of the \"{key}\" timeline ({place})"),
+                        "the slot is tinted by the light color alone",
+                    ),
+                    _ => import.warn(
                         &format!("\"{key}\" timeline ({place})"),
                         "the slot isn't animated by it",
-                    );
+                    ),
                 }
             }
             let mut track = SlotTrack::new(index);
@@ -1645,17 +1786,44 @@ fn spine_clip(data: &SkeletonData, name: &str, a: &Value, import: &mut Import) -
                     .attachment
                     .push(Keyframe::new(num(k, "time", 0.0), text(k, "name").map(Arc::from)));
             }
-            // 4.x `rgba`, 3.x `color`.
-            let colors = if timelines.get("rgba").is_some() {
-                array(timelines, "rgba")
-            } else {
-                array(timelines, "color")
-            };
-            times(colors);
-            let f = frames::<4>(colors, major, rgba)?;
-            track.color = keys(f, import, &place, |[r, g, b, a]| {
-                Color::rgba(r as f32, g as f32, b as f32, a as f32)
-            });
+            let opaque = data.slots[index].color.a;
+            // 4.x `rgba`, 3.x `color`; `rgb` leaves the alpha as it is; the
+            // two-color ones have the dark color's channels last.
+            for (key, value) in [
+                ("rgba", "color"),
+                ("color", "color"),
+                ("rgb", "color"),
+                ("rgba2", "light"),
+                ("twoColor", "light"),
+                ("rgb2", "light"),
+            ] {
+                let colors = array(timelines, key);
+                if colors.is_empty() || !track.color.is_empty() {
+                    continue;
+                }
+                times(colors);
+                let rgb = key.starts_with("rgb") && !key.starts_with("rgba");
+                let f = match key {
+                    "rgb" => alpha_too(frames::<3>(colors, major, |k| {
+                        rgba(k, value).map(|[r, g, b, _]| [r, g, b])
+                    })?),
+                    "rgb2" => alpha_too(split(
+                        &frames::<6>(colors, major, |k| light(rgba(k, value)?))?,
+                        [0, 1, 2],
+                    )),
+                    "rgba2" | "twoColor" => {
+                        split(&frames::<7>(colors, major, |k| light(rgba(k, value)?))?, [0, 1, 2, 3])
+                    }
+                    _ => frames::<4>(colors, major, |k| rgba(k, value))?,
+                };
+                track.color = keys(f, import, &place, |[r, g, b, a]| {
+                    let a = if rgb { opaque } else { a as f32 };
+                    Color::rgba(r as f32, g as f32, b as f32, a)
+                });
+            }
+            let alpha = array(timelines, "alpha");
+            times(alpha);
+            track.alpha = value_keys(alpha, "value", 1.0, import, &place)?;
             clip.slots.push(track);
         }
     }
@@ -1698,6 +1866,16 @@ fn spine_clip(data: &SkeletonData, name: &str, a: &Value, import: &mut Import) -
             .ok_or_else(|| err(format!("{place}: no slot named \"{slot}\"")))?;
         times(list);
         if let Some(track) = deform_track(data, (skin_index, slot_index, attachment), list, import, &place)? {
+            // Linked meshes that share its keys, and those linked to them.
+            let mut of = vec![(skin_index, slot_index, attachment.to_string())];
+            while let Some(mesh) = of.pop() {
+                for (linked, _) in import.follow.iter().filter(|(_, of)| *of == mesh) {
+                    let mut same = track.clone();
+                    (same.skin, same.attachment) = (linked.0, linked.2.as_str().into());
+                    clip.deform.push(same);
+                    of.push(linked.clone());
+                }
+            }
             clip.deform.push(track);
         }
     }

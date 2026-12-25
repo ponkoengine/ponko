@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
 
-use glam::{Affine2, Vec2};
+use glam::{Affine2, Mat2, Vec2};
 
 use super::path::PathShape;
 use super::{Clip, PathConstraint, PhysicsConstraint, SkeletonGraph};
@@ -222,6 +222,106 @@ pub(crate) fn angle_delta(a: f32, b: f32) -> f32 {
     (b - a + PI).rem_euclid(TAU) - PI
 }
 
+/// What a bone takes over from its parent. Its place always follows the
+/// parent's; turn, size and mirroring needn't.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub enum Inherit {
+    /// Everything.
+    #[default]
+    Normal,
+    /// Only the place: a shadow, or a sign that stays upright.
+    OnlyTranslation,
+    /// The size, but not the turn, nor being mirrored.
+    NoRotationOrReflection,
+    /// The turn and being mirrored, but not the size: a hand on an arm that
+    /// stretches.
+    NoScale,
+    /// The turn, but neither the size nor being mirrored.
+    NoScaleOrReflection,
+}
+
+impl Inherit {
+    /// Where a bone posed as `pose` is, with its parent at `parent`.
+    pub(crate) fn world(self, parent: Option<&Affine2>, pose: &BonePose) -> Affine2 {
+        let local = pose.matrix();
+        let Some(parent) = parent else {
+            return local;
+        };
+        let matrix2 = match self {
+            Inherit::Normal => return *parent * local,
+            Inherit::OnlyTranslation => local.matrix2,
+            Inherit::NoRotationOrReflection => unturned(parent.matrix2) * local.matrix2,
+            Inherit::NoScale | Inherit::NoScaleOrReflection => {
+                let still = BonePose { rotation: 0.0, ..*pose };
+                self.unscaled(parent.matrix2, pose.rotation) * still.matrix().matrix2
+            }
+        };
+        Affine2 {
+            matrix2,
+            translation: parent.transform_point2(pose.translation),
+        }
+    }
+
+    /// The pose that puts a bone at `world`: the other way round. None below
+    /// a parent without a size, where every pose is the same.
+    pub(crate) fn pose(self, parent: Option<&Affine2>, world: Affine2) -> Option<BonePose> {
+        let Some(parent) = parent else {
+            return Some(BonePose::of_matrix(world));
+        };
+        let back = parent.inverse();
+        let mut turn = 0.0;
+        let matrix2 = match self {
+            Inherit::Normal => back.matrix2 * world.matrix2,
+            Inherit::OnlyTranslation => world.matrix2,
+            Inherit::NoRotationOrReflection => unturned(parent.matrix2).inverse() * world.matrix2,
+            Inherit::NoScale | Inherit::NoScaleOrReflection => {
+                let along = back.matrix2 * world.matrix2.x_axis;
+                turn = along.y.atan2(along.x);
+                self.unscaled(parent.matrix2, turn).inverse() * world.matrix2
+            }
+        };
+        let translation = back.transform_point2(world.translation);
+        let local = Affine2 { matrix2, translation };
+        local.is_finite().then(|| {
+            let pose = BonePose::of_matrix(local);
+            BonePose {
+                rotation: pose.rotation + turn,
+                ..pose
+            }
+        })
+    }
+
+    /// Whether a bone turns the other way when its parent is `mirrored`.
+    pub(crate) fn mirrors(self) -> bool {
+        matches!(self, Inherit::Normal | Inherit::NoScale)
+    }
+
+    /// The axes of a bone turned by `rotation` on `parent`, of length 1.
+    fn unscaled(self, parent: Mat2, rotation: f32) -> Mat2 {
+        let along = parent * Vec2::from_angle(rotation);
+        let x = along.try_normalize().unwrap_or(along);
+        let mirrored = self == Inherit::NoScale && parent.determinant() < 0.0;
+        Mat2::from_cols(x, if mirrored { -x.perp() } else { x.perp() })
+    }
+}
+
+/// The sizes of `parent` along its own axes, without its turn.
+fn unturned(parent: Mat2) -> Mat2 {
+    let (x, y) = (parent.x_axis, parent.y_axis);
+    let length = x.length();
+    let (turn, sizes) = if length * length > 1e-4 {
+        let across = parent.determinant().abs() / length;
+        (x.y.atan2(x.x), Vec2::new(length, across))
+    } else {
+        // No x axis to measure the turn from.
+        let turn = std::f32::consts::FRAC_PI_2 - y.y.atan2(y.x);
+        (turn, Vec2::new(0.0, y.length()))
+    };
+    Mat2::from_angle(turn) * Mat2::from_diagonal(sizes) * Mat2::from_angle(-turn)
+}
+
 /// One bone of a [`SkeletonData`].
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -235,6 +335,8 @@ pub struct Bone {
     /// How long it is along its +x axis (two-bone IK reaches with the
     /// second bone's length). 0 for a bone that is only a pivot.
     pub length: f32,
+    /// What it takes over from its parent.
+    pub inherit: Inherit,
 }
 
 /// A place that shows one attachment at a time, on a bone. Slots are
@@ -842,8 +944,38 @@ impl SkeletonData {
             parent,
             rest,
             length,
+            inherit: Inherit::Normal,
         });
         self.bones.len() - 1
+    }
+
+    /// Sets what bone `bone` takes over from its parent. Do it before
+    /// adding attachments: a mesh binds to where the bones are at rest.
+    ///
+    /// ```
+    /// # use ponko_anim::ponko;
+    /// use ponko::prelude::*;
+    /// use ponko::skeleton2d::{BonePose, Inherit, Skeleton, SkeletonData};
+    /// let mut data = SkeletonData::new();
+    /// let arm = data.add_bone("arm", None, BonePose::IDENTITY.with_rotation(1.0), 10.0);
+    /// let sign = data.add_bone("sign", Some(arm), BonePose::at(vec2(10.0, 0.0)), 0.0);
+    /// data.set_bone_inherit(sign, Inherit::OnlyTranslation);
+    /// let s = Skeleton::new(std::sync::Arc::new(data));
+    /// assert_eq!(s.bone_rotation(sign), 0.0); // upright at the arm's end
+    /// ```
+    pub fn set_bone_inherit(&mut self, bone: usize, inherit: Inherit) {
+        self.bones[bone].inherit = inherit;
+        for i in bone..self.bones.len() {
+            let b = &self.bones[i];
+            let parent = b.parent.map(|p| self.rest_world[p].0);
+            let world = b.inherit.world(parent.as_ref(), &b.rest);
+            self.rest_world[i] = (world, world.inverse());
+        }
+    }
+
+    /// Whether some skin has attachment `name` in slot `slot`.
+    pub(crate) fn in_a_skin(&self, slot: usize, name: &str) -> bool {
+        self.attachments.iter().any(|a| a.slot == slot && *a.name == *name)
     }
 
     /// Adds a slot on `bone`, drawn above the slots added before, and

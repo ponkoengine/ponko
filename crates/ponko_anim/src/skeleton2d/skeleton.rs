@@ -292,6 +292,8 @@ impl Skeleton {
             }
         }
         self.skin = skin.and_then(|s| self.data.skin(&s)).unwrap_or(0);
+        // Found again, now in that skin.
+        self.shown.fill((None, None));
         if let (Some(g), Some(old_g)) = (self.graph.clone(), old_graph) {
             for (name, value) in old_g.names.iter().zip(old_parameters) {
                 if let Some(p) = g.parameter(name)
@@ -570,8 +572,27 @@ impl Skeleton {
 
     /// Sets how far it is (see [`normalized_time`](Self::normalized_time)).
     /// An event at that point fires with the next update, as when a clip is
-    /// entered there.
+    /// entered there. Right after [`play`](Self::play) or a crossfade, which
+    /// start with the next update, it is where that starts.
+    ///
+    /// ```
+    /// # use ponko_anim::ponko;
+    /// # use ponko::skeleton2d::{Clip, Skeleton, SkeletonData};
+    /// # let mut data = SkeletonData::new();
+    /// # data.add_clip(Clip::new("idle", 1.0));
+    /// # let mut hero = Skeleton::new(std::sync::Arc::new(data));
+    /// hero.play("idle");
+    /// hero.set_normalized_time(0.4); // not in step with the others
+    /// hero.update(0.0);
+    /// assert_eq!(hero.normalized_time(), 0.4);
+    /// ```
     pub fn set_normalized_time(&mut self, time: f32) {
+        if let Some((_, _, offset, _)) = &mut self.pending {
+            if time.is_finite() {
+                *offset = time.max(0.0);
+            }
+            return;
+        }
         let at = f64::from(time.max(0.0));
         if let Some(p) = &mut self.play
             && time.is_finite()
@@ -990,22 +1011,31 @@ impl Skeleton {
 
     /// Turns `bone` by `angle` radians in the skeleton's space.
     fn turn(&mut self, bone: usize, angle: f32) {
-        let mirrored = self.data.bones[bone]
-            .parent
-            .is_some_and(|p| self.world[p].matrix2.determinant() < 0.0);
+        let of = &self.data.bones[bone];
+        let mirrored = of.inherit.mirrors() && of.parent.is_some_and(|p| self.world[p].matrix2.determinant() < 0.0);
         self.pose[bone].rotation += if mirrored { -angle } else { angle };
         self.update_world(bone);
     }
 
     /// Recomputes the skeleton-space matrices of `from` and the bones
     /// after it (children always come after their parents).
+    /// Where bone `i` is by its pose.
+    fn posed(&self, i: usize) -> Affine2 {
+        let bone = &self.data.bones[i];
+        bone.inherit.world(bone.parent.map(|p| &self.world[p]), &self.pose[i])
+    }
+
+    /// The pose that puts bone `i` at `world`. Below a parent without a size
+    /// it keeps the one it has.
+    fn pose_at(&self, i: usize, world: Affine2) -> BonePose {
+        let bone = &self.data.bones[i];
+        let pose = bone.inherit.pose(bone.parent.map(|p| &self.world[p]), world);
+        pose.unwrap_or(self.pose[i])
+    }
+
     fn update_world(&mut self, from: usize) {
         for i in from..self.world.len() {
-            let local = self.pose[i].matrix();
-            self.world[i] = match self.data.bones[i].parent {
-                Some(p) => self.world[p] * local,
-                None => local,
-            };
+            self.world[i] = self.posed(i);
         }
     }
 
@@ -1199,7 +1229,7 @@ impl Skeleton {
             time = play.time;
         }
         if !play.looping {
-            time = time.min(1.0);
+            time = time.clamp(0.0, 1.0);
         }
         Play { time, ..play }
     }
@@ -1471,6 +1501,9 @@ impl Skeleton {
                 if let Some(c) = sample(&track.color, seconds) {
                     color = c;
                 }
+                if let Some(a) = sample(&track.alpha, seconds) {
+                    color.a = a;
+                }
             }
             self.slots[i] = SlotPose {
                 attachment: name.clone(),
@@ -1655,12 +1688,10 @@ impl Skeleton {
             return;
         };
         for i in first..self.world.len() {
-            let parent = self.data.bones[i].parent;
             if bones.contains(&i) {
-                let p = parent.map_or(Affine2::IDENTITY, |p| self.world[p]);
-                self.pose[i] = BonePose::of_matrix(p.inverse() * self.world[i]);
-            } else if let Some(p) = parent {
-                self.world[i] = self.world[p] * self.pose[i].matrix();
+                self.pose[i] = self.pose_at(i, self.world[i]);
+            } else if self.data.bones[i].parent.is_some() {
+                self.world[i] = self.posed(i);
             }
         }
     }
@@ -1675,10 +1706,7 @@ impl Skeleton {
                 local_transform(c, mix, self.pose[bone], target_pose)
             } else {
                 let world = world_transform(c, mix, self.world[bone], target);
-                let parent = self.data.bones[bone]
-                    .parent
-                    .map_or(Affine2::IDENTITY, |p| self.world[p]);
-                BonePose::of_matrix(parent.inverse() * world)
+                self.pose_at(bone, world)
             };
             self.pose[bone] = pose;
             self.update_world(bone);

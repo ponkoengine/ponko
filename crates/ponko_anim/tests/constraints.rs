@@ -536,7 +536,7 @@ const RIG: &str = r#"{
     { "name": "root" },
     { "name": "hip", "parent": "root", "y": 40, "rotation": 12.5, "shearX": 4, "shearY": -7, "scaleX": 1.2 },
     { "name": "upper", "parent": "hip", "length": 30, "rotation": -80 },
-    { "name": "lower", "parent": "upper", "x": 30, "length": 25 },
+    { "name": "lower", "parent": "upper", "x": 30, "length": 25, "inherit": "noScale" },
     { "name": "goal", "parent": "root", "x": 20, "y": 5 },
     { "name": "follower", "parent": "root", "x": -10 },
     { "name": "tail1", "parent": "root", "length": 10 },
@@ -565,7 +565,8 @@ const RIG: &str = r#"{
       "track": { "track": { "type": "path", "vertexCount": 9, "lengths": [40, 80, 0],
         "vertices": [-10, 0, 0, 0, 10, 0, 20, 0, 30, 0, 30, 10, 30, 20, 30, 30, 30, 40] } }
     } },
-    { "name": "alt", "attachments": { "body": { "body": { "width": 10, "height": 10, "color": "336699ff" } } } }
+    { "name": "alt", "attachments": {
+      "leg": { "boot": { "type": "linkedmesh", "parent": "leg", "path": "alt/boot" } }, "body": { "body": { "width": 10, "height": 10, "color": "336699ff" } } } }
   ],
   "events": { "step": {} },
   "animations": {
@@ -578,6 +579,9 @@ const RIG: &str = r#"{
       "slots": { "leg": {
         "rgba": [{ "color": "ffffffff" }, { "time": 1, "color": "ff000080" }],
         "attachment": [{ "time": 0.9, "name": null }]
+      }, "body": {
+        "rgb": [{ "color": "ffffff" }, { "time": 1, "color": "00ff00" }],
+        "alpha": [{ "value": 1, "curve": [0.1, 1, 0.3, 0.2] }, { "time": 0.7, "value": 0 }]
       } },
       "attachments": { "default": { "leg": { "leg": { "deform": [
         { "time": 0 }, { "time": 0.5, "offset": 2, "vertices": [1, 2, 3, 4] }, { "time": 1 } ] } } } },
@@ -642,6 +646,7 @@ fn a_spine_export_kept_in_the_engines_format_loses_nothing() {
         (0, 1, "leg"),
         (0, 2, "body"),
         (0, 3, "track"),
+        (1, 1, "boot"),
         (1, 2, "body"),
     ] {
         let a = spine.attachment(skin, slot, name);

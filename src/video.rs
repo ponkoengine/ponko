@@ -350,8 +350,7 @@ impl Video {
     /// bus with its own volume slider. A playing sound moves at once.
     pub fn set_bus(&mut self, ctx: &mut Ctx, bus: AudioBus) {
         self.bus = bus;
-        if self.voice.is_some() {
-            self.stop_sound(&mut ctx.audio);
+        if self.playing && self.voice.is_some() {
             self.start_sound(&mut ctx.audio);
         }
     }
@@ -403,7 +402,6 @@ impl Video {
         self.finished = false;
         self.seek_to(ctx, f64::from(seconds))?;
         if self.playing {
-            self.stop_sound(&mut ctx.audio);
             self.start_sound(&mut ctx.audio);
         }
         Ok(())
@@ -454,14 +452,20 @@ impl Video {
             if self.looping && length > 0.0 {
                 time %= length;
                 self.seek_to(ctx, time)?;
-                self.stop_sound(&mut ctx.audio);
                 self.start_sound(&mut ctx.audio);
                 return Ok(());
             }
             time = length;
             self.playing = false;
             self.finished = true;
-            self.voice = None;
+            // Its last moments still sound, but not what a picture played
+            // faster left unheard.
+            if let Some(voice) = self.voice
+                && let Some(heard) = ctx.audio.soundtrack_position(voice)
+                && heard < length - SYNC_SECONDS
+            {
+                self.stop_sound(&mut ctx.audio);
+            }
         }
         self.time = time;
         self.show(ctx, time)
@@ -482,7 +486,6 @@ impl Video {
             self.advance(ctx, drift as f32)
         } else if drift < -SYNC_SECONDS {
             // The sound is late: it starts again where the picture is.
-            self.stop_sound(&mut ctx.audio);
             self.start_sound(&mut ctx.audio);
             Ok(())
         } else {
@@ -589,6 +592,7 @@ impl Video {
     }
 
     fn start_sound(&mut self, audio: &mut Audio) {
+        self.stop_sound(audio);
         let Some(sound) = self.sound else {
             return;
         };
