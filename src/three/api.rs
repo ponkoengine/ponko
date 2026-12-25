@@ -2737,6 +2737,10 @@ impl Graphics {
                 desc.custom = custom;
                 desc.shader = shader;
                 desc.unlit = m.unlit;
+                // What the game said of it since stays.
+                if old.is_none() {
+                    desc.weathering = m.weathering;
+                }
                 desc.layers = m.layers.with_maps(m.layer_maps.map(texture));
                 desc.texture_transform = m.texture_transform;
                 desc.texture_transform_overrides = m.texture_transform_overrides;

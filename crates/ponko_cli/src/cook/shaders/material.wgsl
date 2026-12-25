@@ -751,7 +751,9 @@ fn ponko_weathered(s_in: Surface, geometric: vec3<f32>) -> Surface {
     // Patches first in hollows of the noise, then everywhere.
     let lumps = 0.65 * ponko_weather_noise(s.world.xz, 1.7) + 0.35 * ponko_weather_noise(s.world.xz, 0.37);
     let threshold = lumps * 0.8;
-    let snow = smoothstep(threshold, threshold + 0.2, weather.z * up);
+    // It holds on steep faces too, such as the sides of a fir, in patches.
+    let holds = smoothstep(0.1, 0.6, geometric.y);
+    let snow = smoothstep(threshold, threshold + 0.2, weather.z * holds);
     let wet = weather.y * (1.0 - snow);
     let porous = 1.0 - s.metallic;
     s.albedo *= 1.0 - 0.5 * wet * porous;

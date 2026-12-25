@@ -147,7 +147,8 @@ pub struct MaterialFile {
     /// Drawn in its own colours, whatever the light.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unlit: Option<bool>,
-    /// How much rain and snow show on it.
+    /// How much rain and snow show on it. 0 for a screen, a lamp or a
+    /// person.
     #[field(limit = 0.0..=1.0)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub weathering: Option<f32>,
@@ -300,7 +301,7 @@ impl MaterialFile {
             alpha_cutoff: self.alpha_cutoff.or(Some(0.5)),
             double_sided: self.double_sided.or(Some(false)),
             unlit: self.unlit.or(Some(false)),
-            weathering: self.weathering.or(Some(0.0)),
+            weathering: self.weathering.or(Some(1.0)),
             outlined: self.outlined.or(Some(true)),
             clearcoat: self.clearcoat.or(Some(0.0)),
             clearcoat_roughness: self.clearcoat_roughness.or(Some(0.1)),
