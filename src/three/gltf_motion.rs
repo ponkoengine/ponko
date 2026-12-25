@@ -16,7 +16,7 @@ use glam::{Mat4, Vec3};
 use ponko_ecs::{Component, Entity, Without, World};
 use serde::{Deserialize, Serialize};
 
-use super::{AnimationClip, Animator, Skeleton, SkeletonJoint, Transform3D};
+use super::{AnimationClip, Animator, MorphWeights, Skeleton, SkeletonJoint, Transform3D};
 use crate::attach::{Attached3D, compose3d, relative3d};
 use crate::ctx::Ctx;
 use crate::hierarchy::{Disabled, Drawn, DrawnPoses, WorldHierarchy};
@@ -48,6 +48,64 @@ pub(crate) struct FileMotion {
     skins: Vec<Option<NodeSkin>>,
     /// Per node: whether it is a joint of a skin.
     bones: Vec<bool>,
+    /// Per node whose mesh has shape keys that a clip plays: which.
+    shapes: Vec<Option<NodeShapes>>,
+}
+
+/// The shape keys of one node's mesh, for the clips that play them. In a
+/// scene's clips a morph track is called by its node too
+/// ([`shape_track`]): two nodes may have shape keys of one name.
+#[derive(Debug)]
+pub(crate) struct NodeShapes {
+    /// The weights the file gives the mesh.
+    defaults: Vec<f32>,
+    /// Per clip: its morph tracks and the mesh's targets they weigh.
+    tracks: Vec<Vec<(u32, u32)>>,
+}
+
+/// What the track of node `node`'s shape key `name` is called.
+pub(super) fn shape_track(node: usize, name: &str) -> String {
+    format!("{node}/{name}")
+}
+
+impl NodeShapes {
+    /// Those of node `node` with the mesh `targets`, if a clip plays any.
+    pub(super) fn of(
+        node: usize,
+        targets: &[super::MorphTarget],
+        defaults: &[f32],
+        clips: &[AnimationClip],
+    ) -> Option<Self> {
+        let names: Vec<String> = targets.iter().map(|t| shape_track(node, &t.name)).collect();
+        let target = |track: &super::MorphAnimation| names.iter().position(|n| **n == *track.name);
+        let of_clip = |clip: &AnimationClip| {
+            let tracks = clip.morph_tracks().iter().enumerate();
+            tracks
+                .filter_map(|(t, track)| Some((t as u32, target(track)? as u32)))
+                .collect()
+        };
+        let tracks: Vec<Vec<(u32, u32)>> = clips.iter().map(of_clip).collect();
+        let played = tracks.iter().any(|t| !t.is_empty());
+        played.then(|| Self {
+            defaults: defaults.to_vec(),
+            tracks,
+        })
+    }
+
+    /// Sets the shape keys that clip `index` plays, at `time`; those only
+    /// the clip `before` played go back to the file's.
+    fn weigh(&self, clip: &AnimationClip, index: usize, time: f32, before: Option<u32>, weights: &mut MorphWeights) {
+        let of = |i: usize| self.tracks.get(i).map_or(&[][..], |t| &t[..]);
+        for &(_, target) in before.map_or(&[][..], |b| of(b as usize)) {
+            let target = target as usize;
+            weights.set(target, self.defaults.get(target).copied().unwrap_or(0.0));
+        }
+        for &(t, target) in of(index) {
+            if let Some(track) = clip.morph_tracks().get(t as usize) {
+                weights.set(target as usize, track.track.sample(time, false).x);
+            }
+        }
+    }
 }
 
 /// The skeleton of one skinned node: the joints of its skin, under joints
@@ -158,13 +216,14 @@ fn inverse(t: &Transform3D) -> [Option<Transform3D>; 2] {
 
 impl FileMotion {
     /// The motion of a file whose nodes hang from `parents`, with `clips`
-    /// on joints that are those nodes, each skinned node's skeleton and the
-    /// nodes that are joints of a skin.
+    /// on joints that are those nodes, each skinned node's skeleton, the
+    /// nodes that are joints of a skin and each node's shape keys.
     pub(super) fn new(
         parents: &[Option<usize>],
         clips: Vec<AnimationClip>,
         skins: Vec<Option<NodeSkin>>,
         bones: Vec<bool>,
+        shapes: Vec<Option<NodeShapes>>,
     ) -> Self {
         let n = parents.len();
         let mut moves: Vec<Vec<(u32, u32)>> = vec![Vec::new(); n];
@@ -181,6 +240,10 @@ impl FileMotion {
             if let Some(skin) = skins.get(i).and_then(Option::as_ref) {
                 let posed = skin.tracks.iter().enumerate().filter(|(_, t)| !t.is_empty());
                 offered[i].extend(posed.map(|(c, _)| c as u32));
+            }
+            if let Some(shapes) = shapes.get(i).and_then(Option::as_ref) {
+                let played = shapes.tracks.iter().enumerate().filter(|(_, t)| !t.is_empty());
+                offered[i].extend(played.map(|(c, _)| c as u32));
             }
         }
         let mut all: Vec<u32> = Vec::new();
@@ -212,7 +275,13 @@ impl FileMotion {
             all: all.into(),
             skins,
             bones,
+            shapes,
         }
+    }
+
+    /// The shape keys of node `i` that clips play.
+    pub(super) fn shapes(&self, i: usize) -> Option<&NodeShapes> {
+        self.shapes.get(i)?.as_ref()
     }
 
     /// The skeleton of node `i`, if its mesh is skinned.
@@ -225,8 +294,8 @@ impl FileMotion {
         self.moves.get(i).is_some_and(|m| !m.is_empty())
     }
 
-    /// The names of the clips that move node `i`, something below it or its
-    /// skin.
+    /// The names of the clips that move node `i`, something below it, its
+    /// skin or its shape keys.
     pub(super) fn names(&self, i: usize) -> Vec<&str> {
         let offered = self.offered.get(i).map_or(&[][..], |o| &o[..]);
         offered.iter().map(|&c| self.infos[c as usize].name.as_str()).collect()
@@ -256,10 +325,12 @@ impl FileMotion {
 /// clip has keys for: one door, or on its parent every door. A clip that
 /// runs on a node closer by comes first. Nodes move in the simulation, so a
 /// moving node with a collider (a kinematic body then) pushes and carries;
-/// skinned meshes are posed each frame.
+/// skinned meshes are posed and shape keys weighed
+/// ([`MorphWeights`](crate::anim::MorphWeights)) each frame.
 ///
-/// While a clip runs it sets what it has keys for (place, rotation, scale)
-/// in the node's offset from its parent; what you write there is overwritten.
+/// While a clip runs it sets what it has keys for: place, rotation and scale
+/// in the node's offset from its parent, and the weights of shape keys; what
+/// you write there is overwritten.
 ///
 /// ```no_run
 /// # use ponko::prelude::*;
@@ -666,13 +737,73 @@ pub(super) fn unknown_clip(name: &str, clips: &[&str]) -> String {
 /// time it shows.
 #[derive(Debug, Clone, Component)]
 #[component(no_reflect)]
-pub(crate) struct GltfSkinPose {
+pub(crate) struct GltfSkinPose(Shown);
+
+/// The shape keys of a node of a scene, and the clip and time they show.
+#[derive(Debug, Clone, Component)]
+#[component(no_reflect)]
+pub(crate) struct GltfShapePose {
+    shown: Shown,
+    /// The clip that set them last.
+    last: Option<u32>,
+}
+
+/// What of a file's mesh shows which moment of a clip.
+#[derive(Debug, Clone)]
+struct Shown {
     file: Arc<FileMotion>,
-    /// The node with the skin.
+    /// The node with the mesh.
     node: u32,
     now: Option<Now>,
-    /// Its skeleton doesn't show `now` yet.
+    /// It doesn't show `now` yet.
     stale: bool,
+}
+
+impl Shown {
+    fn new(file: &Arc<FileMotion>, node: usize) -> Self {
+        Self {
+            file: Arc::clone(file),
+            node: node as u32,
+            now: None,
+            stale: false,
+        }
+    }
+
+    /// Whether a tick that plays `now` changes it.
+    fn turns(&self, now: Option<Now>) -> bool {
+        self.now != now && (now.is_some() || self.now.is_some_and(|n| n.step != 0.0))
+    }
+
+    /// Goes to `now`. Without a clip it stays where the last one left it.
+    fn turn(&mut self, now: Option<Now>) {
+        let held = self.now.map(|n| Now { step: 0.0, ..n });
+        self.now = now.or(held);
+        self.stale = true;
+    }
+
+    /// The game stands still: so does it, where the tick left it.
+    fn hold(&mut self) {
+        if let Some(now) = self.now.as_mut().filter(|now| now.step != 0.0) {
+            now.step = 0.0;
+            self.stale = true;
+        }
+    }
+
+    /// The clip and the time to show `alpha` of the way into this tick, if
+    /// that isn't what it shows.
+    fn next(&mut self, alpha: f32) -> Option<(u32, f32)> {
+        let now = self.now?;
+        if now.step == 0.0 && !self.stale {
+            return None;
+        }
+        let duration = self.file.clips.get(now.clip as usize)?.duration();
+        let mut time = now.time - now.step * (1.0 - alpha);
+        if now.looping && !(0.0..=duration).contains(&time) && duration > 0.0 {
+            time = time.rem_euclid(duration);
+        }
+        self.stale = false;
+        Some((now.clip, time))
+    }
 }
 
 /// How a scene places one of its nodes.
@@ -701,6 +832,8 @@ pub(super) struct SceneNode {
     pub place: Place,
     /// The node whose skin poses it (itself, or a level of its group).
     pub skin: Option<usize>,
+    /// The node whose shape keys it shows (itself, or a level of its group).
+    pub shapes: Option<usize>,
     /// A clip moves it or something above it.
     pub carried: bool,
 }
@@ -779,7 +912,7 @@ impl GltfMotion {
         }
         let plays = |i: usize| {
             let bone = file.bones[i] && asked[i].is_none();
-            !bone && (!file.offered[i].is_empty() || nodes[i].skin.is_some())
+            !bone && (!file.offered[i].is_empty() || nodes[i].skin.is_some() || nodes[i].shapes.is_some())
         };
         let mut reached: Vec<bool> = (0..n)
             .map(|i| {
@@ -885,20 +1018,17 @@ impl GltfMotion {
             world.remove::<GltfAnimation>(e);
         }
         for node in nodes {
-            let (Some(e), Some(s)) = (node.entity, node.skin) else {
-                continue;
-            };
-            if let Some(skin) = file.skin(s) {
+            let Some(e) = node.entity else { continue };
+            if let Some((s, skin)) = node.skin.and_then(|s| Some((s, file.skin(s)?))) {
                 world.insert(e, Skeleton::from_shared(Arc::clone(&skin.joints)));
-                world.insert(
-                    e,
-                    GltfSkinPose {
-                        file: Arc::clone(file),
-                        node: s as u32,
-                        now: None,
-                        stale: false,
-                    },
-                );
+                world.insert(e, GltfSkinPose(Shown::new(file, s)));
+            }
+            if let Some((s, shapes)) = node.shapes.and_then(|s| Some((s, file.shapes(s)?))) {
+                if !world.has::<MorphWeights>(e) {
+                    world.insert(e, MorphWeights(shapes.defaults.clone()));
+                }
+                let shown = Shown::new(file, s);
+                world.insert(e, GltfShapePose { shown, last: None });
             }
         }
         if entries.len() == 1 {
@@ -929,6 +1059,9 @@ impl GltfMotion {
     pub(super) fn clear(world: &mut World, e: Entity) {
         if world.remove::<GltfSkinPose>(e).is_some() {
             world.remove::<Skeleton>(e);
+        }
+        if world.remove::<GltfShapePose>(e).is_some() {
+            world.remove::<MorphWeights>(e);
         }
     }
 
@@ -984,12 +1117,10 @@ pub(crate) fn before_tick(ctx: &mut Ctx) {
         // The moving bodies would be left behind. Nothing moved in this
         // tick: frames draw what is there, not a way to it.
         ctx.world.resource_mut::<Ticking>().offsets.clear();
-        ctx.world.query::<&mut GltfSkinPose>().for_each(|pose| {
-            if let Some(now) = pose.now.as_mut().filter(|now| now.step != 0.0) {
-                now.step = 0.0;
-                pose.stale = true;
-            }
-        });
+        ctx.world.query::<&mut GltfSkinPose>().for_each(|pose| pose.0.hold());
+        ctx.world
+            .query::<&mut GltfShapePose>()
+            .for_each(|pose| pose.shown.hold());
         return;
     }
     #[cfg(feature = "physics3d")]
@@ -1212,14 +1343,17 @@ fn tick_scene(
                 jumped = false;
             }
         }
-        if let Some(pose) = world.get::<GltfSkinPose>(e)
-            && (pose.now != s.now[i] && (s.now[i].is_some() || pose.now.is_some_and(|n| n.step != 0.0)))
+        if world.get::<GltfSkinPose>(e).is_some_and(|pose| pose.0.turns(s.now[i]))
             && let Some(pose) = world.get_mut::<GltfSkinPose>(e)
         {
-            // Without a clip it stays where the last one left it.
-            let held = pose.now.map(|n| Now { step: 0.0, ..n });
-            pose.now = s.now[i].or(held);
-            pose.stale = true;
+            pose.0.turn(s.now[i]);
+        }
+        if world
+            .get::<GltfShapePose>(e)
+            .is_some_and(|pose| pose.shown.turns(s.now[i]))
+            && let Some(pose) = world.get_mut::<GltfShapePose>(e)
+        {
+            pose.shown.turn(s.now[i]);
         }
         s.world.push(place);
         s.live.push(live);
@@ -1288,22 +1422,24 @@ pub(crate) fn frame(ctx: &mut Ctx) {
     let skins = world.query::<(&mut GltfSkinPose, &mut Skeleton)>();
     #[cfg(feature = "physics3d")]
     let skins = skins.filter::<Without<crate::d3::Ragdoll>>();
-    skins.filter::<Without<Animator>>().for_each(|(pose, skeleton)| {
-        let Some(now) = pose.now else { return };
-        if now.step == 0.0 && !pose.stale {
-            return;
-        }
-        let file = &pose.file;
-        let (Some(skin), Some(clip)) = (file.skin(pose.node as usize), file.clips.get(now.clip as usize)) else {
-            return;
-        };
-        let mut time = now.time - now.step * (1.0 - alpha);
-        if now.looping && !(0.0..=clip.duration()).contains(&time) && clip.duration() > 0.0 {
-            time = time.rem_euclid(clip.duration());
-        }
-        skin.pose(clip, now.clip as usize, time, skeleton);
-        pose.stale = false;
-    });
+    skins
+        .filter::<Without<Animator>>()
+        .for_each(|(GltfSkinPose(shown), skeleton)| {
+            let Some((clip, time)) = shown.next(alpha) else { return };
+            if let Some(skin) = shown.file.skin(shown.node as usize) {
+                skin.pose(&shown.file.clips[clip as usize], clip as usize, time, skeleton);
+            }
+        });
+    let shapes = world.query::<(&mut GltfShapePose, &mut MorphWeights)>();
+    shapes
+        .filter::<Without<Animator>>()
+        .for_each(|(GltfShapePose { shown, last }, weights)| {
+            let Some((clip, time)) = shown.next(alpha) else { return };
+            if let Some(shapes) = shown.file.shapes(shown.node as usize) {
+                let before = last.replace(clip).filter(|before| *before != clip);
+                shapes.weigh(&shown.file.clips[clip as usize], clip as usize, time, before, weights);
+            }
+        });
     if alpha >= 1.0 || world.resource::<Ticking>().offsets.is_empty() {
         return;
     }

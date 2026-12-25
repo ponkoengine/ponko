@@ -58,7 +58,8 @@ or a `d3::Transform`), and makes
   `SpotLight` on the node's entity; a sun sets the scene's sun
   ([Light and shadows](3d-light.md#light-and-shadows));
 - its **clips**: a `GltfAnimation` on every node that an animation moves,
-  and a skeleton on every skinned mesh ([Things that move](#things-that-move));
+  and a skeleton on every skinned mesh, `MorphWeights` on every mesh whose
+  shape keys are animated ([Things that move](#things-that-move));
 - and what its `ponko:` **custom properties** ask for (below).
 
 Find nodes with `GltfRoot::entity("Gate/Door")` (a path, or just a name),
@@ -225,11 +226,12 @@ the names there are. A clip belongs to the objects it moves:
   their parent, or on the scene's root, it moves everything it has keys for.
   Actions or NLA tracks of one name on several objects are one clip.
 - When two clips run above an object, the one closest to it wins.
-- A running clip sets what it has keys for (place, rotation, scale); what
-  your systems write there is overwritten. The rest is yours.
+- A running clip sets what it has keys for (place, rotation, scale, shape
+  keys); what your systems write there is overwritten. The rest is yours: a
+  shape key that no clip moves can be set in `MorphWeights`.
 - Clips of objects run in the simulation, before its systems, also on a
   server without a window, and wait while the 3D physics is paused. Skinned
-  meshes are posed each frame.
+  meshes are posed, and shape keys set, each frame.
 - `Disabled` holds an object's clip where it is.
 - The physics keeps moving a `ponko:body` of `dynamic`, and a prefab stays
   where it is put: a clip on one of them is named as not used. A collider
@@ -515,7 +517,7 @@ custom properties, mesh sizes and lights, and its spawn points. The schema
   Blender (the slant is put into a mesh of its own), but its axes, and what a
   clip that turns it shows, are approximate. Applying the parent's scale in
   Blender (Ctrl+A) avoids that.
-- Animated shape keys, animated materials and objects a clip shows and hides
+- Animated materials and objects a clip shows and hides
   aren't played in a scene (the line about what isn't used names them); a
   model loaded with `load_mesh` plays them
   ([Animated visibility and materials](3d-animation.md#animated-visibility-and-materials)).

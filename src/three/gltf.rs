@@ -16,7 +16,7 @@ use glam::{Mat3, Mat4, Quat, Vec2, Vec3};
 
 use super::gltf_ext::{self, ModelCamera, UvMapping};
 use super::gltf_levels;
-use super::gltf_motion::{FileMotion, NodeSkin};
+use super::gltf_motion::{FileMotion, NodeShapes, NodeSkin, shape_track};
 use super::{Blend, MeshData, MorphTarget, SkeletonJoint, Transform3D};
 use super::{ModelLight, to_srgb};
 use crate::assets::beside;
@@ -856,7 +856,15 @@ impl Walk {
                     json: &json,
                     channels: &pointers,
                 };
-                read_clips(&gltf, &buffers, rig, &data, &pointers, (name, &mut warnings), &settings)?
+                read_clips(
+                    &gltf,
+                    &buffers,
+                    rig,
+                    Some(&data),
+                    &pointers,
+                    (name, &mut warnings),
+                    &settings,
+                )?
             }
             None => (Vec::new(), Vec::new()),
         };
@@ -1052,6 +1060,10 @@ impl ReadNodes {
     }
 }
 
+/// What nodes that share a mesh have in common: the glTF mesh, the node's
+/// own morph weights and its slant ([`skew`]), bit for bit.
+type SameMesh = (usize, Option<Vec<u32>>, [u32; 16]);
+
 /// Parses glTF `bytes` as [`load`] does, but keeps every node of the
 /// default scene apart: its place in the tree, its transform, its extras
 /// and its own mesh in its own space, instead of one merged mesh.
@@ -1112,7 +1124,7 @@ pub(crate) fn load_nodes(
     let mut nodes: Vec<LoadedNode> = Vec::new();
     // The first node of each glTF mesh (with its node's own morph weights,
     // which override the mesh's): later nodes copy its mesh.
-    let mut first_of_mesh: HashMap<(usize, Option<Vec<u32>>, [u32; 16]), usize> = HashMap::new();
+    let mut first_of_mesh: HashMap<SameMesh, usize> = HashMap::new();
     // Where each node is in the scene: as the file says, and as its
     // entity's Transform will have it.
     let mut placed: Vec<(Mat4, Transform3D)> = Vec::new();
@@ -1303,22 +1315,6 @@ fn left_out_of_scenes(gltf: &gltf::Document, pointers: &Pointers<'_>, indices: &
             some(lods, "node", "nodes")
         ));
     }
-    let weights = |a: &gltf::Animation| {
-        let channels = &gltf.as_json().animations[a.index()].channels;
-        channels.iter().any(|c| {
-            matches!(
-                c.target.path,
-                gltf::json::validation::Checked::Valid(gltf::json::animation::Property::MorphTargetWeights)
-            )
-        })
-    };
-    let shapes = gltf.animations().filter(weights).count();
-    if shapes > 0 {
-        out.push(format!(
-            "the shape keys of {} (load such a model with load_mesh)",
-            some(shapes, "clip", "clips")
-        ));
-    }
     let clips_with = |wanted: &dyn Fn(&gltf_ext::PointerTarget) -> bool| {
         let mut clips: Vec<usize> = pointers
             .channels
@@ -1364,19 +1360,11 @@ fn node_motion(
     let of_file: Vec<gltf::Node> = gltf.nodes().collect();
     let skin_of = |i: usize| of_file[indices[i]].skin().filter(|_| nodes[i].mesh.is_some());
     if gltf.animations().len() == 0 && pointers.channels.is_empty() && (0..n).all(|i| skin_of(i).is_none()) {
-        return Ok(FileMotion::new(&parents, Vec::new(), skins, bones));
+        return Ok(FileMotion::new(&parents, Vec::new(), skins, bones, Vec::new()));
     }
     // Its joints are the nodes, in the same order.
     let rig = Rig::new(gltf, pointers.json, scene, name)?;
-    let (clips, _) = read_clips(
-        gltf,
-        buffers,
-        &rig,
-        &MeshData::default(),
-        pointers,
-        (name, warnings),
-        settings,
-    )?;
+    let (clips, _) = read_clips(gltf, buffers, &rig, None, pointers, (name, warnings), settings)?;
     for (i, bound) in skins.iter_mut().enumerate() {
         let Some(skin) = skin_of(i) else { continue };
         let mut joints = Vec::new();
@@ -1397,7 +1385,12 @@ fn node_motion(
         inverse.resize(joints.len(), Mat4::IDENTITY);
         *bound = Some(NodeSkin::of(i, &joints, inverse, &rig.joints, &clips));
     }
-    Ok(FileMotion::new(&parents, clips, skins, bones))
+    let shapes = nodes.iter().enumerate().map(|(i, node)| {
+        let mesh = node.mesh.as_ref()?;
+        NodeShapes::of(i, &mesh.data.morph_targets, &mesh.morph_defaults, &clips)
+    });
+    let shapes = shapes.collect();
+    Ok(FileMotion::new(&parents, clips, skins, bones, shapes))
 }
 
 /// One mesh of meshes grouped by material, with each group's index range
@@ -1715,12 +1708,14 @@ type ClipMaterials = Vec<(usize, super::MaterialProperty, super::AnimationTrack)
 /// The file's animations as clips on the rig's skeleton, and the
 /// material values each animates (`KHR_animation_pointer`), to resolve
 /// once the materials are made. A pointer channel the engine doesn't play
-/// is left out with a warning (into `warnings`, naming file `name`).
+/// is left out with a warning (into `warnings`, naming file `name`). The
+/// shape keys are those of `data`, the whole file as one mesh; without it
+/// each node keeps its own ([`shape_track`]).
 fn read_clips(
     document: &gltf::Document,
     buffers: &[Vec<u8>],
     rig: &Rig,
-    data: &MeshData,
+    data: Option<&MeshData>,
     pointers: &Pointers<'_>,
     (name, warnings): (&str, &mut Vec<String>),
     settings: &ModelSettings,
@@ -1876,9 +1871,11 @@ fn read_clips(
                             if animated.is_some_and(|a| !a.iter().any(|v| v.as_str() == Some(name))) {
                                 continue;
                             }
-                            if !data.morph_targets.iter().any(|t| t.name == *name) {
-                                continue;
-                            }
+                            let name = match data {
+                                Some(data) if !data.morph_targets.iter().any(|t| t.name == *name) => continue,
+                                Some(_) => name.clone(),
+                                None => shape_track(joint, name),
+                            };
                             let values = values.iter().skip(k).step_by(names.len());
                             let values = values.map(|v| glam::Vec4::new(*v, 0., 0., 0.)).collect();
                             let Some(track) = usable_track(times.clone(), values, interpolation, at_node, warnings)
@@ -1891,7 +1888,7 @@ fn read_clips(
                             {
                                 morphs.remove(at);
                             }
-                            morphs.push(super::MorphAnimation::new(name.clone(), track));
+                            morphs.push(super::MorphAnimation::new(name, track));
                         }
                         continue;
                     }

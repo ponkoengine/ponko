@@ -108,7 +108,12 @@ impl File {
         let times: Vec<f32> = keys.iter().map(|k| k.0).collect();
         let values: Vec<f32> = keys.iter().flat_map(|k| k.1.iter().copied()).collect();
         let input = self.floats(&times, "SCALAR");
-        let output = self.floats(&values, if path == "rotation" { "VEC4" } else { "VEC3" });
+        let kind = match path {
+            "rotation" => "VEC4",
+            "weights" => "SCALAR",
+            _ => "VEC3",
+        };
+        let output = self.floats(&values, kind);
         self.clips.push(json!({
             "name": name,
             "samplers": [{ "input": input, "output": output }],
@@ -634,4 +639,114 @@ mod physics {
         });
         assert!(near(place(&mut world, "Gate/Door").position, vec3(10.0, 0.0, 0.0)));
     }
+}
+
+/// Two heads with the shape keys "smile", "blink" and "beard", one of them
+/// skinned. In "talk" they smile unlike each other and the first blinks; in
+/// "blink" only the first moves, and only its eyes.
+fn heads() -> File {
+    let mut f = File::default();
+    let plain = f.mesh(vec3(-0.1, 0.0, -0.1), vec3(0.1, 0.3, 0.1), None);
+    let skinned = f.mesh(vec3(-0.1, 0.0, -0.1), vec3(0.1, 0.3, 0.1), Some(0));
+    for mesh in [plain, skinned] {
+        let up = f.floats(&[0.0, 0.1, 0.0].repeat(8), "VEC3");
+        f.meshes[mesh]["weights"] = json!([0.0, 0.25, 0.0]);
+        f.meshes[mesh]["extras"] = json!({ "targetNames": ["smile", "blink", "beard"] });
+        f.meshes[mesh]["primitives"][0]["targets"] =
+            json!([{ "POSITION": up }, { "POSITION": up }, { "POSITION": up }]);
+    }
+    f.node(json!({ "name": "Heads", "children": [1, 2, 3], "translation": [0.0, 1.0, 0.0] }));
+    f.node(json!({ "name": "Ada", "mesh": plain }));
+    f.node(json!({ "name": "Ben", "mesh": skinned, "skin": 0 }));
+    f.node(json!({ "name": "Neck" }));
+    let binds = f.floats(&Mat4::IDENTITY.to_cols_array(), "MAT4");
+    f.skins.push(json!({ "joints": [3], "inverseBindMatrices": binds }));
+    f.clip(
+        "talk",
+        1,
+        "weights",
+        &[(0.0, &[0.0, 0.0, 0.0]), (2.0, &[1.0, 1.0, 0.0])],
+    );
+    f.clip(
+        "talk",
+        2,
+        "weights",
+        &[(0.0, &[1.0, 0.25, 0.0]), (2.0, &[0.0, 0.25, 0.0])],
+    );
+    f.clip(
+        "blink",
+        1,
+        "weights",
+        &[(0.0, &[0.0, 0.0, 0.0]), (1.0, &[0.0, 1.0, 0.0])],
+    );
+    // Blender names the shape keys a clip has keys for.
+    for (clip, keys) in [
+        (0, json!(["smile", "blink"])),
+        (1, json!(["smile"])),
+        (2, json!(["blink"])),
+    ] {
+        f.clips[clip]["extras"] = json!({ "ponkoAnimatedTargets": keys });
+    }
+    // One clip with two channels.
+    let mut second = f.clips.remove(1);
+    second["channels"][0]["sampler"] = json!(1);
+    let (sampler, channel) = (second["samplers"][0].clone(), second["channels"][0].clone());
+    f.clips[0]["samplers"].as_array_mut().unwrap().push(sampler);
+    f.clips[0]["channels"].as_array_mut().unwrap().push(channel);
+    f
+}
+
+#[test]
+fn shape_keys_play_on_each_node_of_a_scene_and_the_rest_stay_the_games() {
+    use ponko::anim::MorphWeights;
+    let file = heads().save("heads.gltf");
+    let faces = |world: &mut World| {
+        ["Heads/Ada", "Heads/Ben"].map(|path| {
+            let e = node(world, path);
+            world.get::<MorphWeights>(e).expect("weights").0.clone()
+        })
+    };
+    let close = |a: &[Vec<f32>; 2], b: [[f32; 3]; 2]| {
+        let all = a.iter().flatten().zip(b.iter().flatten());
+        a.iter().all(|w| w.len() == 3) && all.into_iter().all(|(a, b)| (a - b).abs() < 1e-3)
+    };
+    game()
+        .headless_frames(true)
+        .sim_system(move |ctx: &mut Ctx| {
+            // What the last frame showed.
+            let world = &mut ctx.world;
+            let now = faces(world);
+            match ctx.time.sim_tick() {
+                1 => {
+                    assert!(close(&now, [[0.0, 0.25, 0.0]; 2]), "as in the file: {now:?}");
+                    for path in ["Heads/Ada", "Heads/Ben"] {
+                        let e = node(world, path);
+                        world.get_mut::<MorphWeights>(e).unwrap().set(2, 0.8);
+                    }
+                    let clips = clips(world, "Heads");
+                    assert_eq!(clips.clips().collect::<Vec<_>>(), ["talk", "blink"]);
+                    clips.play("talk");
+                    assert_eq!(clips.duration(), 2.0);
+                    clips.set_time(1.0);
+                    clips.speed = 0.0;
+                }
+                5 => {
+                    assert!(close(&now, [[0.5, 0.5, 0.8], [0.5, 0.25, 0.8]]), "{now:?}");
+                    clips(world, "Heads").set_time(1.5);
+                }
+                10 => {
+                    assert!(close(&now, [[0.75, 0.75, 0.8], [0.25, 0.25, 0.8]]), "{now:?}");
+                    let clips = clips(world, "Heads");
+                    clips.play("blink");
+                    clips.set_time(0.5);
+                }
+                15 => {
+                    assert!(close(&now, [[0.0, 0.5, 0.8], [0.0, 0.25, 0.8]]), "{now:?}");
+                }
+                _ => {}
+            }
+        })
+        .run_headless_with(20, |ctx| {
+            ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
+        });
 }
