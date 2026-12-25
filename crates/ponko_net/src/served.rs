@@ -1275,7 +1275,15 @@ impl Server {
             self.emit(from);
             return;
         }
-        let i = match self.remotes.iter().position(|p| p.addr == from) {
+        let mut there = self.remotes.iter().position(|p| p.addr == from);
+        if let Some(i) = there.filter(|&i| self.remotes[i].nonce != hello.nonce) {
+            // The player's game started over and has nothing yet of what the
+            // old one acknowledged: it joins like anyone else.
+            eprintln!("ponko lockstep: player {} started over", self.remotes[i].player);
+            self.remove(i, None);
+            there = None;
+        }
+        let i = match there {
             Some(i) => i,
             None => {
                 let first = usize::from(!self.options.dedicated);
@@ -1306,6 +1314,7 @@ impl Server {
                 let delay = START_DELAY.clamp(self.options.min_input_delay, self.options.max_input_delay);
                 let mut remote = Remote::new(from, slot, delay, now);
                 remote.connection = self.joins;
+                remote.nonce = hello.nonce;
                 // Room for its inputs in flight.
                 let buffers = (POOL + self.options.max_players * QUEUE_ROOM / 2)
                     .saturating_sub(self.spare_inputs.len())
@@ -1317,8 +1326,6 @@ impl Server {
                 at
             }
         };
-        // The same address again may be a new attempt.
-        self.remotes[i].nonce = hello.nonce;
         let (player, delay) = (self.remotes[i].player, self.remotes[i].delay);
         self.begin(WELCOME);
         self.out.extend_from_slice(&hello.nonce.to_le_bytes());
@@ -2161,7 +2168,7 @@ pub(super) struct Client {
     token: u64,
     connection: u32,
     /// This session's nonce, from its hello.
-    nonce: u64,
+    pub(super) nonce: u64,
     input_limit: usize,
     delay: u32,
     welcomed: Instant,

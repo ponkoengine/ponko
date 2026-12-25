@@ -521,6 +521,27 @@ fn a_client_desyncing_past_its_resyncs_is_dropped_with_the_reason() {
 }
 
 #[test]
+fn a_player_whose_game_crashed_comes_back_from_the_same_address() {
+    let mut v = served(3, 2, 2, None, &[]);
+    v.s.run_to(30);
+    let player = v.s.nets[2].player();
+    let token = v.s.nets[2].token().unwrap();
+    let counter = Outside::default();
+    let (c, captures) = (counter.clone(), v.captures.clone());
+    v.s.start_over(2, move |n| tune(n, &c, &captures, false).rejoin(token));
+    v.s.outside[2] = Some(counter.clone());
+    v.counters[2] = counter;
+    let target = v.s.ticks[0] + 50;
+    v.s.run_peer_to(2, target);
+    assert_eq!((v.s.nets[2].player(), v.s.nets[2].token()), (player, Some(token)));
+    v.s.assert_agree();
+    for i in 0..3 {
+        assert_eq!(v.s.nets[i].state(), LockstepState::Running, "{i}: {:?}", v.s.errors());
+        assert!(v.s.nets[i].is_present(player) && v.s.nets[i].desync().is_none());
+    }
+}
+
+#[test]
 fn a_joiner_whose_loaded_state_differs_is_refused() {
     let mut v = served(3, 2, 2, None, &[2]);
     v.s.run_peer_to(1, 60);

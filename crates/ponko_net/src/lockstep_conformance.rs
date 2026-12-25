@@ -18,16 +18,16 @@
 //! | Contract | UDP | Loopback (`loopback_lossy`) | Steam relay | Lobby relay | Scripted |
 //! |---|---|---|---|---|---|
 //! | `recv` never blocks; `None` means no packet for this poll | `WouldBlock` → `None` | yes | drains Steam's queue into an inbox | polls the lobby once per drain, then reads its inbox | yes |
-//! | Receive errors are not reported; the protocol only sees silence | skipped, at most 64 in a row per poll | never errors | messages without a Steam id are skipped | lobby failures come from `error()` instead | skipped (one-shot injection) |
+//! | Receive errors are not reported; the protocol only sees silence | skipped, at most 64 in a row per poll | never errors | messages without a Steam id, or from outside the lobby, are skipped | lobby failures come from `error()` instead | skipped (one-shot injection) |
 //! | `send` is fire-and-forget: no result, a packet that can't go out is lost | result ignored (a full buffer is a lost packet) | unknown address or closed peer: dropped | result ignored; dropped until the lobby owner is known | out of the room or a full lane: dropped | refusal and failure both drop |
 //! | A failure the transport finds on its own comes from `error()`, once, and ends the session | never | never | lobby could not be created or joined | the lobby connection failed or closed, or the client left the room | on request |
-//! | Deliver whole packets; the protocol sends at most 1400 bytes | OS-dependent | truncates to the 64 KiB receive buffer | truncates to the 64 KiB receive buffer | whole relay frames; refused at creation if the server relays less than 1504 bytes | drops > 1500 |
+//! | Deliver whole packets; the protocol sends at most 1400 bytes | OS-dependent | truncates to the 64 KiB receive buffer | drops > 1500 | whole relay frames; refused at creation if the server relays less than 1504 bytes | drops > 1500 |
 //! | May reorder / lose / duplicate | yes / yes / yes | no / about one in n / no | per Steam | per the lobby's links; its unreliable lane drops stale and duplicate frames | each on request |
 //! | Address identity: one stable address per peer for the session | socket address | `127.0.0.1:(i + 1)` | synthetic IPv6 per Steam id; the lobby owner is one fixed address | synthetic IPv6 per member id; a client only hears its host | synthetic |
 //! | Clock | none: every timer is measured against the `now` passed to the session | same | same | the lobby follows the session's `now` (`flush`) | same |
-//! | Disconnect | none; protocol `BYE` and the silence timeout | same | same (leaving the lobby is separate) | same (leaving the room frees the player's slot; the host leaving it ends the session) | link cut on request |
+//! | Disconnect | none; protocol `BYE` and the silence timeout | same | same (leaving the lobby frees the player's slot; the host leaving it ends the session) | same (leaving the room frees the player's slot; the host leaving it ends the session) | link cut on request |
 //! | `local_addr()` | the bound socket | synthetic | synthetic | synthetic | synthetic |
-//! | Covered on CI by | `tests/net.rs` (localhost) | `tests/net.rs` | compiled with `--features steam`; no live relay run | this module (`Via::Relay`) and `ponko_lobby`'s `tests/relay_sessions.rs` (the real server) | this module |
+//! | Covered on CI by | `tests/net.rs` (localhost) | `tests/net.rs` | `steam_transport.rs` with a fake Steam; no live relay run | this module (`Via::Relay`) and `ponko_lobby`'s `tests/relay_sessions.rs` (the real server) | this module |
 //!
 //! Protocol guarantees pinned here, given any transport that keeps the
 //! contract above:
@@ -56,6 +56,7 @@
 //! | Loss, duplication, reordering and jitter during a join cost only time | `a_join_under_loss_duplication_and_reordering_costs_only_time` |
 //! | Two joins at once both complete into different slots | `two_players_join_at_once` |
 //! | A leaving player frees its slot from one tick on, the same on every peer, and the others don't wait | `a_leaving_player_frees_the_slot_and_the_session_goes_on` |
+//! | A player whose game crashed joins again from the same address (over Steam it is the player's id) without the host missing the old connection first | `a_player_whose_game_crashed_comes_back_from_the_same_address` |
 //! | A dropped player rejoins its own slot with its token, from another address | `a_dropped_player_rejoins_its_slot_with_the_token` |
 //! | A state damaged in transit fails the join with a reason, and the others never wait | `a_damaged_state_fails_the_join_and_leaves_the_others_running` |
 //! | A joiner whose loaded world differs from the host's fails the join | `a_joiner_whose_world_loads_differently_reports_the_desync` |
@@ -70,7 +71,7 @@
 //! polling model (the game thread calls in, nothing blocks, no thread or
 //! async runtime), protocol-owned reliability and liveness (resends,
 //! `BYE`, a silence timeout; the transport reports a disconnect only when
-//! it knows of one, as the lobby relay does when a member leaves the room),
+//! it knows of one, as the lobby relay and Steam do when a member leaves),
 //! caller-owned time, and this scripted network, which implements both
 //! transport traits on one `Port`.
 //!
@@ -291,6 +292,22 @@ impl Session {
         self.stalls.push((0, 0));
         self.events.push(Vec::new());
         i
+    }
+    /// Endpoint `i`'s game crashed, and the player starts it again (with
+    /// `tune`) and joins from the same address, before anyone missed it.
+    fn start_over(&mut self, i: usize, tune: impl Fn(Lockstep) -> Lockstep) {
+        let mut n = tune(Lockstep::transported(port(&self.net, i), Some(addr(0)), 0));
+        n.begin(SEED, &TestEngine);
+        // Every start of a game has its own.
+        let session = n.session.as_mut().expect("joining");
+        session.nonce = self.nets[i].session_nonce().wrapping_add(1 << 32);
+        std::mem::forget(std::mem::replace(&mut self.nets[i], n)); // no goodbye
+        self.ticks[i] = 0;
+        self.seen[i].clear();
+        self.worlds[i] = self.simulate.then(sim_world);
+        self.hashes[i].clear();
+        self.changes[i].clear();
+        self.events[i].clear();
     }
     fn script(&self, f: impl FnOnce(&mut Network)) {
         f(&mut self.net.lock().unwrap());
@@ -1350,6 +1367,42 @@ fn a_dropped_player_rejoins_its_slot_with_the_token() {
     assert_eq!(s.changes[0], s.changes[1]);
     assert!(s.nets.iter().all(|n| n.desync().is_none()));
     assert_eq!(s.nets[back].token(), Some(token), "the same slot, the same token");
+}
+
+#[test]
+fn a_player_whose_game_crashed_comes_back_from_the_same_address() {
+    // Over Steam a player's address is their Steam id: the same one again.
+    let mut s = Session::new(3, |n| n, |n| n.delay = 2).simulated();
+    s.input_len = 4;
+    s.run_to(20);
+    let player = s.nets[2].player();
+    let token = s.nets[2].token().unwrap();
+    s.stalls = vec![(0, 0); 3];
+    s.start_over(2, |n| n);
+    let target = s.ticks[0] + 50;
+    let steps = s.run_peer_to(2, target);
+    assert!(steps < 150, "{steps} steps");
+    assert_eq!(s.nets[2].player(), player, "the only free slot");
+    assert_ne!(s.nets[2].token(), Some(token), "who it is, only the token would say");
+    s.assert_agree();
+    for i in 0..3 {
+        assert_eq!(s.nets[i].state(), LockstepState::Running, "{i}: {:?}", s.errors());
+        assert!(s.nets[i].is_present(player));
+    }
+    for i in [0, 1] {
+        assert!(s.stalls[i].0 < 20, "endpoint {i} waited {} steps", s.stalls[i].0);
+        let changes: Vec<PlayerChange> = s.changes[i].iter().map(|&(_, c)| c).collect();
+        assert_eq!(changes, [PlayerChange::Left(player), PlayerChange::Joined(player)]);
+    }
+    // And in the middle of the download, with its token.
+    let token = s.nets[2].token().unwrap();
+    s.start_over(2, |n| n.rejoin(token));
+    s.step(8);
+    s.start_over(2, |n| n.rejoin(token));
+    let target = s.ticks[0] + 50;
+    s.run_peer_to(2, target);
+    assert_eq!((s.nets[2].player(), s.nets[2].token()), (player, Some(token)));
+    s.assert_agree();
 }
 
 #[test]
