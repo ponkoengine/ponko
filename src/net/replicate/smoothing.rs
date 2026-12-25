@@ -75,10 +75,8 @@ impl<T: Replicate + Copy> Interpolate for Between<T> {
 /// use ponko::net::Corrected;
 /// use ponko::prelude::*;
 /// fn feel_the_push(ctx: &mut Ctx) {
-///     for hit in ctx.events.read::<Corrected>() {
-///         if hit.distance > 1.0 {
-///             ctx.camera.shake(0.2);
-///         }
+///     if ctx.events.read::<Corrected>().iter().any(|hit| hit.distance > 1.0) {
+///         ctx.shake_camera(0.2);
 ///     }
 /// }
 /// # let _ = Game::new("t", 1, 1).sim_system(feel_the_push);

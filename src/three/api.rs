@@ -817,7 +817,7 @@ impl Graphics {
     /// made in code, and for a part without a name.
     ///
     /// ```no_run
-    /// # fn f(ctx: &mut ponko::Ctx) {
+    /// # fn f(ctx: &mut ponko::prelude::Ctx) {
     /// let door = ctx.gfx.load_mesh("door.glb");
     /// assert_eq!(ctx.gfx.mesh_parts(door), ["Wood", "Glass"]);
     /// # }

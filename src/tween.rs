@@ -290,6 +290,7 @@ impl Tween {
     /// struct Shield { power: f32 }
     ///
     /// let mut world = Game::new("t", 1, 1).run_headless_with(30, |ctx| {
+    /// #   ctx.world.reflect::<Shield>(); // by itself in a game
     ///     let ship = ctx.world.spawn((Shield { power: 0.0 },));
     ///     ctx.world.tween(ship, Tween::field("Shield.power", 100.0).seconds(0.5));
     /// });

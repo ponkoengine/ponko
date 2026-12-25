@@ -70,7 +70,7 @@
 //!     ctx.gfx.set_ambient_light2d(Some(Color::rgb(0.1, 0.1, 0.15)));
 //!     ctx.world.spawn((
 //!         ponko::d2::Transform::at(vec2(160.0, 120.0)),
-//!         PointLight { color: Color::rgb(1.0, 0.8, 0.5), radius: 150.0, shadows: true, ..Default::default() },
+//!         PointLight { color: Color::rgb(1.0, 0.8, 0.5), range: 150.0, shadows: true, ..Default::default() },
 //!     ));
 //!     ctx.world.spawn((ponko::d2::Transform::at(vec2(200.0, 120.0)), Occluder::rect(vec2(16.0, 48.0))));
 //! });

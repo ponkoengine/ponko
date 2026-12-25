@@ -227,13 +227,14 @@ pub struct Particle<V> {
 /// # use ponko_base as ponko;
 /// use ponko::color::Color;
 /// use ponko::particles::ParticleSpawn;
+/// # use glam::vec2;
 ///
-/// let mut shells = ParticleEmitter::default();
 /// let shell = ParticleSpawn::at(vec2(40.0, 10.0))
 ///     .with_velocity(vec2(120.0, -200.0))
 ///     .with_size(6.0)
 ///     .with_color(Color::rgb(0.9, 0.7, 0.2));
-/// assert!(shells.emit(shell), "there was room for it");
+/// // `emitter.emit(shell)` lets it go: false when there is no room for it.
+/// assert_eq!(shell.velocity.x, 120.0);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]

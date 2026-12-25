@@ -305,7 +305,7 @@ pub struct PonkoScreenEffect {
 /// when `has_clip_plane`.
 /// ```
 /// let t = ponko_ffi::PonkoTargetCamera {
-///     camera: ponko_ffi::PonkoCamera3D { position: Default::default(), rotation: ponko_ffi::ponko_quat_identity(), fov_y: 1.0, near: 0.1, far: 100.0 },
+///     camera: ponko_ffi::PonkoCamera3D { position: Default::default(), rotation: ponko_ffi::ponko_quat_identity(), fov_y: 1.0, near_plane: 0.1, far_plane: 100.0 },
 ///     target: ponko_ffi::PonkoTexture { id: 0, width: 64, height: 64 },
 ///     has_clip_plane: false,
 ///     clip_plane: [0.0; 4],
@@ -455,8 +455,8 @@ const _: () =
 
 /// The 3D camera (Rust `ctx.scene3d.camera`).
 /// ```
-/// let c = ponko_ffi::PonkoCamera3D { position: Default::default(), rotation: ponko_ffi::ponko_quat_identity(), fov_y: 1.0, near: 0.1, far: 100.0 };
-/// assert!(c.near < c.far);
+/// let c = ponko_ffi::PonkoCamera3D { position: Default::default(), rotation: ponko_ffi::ponko_quat_identity(), fov_y: 1.0, near_plane: 0.1, far_plane: 100.0 };
+/// assert!(c.near_plane < c.far_plane);
 /// ```
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -475,7 +475,7 @@ pub struct PonkoCamera3D {
 
 /// The sun and the sky's light (Rust `ctx.scene3d.lighting`).
 /// ```
-/// let mut l = std::mem::MaybeUninit::<ponko_ffi::PonkoLighting>::uninit();
+/// let mut l = std::mem::MaybeUninit::<ponko_ffi::PonkoLightingEx>::uninit();
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_lighting_ex(std::ptr::null_mut(), l.as_mut_ptr()) } as u32, 1);
 /// ```
 #[repr(C)]
@@ -608,7 +608,7 @@ pub extern "C" fn ponko_sun_direction_at(hour: f32) -> PonkoVec3 {
 /// `ctx.scene3d.post`). `tonemap`: 0 ACES (default), 1 AgX, 2 Khronos PBR Neutral,
 /// 3 none, 4 hue-preserving. `lut` is used when `has_lut`.
 /// ```
-/// let mut p = std::mem::MaybeUninit::<ponko_ffi::PonkoPost>::uninit();
+/// let mut p = std::mem::MaybeUninit::<ponko_ffi::PonkoPostEx>::uninit();
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_post_ex(std::ptr::null_mut(), p.as_mut_ptr()) } as u32, 1);
 /// ```
 #[repr(C)]
@@ -2236,7 +2236,8 @@ pub unsafe extern "C" fn ponko_ctx_create_mesh(
 /// # Safety
 /// `ctx` null or live; `data` live; output writable.
 /// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_shape(std::ptr::null_mut(), std::ptr::null(), Default::default(), std::ptr::null_mut()) } as u32, 1);
+/// let red = ponko_ffi::PonkoColor { r: 1.0, g: 0.0, b: 0.0, a: 1.0 };
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_shape(std::ptr::null_mut(), std::ptr::null(), red, std::ptr::null_mut()) } as u32, 1);
 /// ```
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_shape(

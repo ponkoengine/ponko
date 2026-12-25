@@ -529,11 +529,11 @@ impl SchedulePlan {
     /// #[derive(Component)]
     /// struct B;
     /// let plan = Game::new("plan", 1, 1)
-    ///     .add(Phase::AfterPhysics, (|_: &mut SystemView| {}).access(SystemAccess::new().write::<A>()).named("a"))
-    ///     .add(Phase::AfterPhysics, (|_: &mut SystemView| {}).access(SystemAccess::new().write::<B>()).named("b"))
+    ///     .add(Phase::Frame, (|_: &mut SystemView| {}).access(SystemAccess::new().write::<A>()).named("a"))
+    ///     .add(Phase::Frame, (|_: &mut SystemView| {}).access(SystemAccess::new().write::<B>()).named("b"))
     ///     .schedule_plan();
-    /// assert_eq!(plan.stages_in(Phase::AfterPhysics).len(), 1, "a and b share one batch");
-    /// assert!(plan.stages_in(Phase::BeforePhysics).is_empty(), "nothing was added there");
+    /// assert_eq!(plan.stages_in(Phase::Frame).len(), 1, "a and b share one batch");
+    /// assert!(plan.stages_in(Phase::Input).is_empty(), "nothing was added there");
     /// ```
     #[must_use]
     pub fn stages_in(&self, phase: Phase) -> Vec<&Stage> {

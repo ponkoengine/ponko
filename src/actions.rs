@@ -41,6 +41,7 @@ pub use saved::SharedBinding;
 /// ```
 /// use ponko::prelude::*;
 /// use ponko::actions::InputEvent;
+/// use ponko::input::InputDevice;
 /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let south = |pad| Action::Button(vec![ButtonBinding::Gamepad { pad, button: GamepadButton::South }]);
 ///     ctx.input.set_action("jump", south(GamepadSelector::Any));
