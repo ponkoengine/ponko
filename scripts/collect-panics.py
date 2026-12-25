@@ -21,7 +21,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 LIMITS = ROOT / "scripts" / "bare-panics.txt"
-SOURCES = ("src", "crates/ponko_base/src", "crates/ponko_audio/src", "crates/ponko_input/src", "crates/ponko_text/src", "crates/ponko_anim/src", "crates/ponko_net/src", "crates/ponko_reflect/src", "crates/ponko_render/src", "crates/ponko_ecs/src")
+SOURCES = ("src", "crates/ponko_base/src", "crates/ponko_audio/src", "crates/ponko_input/src", "crates/ponko_text/src", "crates/ponko_ui/src", "crates/ponko_anim/src", "crates/ponko_net/src", "crates/ponko_reflect/src", "crates/ponko_render/src", "crates/ponko_ecs/src")
 TESTS = re.compile(r"(?:_test|_tests|/tests|(?:_|/)conformance|_bench|/fuzz|/scripted|render_test_support|regression_stage)\.rs$")
 LITERAL = re.compile(
     r"""//[^\n]*|/\*.*?\*/|r(?P<hash>\#*)".*?"(?P=hash)|'(?:\\.|[^'\\])'|"(?:\\.|[^"\\])*" """.rstrip(),

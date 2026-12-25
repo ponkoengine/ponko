@@ -10,6 +10,8 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
+pub(crate) use ponko_base::path::leaves_the_game;
+
 thread_local! {
     static BY_DATA: Cell<bool> = const { Cell::new(false) };
 }
@@ -18,14 +20,6 @@ thread_local! {
 /// level that lies there names the files beside it.
 #[cfg(not(target_arch = "wasm32"))]
 static OPENED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
-
-/// Whether `text` could name a file or a server outside of the game.
-pub(crate) fn leaves_the_game(text: &str) -> bool {
-    let text = text.trim_start();
-    let drive = matches!(text.as_bytes(), [letter, b':', rest @ ..]
-        if letter.is_ascii_alphabetic() && !rest.first().is_some_and(u8::is_ascii_whitespace));
-    text.starts_with(['/', '\\']) || drive || text.contains("://") || text.split(['/', '\\']).any(|part| part == "..")
-}
 
 /// Runs `load`, which loads files that data names and not the game's code.
 pub(crate) fn by_data<R>(load: impl FnOnce() -> R) -> R {

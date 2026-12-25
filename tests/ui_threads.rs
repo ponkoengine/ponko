@@ -1,4 +1,4 @@
-//! `Ui` is `Send` and `Sync` by an `unsafe impl` (src/ui/retained.rs): its
+//! `Ui` is `Send` and `Sync` by an `unsafe impl` (crates/ponko_ui/src/ui/retained.rs): its
 //! layout engine's lengths could hold a raw pointer, which the engine never
 //! makes. These tests move a tree to another thread and read one from
 //! several at once, as a world-space panel (a `Ui` in a component) is in

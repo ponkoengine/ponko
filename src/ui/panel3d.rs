@@ -409,7 +409,7 @@ impl Ctx {
             ui.frame_with_text(viewport, &input, &mut self.gfx.text);
             self.input.take_used(ui.used(), false);
             if let Some(sound) = ui.sounds.now.take() {
-                sound.play(&mut self.audio);
+                super::play_sound(sound, &mut self.audio);
             }
             // On one of its widgets, or a press or drag on it held. (A
             // panel's modal screen doesn't take a pointer that is elsewhere.)
@@ -527,8 +527,8 @@ mod tests {
         ctx.scene3d.camera.look_at(-Vec3::Z);
         let mut spawn = |z: f32| {
             let mut p = UiPanel3D::new(RenderTarget::from_texture(Texture::new(1, 200, 100)), V2::new(2.0, 1.0));
-            let style = taffy::Style {
-                size: taffy::Size::from_percent(1.0, 1.0),
+            let style = crate::ui::unstable_taffy::Style {
+                size: crate::ui::unstable_taffy::Size::from_percent(1.0, 1.0),
                 ..Default::default()
             };
             let button = p.ui.add(UiWidget::Button, crate::ui::UiLayout::unstable_custom(style));

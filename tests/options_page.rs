@@ -335,7 +335,7 @@ fn placeholders(text: &str) -> Vec<&str> {
 fn the_engines_tables_lack_no_word() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut tables = Vec::new();
-    for file in std::fs::read_dir(root.join("assets/ponko/lang")).unwrap() {
+    for file in std::fs::read_dir(root.join("crates/ponko_text/lang")).unwrap() {
         let path = file.unwrap().path();
         let table: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         let language = path.file_stem().unwrap().to_str().unwrap().to_string();

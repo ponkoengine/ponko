@@ -77,10 +77,10 @@ fn cap_width(cap: &str) -> u32 {
     ((letters + around).ceil() as u32).clamp(PICTURE, 5 * PICTURE)
 }
 
-impl Gfx {
+impl crate::ui::GlyphPictures for Gfx {
     /// The picture of `glyph` for a text, with the keys labelled as in
     /// `labels`; made on the first call.
-    pub(crate) fn glyph_picture(&mut self, glyph: Glyph, labels: &KeyLabels) -> Texture {
+    fn glyph_picture(&mut self, glyph: Glyph, labels: &KeyLabels) -> Texture {
         let cap = match glyph {
             Glyph::Key(key) => labels.cap(key),
             _ => "",

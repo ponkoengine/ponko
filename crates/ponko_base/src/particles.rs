@@ -218,9 +218,9 @@ pub struct Particle<V> {
     pub salt: u32,
 }
 
-/// A particle of its own, for [`emit`](crate::d2::ParticleEmitter::emit): where
+/// A particle of its own, for `ParticleEmitter::emit`: where
 /// it starts (`Vec2` or `Vec3`), and how. It is in the emitter's
-/// [`space`](crate::d2::ParticleSettings::space), and the emitter's gravity,
+/// `ParticleSettings::space`, and the emitter's gravity,
 /// drag, curves and colors work on it as on the others.
 ///
 /// ```

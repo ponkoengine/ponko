@@ -4,7 +4,7 @@
 #[cfg(feature = "physics3d")]
 use super::shape::shape_of;
 #[cfg(any(feature = "3d", feature = "physics3d"))]
-use crate::schema::{FieldNotes, ValueSchema};
+use ponko_reflect::schema::{FieldNotes, ValueSchema};
 
 /// Where a material is from (`MaterialJson`): one of these.
 #[cfg(feature = "3d")]
@@ -94,7 +94,7 @@ pub(in crate::reflect) mod tests {
     use super::collider3d;
     #[cfg(feature = "3d")]
     use super::{model_material, model_materials};
-    use crate::schema::ValueSchema::{self, *};
+    use ponko_reflect::schema::ValueSchema::{self, *};
     use serde_json::{Value, json};
 
     /// Panics unless `value` has exactly the shape `schema` describes: every

@@ -6,6 +6,7 @@
 // Much is public only for the engine's own files, which ask for no more.
 #![allow(clippy::new_without_default)]
 
+pub mod locale;
 pub mod text;
 
 use ponko_base::{color, error};
