@@ -261,9 +261,10 @@ fn the_soundtrack_plays_through_the_mixer_from_the_video_time() {
 
 /// Seconds into `mix` at which the tone turns from 440 Hz to 880 Hz (the
 /// clip's second second starting): the first upward zero crossing that
-/// comes sooner after the one before than a 660 Hz period would.
+/// comes sooner after the one before than a 660 Hz period would. Not in the
+/// first 20 ms: the sound from before a seek fades out there.
 fn switch_to_880(mix: &[[f32; 2]]) -> Option<f32> {
-    let ups: Vec<usize> = (1..mix.len())
+    let ups: Vec<usize> = (RATE as usize / 50..mix.len())
         .filter(|&i| mix[i - 1][0] < 0.0 && mix[i][0] >= 0.0)
         .collect();
     let half_way = RATE as f32 / 660.0;
