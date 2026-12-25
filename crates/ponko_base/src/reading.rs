@@ -1,6 +1,6 @@
 //! Reads a [`Value`] into any type, and finds out what a type would read.
 //!
-//! Both are one deserializer, [`Reader`], on purpose: the compiler makes the
+//! Both are one deserializer, `Reader`, on purpose: the compiler makes the
 //! code that reads a type again for each deserializer that the type meets, and
 //! a game has hundreds of types that are read from files. With one each for
 //! borrowed JSON, owned JSON, JSON with infinities and the search for a type's

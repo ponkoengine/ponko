@@ -202,7 +202,7 @@ fn labels_are_laid_out_as_wide_as_they_are_drawn() {
             ctx.ui.set_scale(ui_scale);
             let root = ctx.ui.root().layout(UiLayout::fill()).id();
             let mut layout = UiLayout::auto();
-            layout.unstable_style_mut().position = taffy::Position::Absolute;
+            layout.unstable_style_mut().position = crate::ui::unstable_taffy::Position::Absolute;
             let text = "Settings and more";
             let id = ctx.ui.label(root, text).size(17.0).layout(layout).id();
             ctx.ui.push_modeless(root);

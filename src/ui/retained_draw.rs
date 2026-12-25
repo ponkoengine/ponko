@@ -1,4 +1,4 @@
-use super::retained::*;
+use super::retained::{Drag, Node, Ui, UiId, UiWidget, intersect, wrap_end};
 use crate::actions::ButtonBinding;
 use crate::input::{Gamepad, GamepadButton, GamepadStick, InputDevice, KeyboardHalf, MouseButton};
 use crate::render::batch::{SpriteInstance, uv_region};
@@ -100,7 +100,7 @@ impl Ctx {
         let scrolled = self.ui.wheel_consumed();
         self.input.take_used(self.ui.used(), scrolled);
         if let Some(sound) = self.ui.sounds.now.take() {
-            sound.play(&mut self.audio);
+            super::play_sound(sound, &mut self.audio);
         }
         if self.console.enabled() {
             let mut submitted = false;
@@ -458,7 +458,7 @@ impl Ctx {
     #[doc(hidden)]
     #[cfg(feature = "bench-internals")]
     pub fn bench_ui_counts(&self) -> (u64, u64) {
-        (self.ui.layout_passes(), self.ui.node_redraws())
+        (self.ui.layout_passes(), node_redraws(&self.ui))
     }
 
     /// `ponko_bench` and tests: how often a layout, a frame or a drawing went
@@ -495,7 +495,7 @@ impl Ctx {
     pub(crate) fn draw_ui_tree(&mut self, ui: &mut crate::ui::Ui, viewport: Vec2) {
         // Mutations made by game systems (including screen pushes) show now.
         ui.pixels = self.gfx.scale_factor;
-        ui.follow_images(&self.gfx.resized);
+        ui.follow_images(self.gfx.resized.changes(), |image| self.gfx.resized.now(image));
         ui.layout_with_text(viewport, &mut self.gfx.text);
         let frame = FrameKey {
             viewport,
@@ -507,7 +507,7 @@ impl Ctx {
             headless: self.gfx.headless,
             images: self.gfx.resized.changes(),
         };
-        let cache = &mut ui.draw_cache;
+        let mut cache = DrawCache::lent_by(ui);
         if cache.frame != Some(frame) {
             cache.frame = Some(frame);
             cache.epoch += 1;
@@ -517,18 +517,19 @@ impl Ctx {
         // whole of it is as it was: copied from the second time on, for a
         // tree that changes in every frame isn't worth the copy.
         let now = (ui.stamp(), epoch, self.gfx.ui_list.layers());
-        let again = keep && !ui.fading() && ui.draw_cache.whole_for == Some(now);
-        if again && ui.draw_cache.copied {
-            ui.check_drawings(epoch);
-            self.gfx.ui_list.append(&ui.draw_cache.whole);
-            self.draw_over_tree(ui, keep.then_some(epoch));
+        let again = keep && !ui.fading() && cache.whole_for == Some(now);
+        if again && cache.copied {
+            cache.check(ui);
+            self.gfx.ui_list.append(&cache.whole);
+            self.draw_over_tree(ui, &mut cache, keep.then_some(epoch));
+            ui.drawing = Some(cache);
             return;
         }
         ui.still.walks += 1;
         let whole_from = self.gfx.ui_list.len();
         // A spinner's dots go round with the clock.
         let mut turning = false;
-        let mut text = std::mem::take(&mut ui.draw_cache.text);
+        let mut text = std::mem::take(&mut cache.text);
         // Groups fading as one image draw into layers of their own.
         let layered = self.begin_fade_layers(ui, viewport);
         let mut masked = false;
@@ -558,14 +559,15 @@ impl Ctx {
             let key = DrawKey::of(ui, n);
             shown_text(ui, n, &mut text);
             turning |= n.widget == UiWidget::Spinner;
-            let kept = keep && n.widget != UiWidget::Spinner && n.drawn.is_for(epoch, &key, &text);
+            let drawn = cache.of(id);
+            let kept = drawn.filter(|d| keep && n.widget != UiWidget::Spinner && d.is_for(epoch, &key, &text));
             let z = node_z(order);
-            if kept {
-                self.gfx.ui_list.replay(&n.drawn.sprites, z - n.drawn.z);
+            if let Some(drawn) = kept {
+                self.gfx.ui_list.replay(&drawn.sprites, z - drawn.z);
                 continue;
             }
             let start = self.gfx.ui_list.len();
-            self.draw_ui_node(ui, id, order, viewport);
+            self.draw_ui_node(ui, &cache, id, order, viewport);
             // Its text and parts are clipped to it inside its clip: what
             // fits in it needs only the clip, and then batches with the
             // nodes around it.
@@ -576,14 +578,15 @@ impl Ctx {
                     .ui_list
                     .widen_clips_from(start, inner, Some(n.motion.shown_clip));
             }
-            ui.draw_cache.redraws += 1;
+            cache.redraws += 1;
             let glyphs = &mut self.ui_state.glyphs;
-            if keep && let Some(n) = ui.node_quiet(id) {
-                self.gfx.ui_list.record_from(start, &mut n.drawn.sprites);
-                n.drawn.keep(epoch, key, &text, z);
+            if keep {
+                let drawn = cache.of_mut(id);
+                self.gfx.ui_list.record_from(start, &mut drawn.sprites);
+                drawn.keep(epoch, key, &text, z);
                 if glyphs.fresh {
                     // Its text was laid out again: kept for its next drawing.
-                    n.drawn.keep_glyphs(glyphs);
+                    drawn.keep_glyphs(glyphs);
                 }
             }
             glyphs.fresh = false;
@@ -592,31 +595,29 @@ impl Ctx {
             self.end_fade_layers(ui);
         }
         self.gfx.ui_list.set_mask(0);
-        ui.draw_cache.text = text;
+        cache.text = text;
         let still = !layered && !turning && !ui.fading();
-        let cache = &mut ui.draw_cache;
         cache.whole_for = still.then_some(now);
         cache.copied = still && again;
         if cache.copied {
             cache.whole.copy_from(&self.gfx.ui_list, whole_from);
         }
-        self.draw_over_tree(ui, keep.then_some(epoch));
+        self.draw_over_tree(ui, &mut cache, keep.then_some(epoch));
+        ui.drawing = Some(cache);
     }
 
     /// Draws what goes over the whole tree: a tooltip, what is dragged.
-    fn draw_over_tree(&mut self, ui: &mut crate::ui::Ui, epoch: Option<u64>) {
+    fn draw_over_tree(&mut self, ui: &mut crate::ui::Ui, cache: &mut DrawCache, epoch: Option<u64>) {
         self.gfx.ui_list.set_clip(None);
         let top = 100.0 + ui.visible.len() as f32 * 4.0 + 8.0;
-        let mut overlays = std::mem::take(&mut ui.draw_cache.overlays);
-        self.draw_widget_overlays(ui, top, &mut overlays, epoch);
-        ui.draw_cache.overlays = overlays;
-        self.draw_dragged(ui, epoch.is_some());
+        self.draw_widget_overlays(ui, top, &mut cache.overlays, epoch);
+        self.draw_dragged(ui, cache, epoch.is_some());
     }
 
     /// Draws the item being dragged at the pointer, a little see-through: as
     /// it is in its place, with all that is in it. What the frame drew of it
     /// is pushed again if drawings are kept (`keep`).
-    fn draw_dragged(&mut self, ui: &crate::ui::Ui, keep: bool) {
+    fn draw_dragged(&mut self, ui: &crate::ui::Ui, cache: &DrawCache, keep: bool) {
         let (Some(item), Some(Drag::Item(_, start))) = (ui.widgets.dragging, ui.drag) else {
             return;
         };
@@ -634,10 +635,11 @@ impl Ctx {
         let parts = ui.visible.iter().filter(|&&id| ui.is_inside(id, item));
         for (order, &id) in (above..).zip(parts) {
             let Some(n) = ui.node(id) else { continue };
-            if keep && !clipped_away(ui, id, n) {
-                self.gfx.ui_list.replay(&n.drawn.sprites, node_z(order) - n.drawn.z);
+            let kept = cache.of(id).filter(|_| keep && !clipped_away(ui, id, n));
+            if let Some(drawn) = kept {
+                self.gfx.ui_list.replay(&drawn.sprites, node_z(order) - drawn.z);
             } else {
-                self.draw_ui_node(ui, id, order, ui.viewport);
+                self.draw_ui_node(ui, cache, id, order, ui.viewport);
                 self.ui_state.glyphs.fresh = false;
             }
         }
@@ -651,7 +653,7 @@ impl Ctx {
     }
 
     /// Draws node `id`, the `order`th visible one, into `ui_list`.
-    fn draw_ui_node(&mut self, ui: &crate::ui::Ui, id: UiId, order: usize, viewport: Vec2) {
+    fn draw_ui_node(&mut self, ui: &crate::ui::Ui, cache: &DrawCache, id: UiId, order: usize, viewport: Vec2) {
         let scale = ui.scale();
         let Some(n) = ui.node(id) else { return };
         let z = node_z(order);
@@ -717,10 +719,10 @@ impl Ctx {
         let Ok(layout) = ui.tree.layout(n.layout) else { return };
         // A control keeps what it draws at least three quarters of the theme's
         // spacing from its left and right edges.
-        let framed = super::widgets_draw::framed(n.widget);
+        let framed = super::widget_look::framed(n.widget);
         let side = |padding: f32| {
             if framed {
-                padding.max(ui.theme().spacing * super::widgets_draw::FRAMED_SIDE)
+                padding.max(ui.theme().spacing * super::widget_look::FRAMED_SIDE)
             } else {
                 padding
             }
@@ -797,7 +799,6 @@ impl Ctx {
         // colors pushes them again without laying its text out. A focused
         // text field measures its caret and selection each time it is
         // drawn.
-        let cache = &ui.draw_cache;
         let focused = at.is_some() && ui.typed_into() == Some(id);
         let width = text_rect.size().x - lean;
         // Text is aligned in its width as it is placed, and wrapped text
@@ -831,7 +832,7 @@ impl Ctx {
         };
         let kept = glyph_key
             .as_ref()
-            .and_then(|key| n.drawn.glyphs_for(cache.epoch, key, text, room));
+            .and_then(|key| cache.of(id)?.glyphs_for(cache.epoch, key, text, room));
         let mut fresh = std::mem::take(&mut self.ui_state.glyphs);
         if kept.is_none() {
             fresh.clear();
@@ -1683,6 +1684,70 @@ pub(super) struct DrawCache {
     off: bool,
     /// The tooltip's text, laid out.
     overlays: super::widgets_draw::OverlayText,
+    /// What the nodes drew last, each kept until what it is drawn from
+    /// changes, by their slots: a new node in a slot starts anew.
+    nodes: Vec<(UiId, Drawn)>,
+}
+
+impl DrawCache {
+    /// The cache `ui` keeps between its drawings: put it back into
+    /// [`Ui::drawing`](crate::ui::Ui) after them.
+    fn lent_by(ui: &mut crate::ui::Ui) -> Box<Self> {
+        let kept = ui.drawing.take().and_then(|kept| kept.downcast().ok());
+        kept.unwrap_or_default()
+    }
+
+    /// What node `id` drew last.
+    fn of(&self, id: UiId) -> Option<&Drawn> {
+        let (of, drawn) = self.nodes.get(id.slot())?;
+        (*of == id).then_some(drawn)
+    }
+
+    fn of_mut(&mut self, id: UiId) -> &mut Drawn {
+        let slot = id.slot();
+        if slot >= self.nodes.len() {
+            self.nodes.resize_with(slot + 1, || (id, Drawn::default()));
+        }
+        let (of, drawn) = &mut self.nodes[slot];
+        if *of != id {
+            (*of, *drawn) = (id, Drawn::default());
+        }
+        drawn
+    }
+
+    /// Tests: every node on screen would be drawn from what its kept drawing
+    /// was drawn from.
+    fn check(&mut self, ui: &crate::ui::Ui) {
+        if !super::still::CHECKED {
+            return;
+        }
+        let mut text = std::mem::take(&mut self.text);
+        for &id in &ui.visible {
+            let Some(n) = ui.node(id).filter(|n| !clipped_away(ui, id, n)) else {
+                continue;
+            };
+            shown_text(ui, n, &mut text);
+            let key = DrawKey::of(ui, n);
+            let kept = self.of(id).is_some_and(|d| d.is_for(self.epoch, &key, &text));
+            assert!(kept, "ponko: a node of a still UI is to be drawn again");
+        }
+        self.text = text;
+    }
+}
+
+/// How many times a node of `ui` was drawn rather than repeated from its last
+/// frame: a still screen adds none.
+#[cfg(any(test, feature = "bench-internals"))]
+pub(super) fn node_redraws(ui: &crate::ui::Ui) -> u64 {
+    let cache = ui.drawing.as_ref().and_then(|kept| kept.downcast_ref::<DrawCache>());
+    cache.map_or(0, |cache| cache.redraws)
+}
+
+/// The cache of `ui`, to look into and to turn off.
+#[cfg(test)]
+fn draw_cache(ui: &mut crate::ui::Ui) -> &mut DrawCache {
+    let kept = ui.drawing.get_or_insert_with(|| Box::<DrawCache>::default());
+    kept.downcast_mut().expect("nothing else is kept there")
 }
 
 /// The masks over node `id`: its own and its parents'.
@@ -1716,42 +1781,9 @@ fn clipped_away(ui: &crate::ui::Ui, id: UiId, n: &Node) -> bool {
     empty && !ui.modal_root(id) && !ui.exiting_modal(id)
 }
 
-impl crate::ui::Ui {
-    /// Rich text shows its images as large as they are now.
-    fn follow_images(&mut self, resized: &crate::texture::Resized) {
-        if self.rich_assets.quiet().follow(resized) {
-            self.rich_assets.mark();
-        }
-    }
-
-    /// Tests: every node on screen would be drawn from what its kept drawing
-    /// was drawn from.
-    fn check_drawings(&mut self, epoch: u64) {
-        if !super::still::CHECKED {
-            return;
-        }
-        let mut text = std::mem::take(&mut self.draw_cache.text);
-        for &id in &self.visible {
-            let Some(n) = self.node(id).filter(|n| !clipped_away(self, id, n)) else {
-                continue;
-            };
-            shown_text(self, n, &mut text);
-            let kept = n.drawn.is_for(epoch, &DrawKey::of(self, n), &text);
-            assert!(kept, "ponko: a node of a still UI is to be drawn again");
-        }
-        self.draw_cache.text = text;
-    }
-
-    /// How many times a node was drawn rather than repeated from its last
-    /// frame: a still screen adds none.
-    #[cfg(any(test, feature = "bench-internals"))]
-    pub(crate) fn node_redraws(&self) -> u64 {
-        self.draw_cache.redraws
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use super::{Drawn, draw_cache, node_redraws};
     use crate::ctx::Ctx;
     use crate::prelude::*;
     use crate::render::batch::{Batch, SpriteInstance};
@@ -1772,13 +1804,23 @@ mod tests {
         ctx
     }
 
+    /// What the last drawing kept of node `id`.
+    fn last_drawn(ctx: &Ctx, id: UiId) -> &Drawn {
+        let cache = ctx
+            .ui
+            .drawing
+            .as_ref()
+            .and_then(|kept| kept.downcast_ref::<super::DrawCache>());
+        cache.and_then(|cache| cache.of(id)).unwrap()
+    }
+
     /// The UI's frame with `input`, then its drawing as a window draws it.
     /// Returns the nodes drawn rather than repeated, and what was drawn.
     fn frame(ctx: &mut Ctx, input: &UiInput) -> (u64, Vec<SpriteInstance>, Vec<Batch>) {
         ctx.ui.frame_with_text(VIEW, input, &mut ctx.gfx.text);
-        let before = ctx.ui.node_redraws();
+        let before = node_redraws(&ctx.ui);
         ctx.draw_retained_ui();
-        let redrawn = ctx.ui.node_redraws() - before;
+        let redrawn = node_redraws(&ctx.ui) - before;
         let (sprites, batches) = ctx.gfx.ui_list.finish();
         let drawn = (sprites.to_vec(), batches.to_vec());
         ctx.gfx.ui_list.clear();
@@ -1790,9 +1832,9 @@ mod tests {
     /// nodes the first drawing drew rather than repeated.
     fn same_as_drawn_anew(ctx: &mut Ctx, input: &UiInput, what: &str) -> u64 {
         let (redrawn, kept, kept_batches) = frame(ctx, input);
-        ctx.ui.draw_cache.off = true;
+        draw_cache(&mut ctx.ui).off = true;
         ctx.draw_retained_ui();
-        ctx.ui.draw_cache.off = false;
+        draw_cache(&mut ctx.ui).off = false;
         let (fresh, fresh_batches) = ctx.gfx.ui_list.finish();
         assert_eq!(kept.len(), fresh.len(), "{what}: as many sprites");
         for (i, (a, b)) in kept.iter().zip(fresh).enumerate() {
@@ -2473,12 +2515,12 @@ mod tests {
             same_as_drawn_anew(&mut ctx, &still, &what);
             // The negative control: drawn with nothing kept, the same
             // scrolling lays out every row's text.
-            ctx.ui.draw_cache.off = true;
+            draw_cache(&mut ctx.ui).off = true;
             ctx.ui.set_scroll(m.scroll, vec2(0.0, 1.1));
             let before = layouts(&ctx);
             frame(&mut ctx, &still);
             assert!(layouts(&ctx) - before > 40, "{what}: drawn anew, text is laid out");
-            ctx.ui.draw_cache.off = false;
+            draw_cache(&mut ctx.ui).off = false;
         }
     }
 
@@ -2562,7 +2604,7 @@ mod tests {
             }
             // The control: drawn with nothing kept, the same move lays
             // every label's text out.
-            ctx.ui.draw_cache.off = true;
+            draw_cache(&mut ctx.ui).off = true;
             for &grow in &grows {
                 ctx.ui.set_layout(grow, UiLayout::fixed(52.4, 20.0));
             }
@@ -2572,7 +2614,7 @@ mod tests {
                 layouts(&ctx) - before >= labels.len() as u64,
                 "{what}: drawn anew, the labels are laid out"
             );
-            ctx.ui.draw_cache.off = false;
+            draw_cache(&mut ctx.ui).off = false;
             // Another alignment is laid out again.
             let mut paint = ctx.ui.paint(labels[0]).unwrap();
             paint.align = TextAlign::End;
@@ -2618,7 +2660,7 @@ mod tests {
 
     /// The node of `id`'s text as last laid out.
     fn glyphs(ctx: &Ctx, id: crate::ui::UiId) -> &super::Glyphs {
-        &ctx.ui.node(id).unwrap().drawn.glyphs
+        &last_drawn(ctx, id).glyphs
     }
 
     /// Where the lines of the node of `id`'s text as last laid out start:
@@ -2736,7 +2778,7 @@ mod tests {
             );
             // The control: drawn with nothing kept, a move lays every
             // label's text out.
-            ctx.ui.draw_cache.off = true;
+            draw_cache(&mut ctx.ui).off = true;
             for &grow in &grows {
                 ctx.ui.set_layout(grow, UiLayout::fixed(52.4, 20.0));
             }
@@ -2746,7 +2788,7 @@ mod tests {
                 layouts(&ctx) - before >= labels.len() as u64,
                 "{what}: drawn anew, the labels are laid out"
             );
-            ctx.ui.draw_cache.off = false;
+            draw_cache(&mut ctx.ui).off = false;
         }
     }
 
@@ -2926,7 +2968,7 @@ mod tests {
             );
             // The control: drawn with nothing kept, a move lays every
             // label's text out.
-            ctx.ui.draw_cache.off = true;
+            draw_cache(&mut ctx.ui).off = true;
             for &grow in &grows {
                 ctx.ui.set_layout(grow, UiLayout::fixed(52.4, 20.0));
             }
@@ -2936,7 +2978,7 @@ mod tests {
                 layouts(&ctx) - before >= labels.len() as u64,
                 "{what}: drawn anew, the labels are laid out"
             );
-            ctx.ui.draw_cache.off = false;
+            draw_cache(&mut ctx.ui).off = false;
         }
     }
 
@@ -3010,7 +3052,7 @@ mod tests {
                 same_as_drawn_anew(&mut ctx, &still, &format!("{what}, {width} wide"));
                 assert!(layouts(&ctx) > before, "{what}: {width} wide: laid out");
                 for label in [plain, rich] {
-                    let kept = 1 + ctx.ui.node(label).unwrap().drawn.older.len();
+                    let kept = 1 + last_drawn(&ctx, label).older.len();
                     assert!(kept <= super::GLYPH_LAYOUTS, "{what}: {kept} layouts kept");
                 }
             }
@@ -3018,10 +3060,7 @@ mod tests {
             ctx.ui
                 .set_text(plain, "Other words, wrapped onto lines of their own here.");
             same_as_drawn_anew(&mut ctx, &still, &what);
-            assert!(
-                ctx.ui.node(plain).unwrap().drawn.older.is_empty(),
-                "{what}: no stale layouts"
-            );
+            assert!(last_drawn(&ctx, plain).older.is_empty(), "{what}: no stale layouts");
         }
     }
 
@@ -3094,11 +3133,11 @@ mod tests {
             }
             // The negative control: drawn with nothing kept, the dragged
             // gem's text is laid out each frame.
-            ctx.ui.draw_cache.off = true;
+            draw_cache(&mut ctx.ui).off = true;
             let before = layouts(&ctx);
             frame(&mut ctx, &held(from + vec2(60.0, 30.0)));
             assert!(layouts(&ctx) > before, "drawn anew, the gem's text is laid out");
-            ctx.ui.draw_cache.off = false;
+            draw_cache(&mut ctx.ui).off = false;
         }
     }
 
@@ -3131,7 +3170,7 @@ mod tests {
         pictures(&mut ctx, &at(from, true));
         let by = vec2(200.0, 40.0);
         for off in [false, true] {
-            ctx.ui.draw_cache.off = off;
+            draw_cache(&mut ctx.ui).off = off;
             let shown = pictures(&mut ctx, &at(from + by, false));
             assert_eq!(ctx.ui.dragging(), Some(slot));
             let [(there, _), (held, clip)] = shown[..] else {
@@ -3143,5 +3182,37 @@ mod tests {
             assert!(held.color[3] < there.color[3], "a little see-through");
             assert_eq!(clip, None, "not cut by the list it came from");
         }
+    }
+
+    /// The engine's frame loop with the simulation paused: the frame clock
+    /// goes on, no ticks run, and the UI's animations play on.
+    #[test]
+    fn ui_animations_play_on_while_the_simulation_is_paused() {
+        let mut ctx = Ctx::new(1.0 / 60.0, Vec2::new(640.0, 480.0));
+        let root = ctx.ui.root().id();
+        ctx.ui.push_modeless(root);
+        ctx.ui
+            .animate(root, UiTween::opacity(0.0).seconds(0.5).ease(Ease::LINEAR));
+        ctx.time.pause();
+        let mut clock = crate::time::Clock::new(60);
+        for _ in 0..15 {
+            let timing = clock.advance(1.0 / 60.0, ctx.time.effective_sim_speed());
+            assert_eq!(timing.fixed_steps, 0, "paused: no ticks");
+            ctx.time.begin_frame(timing);
+            ctx.update_retained_ui();
+        }
+        assert_eq!(ctx.time.sim_tick(), 0);
+        let opacity = ctx.ui.drawn(root).unwrap().opacity;
+        assert!((opacity - 0.5).abs() < 1e-3, "a quarter second of frames: {opacity}");
+        // A slowed simulation doesn't slow the UI either.
+        ctx.time.resume();
+        ctx.time.set_speed(0.1);
+        for _ in 0..15 {
+            let timing = clock.advance(1.0 / 60.0, ctx.time.effective_sim_speed());
+            ctx.time.begin_frame(timing);
+            ctx.update_retained_ui();
+        }
+        assert_eq!(ctx.ui.drawn(root).unwrap().opacity, 0.0);
+        assert!((ctx.ui.clock() - 0.5).abs() < 1e-6);
     }
 }

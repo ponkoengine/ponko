@@ -5,309 +5,11 @@
 
 use glam::Vec2;
 
-use super::UiStyle;
+use super::UiImmediate;
 use crate::camera::Rect;
 use crate::gfx::Graphics;
 use crate::input::{Input, MouseButton};
-use crate::text::{Font, TextParams};
-
-/// The state and look of the immediate widgets: `ctx.ui.immediate`. Draw
-/// them through [`ctx.immediate_ui()`](crate::ctx::Ctx::immediate_ui).
-///
-/// Each call draws one widget this frame, on top of the world, in
-/// [`style`](Self::style). Positions and sizes are in UI units, the units of
-/// the retained tree's layout: window pixels at the default scale, and
-/// multiplied by the screen's [`Ui::set_scale`](super::Ui::set_scale) like
-/// the retained tree is, so a debug overlay is as large as the menu next to
-/// it. The look follows the screen's [`UiTheme`](super::UiTheme)
-/// ([`Ui::set_theme`](super::Ui::set_theme)). Nothing is kept between frames but the
-/// rectangles drawn, so [`Ui::wants_pointer`](super::Ui::wants_pointer)
-/// knows the mouse is over them.
-///
-/// ```
-/// # use ponko::prelude::*;
-/// # fn tools(ctx: &mut Ctx) {
-/// let panel = Rect::new(10.0, 10.0, 220.0, 120.0);
-/// ctx.immediate_ui().panel(panel);
-/// let mut at = panel.min + 10.0;
-/// at.y += ctx.immediate_ui().label(at, "Simulation").y + 8.0;
-/// if ctx.immediate_ui().button(Rect::new(at.x, at.y, 100.0, 32.0), "Pause") {
-///     ctx.time.pause();
-/// }
-/// # }
-/// ```
-#[derive(Debug, Clone)]
-pub struct UiImmediate {
-    /// Colors and sizes of the widgets.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// # fn setup(ctx: &mut Ctx) {
-    /// ctx.ui.immediate.style.text_size = 20.0;
-    /// # }
-    /// ```
-    pub style: UiStyle,
-    /// The font of labels and buttons. The screen's theme font by default
-    /// ([`Ui::set_theme`](super::Ui::set_theme)); setting it here keeps it
-    /// through a later theme change.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// # fn setup(ctx: &mut Ctx) {
-    /// let font = ctx.gfx.load_font("mono.ttf");
-    /// ctx.ui.immediate.font = font;
-    /// # }
-    /// ```
-    pub font: Font,
-    /// Thickness of a button's border in UI units, drawn in the accent
-    /// color. The screen's theme [`border_width`](super::UiTheme::border_width)
-    /// when it sets one; 0 (no border, only the outline of a hovered
-    /// button) otherwise.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// # fn setup(ctx: &mut Ctx) {
-    /// ctx.ui.immediate.border_width = 2.0;
-    /// # }
-    /// ```
-    pub border_width: f32,
-    /// The screen's UI scale ([`Ui::set_scale`](super::Ui::set_scale)).
-    pub(super) scale: f32,
-    /// Every rectangle drawn this frame and the previous one, in window
-    /// pixels, so `covers` can answer before this frame's widgets are drawn.
-    this_frame: Vec<Rect>,
-    last_frame: Vec<Rect>,
-    /// Where the left mouse button last went down, for button clicks.
-    press_at: Vec2,
-}
-
-impl Default for UiImmediate {
-    fn default() -> Self {
-        Self {
-            style: UiStyle::default(),
-            font: Font::DEFAULT,
-            border_width: 0.0,
-            scale: 1.0,
-            this_frame: Vec::new(),
-            last_frame: Vec::new(),
-            press_at: Vec2::splat(f32::NAN),
-        }
-    }
-}
-
-impl UiImmediate {
-    /// The scale the widgets are drawn at: the screen's
-    /// [`Ui::set_scale`](super::Ui::set_scale), 1 by default. Multiply a
-    /// size in UI units by it for window pixels.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// let mut ui = ponko::ui::Ui::default();
-    /// assert_eq!(ui.immediate.scale(), 1.0);
-    /// ui.set_scale(2.0);
-    /// assert_eq!(ui.immediate.scale(), 2.0);
-    /// ```
-    #[must_use]
-    pub fn scale(&self) -> f32 {
-        self.scale
-    }
-
-    /// `rect` (UI units) in window pixels.
-    fn px(&self, rect: Rect) -> Rect {
-        Rect {
-            min: rect.min * self.scale,
-            max: rect.max * self.scale,
-        }
-    }
-
-    /// Engine side: a new frame; last frame's rectangles still count.
-    pub(crate) fn begin_frame(&mut self) {
-        std::mem::swap(&mut self.this_frame, &mut self.last_frame);
-        self.this_frame.clear();
-    }
-
-    /// Whether `point` (window pixels, such as the mouse) is on a widget
-    /// drawn this frame or the previous one.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 320, 240).run_headless_with(0, |ctx| {
-    ///     let panel = Rect::new(10.0, 10.0, 100.0, 50.0);
-    ///     assert!(!ctx.ui.immediate.covers(vec2(20.0, 20.0)));
-    ///     ctx.immediate_ui().panel(panel);
-    ///     assert!(ctx.ui.immediate.covers(vec2(20.0, 20.0)));
-    /// });
-    /// ```
-    #[must_use]
-    pub fn covers(&self, point: Vec2) -> bool {
-        self.this_frame
-            .iter()
-            .chain(&self.last_frame)
-            .any(|r| r.contains(point))
-    }
-
-    /// Whether `point` (window pixels) is on something filled this frame.
-    fn on_panel(&self, point: Vec2) -> bool {
-        self.this_frame.iter().any(|r| r.contains(point))
-    }
-
-    /// The implementation behind [`UiImmediateFrame::panel`].
-    pub(crate) fn panel_on(&mut self, gfx: &mut Graphics, rect: Rect) {
-        let rect = self.px(rect);
-        gfx.ui_fill(rect, self.style.panel, -1.0);
-        self.this_frame.push(rect);
-    }
-
-    /// The implementation behind [`UiImmediateFrame::label`].
-    pub(crate) fn label_on(&self, gfx: &mut Graphics, pos: Vec2, text: &str) -> Vec2 {
-        let (style, scale) = (self.style, self.scale);
-        let size = style.text_size * scale;
-        gfx.draw_text_ex(
-            text,
-            pos * scale,
-            TextParams {
-                font: self.font,
-                size,
-                color: style.text,
-                z: 1.0,
-                halo: !self.on_panel(pos * scale),
-                ..Default::default()
-            },
-        );
-        gfx.measure_text_ex(text, self.font, size) / scale
-    }
-
-    /// The mouse on `rect` (window pixels): hovered, held, clicked.
-    fn pointer_on(&mut self, input: &Input, rect: Rect) -> (bool, bool, bool) {
-        let mouse = input.mouse_pos();
-        if input.mouse_pressed(MouseButton::Left) {
-            self.press_at = mouse;
-        }
-        let hovered = rect.contains(mouse);
-        let held = hovered && input.mouse_down(MouseButton::Left);
-        let clicked = hovered && input.mouse_released(MouseButton::Left) && rect.contains(self.press_at);
-        (hovered, held, clicked)
-    }
-
-    /// The implementation behind [`UiImmediateFrame::button`].
-    pub(crate) fn button_on(&mut self, gfx: &mut Graphics, input: &Input, rect: Rect, label: &str) -> bool {
-        let (style, scale) = (self.style, self.scale);
-        let rect = self.px(rect);
-        let (hovered, held, clicked) = self.pointer_on(input, rect);
-        let fill = if held {
-            style.button_pressed
-        } else if hovered {
-            style.button_hovered
-        } else {
-            style.button
-        };
-        let border = self.border_width.max(0.0) * scale;
-        if hovered {
-            gfx.ui_fill(rect.expand(scale), style.accent, -0.5);
-        }
-        if border > 0.0 {
-            gfx.ui_fill(rect, style.accent, -0.25);
-        }
-        gfx.ui_fill(rect.expand(-border), fill, 0.0);
-        let text_size = style.text_size * scale;
-        let size = gfx.measure_text_ex(label, self.font, text_size);
-        let at = (rect.center() - size / 2.0).round();
-        gfx.draw_text_ex(
-            label,
-            at,
-            TextParams {
-                font: self.font,
-                size: text_size,
-                color: style.text,
-                z: 1.0,
-                halo: false,
-                ..Default::default()
-            },
-        );
-        self.this_frame.push(rect);
-        clicked
-    }
-
-    /// The implementation behind [`UiImmediateFrame::toggle`].
-    pub(crate) fn toggle_on(
-        &mut self,
-        gfx: &mut Graphics,
-        input: &Input,
-        rect: Rect,
-        label: &str,
-        on: &mut bool,
-    ) -> bool {
-        let (style, scale) = (self.style, self.scale);
-        let rect = self.px(rect);
-        let (hovered, _, clicked) = self.pointer_on(input, rect);
-        if clicked {
-            *on = !*on;
-        }
-        // A box as tall as the row, filled with the accent when on.
-        let side = rect.size().y;
-        let check = Rect::new(rect.min.x, rect.min.y, side, side);
-        gfx.ui_fill(check, style.accent, -0.25);
-        let inner = check.expand(-2.0 * scale);
-        gfx.ui_fill(inner, if hovered { style.button_hovered } else { style.button }, 0.0);
-        if *on {
-            gfx.ui_fill(inner.expand(-3.0 * scale), style.accent, 0.25);
-        }
-        let text_size = style.text_size * scale;
-        let size = gfx.measure_text_ex(label, self.font, text_size);
-        let at = Vec2::new(check.max.x + style.padding * scale, rect.center().y - size.y / 2.0).round();
-        gfx.draw_text_ex(
-            label,
-            at,
-            TextParams {
-                font: self.font,
-                size: text_size,
-                color: style.text,
-                z: 1.0,
-                halo: !self.on_panel(at),
-                ..Default::default()
-            },
-        );
-        self.this_frame.push(rect);
-        clicked
-    }
-
-    /// The implementation behind [`UiImmediateFrame::slider`].
-    pub(crate) fn slider_on(&mut self, gfx: &mut Graphics, input: &Input, rect: Rect, value: &mut f32) -> bool {
-        let style = self.style;
-        let rect = self.px(rect);
-        let (hovered, _, _) = self.pointer_on(input, rect);
-        let dragging = input.mouse_down(MouseButton::Left) && rect.contains(self.press_at);
-        let before = *value;
-        if dragging {
-            *value = ((input.mouse_pos().x - rect.min.x) / rect.size().x.max(1.0)).clamp(0.0, 1.0);
-        }
-        let shown = value.clamp(0.0, 1.0);
-        gfx.ui_fill(
-            rect,
-            if hovered || dragging {
-                style.button_hovered
-            } else {
-                style.button
-            },
-            0.0,
-        );
-        let fill = Rect::new(rect.min.x, rect.min.y, rect.size().x * shown, rect.size().y);
-        gfx.ui_fill(fill, style.accent, 0.25);
-        self.this_frame.push(rect);
-        *value != before
-    }
-
-    /// The implementation behind [`UiImmediateFrame::progress_bar`].
-    pub(crate) fn progress_bar_on(&mut self, gfx: &mut Graphics, rect: Rect, value: f32) {
-        let style = self.style;
-        let rect = self.px(rect);
-        gfx.ui_fill(rect, style.button, 0.0);
-        let shown = if value.is_finite() { value.clamp(0.0, 1.0) } else { 0.0 };
-        let fill = Rect::new(rect.min.x, rect.min.y, rect.size().x * shown, rect.size().y);
-        gfx.ui_fill(fill, style.accent, 0.25);
-        self.this_frame.push(rect);
-    }
-}
+use crate::text::TextParams;
 
 /// The immediate widgets for one call site: from
 /// [`ctx.immediate_ui()`](crate::ctx::Ctx::immediate_ui). It borrows the
@@ -355,7 +57,10 @@ impl UiImmediateFrame<'_> {
     /// # }
     /// ```
     pub fn panel(&mut self, rect: Rect) {
-        self.widgets.panel_on(self.gfx, rect);
+        let (ui, gfx) = (&mut *self.widgets, &mut *self.gfx);
+        let rect = ui.px(rect);
+        gfx.ui_fill(rect, ui.style.panel, -1.0);
+        ui.this_frame.push(rect);
     }
 
     /// Text at `pos` (UI units) in the style's text size and color and the
@@ -370,7 +75,22 @@ impl UiImmediateFrame<'_> {
     /// # }
     /// ```
     pub fn label(&mut self, pos: Vec2, text: &str) -> Vec2 {
-        self.widgets.label_on(self.gfx, pos, text)
+        let (ui, gfx) = (&*self.widgets, &mut *self.gfx);
+        let (style, scale) = (ui.style, ui.scale);
+        let size = style.text_size * scale;
+        gfx.draw_text_ex(
+            text,
+            pos * scale,
+            TextParams {
+                font: ui.font,
+                size,
+                color: style.text,
+                z: 1.0,
+                halo: !ui.on_panel(pos * scale),
+                ..Default::default()
+            },
+        );
+        gfx.measure_text_ex(text, ui.font, size) / scale
     }
 
     /// A button at `rect` (UI units) with `label` centered on it.
@@ -387,7 +107,42 @@ impl UiImmediateFrame<'_> {
     /// # }
     /// ```
     pub fn button(&mut self, rect: Rect, label: &str) -> bool {
-        self.widgets.button_on(self.gfx, self.input, rect, label)
+        let (ui, gfx, input) = (&mut *self.widgets, &mut *self.gfx, self.input);
+        let (style, scale) = (ui.style, ui.scale);
+        let rect = ui.px(rect);
+        let (hovered, held, clicked) = ui.pointer_on(input, rect);
+        let fill = if held {
+            style.button_pressed
+        } else if hovered {
+            style.button_hovered
+        } else {
+            style.button
+        };
+        let border = ui.border_width.max(0.0) * scale;
+        if hovered {
+            gfx.ui_fill(rect.expand(scale), style.accent, -0.5);
+        }
+        if border > 0.0 {
+            gfx.ui_fill(rect, style.accent, -0.25);
+        }
+        gfx.ui_fill(rect.expand(-border), fill, 0.0);
+        let text_size = style.text_size * scale;
+        let size = gfx.measure_text_ex(label, ui.font, text_size);
+        let at = (rect.center() - size / 2.0).round();
+        gfx.draw_text_ex(
+            label,
+            at,
+            TextParams {
+                font: ui.font,
+                size: text_size,
+                color: style.text,
+                z: 1.0,
+                halo: false,
+                ..Default::default()
+            },
+        );
+        ui.this_frame.push(rect);
+        clicked
     }
 
     /// A checkbox at `rect` (UI units): a box as tall as `rect`, then
@@ -401,7 +156,39 @@ impl UiImmediateFrame<'_> {
     /// # }
     /// ```
     pub fn toggle(&mut self, rect: Rect, label: &str, on: &mut bool) -> bool {
-        self.widgets.toggle_on(self.gfx, self.input, rect, label, on)
+        let (ui, gfx, input) = (&mut *self.widgets, &mut *self.gfx, self.input);
+        let (style, scale) = (ui.style, ui.scale);
+        let rect = ui.px(rect);
+        let (hovered, _, clicked) = ui.pointer_on(input, rect);
+        if clicked {
+            *on = !*on;
+        }
+        // A box as tall as the row, filled with the accent when on.
+        let side = rect.size().y;
+        let check = Rect::new(rect.min.x, rect.min.y, side, side);
+        gfx.ui_fill(check, style.accent, -0.25);
+        let inner = check.expand(-2.0 * scale);
+        gfx.ui_fill(inner, if hovered { style.button_hovered } else { style.button }, 0.0);
+        if *on {
+            gfx.ui_fill(inner.expand(-3.0 * scale), style.accent, 0.25);
+        }
+        let text_size = style.text_size * scale;
+        let size = gfx.measure_text_ex(label, ui.font, text_size);
+        let at = Vec2::new(check.max.x + style.padding * scale, rect.center().y - size.y / 2.0).round();
+        gfx.draw_text_ex(
+            label,
+            at,
+            TextParams {
+                font: ui.font,
+                size: text_size,
+                color: style.text,
+                z: 1.0,
+                halo: !ui.on_panel(at),
+                ..Default::default()
+            },
+        );
+        ui.this_frame.push(rect);
+        clicked
     }
 
     /// A slider at `rect` (UI units) for `value` from 0 to 1: pressing on
@@ -418,7 +205,29 @@ impl UiImmediateFrame<'_> {
     /// # }
     /// ```
     pub fn slider(&mut self, rect: Rect, value: &mut f32) -> bool {
-        self.widgets.slider_on(self.gfx, self.input, rect, value)
+        let (ui, gfx, input) = (&mut *self.widgets, &mut *self.gfx, self.input);
+        let style = ui.style;
+        let rect = ui.px(rect);
+        let (hovered, _, _) = ui.pointer_on(input, rect);
+        let dragging = input.mouse_down(MouseButton::Left) && rect.contains(ui.press_at);
+        let before = *value;
+        if dragging {
+            *value = ((input.mouse_pos().x - rect.min.x) / rect.size().x.max(1.0)).clamp(0.0, 1.0);
+        }
+        let shown = value.clamp(0.0, 1.0);
+        gfx.ui_fill(
+            rect,
+            if hovered || dragging {
+                style.button_hovered
+            } else {
+                style.button
+            },
+            0.0,
+        );
+        let fill = Rect::new(rect.min.x, rect.min.y, rect.size().x * shown, rect.size().y);
+        gfx.ui_fill(fill, style.accent, 0.25);
+        ui.this_frame.push(rect);
+        *value != before
     }
 
     /// A progress bar at `rect` (UI units) filled to `value`, from 0 to 1.
@@ -432,7 +241,14 @@ impl UiImmediateFrame<'_> {
     /// # }
     /// ```
     pub fn progress_bar(&mut self, rect: Rect, value: f32) {
-        self.widgets.progress_bar_on(self.gfx, rect, value);
+        let (ui, gfx) = (&mut *self.widgets, &mut *self.gfx);
+        let style = ui.style;
+        let rect = ui.px(rect);
+        gfx.ui_fill(rect, style.button, 0.0);
+        let shown = if value.is_finite() { value.clamp(0.0, 1.0) } else { 0.0 };
+        let fill = Rect::new(rect.min.x, rect.min.y, rect.size().x * shown, rect.size().y);
+        gfx.ui_fill(fill, style.accent, 0.25);
+        ui.this_frame.push(rect);
     }
 
     /// Whether `point` (window pixels) is on a widget drawn this frame or

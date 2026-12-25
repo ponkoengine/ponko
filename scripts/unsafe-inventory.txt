@@ -71,8 +71,8 @@ src/hierarchy.rs | write | tests/hierarchy.rs::a_body_with_an_arm_and_a_hand | m
 crates/ponko_render/src/three/retained.rs | shared | crates/ponko_render/src/three/retained/shared_test.rs::instances_written_as_shared_words_from_several_threads_are_all_kept | miri(3d)
 
 # A `Ui` can live in a component.
-src/ui/retained.rs | impl Send for Ui | tests/ui_threads.rs::a_ui_moved_to_another_thread_keeps_its_tree_and_lays_out_there | miri
-src/ui/retained.rs | impl Sync for Ui | tests/ui_threads.rs::a_ui_is_read_from_several_threads_at_once | miri
+crates/ponko_ui/src/ui/retained.rs | impl Send for Ui | tests/ui_threads.rs::a_ui_moved_to_another_thread_keeps_its_tree_and_lays_out_there | miri
+crates/ponko_ui/src/ui/retained.rs | impl Sync for Ui | tests/ui_threads.rs::a_ui_is_read_from_several_threads_at_once | miri
 
 # Dedicated servers: stop signals and memory figures.
 src/server.rs | install_handlers | tests/server_signals.rs::stop_signals_start_the_grace_and_a_second_one_forces_the_stop | os
@@ -189,9 +189,9 @@ crates/ponko_render/src/render/memory.rs | vulkan_video_memory | src/render/gpu_
 # Screen readers: the platform adapters attach to a view (macOS) or a window
 # (Windows): one with no window, one never shown, and, for the engine's own
 # window, a check a person runs (`-- --ignored`), offscreen.
-src/ui/access_native.rs | UiAccessAdapter::for_ns_view | tests/ui_access_macos.rs::nothing_is_built_until_assistive_technology_asks | macos
-src/ui/access_native.rs | UiAccessAdapter::for_hwnd | tests/ui_access_platforms.rs::the_sample_menu_is_read_and_operated_through_ui_automation | windows
-src/ui/access_native.rs | for_window | tests/ui_access_window.rs::the_engine_window_answers_the_system_through_its_adapter_offscreen | window
+crates/ponko_ui/src/ui/access_native.rs | UiAccessAdapter::for_ns_view | tests/ui_access_macos.rs::nothing_is_built_until_assistive_technology_asks | macos
+crates/ponko_ui/src/ui/access_native.rs | UiAccessAdapter::for_hwnd | tests/ui_access_platforms.rs::the_sample_menu_is_read_and_operated_through_ui_automation | windows
+crates/ponko_ui/src/ui/access_native.rs | for_window | tests/ui_access_window.rs::the_engine_window_answers_the_system_through_its_adapter_offscreen | window
 
 # The threaded web build: worker threads and their mailbox (wasm only), run
 # by the browser smoke test of the threaded build.

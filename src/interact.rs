@@ -794,7 +794,7 @@ fn show_prompt(ctx: &mut Ctx, state: &mut Interact, user: Entity) {
 const WIDE: f32 = 480.0;
 
 fn stand_at(place: Vec2) -> UiLayout {
-    use taffy::style::{AlignItems, JustifyContent, LengthPercentageAuto, Position};
+    use crate::ui::unstable_taffy::style::{AlignItems, JustifyContent, LengthPercentageAuto, Position};
     let mut layout = UiLayout::fixed(WIDE, 0.0);
     let style = layout.unstable_style_mut();
     style.position = Position::Absolute;
@@ -807,7 +807,7 @@ fn stand_at(place: Vec2) -> UiLayout {
 }
 
 fn new_prompt(ui: &mut crate::ui::Ui, user: Entity, player: usize) -> Prompt {
-    use taffy::style::AlignItems;
+    use crate::ui::unstable_taffy::style::AlignItems;
     let theme = *ui.theme();
     let fixed = |mut layout: UiLayout| {
         layout.unstable_style_mut().flex_shrink = 0.0;

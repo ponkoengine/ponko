@@ -866,7 +866,7 @@ impl App {
         }
         if !self.started {
             self.ctx.start_settings(self.config.player_part.take(), true);
-            self.ctx.ui.follow_system_motion();
+            self.ctx.ui.follow_system_motion(crate::platform::motion::less_motion());
             self.ctx.set_in_setup(true);
             let ran = run_setups(std::mem::take(&mut self.config.setups), &mut self.ctx);
             self.ctx.set_in_setup(false);
@@ -1293,7 +1293,7 @@ impl ApplicationHandler<UserEvent> for App {
 
             WindowEvent::Focused(true) => {
                 self.ctx.input.set_away(false);
-                self.ctx.ui.follow_system_motion();
+                self.ctx.ui.follow_system_motion(crate::platform::motion::less_motion());
                 // The player may have switched keyboard layouts meanwhile.
                 if let Some(layout) = &mut self.layout {
                     layout.refresh();

@@ -186,6 +186,25 @@ pub fn names(head: &Row) -> Result<Vec<Option<&str>>, String> {
     Ok(names)
 }
 
+/// The columns' names, and the rows that aren't comments.
+pub type Named<'a> = (Vec<Option<&'a str>>, usize, &'a [Row]);
+
+/// Splits `all` into its head and body, and finds the column of the names.
+///
+/// # Errors
+/// What is missing, in words.
+pub fn head(all: &[Row]) -> Result<Named<'_>, String> {
+    let (head, body) = all
+        .split_first()
+        .ok_or("it is empty: its first row has to name the columns")?;
+    let names = names(head)?;
+    let key = names
+        .iter()
+        .position(Option::is_some)
+        .ok_or("row 1: it has to name the columns")?;
+    Ok((names, key, body))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

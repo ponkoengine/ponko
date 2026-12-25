@@ -1,5 +1,5 @@
 //! Bags of things: stacks in slots, for the player's bag, a chest, a tool bar
-//! or an oven: [`Bag`], [`Items`], and [`Ui::bags`] that shows them.
+//! or an oven: [`Bag`], [`Items`], and [`BagsUi::bags`] that shows them.
 //!
 //! ```
 //! use ponko::prelude::*;
@@ -73,7 +73,7 @@ pub struct Item {
     pub stack: u32,
     /// Everything else the file says about it, for the game: a price, what
     /// it heals. [`value`](Self::value) reads one, and a row of
-    /// [`Ui::bags`] has the texts, numbers and flags among them by their
+    /// [`BagsUi::bags`] has the texts, numbers and flags among them by their
     /// names.
     #[serde(flatten)]
     pub more: BTreeMap<String, Value>,
@@ -410,7 +410,7 @@ impl Bag {
     }
 
     /// The items in it that the game doesn't have (any more). They stay in
-    /// their slots; [`Ui::bags`] shows them as "?", and the log says once
+    /// their slots; [`BagsUi::bags`] shows them as "?", and the log says once
     /// which they are.
     #[must_use]
     pub fn unknown(&self, items: &Items) -> Vec<&str> {
@@ -437,8 +437,10 @@ fn shift(items: &Items, from: &mut Option<Stack>, to: &mut Option<Stack>) -> boo
     some > 0
 }
 
-/// # Bags
-impl Ui {
+/// Bags in a UI: `ctx.ui.bags(..)`. It is in the prelude.
+///
+/// Implemented for [`Ui`] and for nothing else.
+pub trait BagsUi {
     /// Shows bags in the lists of a screen, and does what the player does in
     /// them: dragging a stack onto a slot moves, joins or swaps it, within a
     /// bag and from one to another. Call it every frame while the screen is
@@ -472,7 +474,7 @@ impl Ui {
     /// With a controller or the keyboard confirm picks a stack up, the arrows
     /// choose a slot in any of the lists, and confirm lets it go; a slot that
     /// has an action does that when confirm is pressed twice.
-    pub fn bags(&mut self, screen: UiId, bags: &mut [(&str, &mut Bag)], items: &Items) -> bool {
+    fn bags(&mut self, screen: UiId, bags: &mut [(&str, &mut Bag)], items: &Items) -> bool {
         self.bags_with(screen, bags, items, |_, _, _| {})
     }
 
@@ -487,7 +489,17 @@ impl Ui {
     /// });
     /// # }
     /// ```
-    pub fn bags_with(
+    fn bags_with(
+        &mut self,
+        screen: UiId,
+        bags: &mut [(&str, &mut Bag)],
+        items: &Items,
+        row: impl FnMut(&str, usize, &mut UiRow<'_>),
+    ) -> bool;
+}
+
+impl BagsUi for Ui {
+    fn bags_with(
         &mut self,
         screen: UiId,
         bags: &mut [(&str, &mut Bag)],

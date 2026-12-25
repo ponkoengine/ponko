@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 /// logical pixels: what `WindowService::safe_area` leaves out. All zero where nothing covers the window (desktops).
 ///
 /// ```
-/// use ponko::window::SafeInsets;
+/// use ponko_base::insets::SafeInsets;
 /// // A phone held sideways: the notch on the left, the home bar below.
 /// let insets = SafeInsets::new(0.0, 0.0, 21.0, 47.0);
 /// assert_eq!(insets.left, 47.0);

@@ -228,26 +228,10 @@ pub(crate) fn from_file<T: DeserializeOwned>(bytes: &[u8]) -> Result<(Table<T>, 
     read(&csv::decode(bytes).map_err(|e| vec![e])?)
 }
 
-/// The columns' names, and the rows that aren't comments.
-type Named<'a> = (Vec<Option<&'a str>>, usize, &'a [Row]);
-
-/// Splits `all` into its head and body, and finds the column of the names.
-pub(crate) fn head(all: &[Row]) -> Result<Named<'_>, String> {
-    let (head, body) = all
-        .split_first()
-        .ok_or("it is empty: its first row has to name the columns")?;
-    let names = csv::names(head)?;
-    let key = names
-        .iter()
-        .position(Option::is_some)
-        .ok_or("row 1: it has to name the columns")?;
-    Ok((names, key, body))
-}
-
 fn read<T: DeserializeOwned>(text: &str) -> Result<(Table<T>, Vec<String>), Vec<String>> {
     let between = csv::separator(text);
     let all = csv::rows(text, between).map_err(|e| vec![e])?;
-    let (names, key, body) = head(&all).map_err(|e| vec![e])?;
+    let (names, key, body) = csv::head(&all).map_err(|e| vec![e])?;
     let used = RefCell::new(vec![false; names.len()]);
     used.borrow_mut()[key] = true;
     let mut table = Table::default();

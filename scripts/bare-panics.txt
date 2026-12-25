@@ -5,7 +5,7 @@ crates/ponko_ecs/src/storage.rs 3
 crates/ponko_ecs/src/view.rs 3
 crates/ponko_ecs/src/world.rs 9
 src/game/window_service.rs 2
-src/locale.rs 1
+crates/ponko_text/src/locale.rs 1
 src/logs.rs 1
 crates/ponko_render/src/render/gpu3d/effects.rs 1
 crates/ponko_render/src/render/gpu3d/frame_checks.rs 1
@@ -28,9 +28,9 @@ crates/ponko_render/src/three/occlusion.rs 1
 src/three/probe.rs 2
 src/three/retarget.rs 3
 crates/ponko_render/src/three/skin.rs 2
-src/ui/access.rs 3
-src/ui/anim.rs 1
-src/ui/clipboard.rs 1
-src/ui/retained.rs 21
-src/ui/retained_ime.rs 2
+crates/ponko_ui/src/ui/access.rs 3
+crates/ponko_ui/src/ui/anim.rs 1
+crates/ponko_ui/src/ui/clipboard.rs 1
+crates/ponko_ui/src/ui/retained.rs 21
+crates/ponko_ui/src/ui/retained_ime.rs 2
 src/window.rs 1

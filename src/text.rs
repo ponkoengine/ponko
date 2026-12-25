@@ -19,7 +19,5 @@
 
 #![deny(missing_docs)]
 
-#[cfg(feature = "text-shaping")]
-pub(crate) use ponko_text::text::shape;
 pub(crate) use ponko_text::text::*;
 pub use ponko_text::text::{Font, TextAlign, TextImage, TextOutline, TextParams, TextShadow, TextShaping};

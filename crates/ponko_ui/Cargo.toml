@@ -1,0 +1,64 @@
+[package]
+name = "ponko_ui"
+version = "0.2.0"
+description = "The UI of the Ponko engine: the tree of widgets, layout, focus, animations, UI files and themes. Use it through `ponko`."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/ponko_ui/"
+
+[lib]
+# The examples in the docs are for games: `scripts/check-render-docs.py` runs them.
+doctest = false
+
+[dependencies]
+ponko_base = { path = "../ponko_base", version = "0.2.0" }
+# Which sound a widget has; nothing is played here.
+ponko_audio = { path = "../ponko_audio", version = "0.2.0" }
+# What is pinned to the entities of a world.
+ponko_ecs = { path = "../ponko_ecs", version = "0.2.0" }
+ponko_macros = { path = "../ponko_macros", version = "0.2.0" }
+ponko_input = { path = "../ponko_input", version = "0.2.0" }
+# The schemas of UI files and themes.
+ponko_reflect = { path = "../ponko_reflect", version = "0.2.0" }
+ponko_text = { path = "../ponko_text", version = "0.2.0" }
+glam = { version = "0.34.2", features = ["serde"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+inventory = "0.3.27"
+taffy = { version = "0.15.1", default-features = false, features = ["std", "taffy_tree", "flexbox", "grid", "content_size"] }
+# The order of a rich text's runs on a line (feature `text-shaping`).
+unicode-bidi = { version = "0.3.18", optional = true }
+# Accessibility tree data types (feature `accessibility`); the same crate
+# and version the inspector's egui already brings in.
+accesskit = { version = "0.25.2", optional = true }
+# The window that the adapter below belongs to.
+winit = { version = "0.30.13", optional = true }
+
+# The screen-reader adapter (feature `accessibility`): AccessKit's adapter
+# for each desktop system, which answers the system's accessibility queries
+# for the game's window from the same tree. macOS: `NSAccessibility` on the
+# window's view.
+[target.'cfg(target_os = "macos")'.dependencies]
+accesskit_macos = { version = "0.27.2", optional = true }
+
+# Windows: UI Automation (Narrator, NVDA, JAWS) on the window's HWND. Its
+# `windows` crate is the release wgpu already brings in.
+[target.'cfg(target_os = "windows")'.dependencies]
+accesskit_windows = { version = "0.35.2", optional = true }
+
+# Linux and the BSDs: AT-SPI over D-Bus (Orca). Pure Rust (zbus); it runs
+# its own small executor thread, so the engine needs no async runtime.
+[target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dependencies]
+accesskit_unix = { version = "0.24.1", optional = true }
+
+[features]
+# Rich text in scripts that are written from right to left.
+text-shaping = ["ponko_text/text-shaping", "dep:unicode-bidi"]
+# Screen readers read and operate the UI.
+accessibility = ["dep:winit", "dep:accesskit", "dep:accesskit_macos", "dep:accesskit_windows", "dep:accesskit_unix"]
+# Checks in the engine's benchmarks that what is left out was still.
+bench-internals = []

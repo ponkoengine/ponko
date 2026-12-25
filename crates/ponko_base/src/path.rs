@@ -51,6 +51,15 @@ fn clean<'a>(path: &'a str, mut parts: Vec<&'a str>, free: bool) -> Vec<&'a str>
     parts
 }
 
+/// Whether `text` could name a file or a server outside of the game.
+#[must_use]
+pub fn leaves_the_game(text: &str) -> bool {
+    let text = text.trim_start();
+    let drive = matches!(text.as_bytes(), [letter, b':', rest @ ..]
+        if letter.is_ascii_alphabetic() && !rest.first().is_some_and(u8::is_ascii_whitespace));
+    text.starts_with(['/', '\\']) || drive || text.contains("://") || text.split(['/', '\\']).any(|part| part == "..")
+}
+
 #[cfg(test)]
 mod tests {
     use super::beside;

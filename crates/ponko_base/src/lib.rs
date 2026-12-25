@@ -45,6 +45,8 @@ pub mod random;
 pub mod reading;
 pub mod rect;
 #[doc(hidden)]
+pub mod running;
+#[doc(hidden)]
 pub mod same_maths;
 #[doc(hidden)]
 pub mod scope;

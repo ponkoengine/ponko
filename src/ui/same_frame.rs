@@ -10,26 +10,7 @@
 //! does not move, and the events it queues join the frame's.
 //! The pass lays out only what the input changed (see `retained_layout`).
 
-use super::Ui;
 use crate::ctx::Ctx;
-
-/// A [`Ui`]'s state across the passes of one frame.
-#[derive(Debug, Default)]
-pub(super) struct SameFrame {
-    /// The next [`Ui::frame`] is a second pass of this frame: it keeps the
-    /// events, the closed screens and the clock of the first.
-    pub(super) again: bool,
-}
-
-impl Ui {
-    /// The start of [`Ui::frame`]: `true` for a second pass in the same
-    /// frame.
-    pub(super) fn start_frame_pass(&mut self) -> bool {
-        let again = std::mem::take(&mut self.same_frame.again);
-        self.events.begin(again);
-        again
-    }
-}
 
 impl Ctx {
     /// Between systems: if a system fed input since the retained UI took

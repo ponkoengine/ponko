@@ -4116,10 +4116,6 @@ dependencies = [
 name = "ponko"
 version = "0.2.0"
 dependencies = [
- "accesskit",
- "accesskit_macos",
- "accesskit_unix",
- "accesskit_windows",
  "arboard",
  "async-io",
  "atspi-proxies",
@@ -4177,6 +4173,7 @@ dependencies = [
  "ponko_reflect",
  "ponko_render",
  "ponko_text",
+ "ponko_ui",
  "puffin",
  "puffin_http",
  "quick-xml",
@@ -4193,9 +4190,7 @@ dependencies = [
  "siphasher",
  "smallvec",
  "subsecond",
- "taffy",
  "texture2ddecoder",
- "unicode-bidi",
  "unicode-normalization",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -4512,11 +4507,36 @@ dependencies = [
  "ponko_base",
  "read-fonts",
  "serde",
+ "serde_json",
  "ttf-parser",
  "unicode-bidi",
  "unicode-normalization",
  "unicode-script",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "ponko_ui"
+version = "0.2.0"
+dependencies = [
+ "accesskit",
+ "accesskit_macos",
+ "accesskit_unix",
+ "accesskit_windows",
+ "glam 0.34.2",
+ "inventory",
+ "ponko_audio",
+ "ponko_base",
+ "ponko_ecs",
+ "ponko_input",
+ "ponko_macros",
+ "ponko_reflect",
+ "ponko_text",
+ "serde",
+ "serde_json",
+ "taffy",
+ "unicode-bidi",
+ "winit",
 ]
 
 [[package]]

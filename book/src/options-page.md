@@ -115,7 +115,7 @@ it. It comes with
 `"languages": ["en", "de"]` has a German page as soon as the player picks
 German. The names of keys, mouse buttons and sticks, the on-screen keyboard and
 the built-in words of windows and colour pickers come from the same tables,
-[`assets/ponko/lang`](https://github.com/ponkoengine/ponko/tree/main/assets/ponko/lang).
+[`crates/ponko_text/lang`](https://github.com/ponkoengine/ponko/tree/main/crates/ponko_text/lang).
 Letters the font lacks need [a font for that
 language](localization.md), as for the game's own text.
 

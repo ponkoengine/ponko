@@ -1,7 +1,7 @@
 [package]
 name = "ponko_text"
 version = "0.2.0"
-description = "The text of the Ponko engine: fonts, line breaking, shaping and the glyph atlas. Use it through `ponko`."
+description = "The text of the Ponko engine: fonts, line breaking, shaping, the glyph atlas and string tables. Use it through `ponko`."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -18,6 +18,8 @@ doctest = false
 ponko_base = { path = "../ponko_base", version = "0.2.0" }
 glam = { version = "0.34.2", features = ["serde"] }
 serde = { version = "1.0.230", features = ["derive"] }
+# The string tables of `ponko::locale`.
+serde_json = "1.0.157"
 fontdue = "0.9.5"
 # fontdue's own font parser, the same release: the engine reads a font's
 # name table with it before fontdue does, to refuse a full name that isn't

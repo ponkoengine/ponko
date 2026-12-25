@@ -43,7 +43,7 @@ pub use crate::actions::{
 pub use crate::assets::Assets;
 pub use crate::audio::{AudioBus, Playing, Sound, SoundParams};
 pub use crate::away::{PauseWhenAway, PlayerAway};
-pub use crate::bag::{Bag, Items};
+pub use crate::bag::{Bag, BagsUi, Items};
 #[cfg(feature = "3d")]
 pub use crate::blocks::{Block, BlockMap};
 pub use crate::camera::{CameraTarget, Rect};

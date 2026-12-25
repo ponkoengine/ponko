@@ -111,7 +111,6 @@
 // `#[derive(Component)]` names the trait `::ponko::prelude::Component`, in
 // this crate too; tests also include example files as they are.
 extern crate self as ponko;
-pub(crate) use ponko_reflect::schema;
 #[cfg(feature = "3d")]
 #[macro_use(with_fields)]
 extern crate ponko_render;

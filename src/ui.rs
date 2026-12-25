@@ -90,57 +90,6 @@
 
 #![deny(missing_docs)]
 
-use crate::color::Color;
-
-/// Colors and sizes of the immediate widgets:
-/// [`ctx.ui.immediate.style`](UiImmediate::style). The screen's [`UiTheme`]
-/// sets them together with the retained tree ([`Ui::set_theme`]), and its
-/// [`Ui::set_scale`] scales them.
-///
-/// ```
-/// # use ponko::prelude::*;
-/// # fn setup(ctx: &mut Ctx) {
-/// ctx.ui.immediate.style.accent = Color::hex(0x2e8b57);
-/// ctx.ui.immediate.style.text_size = 18.0;
-/// # }
-/// ```
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct UiStyle {
-    /// A panel's background.
-    pub panel: Color,
-    /// A button's background.
-    pub button: Color,
-    /// A button's background while the mouse is over it.
-    pub button_hovered: Color,
-    /// A button's background while held down.
-    pub button_pressed: Color,
-    /// Used for highlights, such as a button's outline while hovered.
-    pub accent: Color,
-    /// Text color.
-    pub text: Color,
-    /// Text size in UI units: pixels at the default [`Ui::set_scale`], and
-    /// scaled with it.
-    pub text_size: f32,
-    /// Space between a panel's edge and its contents, in UI units (scaled
-    /// like the text size).
-    pub padding: f32,
-}
-
-impl Default for UiStyle {
-    fn default() -> Self {
-        Self {
-            panel: Color::rgba(0.08, 0.09, 0.12, 0.85),
-            button: Color::rgba(0.20, 0.22, 0.28, 1.0),
-            button_hovered: Color::rgba(0.27, 0.30, 0.38, 1.0),
-            button_pressed: Color::rgba(0.15, 0.16, 0.21, 1.0),
-            accent: Color::hex(0xf28c28),
-            text: Color::rgba(0.93, 0.93, 0.95, 1.0),
-            text_size: 16.0,
-            padding: 10.0,
-        }
-    }
-}
-
 /// Engine-side UI state that lives across frames.
 #[derive(Default)]
 pub(crate) struct UiState {
@@ -155,7 +104,7 @@ pub(crate) struct UiState {
     /// The glyphs of the UI node drawn now, handed to it after drawing.
     pub(crate) glyphs: retained_draw::Glyphs,
     /// What keys and buttons are called now.
-    pub(crate) names: std::sync::Arc<crate::input::binding_names::BindingNames>,
+    pub(crate) names: std::sync::Arc<ponko_ui::binding_names::BindingNames>,
     /// The `Strings` revision the retained UI was last localized to.
     pub(crate) localized: u64,
     /// The retained UI allowed IME for its focused text input.
@@ -173,103 +122,65 @@ pub(crate) struct UiState {
     /// Groups fading as one image: this frame's layers.
     pub(crate) fade: group_fade::FadeLayers,
     /// The colour pickers' gradient textures.
-    pub(crate) colors: color_picker::ColorTextures,
+    pub(crate) colors: color_picker_draw::ColorTextures,
     /// Reused for laying out a chart's axis labels and tooltip.
     pub(crate) chart_glyphs: Vec<crate::gfx::GlyphQuad>,
 }
 
-mod access;
-#[cfg(feature = "accessibility")]
-mod access_kit;
-#[cfg(feature = "accessibility")]
-mod access_native;
-mod anim;
-mod build;
-mod chart;
-mod check;
-mod color_picker;
+mod chart_draw;
+#[cfg(test)]
+mod clipboard_tests;
+mod color_picker_draw;
 #[cfg(all(test, feature = "3d"))]
 mod dense_alloc_tests;
-mod events;
-mod file;
-mod file_parts;
-mod file_rows;
-mod file_text;
-mod file_tools;
-mod file_tree;
-mod file_when;
-mod flick;
-mod fly;
+mod file_load;
+mod follow;
 mod group_fade;
-mod image;
 mod immediate;
 mod keyboard;
-mod layout;
-mod navigation;
 #[cfg(feature = "3d")]
 pub(crate) mod panel3d;
 #[cfg(feature = "3d")]
 mod panel_ui;
-#[cfg(feature = "3d")]
-pub use panel_ui::PanelUi;
-mod pin;
 #[cfg(test)]
 mod pixel_snap_tests;
-mod player;
-mod retained;
 mod retained_draw;
-mod retained_ime;
-mod retained_layout;
-mod retained_locale;
-mod rich;
-mod rich_actions;
 mod same_frame;
-mod sounds;
-mod still;
-mod table;
-mod text_input;
-mod theme_file;
-mod toast;
+mod table_draw;
 pub mod touch;
-mod widgets;
 mod widgets_draw;
-mod window;
-pub use access::{
-    UiAccessAction, UiAccessChanges, UiAccessNode, UiAccessTracker, UiAccessTree, UiAccessValue, UiLive, UiRole,
-};
-#[cfg(feature = "accessibility")]
-pub use access_native::UiAccessAdapter;
-pub use anim::{UiDrawn, UiProperty, UiRepeat, UiScreenTransition, UiTimeline, UiTransition, UiTween, UiValue};
-pub use build::{UiBuilder, UiLayout, UiTheme};
-pub use chart::{UiChartKind, UiChartOptions};
-pub use check::{UiFlaw, UiFlawKind, UiLimits};
-pub use color_picker::{UiColorPickerOptions, UiColorPickerParts};
-pub use file::{UiFile, UiFileNames};
-pub use file_rows::UiRow;
-pub use file_tools::{UiFileNode, UiPose, UiShown, patched_text};
-pub use file_tree::UiVar;
-pub(crate) use file_tree::{UiFilesHome, load_ui_files};
-pub use fly::fan;
-pub use image::UiImage;
-pub use immediate::{UiImmediate, UiImmediateFrame};
-pub use keyboard::OnscreenKeyboard;
-pub use layout::{UiAlign, UiCorners, UiPin, UiSpread};
-pub use navigation::{UiDirection, UiHeldInput};
-pub(crate) use pin::follow_world;
-pub use pin::{BehindWalls, PinEach, PinOffset, UiWorldPin};
-pub(crate) use ponko_input::ui::UiUsed;
+mod window_draw;
+pub(crate) use file_load::{UiFilesHome, load_ui_files};
+pub(crate) use follow::follow_world;
+pub use immediate::UiImmediateFrame;
+#[cfg(feature = "3d")]
+pub use panel_ui::PanelUi;
 pub use ponko_input::ui::{UiDevice, UiNavigation};
-pub use retained::{ScreenMode, Ui, UiEvent, UiId, UiInput, UiPaint, UiWidget};
-pub use sounds::UiSounds;
-pub use table::{UiColumn, UiSortDirection, UiTableOptions};
-pub(crate) use theme_file::FORMAT as THEME_FORMAT;
-pub use toast::{ToastBuilder, ToastKind, ToastPlace};
-pub use widgets::UiAxis;
-pub use window::{UiWindowLayout, UiWindowOptions};
+#[cfg(feature = "accessibility")]
+pub use ponko_ui::ui::UiAccessAdapter;
+pub(crate) use ponko_ui::ui::*;
+pub use ponko_ui::ui::{
+    BehindWalls, GlyphPictures, OnscreenKeyboard, PinEach, PinOffset, ScreenMode, ToastBuilder, ToastKind, ToastPlace,
+    Ui, UiAccessAction, UiAccessChanges, UiAccessNode, UiAccessTracker, UiAccessTree, UiAccessValue, UiAlign, UiAxis,
+    UiBuilder, UiChartKind, UiChartOptions, UiColorPickerOptions, UiColorPickerParts, UiColumn, UiCorners, UiDirection,
+    UiDrawn, UiEvent, UiFile, UiFileNames, UiFileNode, UiFlaw, UiFlawKind, UiHeldInput, UiId, UiImage, UiImmediate,
+    UiInput, UiLayout, UiLimits, UiLive, UiPaint, UiPin, UiPose, UiProperty, UiRepeat, UiRole, UiRow,
+    UiScreenTransition, UiShown, UiSortDirection, UiSounds, UiSpread, UiStyle, UiTableOptions, UiTheme, UiTimeline,
+    UiTransition, UiTween, UiValue, UiVar, UiWidget, UiWindowLayout, UiWindowOptions, UiWorldPin, fan, patched_text,
+};
+
+/// Plays what a UI wants to be heard.
+fn play_sound(now: sounds::UiSoundNow, audio: &mut crate::audio::Audio) {
+    use crate::audio::{AudioEffects, SoundParams};
+    if audio.is_live(now.sound) {
+        let params = SoundParams::default().with_volume(now.volume).with_speed(now.speed);
+        audio.play_on(now.sound, params, now.bus, AudioEffects::default());
+    }
+}
 
 /// Unstable: the [Taffy](https://docs.rs/taffy/0.15.1/taffy/) layout crate
 /// behind [`UiLayout`], for the settings its presets and refinements don't
 /// cover ([`UiLayout::unstable_custom`], [`UiLayout::unstable_style_mut`]).
 /// Not covered by ponko's stability promise: its types change when ponko upgrades Taffy.
 /// Prefer [`UiLayout`]'s own methods.
-pub use taffy as unstable_taffy;
+pub use ponko_ui::ui::unstable_taffy;

@@ -129,18 +129,6 @@ const FEED_READER: u32 = u32::MAX;
 /// Marks a system's second read position, the one of [`Events::batch`].
 pub(crate) const BATCH_READER: u32 = 1 << 31;
 
-thread_local! {
-    /// The system that runs on this thread and the number of its run.
-    static CURRENT: std::cell::Cell<(u32, u64)> = const { std::cell::Cell::new((0, 0)) };
-}
-
-/// The id of the system that runs and which run it is, for queues of their
-/// own that are read like [`Events`] (`ctx.ui.events()`). Outside systems the
-/// id is 0.
-pub(crate) fn current_run() -> (u32, u64) {
-    CURRENT.get()
-}
-
 struct ReflectedEvent {
     name: String,
     type_id: TypeId,
@@ -557,7 +545,7 @@ impl Events {
         if id != 0 {
             self.run += 1;
         }
-        CURRENT.set((id, self.run));
+        ponko_base::running::set((id, self.run));
     }
 
     /// The tick, and for how many ticks an event is kept.
