@@ -467,6 +467,45 @@ fn an_evicted_texture_without_room_is_decoded_once_until_there_is_some() {
     assert_eq!(shown, (1, AssetState::Resident));
 }
 
+#[test]
+fn a_budget_holds_after_a_save_from_an_earlier_tick_was_loaded() {
+    let saves = std::env::temp_dir().join(format!("ponko-streaming-{}", std::process::id()));
+    let mut step = 0;
+    Game::new("streaming", 1, 1)
+        .data_dir(&saves)
+        .sim_system(move |ctx: &mut Ctx| {
+            match step {
+                5 => ctx.save_world("early").unwrap(),
+                // The budget is full of these when the save is loaded.
+                100 => {
+                    ctx.gfx.resident_texture("t0.png");
+                    ctx.gfx.resident_texture("t1.png");
+                }
+                101 => ctx.load_world("early").unwrap(),
+                // Nobody uses them any more: one goes for this one.
+                104 => {
+                    assert!(ctx.time.sim_tick() < 20, "the clock was put back");
+                    ctx.gfx.resident_texture("t2.png");
+                }
+                106 => {
+                    let s = ctx.gfx.residency(ResidencyKind::Texture);
+                    assert_eq!((s.evictions, s.over_budget_bytes()), (1, 0));
+                    let state = |name| ctx.gfx.asset_state(ResidencyKind::Texture, name);
+                    assert_eq!(state("t0.png"), AssetState::Evicted, "the least recently used");
+                    assert_eq!(state("t2.png"), AssetState::Resident);
+                }
+                _ => {}
+            }
+            step += 1;
+        })
+        .run_headless_with(107, |ctx| {
+            ctx.assets.add_source(images(3));
+            ctx.gfx
+                .set_residency_budget(ResidencyKind::Texture, Some(2 * bytes(256)));
+        });
+    let _ = std::fs::remove_dir_all(&saves);
+}
+
 /// Runs `frame` once a frame for up to `frames` frames, without
 /// deterministic uploads (decodes finish whenever the workers do), each
 /// frame taking at least `pause`.
