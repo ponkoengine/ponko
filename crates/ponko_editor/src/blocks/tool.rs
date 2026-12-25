@@ -8,7 +8,7 @@ use super::plan::{self, Put};
 use super::{BLOCKS, Builder, Mode, Target};
 use crate::editor::Editor;
 use crate::tools::gizmo::Ray;
-use crate::tools::{self, Tool, ToolDef, View};
+use crate::tools::{self, Tool, ToolDef, View, pick};
 use crate::{icons, overlay, placing, widgets};
 
 inventory::submit! {
@@ -40,6 +40,8 @@ struct Aim {
     shift: Vec3,
     /// It is about what is there: to take it away, or to change it.
     itself: Option<bool>,
+    /// The wall of it that is pointed at, as a turn.
+    side: Option<i32>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -97,6 +99,7 @@ impl Look {
             height: point.y,
             shift,
             itself: Some(floor),
+            side: plan::side_at(map, cell, inside).filter(|_| !floor),
         })
     }
 
@@ -116,6 +119,7 @@ impl Look {
             height,
             shift: Vec3::ZERO,
             itself: None,
+            side: None,
         })
     }
 }
@@ -161,8 +165,11 @@ impl Build {
         let there = there.and_then(|aim| Some((aim, map.get(aim.cell)?)));
         // A door goes into the wall that is pointed at.
         let name = b.block.name();
-        let swaps = |old: &Block| plan::is_wall(name) && plan::is_wall(old.name()) && old.name() != name;
-        if let Some((aim, _)) = there.filter(|(_, old)| swaps(old) || shift && !plan::is_floor(name)) {
+        let corner = |old: &Block, aim: &Aim| aim.side.is_some() && name != "wall" && !plan::is_wall(old.name());
+        let swaps = |old: &Block, aim: &Aim| {
+            plan::is_wall(name) && old.name() != name && (plan::is_wall(old.name()) || corner(old, aim))
+        };
+        if let Some((aim, _)) = there.filter(|(aim, old)| swaps(old, aim) || shift && !plan::is_floor(name)) {
             return Some(aim);
         }
         look.free(map, b)
@@ -181,7 +188,12 @@ impl Build {
         }
         let old = map.get(cell);
         if aim.itself == Some(false) && plan::is_wall(b.block.name()) {
-            // Only along the wall, and the way that stands.
+            // Only along the wall, and the way that stands. Of a corner the
+            // side that is pointed at.
+            let corner = old.as_ref().is_some_and(|old| !plan::is_wall(old.name()));
+            if let Some(side) = aim.side.filter(|_| corner && cell == aim.cell) {
+                return plan::one(map, cell, &Block::new(b.block.name()).turned(side));
+            }
             let old = old.filter(|old| plan::is_wall(old.name()));
             return old
                 .map(|old| Put {
@@ -419,7 +431,7 @@ impl Build {
                     self.press(view, b, &target, aim);
                 }
                 if self.drag.is_none() {
-                    self.show(view, b, &target, &aim);
+                    self.show(view, b, &target, &aim, at);
                 } else {
                     grid(view, &target, aim.cell);
                 }
@@ -459,7 +471,8 @@ impl Build {
                     let size = (to - from.cell).abs() + 1;
                     let far = size.as_vec3() * map.cell_size();
                     let text = format!("{} × {}   {} × {} m", size.x, size.z, far.x, far.z);
-                    tools::readout(view, at, &text, None);
+                    let over = over_ground(view, &target, from.cell, to).filter(|_| !erase);
+                    tools::readout(view, at, &text, over.as_deref());
                     self.drag = Some(Drag::Area { from, erase });
                 } else {
                     let label = match (erase, b.mode) {
@@ -474,7 +487,7 @@ impl Build {
     }
 
     /// What a click would do.
-    fn show(&self, view: &mut View, b: &mut Builder, target: &Target, aim: &Aim) {
+    fn show(&self, view: &mut View, b: &mut Builder, target: &Target, aim: &Aim, at: Vec2) {
         let erase = b.mode == Mode::Eraser || held(view).0;
         grid(view, target, aim.cell);
         if b.mode == Mode::Fill {
@@ -506,8 +519,19 @@ impl Build {
         } else {
             Self::puts(b, &target.map, aim, aim.cell, false)
         };
-        if b.mode != Mode::Room {
+        if puts.is_empty() {
+            placing::note(
+                view,
+                "No room for it: something stands on both sides of this corner",
+                false,
+            );
+        } else if b.mode != Mode::Room {
             ghosts(view, b, target, &puts);
+            if aim.itself.is_none()
+                && let Some(text) = over_ground(view, target, aim.cell, aim.cell)
+            {
+                tools::readout(view, at, &text, None);
+            }
         } else {
             tile(view, target, aim.cell, view.theme.accent.gamma_multiply(0.3));
         }
@@ -562,6 +586,39 @@ fn grid(view: &View, target: &Target, cell: IVec3) {
             }
         }
     }
+}
+
+/// Lines from the corners of the cells from `a` to `b` down to the terrain,
+/// and in words how far that is from their floor; `None` if they lie on it,
+/// or on other blocks.
+fn over_ground(view: &View, target: &Target, a: IVec3, b: IVec3) -> Option<String> {
+    let (lo, hi) = (a.min(b), a.max(b) + 1);
+    if target.map.bounds().is_some_and(|(lowest, _)| lo.y > lowest.y) {
+        return None;
+    }
+    let (matrix, size) = (target.at.matrix(), target.map.cell_size());
+    let mut most = 0.0f32;
+    for (x, z) in [(lo.x, lo.z), (hi.x, lo.z), (hi.x, hi.z), (lo.x, hi.z)] {
+        let own = ivec3(x, lo.y, z).as_vec3() * size;
+        let at = matrix.transform_point3(own);
+        let Some(ground) = pick::terrain(view.doc, view.stage, at, |id| !view.locked.contains(&id)) else {
+            continue;
+        };
+        let by = at.y - ground;
+        if by.abs() > 0.1 {
+            let (a, b) = (view.project_point(at), view.project_point(at.with_y(ground)));
+            if let (Some(a), Some(b)) = (a, b) {
+                let stroke = Stroke::new(1.5, view.theme.warn);
+                view.painter()
+                    .line_segment([view.on_screen(a), view.on_screen(b)], stroke);
+            }
+        }
+        if by.abs() > most.abs() {
+            most = by;
+        }
+    }
+    let way = if most > 0.0 { "over the ground" } else { "in the ground" };
+    (most.abs() > 0.1).then(|| format!("{:.1} m {way}", most.abs()))
 }
 
 /// The floor of `cell`, filled.

@@ -80,40 +80,62 @@ fn wall_at(sides: u8) -> Option<Block> {
     })
 }
 
+/// The side of `cell` of `map` that is closed there and nearest to `point`,
+/// as a turn: which of the two walls of a corner a ray met.
+pub fn side_at(map: &BlockMap, cell: IVec3, point: Vec3) -> Option<i32> {
+    let closed = sides(map.get(cell).as_ref());
+    let by = point / map.cell_size() - (cell.as_vec3() + 0.5);
+    let near = |side: &usize| by.dot(WAYS[*side].as_vec3());
+    let sides = (0..4).filter(|side| closed & (1 << side) != 0);
+    sides.max_by(|a, b| near(a).total_cmp(&near(b))).map(|side| side as i32)
+}
+
 /// What a click with `block` puts into `cell`: a second wall makes a corner
 /// of the first, and walls that something else takes the place of stand on
-/// at the same edge, in the cells beyond it.
+/// at the same edge, in the cells beyond it. Nothing if a wall would be lost
+/// to a door or another wall.
 pub fn one(map: &BlockMap, cell: IVec3, block: &Block) -> Vec<Put> {
-    let floor = is_floor(block.name());
-    let mut new = block.clone();
-    let mut puts = Vec::new();
-    if !floor
-        && sides(Some(block)) == 0
-        && let Some(old) = map.get(cell).filter(|old| sides(Some(old)) != 15)
-    {
-        for (side, way) in WAYS.iter().enumerate() {
-            if sides(Some(&old)) & (1 << side) != 0 && map.get(cell + way).is_none() {
-                let name = if is_wall(old.name()) { old.name() } else { "wall" };
-                puts.push(Put {
-                    floor: false,
-                    cell: cell + way,
-                    block: Some(Block::new(name).turned((side as i32 + 2) % 4)),
-                });
-            }
-        }
+    let put = |cell: IVec3, block: Block| Put {
+        floor: is_floor(block.name()),
+        cell,
+        block: Some(block),
+    };
+    // A wall, a door or a window that stands beyond the edge instead.
+    let beyond = |name: &str, side: usize| put(cell + WAYS[side], Block::new(name).turned((side as i32 + 2) % 4));
+    let free = |side: usize| map.get(cell + WAYS[side]).is_none();
+    let closed = |side: usize| free(side) || sides(map.get(cell + WAYS[side]).as_ref()) & across(side) != 0;
+    let whole = vec![put(cell, block.clone())];
+    let old = map.get(cell).filter(|old| (1..15).contains(&sides(Some(old))));
+    let Some(old) = old.filter(|_| !is_floor(block.name())) else {
+        return whole;
+    };
+    let (has, gets) = (sides(Some(&old)), sides(Some(block)));
+    let lost: Vec<usize> = (0..4).filter(|side| has & !gets & (1 << side) != 0).collect();
+    if gets == 15 || lost.is_empty() {
+        return whole;
+    }
+    if block.name() == "wall" && !is_wall(old.name()) && has & gets == gets {
+        return vec![put(cell, old)]; // the corner has that wall
     }
     if block.name() == "wall"
-        && let Some(old) = map.get(cell).filter(|old| old.name() == "wall")
-        && let Some(both) = wall_at(sides(Some(&old)) | sides(Some(block)))
+        && old.name() == "wall"
+        && let Some(both) = wall_at(has | gets)
     {
-        new = both;
+        return vec![put(cell, both)];
     }
-    puts.push(Put {
-        floor,
-        cell,
-        block: Some(new),
-    });
-    puts
+    let name = if is_wall(old.name()) { old.name() } else { "wall" };
+    if gets != 0 && !lost.iter().all(|side| closed(*side)) {
+        // What is there stays, and this one stands beyond it.
+        let side = (0..4).find(|side| gets == 1 << side && free(*side));
+        let Some(side) = side else { return Vec::new() };
+        let mut puts = vec![beyond(block.name(), side)];
+        if has & gets != 0 {
+            puts.extend(wall_at(has & !gets).map(|rest| put(cell, rest)));
+        }
+        return puts;
+    }
+    let lost = lost.into_iter().filter(|side| free(*side));
+    lost.map(|side| beyond(name, side)).chain(whole).collect()
 }
 
 /// The cells from `a` to `b`; none if they are too many.
@@ -350,6 +372,51 @@ mod tests {
             build(&mut map, &put);
         }
         assert_eq!(name(&map, 0, 0), "corner 0");
+    }
+
+    #[test]
+    fn a_door_in_a_corner_leaves_the_other_wall_standing() {
+        let map = BlockMap::default();
+        let map = with(map.clone(), &room(&map, IVec3::ZERO, ivec3(3, 0, 3)));
+        let put = |map: &BlockMap, turn| {
+            let puts = one(map, IVec3::ZERO, &Block::new("door").turned(turn));
+            (with(map.clone(), &puts), puts.len())
+        };
+        assert_eq!(name(&map, 0, 0), "corner 0", "walls at the back and at the left");
+        let (back, _) = put(&map, 0);
+        assert_eq!(name(&back, 0, 0), "door 0");
+        assert_eq!(name(&back, -1, 0), "wall 3", "the left one, from beyond");
+        let (left, _) = put(&map, 1);
+        assert_eq!(name(&left, 0, 0), "door 1");
+        assert_eq!(name(&left, 0, -1), "wall 2");
+
+        // Something stands at the left: the door goes beyond instead.
+        let mut full = map.clone();
+        full.set(ivec3(-1, 0, 0), Some(Block::new("pillar")));
+        let (back, _) = put(&full, 0);
+        assert_eq!(name(&back, 0, 0), "wall 1");
+        assert_eq!(name(&back, 0, -1), "door 2");
+        full.set(ivec3(0, 0, -1), Some(Block::new("pillar")));
+        assert_eq!(put(&full, 0).1, 0, "no room for it");
+
+        // The room beside it has that wall already.
+        let mut beside = map.clone();
+        beside.set(ivec3(-1, 0, 0), Some(Block::new("wall").turned(3)));
+        assert_eq!(put(&beside, 0).1, 1);
+
+        // A wall where there is one changes nothing.
+        let same = one(&map, IVec3::ZERO, &Block::new("wall").turned(1));
+        assert!(!build(&mut map.clone(), &same));
+    }
+
+    #[test]
+    fn a_corner_knows_which_of_its_walls_is_meant() {
+        let mut map = BlockMap::default();
+        map.set(IVec3::ZERO, Some(Block::new("corner")));
+        let size = map.cell_size();
+        assert_eq!(side_at(&map, IVec3::ZERO, vec3(0.6, 0.5, 0.05) * size), Some(0));
+        assert_eq!(side_at(&map, IVec3::ZERO, vec3(0.05, 0.5, 0.6) * size), Some(1));
+        assert_eq!(side_at(&map, IVec3::ONE, Vec3::ZERO), None);
     }
 
     #[test]
