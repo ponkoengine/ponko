@@ -2512,10 +2512,14 @@ mod render_test {
     /// Heap allocations each frame on the thread that draws, over 24
     /// frames after 32: the scene `kind` at `scale`, GPU
     /// timing off (its read-back lands on whichever frame the GPU finishes).
-    /// `tweak` changes the scene's settings first.
+    /// The sun's shadow layers are left out, `per_layer` allocations each:
+    /// how many of them a frame draws again changes with the camera, which
+    /// circles, from one frame to the next. `tweak` changes the scene's
+    /// settings first.
     fn allocations_per_frame(
         kind: SceneKind,
         scale: f32,
+        per_layer: usize,
         tweak: impl FnOnce(&mut SceneBench) + Send,
     ) -> Option<(String, Vec<usize>)> {
         // On one thread, so what recording a frame allocates is counted
@@ -2524,12 +2528,13 @@ mod render_test {
             .num_threads(1)
             .build()
             .expect("a thread");
-        alone.install(|| counted_allocations(kind, scale, tweak))
+        alone.install(|| counted_allocations(kind, scale, per_layer, tweak))
     }
 
     fn counted_allocations(
         kind: SceneKind,
         scale: f32,
+        per_layer: usize,
         tweak: impl FnOnce(&mut SceneBench),
     ) -> Option<(String, Vec<usize>)> {
         let (warmup, frames) = (32, 24);
@@ -2544,7 +2549,10 @@ mod render_test {
             bench.frame();
         }
         let counts = (0..frames)
-            .map(|_| crate::three::test_alloc::count_allocations(|| bench.frame()).1)
+            .map(|_| {
+                let all = crate::three::test_alloc::count_allocations(|| bench.frame()).1;
+                all.saturating_sub(per_layer * bench.renderer.shadow_cascades_redrawn() as usize)
+            })
             .collect();
         Some((format!("{} ({:?})", bench.info.name, bench.info.backend), counts))
     }
@@ -2556,28 +2564,33 @@ mod render_test {
     }
 
     /// A steady frame's allocations on the drawing thread stay within what
-    /// they were when measured on Apple's GPUs (2026-12-24, wgpu's Metal
-    /// backend, the median of 24 frames after 32): 303 for `single-material`,
-    /// 720 for `game-like`, in the High preset, which leaves thin objects in
-    /// screen reflections off (with them on, 747 for `game-like`). Nearly all of them are wgpu's, recording passes (each
-    /// pass allocates in wgpu), so a new pass, or a new allocation of the
-    /// engine's own each frame, shows here: the budget leaves a few for
-    /// wgpu's bookkeeping to move by. Other backends allocate differently in
-    /// wgpu; there the counts are only logged. The control: with the two
-    /// passes of the thin objects' trace on, a frame allocates more.
+    /// they were when measured on Apple's GPUs (2026-12-25, wgpu's Metal
+    /// backend, the median of 24 frames after 32): 272 for `single-material`
+    /// and 25 for each layer of the sun's shadows drawn again, 598 and 35
+    /// for `game-like`, in the High preset, which leaves thin objects in
+    /// screen reflections off. Nearly all of them are wgpu's, recording
+    /// passes (each pass allocates in wgpu), so a new pass, or a new
+    /// allocation of the engine's own each frame, shows here: the budget
+    /// leaves a few for wgpu's bookkeeping to move by. Other backends
+    /// allocate differently in wgpu; there the counts are only logged. The
+    /// control: with the two passes of the thin objects' trace on, a frame
+    /// allocates more.
     #[test]
     fn a_steady_frame_stays_within_its_allocation_budget() {
-        for (kind, budget) in [(SceneKind::SingleMaterial, 313), (SceneKind::GameLike, 736)] {
-            let Some((adapter, mut counts)) = allocations_per_frame(kind, 0.004, |_| {}) else {
+        for (kind, budget, per_layer) in [(SceneKind::SingleMaterial, 282, 25), (SceneKind::GameLike, 614, 35)] {
+            let Some((adapter, mut counts)) = allocations_per_frame(kind, 0.004, per_layer, |_| {}) else {
                 return;
             };
             let name = kind.name();
             let median = median(&mut counts);
-            eprintln!("{name}: {median} allocations a frame (median) on {adapter}: {counts:?}");
+            eprintln!(
+                "{name}: {median} allocations a frame (median) without the sun's shadow layers on {adapter}: {counts:?}"
+            );
             if adapter.ends_with("(Metal)") {
                 assert!(
                     median <= budget,
-                    "{name} allocates {median} times a frame on {adapter}, over its budget of {budget}: \
+                    "{name} allocates {median} times a frame without the sun's shadow layers on {adapter}, \
+                     over its budget of {budget}: \
                      find the new allocation with PONKO_ALLOC_SITES (crates/ponko_bench/RENDER_SCENES.md)"
                 );
             }
@@ -2598,7 +2611,7 @@ mod render_test {
                 bench.ctx.scene3d.post.ssr_thin_objects = on;
             };
             let (_, mut counts) =
-                allocations_per_frame(SceneKind::GameLike, 0.004, tweak).expect("the GPU that drew the first");
+                allocations_per_frame(SceneKind::GameLike, 0.004, 35, tweak).expect("the GPU that drew the first");
             median(&mut counts)
         };
         let on = thin(true);
@@ -2620,11 +2633,11 @@ mod render_test {
     /// allocation would add thousands). On any adapter.
     #[test]
     fn a_frame_allocates_no_more_for_more_models() {
-        let Some((adapter, mut few)) = allocations_per_frame(SceneKind::DynamicWorld, 0.05, |_| {}) else {
+        let Some((adapter, mut few)) = allocations_per_frame(SceneKind::DynamicWorld, 0.05, 0, |_| {}) else {
             return;
         };
         let (_, mut many) =
-            allocations_per_frame(SceneKind::DynamicWorld, 0.5, |_| {}).expect("the GPU that drew the first");
+            allocations_per_frame(SceneKind::DynamicWorld, 0.5, 0, |_| {}).expect("the GPU that drew the first");
         let (few, many) = (median(&mut few), median(&mut many));
         eprintln!("dynamic-world on {adapter}: {few} allocations a frame with 1,000 models, {many} with 10,000");
         assert!(few > 0, "the counting allocator counts");

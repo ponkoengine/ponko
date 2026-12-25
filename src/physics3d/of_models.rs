@@ -21,6 +21,10 @@ pub(crate) struct ModelColliders {
     by_mesh: std::collections::HashMap<Mesh, Option<Collider3D>>,
     since: Option<Tick>,
     world_loads: u64,
+    /// The models of this tick, whether each has one of ours: kept from
+    /// tick to tick, as a model that moves by its mesh (water) is in it
+    /// every time.
+    changed: Vec<(Entity, Option<Mesh>, bool)>,
 }
 
 impl ModelColliders {
@@ -48,7 +52,7 @@ pub(crate) fn solid_models(ctx: &mut Ctx) {
     world.track_changes::<Model>();
     world.track_changes::<GltfRoot>();
     let since = known.since.filter(|&t| t >= world.history_start());
-    let mut changed: Vec<(Entity, Option<Mesh>, bool)> = Vec::new();
+    let mut changed = std::mem::take(&mut known.changed);
     let look = |e, model: Option<&Model>, ours: Option<&FromModel>| (e, model.map(|m| m.mesh), ours.is_some());
     let mut query = world
         .query::<(Entity, Option<&Model>, Option<&FromModel>)>()
@@ -63,7 +67,7 @@ pub(crate) fn solid_models(ctx: &mut Ctx) {
             .for_each(|(e, model, ours)| changed.push(look(e, model, ours))),
         None => query.for_each(|(e, model, ours)| changed.push(look(e, model, ours))),
     }
-    for (e, mesh, ours) in changed {
+    for (e, mesh, ours) in changed.drain(..) {
         let collider = match mesh {
             Some(mesh) => *known.by_mesh.entry(mesh).or_insert_with(|| {
                 let path = ctx.gfx.mesh_names.name(mesh.id)?.to_string();
@@ -86,6 +90,7 @@ pub(crate) fn solid_models(ctx: &mut Ctx) {
             None => {}
         }
     }
+    known.changed = changed;
     known.since = Some(ctx.world.advance_change_tick());
     ctx.physics3d.models = known;
 }
