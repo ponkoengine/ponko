@@ -406,6 +406,67 @@ fn an_evicted_streamed_texture_streams_back_up_under_the_same_handle() {
     );
 }
 
+/// A texture that was evicted and is asked for in every tick, while the budget
+/// is full of one that `keeps` keeps there until tick 40: how often it was
+/// decoded for nothing by then, and what it is by tick 50.
+fn evicted_while_full(keeps: impl Fn(&mut Ctx, u64) + 'static) -> (u64, AssetState) {
+    let seen = Rc::new(RefCell::new((0, AssetState::Unknown)));
+    let out = seen.clone();
+    let mut tick = 0;
+    Game::new("streaming", 1, 1)
+        .sim_system(move |ctx: &mut Ctx| {
+            match tick {
+                0 => drop(ctx.gfx.resident_texture("t0.png")),
+                1 => {}
+                // Not asked for in these, so it goes.
+                2..5 => keeps(ctx, tick),
+                _ => {
+                    keeps(ctx, tick);
+                    ctx.gfx.stream_texture("t0.png");
+                }
+            }
+            let state = ctx.gfx.asset_state(ResidencyKind::Texture, "t0.png");
+            if tick == 39 {
+                assert_eq!(state, AssetState::Evicted);
+                assert_eq!(gpu_size(ctx, "t0.png"), [32, 32]);
+                assert_eq!(ctx.gfx.upload_stats().pending, 0);
+                out.borrow_mut().0 = ctx.gfx.upload_stats().held_by_budget;
+            }
+            out.borrow_mut().1 = state;
+            tick += 1;
+        })
+        .run_headless_with(50, |ctx| {
+            setup_deterministic(ctx);
+            ctx.gfx.set_residency_budget(ResidencyKind::Texture, Some(bytes(256)));
+        });
+    let seen = seen.borrow();
+    (seen.0, seen.1)
+}
+
+#[test]
+fn an_evicted_texture_without_room_is_decoded_once_until_there_is_some() {
+    // Another is asked for as well, then no longer.
+    let asked = evicted_while_full(|ctx, tick| {
+        if tick < 40 {
+            ctx.gfx.resident_texture("t1.png");
+        }
+    });
+    assert_eq!(asked, (1, AssetState::Resident));
+    // A sprite shows another, then it goes.
+    let shown = evicted_while_full(|ctx, tick| match tick {
+        2 => {
+            let texture = ctx.gfx.resident_texture("t1.png");
+            ctx.world.spawn((Transform2D::default(), Sprite::new(texture)));
+        }
+        40 => {
+            let sprites: Vec<_> = ctx.world.query::<(Entity, &Sprite)>().iter().map(|(e, _)| e).collect();
+            sprites.into_iter().for_each(|e| drop(ctx.world.despawn(e)));
+        }
+        _ => {}
+    });
+    assert_eq!(shown, (1, AssetState::Resident));
+}
+
 /// Runs `frame` once a frame for up to `frames` frames, without
 /// deterministic uploads (decodes finish whenever the workers do), each
 /// frame taking at least `pause`.

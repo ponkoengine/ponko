@@ -531,11 +531,25 @@ pub(crate) struct StreamedTexture {
     pub state: AssetState,
     /// In the upload queue now.
     queued: bool,
-    /// Held by the texture budget: the budget and resident bytes then, and
-    /// the bytes the next resolution needs. It is decoded again only once
-    /// the budget changed, or the resident bytes did and that many could
-    /// now fit.
-    held: Option<(Option<u64>, u64, u64)>,
+    /// Held by the texture budget: the bytes its next resolution needs. It is
+    /// decoded again only once there is room for that many
+    /// (`retry_held_textures`).
+    held: Option<u64>,
+    /// Asked for since the last streaming step, while held.
+    asked: bool,
+}
+
+impl StreamedTexture {
+    /// What its file has, without the resolutions that are over the `limit`
+    /// of its import settings.
+    fn set_levels(&mut self, origin: Origin, mut levels: Pyramid, limit: Option<u32>) {
+        self.origin = Some(origin);
+        self.full = levels.first().map_or((0, 0), |l| (l.width, l.height));
+        let within = |l: &Level| limit.is_none_or(|limit| l.width.max(l.height) <= limit);
+        let first = levels.iter().position(within).unwrap_or(levels.len().saturating_sub(1));
+        levels.drain(..first);
+        self.levels = levels;
+    }
 }
 
 /// A mesh being streamed in.
@@ -578,6 +592,8 @@ pub(crate) struct Streaming {
     /// Tests: decode a slice at a time on the game thread (as where there
     /// are no workers) or not, instead of what the platform has.
     pub(crate) sliced: Option<bool>,
+    /// A held texture was asked for since the last streaming step.
+    held_asked: bool,
 }
 
 impl Default for Streaming {
@@ -599,6 +615,7 @@ impl Default for Streaming {
             lod_scratch: Vec::new(),
             group_uploads: (0, 0),
             sliced: None,
+            held_asked: false,
         }
     }
 }
@@ -689,6 +706,7 @@ impl Ctx {
         for kind in ResidencyKind::ALL {
             self.gfx.enforce_residency(&mut self.world, kind);
         }
+        self.gfx.retry_held_textures(&mut self.world);
         self.gfx.streaming.stats.frame_slices = 0;
         if !self.gfx.streaming.queue.is_empty() {
             if self.gfx.streaming.sliced() {
@@ -812,7 +830,7 @@ impl crate::gfx::Graphics {
             Some((AssetState::Evicted, texture, queued)) => {
                 // Asked for again while its decode runs: wait for that one.
                 if !queued {
-                    self.start_texture_decode(path);
+                    self.continue_texture(path);
                 }
                 texture
             }
@@ -820,8 +838,8 @@ impl crate::gfx::Graphics {
             Some((AssetState::Failed, texture, _)) => texture,
             Some((AssetState::Streaming, texture, queued)) => {
                 self.residency.set_mut(ResidencyKind::Texture).touch(path, now);
-                if !queued && self.held_texture_may_fit(path, now) {
-                    self.start_texture_decode(path);
+                if !queued {
+                    self.continue_texture(path);
                 }
                 texture
             }
@@ -897,9 +915,9 @@ impl crate::gfx::Graphics {
             return Ok(texture);
         }
         let (origin, levels) = self.decode_texture_now(path)?;
+        let limit = self.image_settings(path)?.limit();
         let entry = self.texture_entry(path);
-        entry.levels = levels;
-        entry.origin = Some(origin);
+        entry.set_levels(origin, levels, limit);
         entry.job = None;
         self.upload_texture_level(path, 0);
         let texture = self.streaming.textures[path].texture.expect("uploaded");
@@ -948,6 +966,7 @@ impl crate::gfx::Graphics {
         let (budget, deterministic) = (self.streaming.budget, self.streaming.deterministic);
         self.streaming.budget = None;
         self.streaming.deterministic = true;
+        self.retry_held_textures(world);
         while !self.streaming.queue.is_empty() {
             self.upload_step(world);
         }
@@ -1151,14 +1170,8 @@ impl crate::gfx::Graphics {
                     self.streaming.fail(ResidencyKind::Texture, name, e);
                     return Step::Dropped;
                 }
-                Some(Ok((origin, mut levels, limit))) => {
-                    t.origin = Some(origin);
-                    t.full = levels.first().map_or((0, 0), |l| (l.width, l.height));
-                    // The largest ones are left out that are over its limit.
-                    let within = |l: &Level| limit.is_none_or(|limit| l.width.max(l.height) <= limit);
-                    let first = levels.iter().position(within).unwrap_or(levels.len().saturating_sub(1));
-                    levels.drain(..first);
-                    t.levels = levels;
+                Some(Ok((origin, levels, limit))) => {
+                    t.set_levels(origin, levels, limit);
                     // Coming back (evicted, or held by the budget): carry on
                     // from the resolution on the GPU.
                     let size = t.size;
@@ -1194,12 +1207,10 @@ impl crate::gfx::Graphics {
         }
         // The texture budget: make room, or stay at this resolution.
         if t.texture.is_some() && !self.texture_fits(world, name, bytes.saturating_sub(current)) {
-            let set = self.residency.set(ResidencyKind::Texture);
-            let held = (set.budget(), set.resident_bytes(), bytes.saturating_sub(current));
             let t = self.streaming.textures.get_mut(name).expect("still there");
             t.queued = false;
             t.levels.clear();
-            t.held = Some(held);
+            t.held = Some(bytes.saturating_sub(current));
             self.streaming.stats.held_by_budget += 1;
             return Step::Dropped;
         }
@@ -1354,6 +1365,7 @@ impl crate::gfx::Graphics {
             };
             t.levels.clear();
             t.job = None;
+            t.held = None;
             t.state = AssetState::Evicted;
             t.size = [stand_in.width, stand_in.height];
             self.set_texture_level(entry.handle, &stand_in);
@@ -1383,26 +1395,59 @@ impl crate::gfx::Graphics {
         ids
     }
 
-    /// Whether texture `name`, held at a lower resolution by the budget, is
-    /// worth decoding again: the budget changed, or the resident bytes did
-    /// and its next resolution could now fit (in free room or in what could
-    /// be evicted). Otherwise retrying would decode the file only to be
-    /// held again.
-    fn held_texture_may_fit(&self, name: &str, now: (u64, u64)) -> bool {
-        let Some((budget, resident, extra)) = self.streaming.textures.get(name).and_then(|t| t.held) else {
-            return true;
-        };
+    /// Decodes streamed texture `name` for its next resolution; one that the
+    /// budget holds only once there is room, which the next streaming step
+    /// sees.
+    fn continue_texture(&mut self, name: &str) {
+        match self.streaming.textures.get_mut(name) {
+            Some(t) if t.held.is_some() => {
+                t.asked = true;
+                self.streaming.held_asked = true;
+            }
+            _ => self.start_texture_decode(name),
+        }
+    }
+
+    /// Decodes the textures again that the budget held at a lower resolution
+    /// (or at their stand-in), that were asked for since the last streaming
+    /// step and that fit now, in free room or in what can be evicted. Without
+    /// room a decode would only be thrown away.
+    fn retry_held_textures(&mut self, world: &mut World) {
+        if !std::mem::take(&mut self.streaming.held_asked) {
+            return;
+        }
+        let now = self.residency_now();
         let set = self.residency.set(ResidencyKind::Texture);
-        if set.budget() != budget {
-            return true;
-        }
-        if set.resident_bytes() == resident {
-            return false;
-        }
-        let room = set
+        let free = set
             .budget()
             .map_or(u64::MAX, |b| b.saturating_sub(set.resident_bytes()));
-        room.saturating_add(set.evictable_bytes(now, name)) >= extra
+        let asked = |t: &StreamedTexture| t.held.filter(|_| t.asked);
+        // What sprites show costs a look at the world: only when it matters.
+        let may_fit = self.streaming.textures.iter().any(|(name, t)| {
+            asked(t).is_some_and(|extra| free.saturating_add(set.evictable_bytes(now, name, |_| false)) >= extra)
+        });
+        let mut fit = Vec::new();
+        if may_fit {
+            let shown = self.shown_textures(world);
+            let set = self.residency.set(ResidencyKind::Texture);
+            // The room is for the first of them that needs it.
+            let mut taken = 0u64;
+            for (name, t) in &self.streaming.textures {
+                let Some(extra) = asked(t) else { continue };
+                let room = free.saturating_add(set.evictable_bytes(now, name, |id| shown.contains(&id)));
+                if room >= extra.saturating_add(taken) {
+                    taken = taken.saturating_add(extra);
+                    fit.push(name.clone());
+                }
+            }
+            self.residency.shown = shown;
+        }
+        for t in self.streaming.textures.values_mut() {
+            t.asked = false;
+        }
+        for name in fit {
+            self.start_texture_decode(&name);
+        }
     }
 
     /// The entry for streamed texture `name`, made if new.
@@ -1422,6 +1467,7 @@ impl crate::gfx::Graphics {
                 state: AssetState::Loading,
                 queued: false,
                 held: None,
+                asked: false,
             })
     }
 

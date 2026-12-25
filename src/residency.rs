@@ -299,12 +299,12 @@ impl ResidentSet {
         self.budget.is_some_and(|b| self.resident_bytes > b) && self.entries.values().any(|e| e.evictable(now))
     }
 
-    /// Bytes that could be evicted now, ignoring what entities use (an
-    /// upper bound), other than `name`'s.
-    pub fn evictable_bytes(&self, now: (u64, u64), name: &str) -> u64 {
+    /// Bytes that could be evicted now, other than `name`'s and those of what
+    /// `in_use` says is.
+    pub fn evictable_bytes(&self, now: (u64, u64), name: &str, in_use: impl Fn(u32) -> bool) -> u64 {
         self.entries
             .iter()
-            .filter(|(n, e)| n.as_str() != name && e.evictable(now))
+            .filter(|(n, e)| n.as_str() != name && e.evictable(now) && !in_use(e.handle))
             .map(|(_, e)| e.bytes)
             .sum()
     }
