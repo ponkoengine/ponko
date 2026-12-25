@@ -10,11 +10,11 @@
         "kind": "label",
         "text": "{label}",
         "wrap": true,
-        "layout": { "width": "40%", "min_width": 170, "grow": 1 }
+        "layout": { "width": 170, "min_width": 0, "grow": 1 }
       },
       {
         "kind": "row",
-        "layout": { "width": "50%", "min_width": 230, "grow": 1, "gap": 12, "align": "center" },
+        "layout": { "width": 230, "min_width": 0, "grow": 1, "gap": 12, "align": "center" },
         "children": [{"kind": "toggle", "name": "control", "action": "change", "value": "{value}"}]
       }
     ]

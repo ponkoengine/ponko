@@ -5,7 +5,7 @@
   "examples": { "question": "Keep this?", "yes": "Keep", "no": "Go back" },
   "root": {
     "kind": "panel",
-    "layout": { "width": "90%", "max_width": 460, "gap": 16 },
+    "layout": { "width": "90%", "min_width": 0, "max_width": 460, "gap": 16 },
     "children": [
       { "kind": "label", "name": "question", "text": "{question}", "wrap": true },
       {

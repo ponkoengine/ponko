@@ -369,3 +369,53 @@ fn the_engines_tables_lack_no_word() {
         assert!(model.contains_key(key), "{first}.json lacks {key}");
     }
 }
+
+/// What is in the page keeps clear of the frame that the theme draws, also
+/// with large text in a narrow window.
+#[test]
+fn nothing_is_on_the_frame_of_the_theme() {
+    let line = r##""border": "#6a5590", "border_width": 24"##;
+    let picture = r##""texture": "village/key.png", "slice": 24"##;
+    for (at, frame) in [line, picture].into_iter().enumerate() {
+        let name = format!("ponko-options-{}-{at}.theme.json", std::process::id());
+        let theme = std::env::temp_dir().join(name);
+        let text = format!(r#"{{ "format": "ponko-ui-theme", "version": 1, "styles": {{ "panel": {{ {frame} }} }} }}"#);
+        std::fs::write(&theme, text).unwrap();
+        for (size, text) in [
+            ((1280, 800), 1.0),
+            ((1280, 800), 2.0),
+            ((390, 800), 1.0),
+            ((390, 800), 2.0),
+        ] {
+            let (mut frame, theme) = (0, theme.clone());
+            Game::new("options", size.0, size.1)
+                .headless_frames(true)
+                .setup(move |ctx: &mut Ctx| ctx.ui.load_theme(theme.to_str().unwrap()))
+                .system(move |ctx: &mut Ctx| {
+                    if frame == 0 {
+                        ctx.settings.set_text_size(text);
+                        ctx.open_options(OptionsPage::default());
+                    }
+                    if frame == 5 {
+                        let tree = ctx.ui.accessibility_tree();
+                        let scale = ctx.ui.scale();
+                        let page = ctx.ui.rect(tree.nodes()[0].id).unwrap();
+                        assert!(page.min.x >= 0.0 && page.max.x <= size.0 as f32, "{size:?} {text}");
+                        for node in &tree.nodes()[1..] {
+                            let rect = ctx.ui.rect(node.id).unwrap();
+                            let gap = (rect.min.x - page.min.x).min(page.max.x - rect.max.x) / scale;
+                            assert!(
+                                gap > 30.0,
+                                "{size:?} {text}: {gap} beside {:?} {:?}",
+                                node.role,
+                                node.name
+                            );
+                        }
+                    }
+                    frame += 1;
+                })
+                .run_headless(6);
+        }
+        std::fs::remove_file(theme).unwrap();
+    }
+}
