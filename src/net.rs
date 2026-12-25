@@ -107,7 +107,7 @@ pub use ponko_net::{
 
 pub(crate) use engine_world::{EngineWorld, load as load_join};
 pub use game_rollback::GameRollback;
-pub(crate) use game_rollback::{GameState, Runner, Session as RollbackSession};
+pub(crate) use game_rollback::{Runner, Session as RollbackSession};
 pub use nearby::NearbyGame;
 pub use players::{DEFAULT_PORT, HostChanged, HostOptions, NetPlayer, PlayerJoined, PlayerLeft, SpawnPlayer};
 #[cfg(feature = "physics")]

@@ -29,7 +29,7 @@ are written in `STABILITY.md`; here they are again:
   `python3 scripts/maturity.py` fails when a chapter or a top-level module
   has no level, and regenerates the list and the module docs (`--write`).
 
-Chapters: 0 proven, 116 tested, 19 experimental.
+Chapters: 0 proven, 116 tested, 20 experimental.
 
 ## Chapters
 
@@ -148,6 +148,7 @@ Chapters: 0 proven, 116 tested, 19 experimental.
 | [The `ponko` command](cli.md) | **tested** | Coin Dash and Ember Hop are packaged with it | — |
 | [The inspector: look inside a running game](inspector.md) | **tested** | none | a recorded run of the overlay in a window |
 | [The editor](new-editor.md) | **experimental** | none | a game built with it, and recorded runs on Linux, macOS and Windows |
+| [Rewind: going back in time](rewind.md) | **experimental** | none yet | a game that uses it; runs on Windows, Linux and in browsers |
 | [Debug drawing](debug-draw.md) | **tested** | none | a reference game that uses it |
 | [Changing code while the game runs](hot-patching.md) | **experimental** | none | a patch applied in the list of checks |
 | [What the game says is wrong](screen-messages.md) | **tested** | none | a run in a window on Windows and Linux |
@@ -235,6 +236,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::random` | **tested** | [Randomness, determinism and saving](determinism.md) |
 | `ponko::reflect` | **tested** | [Reflection: components as JSON](reflection.md) |
 | `ponko::render` | **tested** | [3D: the first scene](3d.md) |
+| `ponko::rewind` | **experimental** | [Rewind: going back in time](rewind.md) |
 | `ponko::roads` | **tested** | [Roads and rails](roads.md) |
 | `ponko::scenario` | **tested** | its own rustdoc |
 | `ponko::schedule` | **tested** | [Parallel systems](parallel-systems.md) |

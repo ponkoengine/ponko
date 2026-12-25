@@ -294,8 +294,15 @@ impl Drop for SavedTable {
 /// A saved resource ([`World::snapshot_resource`]): `None` if the world
 /// didn't have it.
 struct SavedResource {
-    id: TypeId,
+    key: ResourceKey,
     value: Option<Box<dyn Any + Send + Sync>>,
+}
+
+/// A Rust resource by its type, one of C or C++ by its name.
+#[derive(Clone, PartialEq)]
+pub(crate) enum ResourceKey {
+    Type(TypeId),
+    Name(Arc<str>),
 }
 
 /// Copies the world's value into the saved slot (reusing it).
@@ -306,7 +313,7 @@ type LoadResource = dyn Fn(&mut World, &Option<Box<dyn Any + Send + Sync>>) + Se
 /// A resource type a world includes in its snapshots, and how.
 #[derive(Clone)]
 pub(crate) struct SnapshotResource {
-    id: TypeId,
+    pub(crate) key: ResourceKey,
     save: Arc<SaveResource>,
     load: Arc<LoadResource>,
 }
@@ -532,9 +539,12 @@ impl World {
         self.changes.save_state(&mut into.changes);
         into.resources.truncate(self.snapshot_resources.len());
         for (i, r) in self.snapshot_resources.iter().enumerate() {
-            if into.resources.get(i).is_none_or(|s| s.id != r.id) {
+            if into.resources.get(i).is_none_or(|s| s.key != r.key) {
                 into.resources.truncate(i);
-                into.resources.push(SavedResource { id: r.id, value: None });
+                into.resources.push(SavedResource {
+                    key: r.key.clone(),
+                    value: None,
+                });
             }
             (r.save)(self, &mut into.resources[i].value);
         }
@@ -607,7 +617,7 @@ impl World {
             let Some(r) = self.snapshot_resources.get(i).cloned() else {
                 break;
             };
-            if r.id == saved.id {
+            if r.key == saved.key {
                 (r.load)(self, &saved.value);
             }
         }
@@ -636,14 +646,119 @@ impl World {
     /// assert_eq!(world.resource::<Score>().0, 1);
     /// ```
     pub fn snapshot_resource<R: Clone + Send + Sync + 'static>(&mut self) {
-        let id = TypeId::of::<R>();
-        if self.snapshot_resources.iter().all(|r| r.id != id) {
-            self.snapshot_resources.push(SnapshotResource {
-                id,
-                save: Arc::new(save_resource::<R>),
-                load: Arc::new(load_resource::<R>),
-            });
+        self.add_snapshot_resource(SnapshotResource {
+            key: ResourceKey::Type(TypeId::of::<R>()),
+            save: Arc::new(save_resource::<R>),
+            load: Arc::new(load_resource::<R>),
+        });
+    }
+
+    fn add_snapshot_resource(&mut self, resource: SnapshotResource) {
+        if self.snapshot_resources.iter().all(|r| r.key != resource.key) {
+            self.snapshot_resources.push(resource);
         }
+    }
+
+    /// [`snapshot_resource`](Self::snapshot_resource) for a resource of C or
+    /// C++ ([`RawWorld::insert_resource_dynamic`](crate::RawWorld::insert_resource_dynamic)):
+    /// its bytes are saved and put back. Pointers to it stay valid, unless
+    /// it was removed or stored anew with another size since.
+    ///
+    /// ```
+    /// use ponko_ecs::{World, WorldSnapshot};
+    /// use std::alloc::Layout;
+    ///
+    /// let mut world = World::new();
+    /// world.snapshot_resource_dynamic("Score");
+    /// let score = 3u32;
+    /// // SAFETY: `score` is 4 readable bytes.
+    /// unsafe { world.raw().insert_resource_dynamic("Score", Layout::new::<u32>(), (&raw const score).cast()) };
+    /// let mut snapshot = WorldSnapshot::new();
+    /// world.save_snapshot(&mut snapshot).unwrap();
+    /// world.raw().remove_resource_dynamic("Score");
+    /// world.restore_snapshot(&snapshot).unwrap();
+    /// assert!(world.raw_ref().get_resource_dynamic("Score").is_some());
+    /// ```
+    pub fn snapshot_resource_dynamic(&mut self, name: &str) {
+        let name: Arc<str> = name.into();
+        let (at_save, at_load) = (name.clone(), name.clone());
+        self.add_snapshot_resource(SnapshotResource {
+            key: ResourceKey::Name(name),
+            save: Arc::new(move |world, into| {
+                *into = world
+                    .copy_dynamic_resource(&at_save)
+                    .map(|copy| Box::new(copy) as Box<dyn Any + Send + Sync>);
+            }),
+            load: Arc::new(move |world, from| {
+                let saved = from.as_ref().and_then(|b| b.downcast_ref());
+                world.put_dynamic_resource(&at_load, saved);
+            }),
+        });
+    }
+
+    /// The names of the components that keep this world from being
+    /// [saved](Self::save_snapshot), each once: those of entities it has now
+    /// that can't be copied.
+    ///
+    /// ```
+    /// use ponko_ecs::{Component, World};
+    ///
+    /// #[derive(Component)]
+    /// struct Socket(u32); // not Clone
+    ///
+    /// let mut world = World::new();
+    /// assert!(world.components_without_snapshots().is_empty());
+    /// world.spawn((Socket(3),));
+    /// assert!(world.components_without_snapshots()[0].ends_with("Socket"));
+    /// ```
+    #[must_use]
+    pub fn components_without_snapshots(&self) -> Vec<&str> {
+        let mut names = Vec::new();
+        for arch in self.archetypes.iter().filter(|a| !a.is_empty()) {
+            for &id in arch.ids.iter() {
+                let info = self.component_info(id);
+                if !info.can_snapshot() && !names.contains(&info.name()) {
+                    names.push(info.name());
+                }
+            }
+        }
+        names
+    }
+
+    /// The names of this world's resources that
+    /// [`restore_snapshot`](Self::restore_snapshot) leaves alone, sorted:
+    /// those not named with [`snapshot_resource`](Self::snapshot_resource)
+    /// or one of its kind. A Rust resource goes by the path of its type.
+    ///
+    /// ```
+    /// use ponko_ecs::World;
+    ///
+    /// #[derive(Clone)]
+    /// struct Score(u32);
+    /// struct Volume(f32);
+    ///
+    /// let mut world = World::new();
+    /// world.snapshot_resource::<Score>();
+    /// world.insert_resource(Score(1));
+    /// world.insert_resource(Volume(0.5));
+    /// let names: Vec<&str> = world.resources_without_snapshots().collect();
+    /// assert!(names.len() == 1 && names[0].ends_with("Volume"));
+    /// ```
+    pub fn resources_without_snapshots(&self) -> impl Iterator<Item = &str> {
+        let kept = |key: &ResourceKey| self.snapshot_resources.iter().any(|r| r.key == *key);
+        let rust = self
+            .resource_names
+            .iter()
+            .filter(|(id, _)| self.resources.contains_key(id) && !kept(&ResourceKey::Type(**id)))
+            .map(|(_, name)| *name);
+        let named = self
+            .dynamic_resources
+            .keys()
+            .map(String::as_str)
+            .filter(|name| !kept(&ResourceKey::Name((*name).into())));
+        let mut names: Vec<&str> = rust.chain(named).collect();
+        names.sort_unstable();
+        names.into_iter()
     }
 
     /// Includes a part of resource `R` in this world's snapshots from now on:
@@ -676,24 +791,21 @@ impl World {
         save: impl Fn(&R) -> S + Send + Sync + 'static,
         load: impl Fn(&mut R, &S) + Send + Sync + 'static,
     ) {
-        let id = TypeId::of::<R>();
-        if self.snapshot_resources.iter().all(|r| r.id != id) {
-            self.snapshot_resources.push(SnapshotResource {
-                id,
-                save: Arc::new(move |world, into| {
-                    *into = world
-                        .get_resource::<R>()
-                        .map(|r| Box::new(save(r)) as Box<dyn Any + Send + Sync>);
-                }),
-                load: Arc::new(move |world, from| {
-                    if let Some(saved) = from.as_ref().and_then(|b| b.downcast_ref::<S>())
-                        && let Some(value) = world.get_resource_mut::<R>()
-                    {
-                        load(value, saved);
-                    }
-                }),
-            });
-        }
+        self.add_snapshot_resource(SnapshotResource {
+            key: ResourceKey::Type(TypeId::of::<R>()),
+            save: Arc::new(move |world, into| {
+                *into = world
+                    .get_resource::<R>()
+                    .map(|r| Box::new(save(r)) as Box<dyn Any + Send + Sync>);
+            }),
+            load: Arc::new(move |world, from| {
+                if let Some(saved) = from.as_ref().and_then(|b| b.downcast_ref::<S>())
+                    && let Some(value) = world.get_resource_mut::<R>()
+                {
+                    load(value, saved);
+                }
+            }),
+        });
     }
 
     /// Lets snapshots copy component `T` with its `Clone`: what

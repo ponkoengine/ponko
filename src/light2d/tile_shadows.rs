@@ -107,7 +107,9 @@ fn follow(world: &mut World) {
         });
         shadows.around = around;
     };
-    match world.get_resource::<Seen>().map(|seen| seen.0) {
+    // All of them if the world went back in time since.
+    let seen = world.get_resource::<Seen>().map(|seen| seen.0);
+    match seen.filter(|&seen| seen >= world.restored_at()) {
         None => {
             world.track_changes::<TileMap>();
             world.track_changes::<TileShadows>();

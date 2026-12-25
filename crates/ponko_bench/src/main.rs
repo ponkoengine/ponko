@@ -49,6 +49,7 @@ mod render_report;
 mod render_scenes;
 mod report;
 mod required;
+mod rewind;
 mod rollback;
 mod schedule;
 mod scoreboard;
@@ -300,6 +301,7 @@ fn main() {
     nav3d::save_load(&mut b);
     extraction::run(&mut b);
     net::run(&mut b);
+    rewind::run(&mut b);
     rollback::run(&mut b);
     actions::run(&mut b);
     determinism::run(&mut b);

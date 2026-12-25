@@ -178,6 +178,7 @@ impl Game {
                 if ctx.quit_requested() {
                     break stopping.map_or(StopReason::Quit, |(r, _)| r);
                 }
+                self.go_back(&mut ctx, false);
                 stepped = ctx.time.paused_by_hand() && ctx.take_one_step();
                 if ctx.time.paused_by_hand() && !stepped {
                     ctx.input.end_paused_frame();

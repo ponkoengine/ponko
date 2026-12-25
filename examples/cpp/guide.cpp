@@ -545,6 +545,51 @@ static void sequences_run_headless() {
     }
 }
 
+// ANCHOR: rewind
+static void time_power(ponko::ctx& ctx) {
+    if (ctx.key_down(PONKO_KEY_R)) ctx.rewind(2); // twice as fast as it went
+}
+
+static void undo_that(ponko::game& game) {
+    game.setup([](ponko::ctx& ctx) {
+        ctx.rewind_keep(10.0f);
+        ctx.world().set_resource(Score{0});
+        ctx.world().snapshot_resource<Score>(); // goes back too
+    });
+    game.sim_system(time_power);
+}
+// ANCHOR_END: rewind
+static void rewind_run_headless() {
+    struct Steps { std::uint32_t taken; };
+    struct Mood { std::uint32_t good; };
+    ponko::game game("Undo that", 1, 1);
+    undo_that(game);
+    game.sim_system([](ponko::ctx& ctx) {
+        auto world = ctx.world();
+        world.each([](Steps& steps) { steps.taken += 1; });
+        const auto now = ctx.rewind_state();
+        if (world.resource<Mood>().good == 0 && ctx.sim_tick() == 30) {
+            world.set_resource(Score{7});
+            world.set_resource(Mood{1});
+            if (!now.any || now.oldest != 0 || now.newest != 30 || now.bytes == 0) std::abort();
+            ctx.rewind_to(10);
+        } else if (now.rewinding) {
+            std::abort(); // a jump isn't time running backwards
+        }
+    });
+    auto world = game.run_headless(50, [](ponko::ctx& ctx) {
+        ctx.rewind_memory_limit(64 << 20);
+        ctx.world().set_resource(Mood{0});
+        ctx.world().spawn(Steps{0});
+    });
+    std::uint32_t taken = 0;
+    world.each([&](const Steps& steps) { taken = steps.taken; });
+    // 31 ticks, back to the tenth, 19 more.
+    if (taken != 29 || world.resource<Score>().points != 0 || world.resource<Mood>().good != 1) {
+        std::fprintf(stderr, "rewind guide %u\n", taken);
+        std::abort();
+    }
+}
 static void timelines_run_headless() {
     ponko::entity lift{};
     auto world = ponko::game("Timelines", 1, 1).run_headless(30, [&](ponko::ctx& ctx) {
@@ -6488,6 +6533,7 @@ int main() {
     ponko::game("query cache guide", 1, 1).run_headless(0, ecs_query_cache);
     tweens_run_headless();
     timelines_run_headless();
+    rewind_run_headless();
     sequences_run_headless();
     plugins_run_headless();
     declared_access_guide();

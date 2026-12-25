@@ -898,6 +898,8 @@ editor goes on.
   beside it, takes them back. That also frees a mouse that the game caught.
 - **F7** pauses, **F10** goes one tick on and **F8** stops, whoever has the
   keyboard. Stop brings back the level.
+- The slider beside them goes [back in time](rewind.md), up to ten seconds: the
+  game runs on from where you let go. Paused, **Shift+F10** goes one tick back.
 - **As the tab** is the size of the game's screen: it can also be 1080p, 720p, a
   Steam Deck, a phone upright or across with what is cut out of its screen,
   4:3 or ultra wide. **Fit** shows all of it; **Pixels** shows each pixel as

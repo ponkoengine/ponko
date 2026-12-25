@@ -8,8 +8,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use super::{Advance, Rollback, RollbackDesync, RollbackGame, RollbackStats};
-use crate::events::EventsState;
-use ponko_ecs::WorldSnapshot;
+use crate::rewind::GameState;
 
 /// A rollback session for a whole game: [`Rollback`] with the engine as the
 /// [`RollbackGame`]. Start it with
@@ -69,36 +68,6 @@ impl<I> std::fmt::Debug for GameRollback<I> {
         f.debug_struct("GameRollback")
             .field("session", &self.session)
             .finish_non_exhaustive()
-    }
-}
-
-/// What the engine saves before each tick of a [`GameRollback`].
-#[derive(Default)]
-pub(crate) struct GameState {
-    /// The simulation tick this is the state before.
-    pub(crate) tick: u64,
-    pub(crate) world: WorldSnapshot,
-    pub(crate) events: EventsState,
-    #[cfg(feature = "physics")]
-    pub(crate) physics: crate::physics::PhysicsState,
-    #[cfg(feature = "physics3d")]
-    pub(crate) physics3d: crate::physics3d_impl::Physics3DState,
-    /// The world's hash, on the ticks checksums compare.
-    pub(crate) hash: Option<u64>,
-    /// How many change ticks before the save each simulation system last
-    /// finished (`None`: not yet in this world), so that a tick run again
-    /// shows its change filters what they saw the first time.
-    pub(crate) seen: Vec<Option<u64>>,
-    /// The same for the hierarchy's last update.
-    pub(crate) links: Option<u64>,
-}
-
-impl GameState {
-    /// Heap bytes held (the world, the physics and the events), for the
-    /// guide's numbers.
-    #[allow(dead_code)]
-    pub(crate) fn heap_bytes(&self) -> usize {
-        self.world.heap_bytes() + self.events.heap_bytes()
     }
 }
 

@@ -37,7 +37,7 @@
 mod ambient;
 #[cfg(feature = "3d")]
 pub(crate) mod spatial;
-mod spatial2d;
+pub(crate) mod spatial2d;
 use crate::error::OrPanic as _;
 #[cfg(feature = "3d")]
 pub use ambient::{AmbientEmitter, AmbientHeard, AmbientId, AmbientShape, AmbientStats};

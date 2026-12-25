@@ -183,6 +183,7 @@ not measured again.
 | `cli.md` | — | | | | |
 | `inspector.md` | — | | | | |
 | `new-editor.md` | — | | | | |
+| `rewind.md` | — | | | | |
 | `debug-draw.md` | — | | | | |
 | `hot-patching.md` | — | | | | |
 | `screen-messages.md` | — | | | | |

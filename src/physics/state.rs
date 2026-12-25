@@ -57,6 +57,23 @@ impl std::fmt::Debug for PhysicsState {
     }
 }
 
+impl PhysicsState {
+    /// About how many bytes it holds on the heap.
+    pub(crate) fn heap_bytes(&self) -> usize {
+        fn of<T>(count: usize) -> usize {
+            count * std::mem::size_of::<T>()
+        }
+        let colliders = self.colliders.len();
+        of::<rp::RigidBody>(self.bodies.len())
+            + of::<rp::Collider>(colliders)
+            + of::<rp::ContactPair>(self.narrow_phase.contact_pairs().count())
+            + of::<rp::ContactManifold>(self.narrow_phase.contact_pairs().map(|p| p.manifolds().len()).sum())
+            + of::<rp::ImpulseJoint>(self.impulse_joints.len())
+            // The tree of the broad phase, the graph and the links.
+            + colliders * 256
+    }
+}
+
 impl Physics {
     /// Copies the physics world into `into` (see [`PhysicsState`]). Save
     /// it with the ECS world ([`World::save_snapshot`](ponko_ecs::World::save_snapshot))

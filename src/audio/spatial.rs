@@ -175,7 +175,7 @@ pub struct AudioListener3D {
 /// ctx.world.spawn((ponko::d3::Transform::default(), ponko::d3::AudioSource::new(sound, ponko::d3::AudioSettings::default())));
 /// # }
 /// ```
-#[derive(Debug, Component)]
+#[derive(Clone, Debug, Component)]
 pub struct AudioSource3D {
     /// Clip to play. Changes apply when the component is replaced.
     pub sound: Sound,
@@ -475,6 +475,18 @@ impl Audio {
             listener.position -= delta;
         }
         spatial.camera.position -= delta;
+    }
+}
+
+/// The world went back in time: a looping sound that ended since, with its
+/// entity, starts again.
+pub(crate) fn went_back(ctx: &mut Ctx) {
+    let voices = &ctx.audio.spatial.voices;
+    let lost = |id: Playing| voices.iter().all(|voice| voice.id != id);
+    for source in ctx.world.query::<&mut AudioSource3D>().iter() {
+        if source.settings.sound.looping && source.playing.is_some_and(lost) {
+            source.playing = None;
+        }
     }
 }
 

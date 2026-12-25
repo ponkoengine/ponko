@@ -671,8 +671,10 @@ impl Filters {
             return false;
         }
         rows.clear();
+        let asks = rows.asks_changed();
+        let with_changed = if asks { self.with_changed } else { 0 };
         for i in 0..self.n_with as usize {
-            for (mask, added) in [(self.with_added, true), (self.with_changed, false)] {
+            for (mask, added) in [(self.with_added, true), (with_changed, false)] {
                 if mask >> i & 1 != 0 {
                     let stamps = arch.read_stamps(self.with[i], added);
                     rows.term(stamps.expect("an `Added`/`Changed` filter's component is present and tracked"));
@@ -683,8 +685,12 @@ impl Filters {
         let mut start = 0;
         for &end in &self.any_end[..self.n_any as usize] {
             let end = end as usize;
-            let whole =
-                (start..end).any(|i| in_or >> i & 1 == 0 && arch.has(self.any[i]) == (self.any_has >> i & 1 != 0));
+            let whole = (start..end).any(|i| {
+                if in_or >> i & 1 == 0 {
+                    return arch.has(self.any[i]) == (self.any_has >> i & 1 != 0);
+                }
+                !asks && self.any_changed >> i & 1 != 0 && arch.has(self.any[i])
+            });
             if !whole {
                 for i in (start..end).filter(|i| in_or >> i & 1 != 0) {
                     if let Some(stamps) = arch.read_stamps(self.any[i], self.any_added >> i & 1 != 0) {

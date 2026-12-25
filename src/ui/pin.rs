@@ -492,7 +492,13 @@ impl<C: Component> Drop for PinEach<'_, C> {
                 there == round
             });
             if let (Some(change), Some(seen)) = (&change, seen) {
-                let mut changed = world.query::<(Entity, &C)>().filter::<Changed<C>>().since(seen);
+                // The world went back: the values may be others everywhere.
+                let since = if seen < world.restored_at() {
+                    Tick::default()
+                } else {
+                    seen
+                };
+                let mut changed = world.query::<(Entity, &C)>().filter::<Changed<C>>().since(since);
                 changed.for_each(|(e, value)| {
                     if let Some(&(tag, _)) = tags.get(&e) {
                         change(ui, tag, value);

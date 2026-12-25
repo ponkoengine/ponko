@@ -236,6 +236,7 @@ when the game gets to it. `logs.get` is answered at once, also then.
 | `sim.step` | `ticks?` (1) | ticks queued. It answers at once; `info` says at which tick the game is. A window runs a long request in parts and goes on drawing and answering |
 | `sim.cancel_steps` | `until?` (the tick they would have led to) | takes back queued ticks: `dropped_ticks`, `tick` |
 | `sim.speed` | `speed` | |
+| `sim.rewind` | `ticks?` or `tick?`, `keep_seconds?`, `memory_mb?` | [goes back in time](rewind.md): `ticks` ticks, or to the state before `tick`; paused, a later tick goes forward again. `keep_seconds` has the game keep that much from now on (0: nothing). Returns `tick` (where the game stands then), `oldest`, `newest`, `problem` (why nothing is kept) and `left_out` (resources that don't go back) |
 | `texts.language` | `language?` | The language the game shows, and those it has. With `language` it shows that one from the next frame on: a code, `en-XA` for the original in longer words or `ar-XB` for it from right to left. |
 | `ui.values` | | The [UI files](ui-files.md) on the screen with the values the game gave them: `[{file, values}]`. A list is an array of its rows, 500 at most. |
 | `ui.file` | `path`, `text?` | Has a text stand for a UI file or a [theme file](ui-themes.md), for everything on the screen made from it, until a call without `text` lets the file count again. The editor's drags are seen in the running game with it. |

@@ -174,6 +174,8 @@ The session's settings, packets, stalls and stats are `Rollback`'s
   sound handle) keep their values through a rollback. The engine registers
   its own: the state machines of `Game::state`, the clock of the timers and
   what changes on a [navmesh](#navmeshes).
+  [Rewind](rewind.md) follows the same rules, for one player and while
+  debugging.
 - **[States](states.md)** come back with their stack, tick counts and
   waiting change. On-enter and on-exit work runs again with its tick; a
   state screen follows the state the frame shows.
@@ -273,7 +275,8 @@ and `ponko_ctx_rollback_input` in simulation systems;
 ```
 
 Components must be copyable: C and C++ components without a destructor
-are copied as bytes. World snapshots work on their own too:
+are copied as bytes. Name the resources that go back with
+`ponko_world_snapshot_resource` (C++ `world.snapshot_resource<T>()`). World snapshots work on their own too:
 `ponko_world_snapshot_new`, `ponko_world_save_snapshot`,
 `ponko_world_restore_snapshot` (C++ `ponko::world_snapshot` with
 `world.save_snapshot` and `world.restore_snapshot`). The C++ test

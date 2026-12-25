@@ -3562,6 +3562,15 @@ typedef struct PonkoUploadStatsEx {
 
 typedef void (*PonkoResourceScopeFn)(struct PonkoWorld *world, void *value, void *user);
 
+typedef struct PonkoRewindState {
+  bool any;
+  bool rewinding;
+  float seconds;
+  uint64_t oldest;
+  uint64_t newest;
+  uint64_t bytes;
+} PonkoRewindState;
+
 typedef uint32_t (*PonkoJsonConvertFn)(void *user, const char *json, const char **out_json);
 
 typedef struct PonkoUsable {
@@ -9609,6 +9618,28 @@ enum PonkoStatus ponko_resource_scope(struct PonkoWorld *world,
                                       size_t size,
                                       PonkoResourceScopeFn scope,
                                       void *user);
+
+enum PonkoStatus ponko_ctx_rewind_keep(struct PonkoCtx *ctx, float seconds);
+
+enum PonkoStatus ponko_ctx_rewind_memory_limit(struct PonkoCtx *ctx, uint64_t bytes);
+
+enum PonkoStatus ponko_ctx_rewind_back(struct PonkoCtx *ctx, uint32_t ticks);
+
+enum PonkoStatus ponko_ctx_rewind_to(struct PonkoCtx *ctx, uint64_t tick);
+
+enum PonkoStatus ponko_ctx_rewind_state(struct PonkoCtx *ctx, struct PonkoRewindState *out_state);
+
+enum PonkoStatus ponko_ctx_rewind_problem(struct PonkoCtx *ctx,
+                                          char *buffer,
+                                          size_t capacity,
+                                          size_t *out_len);
+
+enum PonkoStatus ponko_ctx_rewind_left_out(struct PonkoCtx *ctx,
+                                           char *buffer,
+                                           size_t capacity,
+                                           size_t *out_len);
+
+enum PonkoStatus ponko_world_snapshot_resource(struct PonkoWorld *world, const char *name);
 
 enum PonkoStatus ponko_world_set_save_version(struct PonkoWorld *world, uint32_t version);
 

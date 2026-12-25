@@ -42,7 +42,7 @@ impl Default for Coin {
 }
 
 /// The coins collected so far.
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Score(pub u32);
 
 /// The whole game, ready to `run()` in a window or `run_headless(ticks)`.
@@ -78,6 +78,8 @@ fn setup(ctx: &mut Ctx) {
     // derive serde by themselves, resources when they are reflected here.
     ctx.world.reflect_resource::<Settings>();
     ctx.world.reflect_resource::<Score>();
+    // Goes back with the game when time does (the editor's slider).
+    ctx.world.snapshot_resource::<Score>();
 }
 
 /// Sim system: the `move` action moves the player, inside the arena.

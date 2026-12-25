@@ -559,3 +559,49 @@ fn a_snapshot_reports_its_size() {
     assert!(snapshot.is_empty());
     assert!(format!("{snapshot:?}").contains("WorldSnapshot"));
 }
+
+#[test]
+fn resources_of_c_are_put_back_in_place_and_the_others_are_listed() {
+    use std::alloc::Layout;
+    fn put(world: &mut World, name: &str, value: &u32) {
+        // SAFETY: `value` is 4 readable bytes.
+        unsafe {
+            world
+                .raw()
+                .insert_resource_dynamic(name, Layout::new::<u32>(), (&raw const *value).cast());
+        }
+    }
+    struct Volume;
+
+    let mut world = World::new();
+    world.snapshot_resource_dynamic("Score");
+    world.snapshot_resource_dynamic("Later");
+    put(&mut world, "Score", &1);
+    put(&mut world, "Best", &7);
+    world.insert_resource(Volume);
+    let left: Vec<String> = world.resources_without_snapshots().map(str::to_string).collect();
+    assert_eq!(left.len(), 2, "{left:?}");
+    assert!(left[0] == "Best" && left[1].ends_with("Volume"));
+
+    let mut snapshot = WorldSnapshot::new();
+    world.save_snapshot(&mut snapshot).unwrap();
+    let score = world.raw_ref().get_resource_dynamic("Score").unwrap();
+    // SAFETY: a `u32` in this world, which nothing else uses now.
+    unsafe { *world.raw().get_resource_dynamic_mut("Score").unwrap().cast::<u32>() = 2 };
+    put(&mut world, "Later", &3);
+    world.restore_snapshot(&snapshot).unwrap();
+    assert_eq!(
+        world.raw_ref().get_resource_dynamic("Score"),
+        Some(score),
+        "the same place"
+    );
+    // SAFETY: the resource holds a `u32`.
+    assert_eq!(unsafe { *score.cast::<u32>() }, 1);
+    assert!(world.raw_ref().get_resource_dynamic("Later").is_none());
+
+    world.raw().remove_resource_dynamic("Score");
+    world.restore_snapshot(&snapshot).unwrap();
+    let score = world.raw_ref().get_resource_dynamic("Score").unwrap();
+    // SAFETY: as above.
+    assert_eq!(unsafe { *score.cast::<u32>() }, 1);
+}

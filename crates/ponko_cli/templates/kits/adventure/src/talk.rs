@@ -45,6 +45,7 @@ impl Plugin for Talking {
 
     fn setup(&self, ctx: &mut Ctx) {
         ctx.world.insert_resource(Talk::default());
+        ctx.world.snapshot_resource::<Talk>();
     }
 }
 

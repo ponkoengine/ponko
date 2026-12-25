@@ -554,8 +554,73 @@ pub fn buttons(ui: &mut Ui, editor: &mut Editor) {
         }
         let paused = editor.runner.game().is_some_and(|g| g.paused);
         widgets::command_button(ui, editor, "play.pause", paused);
+        widgets::command_button(ui, editor, "play.back", false);
         widgets::command_button(ui, editor, "play.step", false);
+        through_time(ui, editor);
     }
+}
+
+/// The slider over the last seconds of the game. Dragged, the game stands
+/// where the handle is; let go, it runs on from there if it ran before.
+fn through_time(ui: &mut Ui, editor: &mut Editor) {
+    let Some(game) = editor.runner.game() else { return };
+    let (Some(past), paused) = (game.past.clone(), game.paused) else {
+        return;
+    };
+    let id = egui::Id::unique("through time");
+    // Where the handle is held, and whether the game ran before.
+    let mut held: Option<(u64, bool)> = ui.data(|d| d.get_temp(id));
+    let mut tick = held.map_or(past.now, |(tick, _)| tick);
+    let some = past.oldest < past.newest;
+    ui.spacing_mut().slider_width = 120.0;
+    // With nowhere to go the handle is at the end, which is now.
+    let newest = past.newest.max(1);
+    let slider = egui::Slider::new(&mut tick, past.oldest.min(newest - 1)..=newest).show_value(false);
+    let hint = match &past.problem {
+        Some(problem) => format!("The game can't go back in time: {problem}"),
+        None => {
+            let mut hint = "Drag to take the game back in time. It runs on from where you let go".to_string();
+            if !past.left_out.is_empty() {
+                hint += "\n\nThese resources keep their present values \
+                         (`ctx.world.snapshot_resource` takes one along):\n";
+                hint += &past.left_out.join("\n");
+            }
+            hint
+        }
+    };
+    let slider = ui
+        .add_enabled(some, slider)
+        .on_hover_text(&hint)
+        .on_disabled_hover_text(&hint);
+    let info = egui::WidgetInfo::slider(some, tick as f64, "Back in Time");
+    slider.widget_info(|| info.clone());
+    if slider.is_pointer_button_down_on() || slider.changed() {
+        if held.is_none() && !paused {
+            editor.runner.pause(true);
+        }
+        if held.map_or(past.now, |(tick, _)| tick) != tick {
+            editor.runner.go_to(tick);
+        }
+        held = Some((tick, held.map_or(!paused, |(_, ran)| ran)));
+    } else if let Some((_, ran)) = held.take()
+        && ran
+    {
+        editor.runner.pause(false);
+    }
+    ui.data_mut(|d| match held {
+        Some(held) => {
+            d.insert_temp(id, held);
+        }
+        None => d.remove::<(u64, bool)>(id),
+    });
+    let ago = past.newest.saturating_sub(tick) as f64 * past.seconds;
+    let text = match ago {
+        0.0 => String::new(),
+        0.1.. => format!("−{ago:.1} s"),
+        _ => format!("−{ago:.2} s"),
+    };
+    let text = RichText::new(text).size(size::SMALL).color(theme(ui).text_dim);
+    ui.add_sized(Vec2::new(40.0, 20.0), egui::Label::new(text));
 }
 
 /// How much of a build is done, by its parts, or by the time the last took.

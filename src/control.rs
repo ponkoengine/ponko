@@ -1638,6 +1638,10 @@ pub(crate) const METHODS: &[(&str, &str)] = &[
     ),
     ("sim.speed", "set simulation speed; params: speed"),
     (
+        "sim.rewind",
+        "go back in time, over the ticks that ctx.rewind keeps: by ticks, or to the state before tick; paused, a later tick goes forward again; the game runs on from there unless it is paused. keep_seconds has it keep that much from now on (0: nothing), for a game that doesn't itself. params: ticks?, tick?, keep_seconds?, memory_mb?. Returns tick (where the game will stand), oldest and newest (that it can go to), keep_seconds, bytes, problem (why nothing is kept) and left_out (the game's resources that don't go back)",
+    ),
+    (
         "texts.language",
         "the language the game shows and those it has, original first; changes it with language (a code; `en-XA` is the original in longer words, `ar-XB` from right to left); params: language?",
     ),
@@ -2174,6 +2178,58 @@ fn usize_param(params: &Value, name: &str, default: usize) -> Result<usize, Stri
     }
 }
 
+/// The `sim.rewind` method. The game goes there before its next tick or frame.
+fn sim_rewind(ctx: &mut Ctx, params: &Value) -> Result<Value, String> {
+    let number = |name: &str| match params.get(name) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v
+            .as_u64()
+            .map(Some)
+            .ok_or_else(|| format!("`{name}` must be a non-negative integer")),
+    };
+    let (back, to) = (number("ticks")?, number("tick")?);
+    if let Some(mb) = number("memory_mb")? {
+        ctx.rewind
+            .memory_limit(usize::try_from(mb).unwrap_or(usize::MAX).saturating_mul(1 << 20));
+    }
+    if let Some(seconds) = params.get("keep_seconds").filter(|v| !v.is_null()) {
+        let seconds = seconds
+            .as_f64()
+            .filter(|s| *s >= 0.0)
+            .ok_or("`keep_seconds` must be a number >= 0")?;
+        ctx.rewind.keep_for_tool(seconds as f32);
+    }
+    let now = ctx.time.sim_tick();
+    let to = match (back, to) {
+        (None, None) => None,
+        (Some(back), None) => Some(now.saturating_sub(back)),
+        (None, to) => to,
+        (Some(_), Some(_)) => return Err("give `ticks` or `tick`, not both".into()),
+    };
+    let mut tick = now;
+    if let Some(to) = to.filter(|&to| to != now) {
+        tick = ctx.rewind.landing(to)?;
+        ctx.rewind.to(to);
+    }
+    ctx.rewind.note_left_out(ctx.world.resources_without_snapshots());
+    let mut answer = rewind_json(ctx);
+    answer["tick"] = json!(tick);
+    Ok(answer)
+}
+
+fn rewind_json(ctx: &Ctx) -> Value {
+    let ticks = ctx.rewind.ticks();
+    json!({
+        "oldest": ticks.as_ref().map(|ticks| *ticks.start()),
+        // Now is always there.
+        "newest": ticks.map(|ticks| (*ticks.end()).max(ctx.time.sim_tick())),
+        "keep_seconds": ctx.rewind.seconds(),
+        "bytes": ctx.rewind.bytes(),
+        "problem": ctx.rewind.problem(),
+        "left_out": ctx.rewind.left_out(),
+    })
+}
+
 /// The `capabilities` answer as JSON text (see `Ctx::capabilities_json`).
 pub(crate) fn capabilities_json(ctx: &Ctx) -> String {
     capabilities::report(ctx).to_string()
@@ -2206,6 +2262,8 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
             // Only one with a frame rate of its own counts them.
             "frame": if ctx.draws_between_ticks() { json!(ctx.time.frame()) } else { Value::Null },
             "entities": ctx.world.len(),
+            // What `sim.rewind` can go to.
+            "rewind": if ctx.rewind.seconds() > 0.0 { rewind_json(ctx) } else { Value::Null },
             "render": if ctx.headless { Value::Null } else {
                 let r = ctx.perf.render_stats();
                 json!({ "sprites": r.sprites, "draw_calls": r.draw_calls, "cpu_ms": r.cpu_ms, "gpu_ms": r.gpu_ms })
@@ -2479,6 +2537,7 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
             ctx.time.set_speed(speed as f32);
             json!({ "speed": ctx.time.speed() })
         }
+        "sim.rewind" => sim_rewind(ctx, params)?,
         "texts.language" => {
             let strings = ctx.world.get_resource_mut::<crate::locale::Strings>();
             let strings = strings.expect("refused by `unavailable` above");
@@ -3181,6 +3240,42 @@ mod tests {
         }
         assert!(seen > 100, "{seen}");
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn a_tool_goes_back_in_time() {
+        let left = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let ticks = left.clone();
+        crate::game::Game::new("rewind", 1, 1)
+            .headless_frames(true)
+            .system(move |ctx: &mut Ctx| {
+                let tick = ctx.time.sim_tick();
+                let mut ticks = ticks.lock().unwrap();
+                ticks.push(tick);
+                match ticks.len() {
+                    1 => {
+                        let off = handle(ctx, "sim.rewind", &json!({ "ticks": 1 })).unwrap_err();
+                        assert!(off.contains("keep_seconds"), "{off}");
+                        assert_eq!(handle(ctx, "info", &json!({})).unwrap()["rewind"], Value::Null);
+                        let on = handle(ctx, "sim.rewind", &json!({ "keep_seconds": 2, "memory_mb": 8 })).unwrap();
+                        assert_eq!((&on["tick"], &on["oldest"]), (&json!(1), &Value::Null));
+                    }
+                    20 => {
+                        let went = handle(ctx, "sim.rewind", &json!({ "ticks": 15 })).unwrap();
+                        assert_eq!((&went["tick"], &went["newest"]), (&json!(5), &json!(20)));
+                        assert_eq!(went["left_out"], json!([]));
+                    }
+                    21 => {
+                        let info = handle(ctx, "info", &json!({})).unwrap();
+                        assert_eq!(info["rewind"]["newest"], 20, "forward is there");
+                        assert_eq!(handle(ctx, "sim.rewind", &json!({ "tick": 9 })).unwrap()["tick"], 9);
+                    }
+                    22 => assert!(handle(ctx, "sim.rewind", &json!({ "tick": 9, "ticks": 1 })).is_err()),
+                    _ => {}
+                }
+            })
+            .run_headless(24);
+        assert_eq!(left.lock().unwrap()[18..], [19, 20, 5, 9, 10, 11]);
     }
 
     #[test]

@@ -46,6 +46,8 @@ fn bare() -> Game {
         .remove(Systems::STEP_NAVMESH3D)
         .remove(Systems::PLAY_SEQUENCES)
         .remove(Systems::PLAY_REAL_TIME_TWEENS)
+        .remove(Systems::PLAY_TIMELINES)
+        .remove(Systems::PLAY_REAL_TIME_TIMELINES)
         .remove(Systems::STEP_NAV2D)
         .remove(Systems::STEP_FOG)
         .remove(Systems::UPDATE_WATER)

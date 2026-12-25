@@ -65,6 +65,16 @@ inventory::submit! {
 }
 
 inventory::submit! {
+    Command::new("play.back", "One Step Back", icons::SKIP_BACK, |editor| editor.runner.step_back())
+        .menu(Menu::Play, 22)
+        .keys(Modifiers::SHIFT, Key::F10)
+        .when(|editor| {
+            let past = |g: &crate::runner::Game| g.past.as_ref().is_some_and(|past| past.oldest < past.now);
+            editor.runner.game().is_some_and(|g| g.paused && past(g))
+        })
+}
+
+inventory::submit! {
     Command::new("play.running", "Look into the Game", icons::MAGNIFYING_GLASS, |editor| {
         editor.running.shown = !editor.running.shown;
         editor.request(Request::Panel("hierarchy"));

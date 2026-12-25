@@ -134,5 +134,7 @@ fn setup(ctx: &mut Ctx) -> Result<(), Error> {
     );
     ctx.world.insert_resource(Run::default());
     ctx.world.reflect_resource::<Run>();
+    // Goes back with the game when time does: the slider beside Pause.
+    ctx.world.snapshot_resource::<Run>();
     level::first_screen(ctx)
 }

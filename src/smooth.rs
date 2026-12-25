@@ -168,6 +168,11 @@ pub(crate) fn shift_origin(world: &mut World, delta: glam::Vec3) {
     }
 }
 
+/// The world went back in time: from here on nothing has moved yet.
+pub(crate) fn rest(world: &mut World) {
+    each_kind!(begin(world));
+}
+
 fn undraw<T: Blended>(world: &mut World) {
     DrawnPoses::<T>::undraw(world);
 }

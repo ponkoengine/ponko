@@ -10,7 +10,8 @@ opens on the right of the window. It shows the game as it runs:
 
 - **Sim controls**: pause, step one tick, and the simulation speed
   (drag the `1.00×` box). **Undo** takes back what was changed in the panel,
-  or by an agent. The tick, frame rate and entity count are below,
+  or by an agent. The slider [goes back in time](rewind.md): let go of it
+  where the game should run on. The tick, frame rate and entity count are below,
   and a graph of the last 240 frame times (the line marks 60 fps; red bars
   are slow frames).
 - **The selected entity**: each component it has. Reflected components are

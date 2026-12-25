@@ -41,6 +41,7 @@ use std::path::Path;
 /// | [`audio`](Self::audio) | [`Audio`](crate::audio::Audio): sounds, music, buses, the 3D listener. |
 /// | [`ui`](Self::ui) | [`Ui`](crate::ui::Ui): the retained widget tree and the immediate debug widgets. |
 /// | [`assets`](Self::assets) | [`Assets`](crate::assets::Assets): asset sources, data files, saving scenes and prefabs, hot reload. |
+/// | `rewind` | [`Rewind`](crate::rewind::Rewind): the last seconds of the game, to go back to. |
 /// | `clips` | [`Clips`](crate::clips::Clips): the last seconds as a GIF, and videos (feature `clips`). |
 /// | [`perf`](Self::perf) | [`Perf`](crate::perf::Perf): timings, the HUD, traces, profiling reports. |
 /// | [`settings`](Self::settings) | [`Settings`](crate::settings::Settings): the player's volume, language, text size, graphics and keys. |
@@ -253,6 +254,9 @@ pub struct Ctx {
     pub(crate) own_frame_rate: bool,
     /// Crash reports for this run, when they are on (`Game::crash_reports`).
     pub(crate) crash: Option<crate::crash::Running>,
+    /// Going back in time: `ctx.rewind.keep_seconds(10.0)`, then
+    /// `ctx.rewind.back(2)` or `ctx.rewind.to(tick)`.
+    pub rewind: crate::rewind::Rewind,
     /// Clips of the game: the last seconds as a GIF, and videos.
     #[cfg(feature = "clips")]
     pub clips: crate::clips::Clips,
@@ -710,6 +714,7 @@ impl Ctx {
             headless: false,
             own_frame_rate: false,
             crash: None,
+            rewind: Default::default(),
             #[cfg(feature = "clips")]
             clips: Default::default(),
             problems: None,
@@ -2148,7 +2153,7 @@ impl Ctx {
     /// Whether frames fall between ticks, so what ticks move is drawn on its
     /// way: always in a window, headless only with a frame rate of its own.
     pub(crate) fn draws_between_ticks(&self) -> bool {
-        !self.headless || self.own_frame_rate
+        (!self.headless || self.own_frame_rate) && !self.rewind.still
     }
 
     /// Queues the HUD's drawing for this frame (the game loop calls it
