@@ -485,6 +485,20 @@ fn plan_from(
         controller.autostep = None;
         moved = walk(&controller);
     }
+    // Rapier climbs a step only where there is room to be lifted by the whole
+    // step height: not a low doorstep under a door. Stopped where there isn't,
+    // it may climb what there is room for.
+    let flat = desired.with_y(0.0);
+    if let Some(step) = controller.autostep
+        && from_rp(moved.translation).dot(flat) < 0.5 * flat.length_squared()
+        && let Some(lift) = lower_lift(&queries, &shape, &center, flat, c.step_height, capsule.radius * TREAD)
+    {
+        controller.autostep = Some(CharacterAutostep {
+            max_height: CharacterLength::Absolute(lift),
+            ..step
+        });
+        moved = walk(&controller);
+    }
     let mut ground = None;
     let mut ride = Vec3::ZERO;
     if moved.grounded {
@@ -510,6 +524,38 @@ fn plan_from(
         cramped: capsule != Capsule::of(c, capsule.scale),
         stuck: capsule.overlaps(physics, body, there, rp::QueryFilterFlags::EXCLUDE_DYNAMIC),
     }
+}
+
+/// How high a step a character at `center` may climb towards `flat` where
+/// there is no room to be lifted by `step`: a part of that, with room over it
+/// and for `tread` ahead. None if there is room, or none for any part.
+fn lower_lift(
+    queries: &rp::QueryPipeline,
+    shape: &rp::Capsule,
+    center: &rp::Pose,
+    flat: Vec3,
+    step: f32,
+    tread: f32,
+) -> Option<f32> {
+    let mut queries = *queries;
+    queries.filter.flags |= rp::QueryFilterFlags::EXCLUDE_DYNAMIC;
+    let ahead = to_rp(flat.try_normalize()?);
+    let is_free = |from: &rp::Pose, dir: rp::Vector, far: f32| {
+        let options = ShapeCastOptions {
+            max_time_of_impact: far + SKIN,
+            target_distance: SKIN,
+            stop_at_penetration: false,
+            compute_impact_geometry_on_penetration: true,
+        };
+        queries.cast_shape(from, dir, shape, options).is_none()
+    };
+    let up = to_rp(Vec3::Y);
+    let has_room = |part: f32| {
+        let raised = rp::Pose::from_translation(center.translation + up * (step * part + SKIN));
+        is_free(center, up, step * part) && is_free(&raised, ahead, tread)
+    };
+    let part = [1.0, 0.75, 0.5, 0.25].into_iter().find(|part| has_room(*part))?;
+    (part < 1.0).then_some(step * part)
 }
 
 /// What a character with its `feet` there stands on: its entity, its body,
