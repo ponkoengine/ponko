@@ -18,7 +18,12 @@
 //!   arrive as **Data** indications. No channels: 36 bytes of overhead a
 //!   packet, one round trip less to set up.
 //!
-//! Requests are resent after 0.5, 1, 2 and 4 s, then given up. Over UDP
+//! - A small packet every 20 seconds without any, so that a NAT in between
+//!   keeps the address the server knows us by.
+//!
+//! Requests are resent after 0.5, 1, 2 and 2 s, then given up. An
+//! allocation that ends (the server restarted, or was out of reach until it
+//! expired) is asked for again. Over UDP
 //! only: `turns:` (TLS) and `?transport=tcp` servers are for browsers.
 
 use std::collections::{BTreeMap, VecDeque};
@@ -34,6 +39,7 @@ const ALLOCATE: u16 = 0x003;
 const REFRESH: u16 = 0x004;
 const SEND: u16 = 0x006;
 const DATA: u16 = 0x007;
+const BINDING: u16 = 0x001;
 const CREATE_PERMISSION: u16 = 0x008;
 
 // Attributes (RFC 8489, section 18.3; RFC 8656, section 18).
@@ -55,6 +61,13 @@ const UDP: u8 = 17;
 const DEFAULT_LIFETIME: Duration = Duration::from_secs(600);
 /// Permissions last five minutes; renew them after four.
 const PERMISSION_RENEW: Duration = Duration::from_secs(240);
+/// How long nothing may go to the server before something must: home routers
+/// forget an address after 30 seconds or more without a packet.
+pub(super) const KEEPALIVE: Duration = Duration::from_secs(20);
+/// How long after a failed try to get an allocation back the next one is.
+const AGAIN: Duration = Duration::from_secs(30);
+/// How long after an unanswered refresh the next one is.
+const REFRESH_AGAIN: Duration = Duration::from_secs(5);
 /// Tries per request: the first, then resends 0.5, 1, 2 and 2 s apart,
 /// given up 2 s after the last (7.5 s in all), so a silent TURN server is
 /// reported before a joining endpoint's 10 s timeout ends.
@@ -326,6 +339,8 @@ struct Pending {
     bytes: Vec<u8>,
     sent: u32,
     next: Duration,
+    /// How often the server asked for other credentials for it.
+    refusals: u32,
 }
 
 /// What the client tells the agent.
@@ -339,8 +354,18 @@ pub(super) enum TurnEvent {
     },
     /// A peer's packet, relayed.
     Data { peer: SocketAddr, bytes: Vec<u8> },
-    /// The allocation failed or ended: no relayed address any more.
+    /// The allocation ended and `relayed` is no address of ours any more;
+    /// the client asks for another.
+    Lost { relayed: SocketAddr, why: String },
+    /// There is no allocation to be had.
     Failed(String),
+}
+
+/// A peer IP's permission.
+struct Permission {
+    renew: Duration,
+    /// Something was sent to it since it was asked for.
+    used: bool,
 }
 
 /// One TURN server's allocation, as the client sees it.
@@ -356,10 +381,12 @@ pub(super) struct TurnClient {
     refresh_at: Duration,
     expires: Duration,
     pending: Vec<Pending>,
-    /// Peer IPs with a permission asked for, and when to renew it.
-    permissions: BTreeMap<IpAddr, Duration>,
-    /// Authentication answers in a row.
-    auth_answers: u32,
+    /// Peer IPs with a permission asked for.
+    permissions: BTreeMap<IpAddr, Permission>,
+    /// When to send something, if nothing else goes out before.
+    keep_at: Duration,
+    /// It had an allocation once: it goes on trying to get one back.
+    had_one: bool,
     failed: bool,
     events: VecDeque<TurnEvent>,
     random: fn() -> u64,
@@ -385,12 +412,13 @@ impl TurnClient {
             expires: Duration::MAX,
             pending: Vec::new(),
             permissions: BTreeMap::new(),
-            auth_answers: 0,
+            keep_at: Duration::MAX,
+            had_one: false,
             failed: false,
             events: VecDeque::new(),
             random,
         };
-        client.request(Purpose::Allocate, Duration::ZERO);
+        client.request(Purpose::Allocate, Duration::ZERO, 0);
         client
     }
 
@@ -408,8 +436,9 @@ impl TurnClient {
     }
 
     /// Queues a request for `purpose`, signed once the server's realm is
-    /// known; it goes out on the next poll.
-    fn request(&mut self, purpose: Purpose, now: Duration) {
+    /// known; it goes out on the first poll from `at` on. The server refused
+    /// its credentials `refusals` times.
+    fn request(&mut self, purpose: Purpose, at: Duration, refusals: u32) {
         self.pending.retain(|p| p.purpose != purpose);
         let tx = self.transaction();
         let method = match purpose {
@@ -444,17 +473,32 @@ impl TurnClient {
             purpose,
             bytes,
             sent: 0,
-            next: now,
+            next: at,
+            refusals,
         });
     }
 
-    fn fail(&mut self, why: String) {
-        if !self.failed {
+    /// No allocation came of it: the end, or for one that ended another try
+    /// later.
+    fn fail(&mut self, why: String, now: Duration) {
+        self.pending.clear();
+        if self.had_one {
+            self.request(Purpose::Allocate, now + AGAIN, 0);
+        } else if !self.failed {
             self.failed = true;
-            self.relayed = None;
-            self.pending.clear();
             self.events.push_back(TurnEvent::Failed(why));
         }
+    }
+
+    /// The allocation is gone: says so and asks for another.
+    fn lose(&mut self, why: String, now: Duration) {
+        if let Some(relayed) = self.relayed.take() {
+            self.events.push_back(TurnEvent::Lost { relayed, why });
+        }
+        (self.refresh_at, self.expires, self.keep_at) = (Duration::MAX, Duration::MAX, Duration::MAX);
+        self.pending.clear();
+        self.permissions.clear();
+        self.request(Purpose::Allocate, now, 0);
     }
 
     /// Resends, refreshes and renews what is due at `now`; datagrams for
@@ -464,22 +508,25 @@ impl TurnClient {
             return;
         }
         if self.relayed.is_some() && now >= self.expires {
-            return self.fail("the TURN allocation expired".into());
+            self.lose("the TURN allocation expired".into(), now);
         }
         if self.relayed.is_some() && now >= self.refresh_at {
             self.refresh_at = Duration::MAX;
-            self.request(Purpose::Refresh, now);
+            self.request(Purpose::Refresh, now, 0);
         }
-        let due: Vec<IpAddr> = self
-            .permissions
-            .iter()
-            .filter(|&(_, &renew)| renew <= now)
-            .map(|(&ip, _)| ip)
+        // Peers nothing was sent to since are gone.
+        self.permissions.retain(|_, p| p.renew > now || p.used);
+        let due = self.permissions.iter_mut().filter(|(_, p)| p.renew <= now);
+        let due: Vec<IpAddr> = due
+            .map(|(&ip, p)| {
+                (p.renew, p.used) = (now + PERMISSION_RENEW, false);
+                ip
+            })
             .collect();
         for ip in due {
-            self.permissions.insert(ip, now + PERMISSION_RENEW);
-            self.request(Purpose::Permission(ip), now);
+            self.request(Purpose::Permission(ip), now, 0);
         }
+        let waiting = out.len();
         let mut gave_up = None;
         for p in &mut self.pending {
             if p.next > now {
@@ -494,12 +541,25 @@ impl TurnClient {
             p.sent += 1;
         }
         match gave_up {
-            Some(Purpose::Allocate | Purpose::Refresh) => self.fail("the TURN server didn't answer".into()),
+            Some(Purpose::Allocate) => self.fail("the TURN server didn't answer".into(), now),
+            // The allocation stands until it expires.
+            Some(Purpose::Refresh) => {
+                self.pending.retain(|p| p.purpose != Purpose::Refresh);
+                self.refresh_at = now + REFRESH_AGAIN;
+            }
             Some(Purpose::Permission(ip)) => {
                 self.pending.retain(|p| p.purpose != Purpose::Permission(ip));
                 self.permissions.remove(&ip);
             }
             None => {}
+        }
+        if self.relayed.is_some() {
+            if out.len() > waiting {
+                self.keep_at = now + KEEPALIVE;
+            } else if now >= self.keep_at {
+                out.push(Writer::new(BINDING, Class::Indication, self.transaction()).finish());
+                self.keep_at = now + KEEPALIVE;
+            }
         }
     }
 
@@ -534,13 +594,10 @@ impl TurnClient {
         {
             return true;
         }
-        let purpose = self.pending.remove(i).purpose;
+        let Pending { purpose, refusals, .. } = self.pending.remove(i);
         match m.class {
-            Class::Success => {
-                self.auth_answers = 0;
-                self.succeeded(purpose, &m, now);
-            }
-            Class::Error => self.refused(purpose, &m, now),
+            Class::Success => self.succeeded(purpose, &m, now),
+            Class::Error => self.refused(purpose, refusals + 1, &m, now),
             _ => {}
         }
         true
@@ -550,9 +607,11 @@ impl TurnClient {
         match purpose {
             Purpose::Allocate => {
                 let Some(relayed) = m.xor_addr(XOR_RELAYED_ADDRESS) else {
-                    return self.fail("the TURN server gave no relayed address".into());
+                    return self.fail("the TURN server gave no relayed address".into(), now);
                 };
                 self.relayed = Some(relayed);
+                self.had_one = true;
+                self.keep_at = now + KEEPALIVE;
                 self.schedule_refresh(m.lifetime().unwrap_or(DEFAULT_LIFETIME), now);
                 self.events.push_back(TurnEvent::Allocated {
                     relayed,
@@ -570,31 +629,37 @@ impl TurnClient {
         self.expires = now + lifetime;
     }
 
-    fn refused(&mut self, purpose: Purpose, m: &Message<'_>, now: Duration) {
+    /// The server refused a request, the `refusals`-th time for its
+    /// credentials if that is why. Each request counts its own: after a
+    /// nonce went stale, every one on its way is told so.
+    fn refused(&mut self, purpose: Purpose, refusals: u32, m: &Message<'_>, now: Duration) {
         let code = m.error_code().unwrap_or(0);
         match code {
             // Unauthorized (the first answer), or a stale nonce: sign with
             // what the server says and ask again.
-            401 | 438 => {
-                self.auth_answers += 1;
+            401 | 438 if refusals <= if code == 401 { 1 } else { AUTH_TRIES } => {
                 let realm = m.text(REALM).map(str::to_owned).or_else(|| self.realm.clone());
                 let (Some(realm), Some(nonce)) = (realm, m.text(NONCE)) else {
-                    return self.fail(format!("the TURN server refused with {code} and no realm or nonce"));
+                    let why = format!("the TURN server refused with {code} and no realm or nonce");
+                    return self.given_up(purpose, why, now);
                 };
-                if self.auth_answers > AUTH_TRIES || (code == 401 && self.key.is_some() && self.auth_answers > 1) {
-                    return self.fail("the TURN server refused the credentials (401)".into());
-                }
                 self.key = Some(long_term_key(&self.username, &realm, &self.password));
                 self.realm = Some(realm);
                 self.nonce = Some(nonce.to_owned());
-                self.request(purpose, now);
+                self.request(purpose, now, refusals);
             }
-            _ => match purpose {
-                Purpose::Allocate | Purpose::Refresh => self.fail(format!("the TURN server refused with {code}")),
-                Purpose::Permission(ip) => {
-                    self.permissions.remove(&ip);
-                }
-            },
+            401 | 438 => self.given_up(purpose, "the TURN server refused the credentials (401)".into(), now),
+            _ => self.given_up(purpose, format!("the TURN server refused with {code}"), now),
+        }
+    }
+
+    fn given_up(&mut self, purpose: Purpose, why: String, now: Duration) {
+        match purpose {
+            Purpose::Allocate => self.fail(why, now),
+            Purpose::Refresh => self.lose(why, now),
+            Purpose::Permission(ip) => {
+                self.permissions.remove(&ip);
+            }
         }
     }
 
@@ -605,11 +670,15 @@ impl TurnClient {
             return;
         }
         let ip = peer.ip().to_canonical();
-        if let std::collections::btree_map::Entry::Vacant(e) = self.permissions.entry(ip) {
-            e.insert(now + PERMISSION_RENEW);
-            self.request(Purpose::Permission(ip), now);
+        if let Some(permission) = self.permissions.get_mut(&ip) {
+            permission.used = true;
+        } else {
+            let renew = now + PERMISSION_RENEW;
+            self.permissions.insert(ip, Permission { renew, used: true });
+            self.request(Purpose::Permission(ip), now, 0);
             self.poll(now, out);
         }
+        self.keep_at = now + KEEPALIVE;
         let mut w = Writer::new(SEND, Class::Indication, self.transaction());
         w.xor_addr(XOR_PEER_ADDRESS, peer);
         w.attr(DATA_ATTR, bytes);
@@ -673,6 +742,11 @@ pub(super) mod test_server {
                 relayed_to_clients: 0,
                 refused: 0,
             }
+        }
+
+        /// The server restarted: it knows no client any more.
+        pub(crate) fn restart(&mut self) {
+            self.allocations.clear();
         }
 
         /// Makes the current nonce stale: the next signed request is told 438.
@@ -1027,6 +1101,95 @@ mod tests {
         assert!(!out.iter().any(permission));
         client.poll(PERMISSION_RENEW, &mut out);
         assert_eq!(out.iter().filter(|b| permission(b)).count(), 1);
+    }
+
+    #[test]
+    fn many_requests_told_of_a_stale_nonce_at_once_are_all_sent_again() {
+        let mut server = server("secret");
+        let mut client = TurnClient::with_random(SERVER.parse().unwrap(), "alice", "secret", counter);
+        exchange(&mut client, &mut server, Duration::ZERO);
+        let _ = client.next_event();
+        // A full lobby: every peer's permission falls due together.
+        for i in 0..12 {
+            let peer = SocketAddr::from(([203, 0, 113, i], 6000));
+            client.send(peer, b"ping", Duration::ZERO, &mut Vec::new());
+        }
+        exchange(&mut client, &mut server, Duration::from_millis(500));
+        server.new_nonce();
+        exchange(&mut client, &mut server, PERMISSION_RENEW);
+        assert_eq!(client.next_event(), None);
+        assert_eq!((client.permissions.len(), client.pending.len()), (12, 0));
+        // Nothing was sent to them since: they are gone, and not renewed.
+        exchange(&mut client, &mut server, PERMISSION_RENEW * 2);
+        assert_eq!(client.permissions.len(), 0);
+        assert!(client.relayed().is_some());
+    }
+
+    #[test]
+    fn a_nat_in_between_sees_a_packet_every_twenty_seconds() {
+        let mut server = server("secret");
+        let mut client = TurnClient::with_random(SERVER.parse().unwrap(), "alice", "secret", counter);
+        exchange(&mut client, &mut server, Duration::ZERO);
+        let mut out = Vec::new();
+        client.poll(KEEPALIVE - Duration::from_millis(1), &mut out);
+        assert!(out.is_empty());
+        client.poll(KEEPALIVE, &mut out);
+        assert_eq!(out.len(), 1);
+        let m = parse(&out[0]).unwrap();
+        assert_eq!((m.method, m.class), (BINDING, Class::Indication));
+        // A packet to a peer does as well.
+        client.send(
+            PEER.parse().unwrap(),
+            b"ping",
+            KEEPALIVE * 2 - Duration::from_secs(1),
+            &mut out,
+        );
+        exchange(&mut client, &mut server, KEEPALIVE * 2 - Duration::from_secs(1));
+        out.clear();
+        client.poll(KEEPALIVE * 2, &mut out);
+        assert!(out.iter().all(|b| parse(b).is_some_and(|m| m.method != BINDING)));
+    }
+
+    #[test]
+    fn an_allocation_the_server_forgot_is_asked_for_again() {
+        let mut server = server("secret");
+        let mut client = TurnClient::with_random(SERVER.parse().unwrap(), "alice", "secret", counter);
+        exchange(&mut client, &mut server, Duration::ZERO);
+        assert!(matches!(client.next_event(), Some(TurnEvent::Allocated { .. })));
+        server.restart();
+        exchange(&mut client, &mut server, Duration::from_secs(540));
+        assert!(matches!(client.next_event(), Some(TurnEvent::Lost { why, .. }) if why.contains("437")));
+        assert!(matches!(client.next_event(), Some(TurnEvent::Allocated { .. })));
+        assert_eq!(client.relayed(), Some(RELAY.parse().unwrap()));
+    }
+
+    #[test]
+    fn a_server_out_of_reach_is_asked_until_it_answers_again() {
+        let mut server = server("secret");
+        let mut client = TurnClient::with_random(SERVER.parse().unwrap(), "alice", "secret", counter);
+        exchange(&mut client, &mut server, Duration::ZERO);
+        let _ = client.next_event();
+        // Out of reach from the refresh on, for less than the minute left.
+        let mut out = Vec::new();
+        for s in 540..590 {
+            client.poll(Duration::from_secs(s), &mut out);
+        }
+        assert_eq!(client.next_event(), None, "still allocated");
+        for s in 590..600 {
+            exchange(&mut client, &mut server, Duration::from_secs(s));
+        }
+        assert!(client.expires > Duration::from_secs(1100), "refreshed");
+        // And for so long that it expired.
+        for s in 600..1500 {
+            client.poll(Duration::from_secs(s), &mut out);
+        }
+        assert!(matches!(client.next_event(), Some(TurnEvent::Lost { why, .. }) if why.contains("expired")));
+        assert_eq!((client.next_event(), client.relayed()), (None, None));
+        server.restart();
+        for s in 1500..1540 {
+            exchange(&mut client, &mut server, Duration::from_secs(s));
+        }
+        assert!(matches!(client.next_event(), Some(TurnEvent::Allocated { .. })));
     }
 
     #[test]

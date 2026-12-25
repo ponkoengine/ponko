@@ -18,8 +18,8 @@ use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{
     MessageEvent, RtcConfiguration, RtcDataChannel, RtcDataChannelEvent, RtcDataChannelInit, RtcDataChannelState,
-    RtcDataChannelType, RtcIceCandidateInit, RtcIceServer, RtcPeerConnection, RtcPeerConnectionIceEvent,
-    RtcPeerConnectionState, RtcSdpType, RtcSessionDescriptionInit,
+    RtcDataChannelType, RtcIceCandidateInit, RtcIceServer, RtcIceTransportPolicy, RtcPeerConnection,
+    RtcPeerConnectionIceEvent, RtcPeerConnectionState, RtcSdpType, RtcSessionDescriptionInit,
 };
 
 use super::rtc::{CHANNEL_LABEL, RtcConfig, Signal};
@@ -52,6 +52,7 @@ struct Conn {
 #[derive(Default)]
 struct State {
     servers: JsValue,
+    relay_only: bool,
     conns: BTreeMap<u64, Conn>,
     signals: VecDeque<(u64, Signal)>,
     inbox: VecDeque<(u64, Vec<u8>)>,
@@ -115,6 +116,7 @@ impl Agent {
                 id,
                 State {
                     servers: servers.into(),
+                    relay_only: config.relay_only,
                     ..State::default()
                 },
             )
@@ -125,7 +127,12 @@ impl Agent {
     /// A peer connection with its candidate and state callbacks.
     fn peer_connection(&self, conn: u64) -> Option<(RtcPeerConnection, Callbacks)> {
         let config = RtcConfiguration::new();
-        with(self.id, |s| config.set_ice_servers(&s.servers))?;
+        with(self.id, |s| {
+            config.set_ice_servers(&s.servers);
+            if s.relay_only {
+                config.set_ice_transport_policy(RtcIceTransportPolicy::Relay);
+            }
+        })?;
         let pc = RtcPeerConnection::new_with_configuration(&config).ok()?;
         let agent = self.id;
         let on_candidate = Closure::<dyn FnMut(JsValue)>::new(move |event: JsValue| {

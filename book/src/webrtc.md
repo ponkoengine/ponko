@@ -120,12 +120,19 @@ coturn and hosted services use), with Send and Data indications; `turns:`
 (TLS) and `?transport=tcp` servers are used by browsers only. A desktop
 peer also connects to a browser that uses its own TURN server, since a
 relayed address is just one more address to try. `RtcConfig::relay_only()`
-offers relayed addresses only, never the machine's own, like a browser's
-`iceTransportPolicy: "relay"` (desktop only for now; a browser ignores it).
+offers relayed addresses only, never the machine's own (in a browser,
+`iceTransportPolicy: "relay"`).
 A TURN server that refuses the credentials or doesn't answer within
 7.5 seconds is an error from the endpoint's `poll`, once, naming the
 server (`TURN server 192.0.2.10:3478: the TURN server refused the
-credentials (401)`); the endpoint goes on with its other paths.
+credentials (401)`); the endpoint goes on with its other paths. So is an
+allocation that ends while the game runs, because the TURN server
+restarted or was out of reach for minutes: the client then asks for a new
+one until it has it.
+
+A host can wait in its lobby for as long as it likes: on the desktop it
+asks its STUN and TURN servers again every 20 seconds, so its router keeps
+the addresses it offers, and it finds out if they changed.
 [Putting a game online](online.md) sets up coturn and checks it. Players who can't use TURN can fall back to a
 [relay session](lobby.md#game-sessions-through-the-relay) through the
 lobby, which works through any NAT.
