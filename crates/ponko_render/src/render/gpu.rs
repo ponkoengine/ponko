@@ -216,6 +216,9 @@ pub struct Renderer {
     /// What `instance_buffer` holds: sprites that didn't change aren't
     /// uploaded again. Forgotten with the buffer it mirrors.
     sprite_mirror: traffic::Mirror,
+    /// Gathers a frame's sprite and camera writes into buffers kept from
+    /// frame to frame (see `traffic::WriteBatch`).
+    sprite_writes: traffic::WriteBatch,
 
     timer: Option<GpuTimer>,
     /// Why there is no `timer` (no timestamp queries, or the query-set
@@ -1633,6 +1636,7 @@ impl Renderer {
             instance_capacity: INITIAL_INSTANCE_CAPACITY,
             too_many_sprites: false,
             sprite_mirror: traffic::Mirror::default(),
+            sprite_writes: traffic::WriteBatch::default(),
             timer,
             timer_refused,
             // Set by `new_async`'s device-lost callback; a renderer made
@@ -4300,6 +4304,9 @@ impl Renderer {
         } else {
             (world, world_batches, ui, ui_batches, panels, panel_layers, offscreen)
         };
+        // The sprites and cameras go through kept buffers; the frame's first
+        // command buffer copies them into place.
+        let gathering = traffic::begin_batch(std::mem::take(&mut self.sprite_writes), &self.device);
         // Only the sprites that changed since the last frame are uploaded,
         // with the few unchanged ones between two of them, in at most
         // `MAX_WRITES` writes a list.
@@ -4391,6 +4398,10 @@ impl Renderer {
             0,
             bytemuck::cast_slice(&ui_camera),
         );
+        if gathering {
+            self.sprite_writes = traffic::end_batch();
+            self.sprite_writes.upload(&self.device, &self.queue);
+        }
         // Full-screen looks: the world is drawn into an image of its own.
         let looks = post2d.is_on();
         if looks {
@@ -4518,6 +4529,7 @@ impl Renderer {
             .map(|(i, (layer, &start))| (layer, start, i))
             .collect();
         let (screen_jobs, mut panel_jobs) = layer_jobs.split_at(offscreen.len());
+        let mut sprite_writes = std::mem::take(&mut self.sprite_writes);
         let panel_commands = self
             .panel_pipeline
             .as_ref()
@@ -4526,6 +4538,7 @@ impl Renderer {
                 let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("ui panels"),
                 });
+                sprite_writes.record(&mut encoder);
                 for (i, (texture, size, (_, batches))) in panels.iter().enumerate() {
                     // Its fading groups' layers first, in its format.
                     let (jobs, rest) = panel_jobs.split_at(panel_layers[i].len());
@@ -4568,6 +4581,8 @@ impl Renderer {
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
+        // Nothing left when the panels' buffer, submitted before, took them.
+        sprite_writes.record(&mut encoder);
         // Fading UI groups are drawn first, each into its texture as onto
         // the window where it is; the UI's sprites (or an enclosing
         // group's) show them.
@@ -4892,6 +4907,7 @@ impl Renderer {
                 .chain(generation_tail),
         );
         self.buffers_3d = buffers_3d;
+        self.sprite_writes = sprite_writes;
         self.stats.submit_ms = submit_start.elapsed().as_secs_f32() * 1000.0;
         SUBMIT.end(submit);
         if hidden {
