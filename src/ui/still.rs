@@ -313,7 +313,7 @@ impl Ui {
     pub(super) fn frame_changes(&mut self, viewport: Vec2, input: &UiInput, frame: impl FnOnce(&mut Self)) {
         self.viewport = viewport.max(Vec2::ZERO);
         let pointer = [input.pointer.x.to_bits(), input.pointer.y.to_bits()];
-        let idle = input.is_idle() && self.access_actions.is_empty();
+        let idle = input.is_idle() && self.access_actions.is_empty() && self.flick.is_none();
         let before = self.stamp();
         let still = idle && self.still.frame == Some((before, pointer)) && self.is_laid_out();
         if still && !CHECKED {

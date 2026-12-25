@@ -1483,7 +1483,7 @@ pub unsafe extern "C" fn ponko_ctx_ui_set_theme_ex(
 // ---- input ----------------------------------------------------------------------
 
 /// The version of `PonkoUiInputEx` this header describes.
-pub const PONKO_UI_INPUT_EX_VERSION: u32 = 3;
+pub const PONKO_UI_INPUT_EX_VERSION: u32 = 4;
 
 /// One frame of input with everything the widget set reads, in a layout
 /// that can grow, for `ponko_ctx_ui_frame_ex`. Fill it with
@@ -1492,7 +1492,7 @@ pub const PONKO_UI_INPUT_EX_VERSION: u32 = 3;
 /// Version 1: `input`, `dt`, `secondary`, `menu`, `has_captured`,
 /// `captured`. Version 2 adds `held_direction`, `held_stick`,
 /// `held_backspace` and `held_delete`. Version 3 adds `held_right_stick` and
-/// `held_page`.
+/// `held_page`. Version 4 adds `finger`.
 /// ```
 /// use ponko_ffi::*;
 /// let mut i: PonkoUiInputEx = unsafe { std::mem::zeroed() };
@@ -1537,6 +1537,9 @@ pub struct PonkoUiInputEx {
     pub held_right_stick: PonkoVec2,
     /// Page Down (1) or Page Up (-1) is down (version 3).
     pub held_page: f32,
+    /// The pointer is a finger, not a mouse: it moves further until a press
+    /// is a drag (version 4).
+    pub finger: bool,
 }
 const _: () = assert!(offset_of!(PonkoUiInputEx, struct_size) == 0 && offset_of!(PonkoUiInputEx, version) == 4);
 
@@ -1548,6 +1551,7 @@ impl Versioned for PonkoUiInputEx {
             1 => Some(end_of!(Self, captured: PonkoActionBinding)),
             2 => Some(end_of!(Self, held_delete: bool)),
             3 => Some(end_of!(Self, held_page: f32)),
+            4 => Some(end_of!(Self, finger: bool)),
             _ => None,
         }
     }
@@ -1569,6 +1573,7 @@ fn input_ex_default() -> PonkoUiInputEx {
         held_delete: false,
         held_right_stick: PonkoVec2::default(),
         held_page: 0.0,
+        finger: false,
     }
 }
 
@@ -1608,6 +1613,7 @@ pub unsafe extern "C" fn ponko_ctx_ui_frame_ex(
                 }
                 ponko::ui::UiInput {
                     dt: i.dt,
+                    finger: i.finger,
                     secondary: i.secondary,
                     menu: i.menu,
                     captured: i.has_captured.then(|| binding_from_c(&i.captured)).transpose()?,

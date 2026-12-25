@@ -22,8 +22,9 @@ const STICK_RELEASE: f32 = 0.35;
 /// turns: a stick held on a diagonal keeps the direction it had.
 const STICK_TURN: f32 = 1.25;
 
-/// How the keyboard and gamepads drive a [`Ui`]: how held keys repeat and
-/// which gamepad buttons confirm, cancel and open a context menu. Set it with
+/// How the player's devices drive a [`Ui`]: how held keys repeat, which
+/// gamepad buttons confirm, cancel and open a context menu, and how far the
+/// mouse or a finger moves until a press is a drag. Set it with
 /// [`Ui::set_navigation`], for example from an accessibility page.
 ///
 /// Arrow keys, d-pads, the left stick, Backspace and Delete repeat while
@@ -79,6 +80,18 @@ pub struct UiNavigation {
     /// assert!(ponko::ui::UiNavigation::default().left_stick);
     /// ```
     pub left_stick: bool,
+    /// How far the mouse moves with its button held, in UI units, until it
+    /// drags what is under it instead of clicking it: the content of a scroll
+    /// area, an item.
+    /// ```
+    /// assert_eq!(ponko::ui::UiNavigation::default().drag_distance, 6.0);
+    /// ```
+    pub drag_distance: f32,
+    /// The same for a finger, which is never quite still.
+    /// ```
+    /// assert_eq!(ponko::ui::UiNavigation::default().finger_drag_distance, 12.0);
+    /// ```
+    pub finger_drag_distance: f32,
 }
 
 impl Default for UiNavigation {
@@ -90,6 +103,8 @@ impl Default for UiNavigation {
             cancel: GamepadButton::East,
             menu: GamepadButton::North,
             left_stick: true,
+            drag_distance: 6.0,
+            finger_drag_distance: 12.0,
         }
     }
 }
@@ -156,6 +171,18 @@ impl UiNavigation {
     #[must_use]
     pub fn with_left_stick(mut self, on: bool) -> Self {
         self.left_stick = on;
+        self
+    }
+    /// The same with another [`drag_distance`](Self::drag_distance) for the
+    /// mouse and [`finger_drag_distance`](Self::finger_drag_distance) for a
+    /// finger, in UI units.
+    /// ```
+    /// let calm = ponko::ui::UiNavigation::default().with_drag_distances(8.0, 20.0);
+    /// assert_eq!((calm.drag_distance, calm.finger_drag_distance), (8.0, 20.0));
+    /// ```
+    #[must_use]
+    pub fn with_drag_distances(mut self, mouse: f32, finger: f32) -> Self {
+        (self.drag_distance, self.finger_drag_distance) = (mouse, finger);
         self
     }
 }

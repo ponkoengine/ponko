@@ -531,6 +531,7 @@ unsafe fn held_keys_and_navigation(ctx: Ctx) {
         // With a rate of zero it steps once.
         nav.repeat_rate = 0.0;
         nav.confirm = PonkoGamepadButton::PONKO_GAMEPAD_EAST as u32;
+        (nav.drag_distance, nav.finger_drag_distance) = (8.0, 20.0);
         ok(ponko_ctx_ui_set_navigation(ctx, S, &nav));
         assert_eq!(hold(1.0, 10), after + 1.0);
         let mut back = nav;
@@ -545,6 +546,10 @@ unsafe fn held_keys_and_navigation(ctx: Ctx) {
             },
             PonkoUiNavigation {
                 repeat_rate: -1.0,
+                ..nav
+            },
+            PonkoUiNavigation {
+                finger_drag_distance: -1.0,
                 ..nav
             },
         ] {

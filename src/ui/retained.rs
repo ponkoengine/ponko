@@ -719,6 +719,12 @@ pub struct UiInput {
     /// let _ = ponko::ui::UiInput::default().dt;
     /// ```
     pub dt: f32,
+    /// The pointer is a finger, not a mouse: it moves further until a press is
+    /// a drag ([`UiNavigation::finger_drag_distance`](super::UiNavigation::finger_drag_distance)).
+    /// ```
+    /// let _ = ponko::ui::UiInput::default().finger;
+    /// ```
+    pub finger: bool,
     /// The secondary pointer button (the right mouse button) was pressed
     /// this frame: opens the context menu of the node under the pointer.
     /// ```
@@ -890,9 +896,8 @@ const CARET_ROOM: f32 = 3.0;
 
 #[derive(Clone, Copy)]
 pub(super) enum Drag {
-    /// The areas scrolled sideways and up or down by dragging their content,
-    /// where the pointer was and how far they were scrolled when pressed.
-    Scroll([Option<UiId>; 2], Vec2, Vec2),
+    /// The content of scroll areas.
+    Scroll(super::flick::Pull),
     Bar(UiId, f32, f32),
     Text(UiId),
     /// A split's divider, held.
@@ -1006,6 +1011,8 @@ pub struct Ui {
     pub(super) posed: Vec<(UiId, super::UiPose)>,
     pub(super) pressed: Option<UiId>,
     pub(super) drag: Option<Drag>,
+    /// Content that goes on by itself.
+    pub(super) flick: Option<super::flick::Flick>,
     /// The widget set's state: the open pop-up, the item being dragged, the
     /// key-binding field listening, the tooltip, the clock.
     pub(super) widgets: Marked<super::widgets::WidgetState>,
@@ -1151,6 +1158,7 @@ impl Default for Ui {
             posed: Vec::new(),
             pressed: None,
             drag: None,
+            flick: None,
             widgets: Default::default(),
             sounds: Default::default(),
             typing: Default::default(),
@@ -1411,7 +1419,7 @@ impl Ui {
         self.huds.retain(|&h| h != id);
         self.visible.retain(|&n| n != id);
         if self.drag.is_some_and(|d| match d {
-            Drag::Scroll([x, y], _, _) => x == Some(id) || y == Some(id),
+            Drag::Scroll(pull) => pull.areas.contains(&Some(id)),
             Drag::Bar(n, _, _)
             | Drag::Text(n)
             | Drag::Split(n)
@@ -3235,7 +3243,10 @@ impl Ui {
         if self.focus.is_some_and(|id| !self.focusable(id)) {
             self.focus = None;
         }
-        if input.pressed {
+        if input.pressed && self.catch_flick() {
+            self.pressed = None;
+            self.drag = self.hovered.and_then(|id| self.scroll_press(id, input.pointer));
+        } else if input.pressed {
             self.pressed = self.hovered;
             self.drag = None;
             self.widgets.focus_by_keys = false;
@@ -3269,6 +3280,7 @@ impl Ui {
             self.used.menu = input.menu;
         }
         if input.wheel != Vec2::ZERO {
+            self.flick = None;
             let [x, y] = self.scrolled_from(self.hovered);
             let wheel = input.wheel / self.scale;
             if let Some(n) = x.and_then(|id| self.node_mut(id)) {
@@ -3278,20 +3290,15 @@ impl Ui {
                 n.scroll.y += wheel.y;
             }
         }
+        self.move_flick();
         if input.held {
             if let Some(drag) = self.drag {
                 match drag {
-                    Drag::Scroll([x, y], start, offset) => {
-                        let to = offset - (input.pointer - start) / self.scale;
-                        if let Some(n) = x.and_then(|id| self.node_mut(id)) {
-                            n.scroll.x = to.x;
-                        }
-                        if let Some(n) = y.and_then(|id| self.node_mut(id)) {
-                            n.scroll.y = to.y;
-                        }
-                        if (input.pointer - start).length() > 4.0 {
+                    Drag::Scroll(mut pull) => {
+                        if self.pull(&mut pull, input) {
                             self.pressed = None;
                         }
+                        self.drag = Some(Drag::Scroll(pull));
                     }
                     Drag::Bar(id, start, offset) => {
                         let n = self.node(id).unwrap();
@@ -3316,7 +3323,7 @@ impl Ui {
                         self.pressed = None;
                     }
                     Drag::Item(id, start) => {
-                        if (input.pointer - start).length() > 6.0 * self.scale {
+                        if (input.pointer - start).length() > self.drag_distance(input) {
                             if self.widgets.dragging != Some(id) {
                                 self.widgets.taken_from = self.row_around(id);
                             }
@@ -3353,6 +3360,7 @@ impl Ui {
             match self.drag {
                 Some(Drag::Window(id, grab)) => self.release_window(id, grab),
                 Some(Drag::Color(id)) => self.release_color(id, self.pointer_in(id, input.pointer)),
+                Some(Drag::Scroll(pull)) => self.let_go(&pull),
                 _ => {}
             }
             self.drag = None;
@@ -3598,7 +3606,7 @@ impl Ui {
     }
     /// The nearest of `id` and the nodes around it that has something to
     /// scroll sideways, and the nearest with something to scroll up or down.
-    fn scrolled_from(&self, id: Option<UiId>) -> [Option<UiId>; 2] {
+    pub(super) fn scrolled_from(&self, id: Option<UiId>) -> [Option<UiId>; 2] {
         let mut found = [None; 2];
         let mut at = id;
         while let Some(n) = at.and_then(|id| self.node(id)) {
@@ -3623,7 +3631,8 @@ impl Ui {
             return Some(Drag::Bar(n.id, pointer.y, n.scroll.y));
         }
         let from = |id: Option<UiId>| id.and_then(|id| self.scroll(id)).unwrap_or_default();
-        (x.is_some() || y.is_some()).then(|| Drag::Scroll([x, y], pointer, vec2(from(x).x, from(y).y)))
+        let offset = vec2(from(x).x, from(y).y);
+        (x.is_some() || y.is_some()).then(|| Drag::Scroll(super::flick::Pull::new([x, y], pointer, offset)))
     }
     /// Applies this frame's editing to text input `id`. With
     /// `ime_keys`, a composition owns the keys: only committed text goes in.
