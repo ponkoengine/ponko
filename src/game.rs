@@ -319,6 +319,13 @@ impl Systems {
     /// Moves on the [sequences](crate::sequence). Stays at the end of
     /// [`Phase::BeforePhysics`], before the tweens.
     pub const PLAY_SEQUENCES: SystemId = SystemId(20);
+    /// Moves on the [timelines](crate::timeline). Stays at the end of
+    /// [`Phase::BeforePhysics`], between the sequences and the tweens.
+    pub const PLAY_TIMELINES: SystemId = SystemId(27);
+    /// The same for the timelines of entities with a
+    /// [`RealTime`](crate::time::RealTime). Stays at the end of
+    /// [`Phase::Animate`], before the animators.
+    pub const PLAY_REAL_TIME_TIMELINES: SystemId = SystemId(28);
 }
 
 impl SystemId {
@@ -365,6 +372,8 @@ fn builtin_id(name: &str) -> Option<(SystemId, &'static str)> {
         (builtin!(expire_lifetimes), Systems::EXPIRE_LIFETIMES),
         (builtin!(play_tweens), Systems::PLAY_TWEENS),
         (builtin!(play_sequences), Systems::PLAY_SEQUENCES),
+        (builtin!(play_timelines), Systems::PLAY_TIMELINES),
+        (builtin!(play_real_time_timelines), Systems::PLAY_REAL_TIME_TIMELINES),
         (builtin!(play_real_time_tweens), Systems::PLAY_REAL_TIME_TWEENS),
         (builtin!(update_skeletons2d), Systems::UPDATE_SKELETONS2D),
         (builtin!(step_nav2d), Systems::STEP_NAV2D),
@@ -1309,6 +1318,7 @@ impl Game {
             own_settings: None,
         };
         game.insert_system(Phase::BeforePhysics, System::last(crate::systems::play_sequences));
+        game.insert_system(Phase::BeforePhysics, System::last(crate::systems::play_timelines));
         game.insert_system(Phase::BeforePhysics, System::last(crate::systems::play_tweens));
         #[cfg(feature = "physics3d")]
         game.insert_system(Phase::BeforePhysics, System::last(crate::water::float_bodies));
@@ -1324,6 +1334,7 @@ impl Game {
         game.insert_system(Phase::SimLast, System::last(crate::systems::follow_attachments));
         game.insert_system(Phase::SimLast, System::last(crate::systems::expire_lifetimes));
         game.insert_system(Phase::SimLast, System::last(crate::systems::step_fog));
+        game.insert_system(Phase::Animate, System::last(crate::systems::play_real_time_timelines));
         game.insert_system(Phase::Animate, System::last(crate::systems::play_real_time_tweens));
         #[cfg(feature = "3d")]
         game.insert_system(Phase::Animate, System::last(crate::systems::update_animators));
@@ -5430,6 +5441,7 @@ mod tests {
             .remove(Systems::FOLLOW_ATTACHMENTS)
             .remove(Systems::STEP_NAVMESH3D)
             .remove(Systems::PLAY_SEQUENCES)
+            .remove(Systems::PLAY_TIMELINES)
             .remove(Systems::PLAY_REAL_TIME_TWEENS)
             .remove(Systems::STEP_NAV2D)
             .remove(Systems::STEP_FOG)
@@ -5613,6 +5625,7 @@ mod tests {
             .remove(Systems::DRAW_SPRITES)
             .remove(Systems::DRAW_PARTICLES)
             .remove(Systems::PLAY_SEQUENCES)
+            .remove(Systems::PLAY_TIMELINES)
             .remove(Systems::PLAY_TWEENS)
             .remove(Systems::FLOAT_BODIES)
             .remove(Systems::STEP_NAV2D)

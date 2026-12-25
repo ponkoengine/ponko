@@ -1238,10 +1238,20 @@ impl Stage {
         if !ctx.world.is_alive(entity) {
             return Became::Other;
         }
+        let mut lost = false;
         for name in before.components.keys() {
             stays &= after.has(name) || !seen(name);
             if !after.has(name) && self.reflected.contains(name) {
-                let _ = ctx.world.remove_json(entity, name);
+                lost |= ctx.world.remove_json(entity, name) == Ok(true);
+            }
+        }
+        // What one of those needed and brought along goes with it: a car's
+        // wheels and body. Whoever else needs it brings it again.
+        let mut brought = false;
+        if lost {
+            let made = |name: &str| before.has(name) || after.has(name) || crate::schema::INTERNAL.contains(&name);
+            for name in self.reflected.iter().filter(|name| !made(name)) {
+                brought |= ctx.world.remove_json(entity, name) == Ok(true);
             }
         }
         if before.get("TileMapFile") != after.get("TileMapFile") || failed.iter().any(|name| name == "TileMapFile") {
@@ -1259,7 +1269,7 @@ impl Stage {
         let mut held_back = Vec::new();
         for (name, value) in &after.components {
             let again = failed.contains(name) || (played && name == "Sprite");
-            let same = before.get(name) == Some(value) && !again;
+            let same = before.get(name) == Some(value) && !again && !brought;
             if same {
                 continue;
             }

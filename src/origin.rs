@@ -248,6 +248,7 @@ pub fn shift(ctx: &mut Ctx, delta: Vec3) {
         .query::<&mut crate::d3::Trail>()
         .include_disabled()
         .for_each(|t| t.shift_origin(delta));
+    crate::timeline::shift_origin(&mut ctx.world, delta);
     if let Some(rig) = ctx.world.get_resource_mut::<crate::d3::OrbitCamera>() {
         rig.shift_origin(delta);
     }

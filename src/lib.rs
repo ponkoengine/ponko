@@ -435,6 +435,7 @@ mod text2d;
 pub mod texture;
 pub mod tilemap;
 mod time;
+pub mod timeline;
 pub mod timers;
 pub mod tween;
 pub mod ui;

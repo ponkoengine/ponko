@@ -58,7 +58,7 @@ pub struct Catalog {
 
 /// Components the editor keeps for itself: shown by the name field, the
 /// hierarchy or the prefab tools, not as a section of the inspector.
-pub const INTERNAL: [&str; 14] = [
+pub const INTERNAL: [&str; 15] = [
     "HeldLayers",
     "EntityName",
     "Hidden",
@@ -73,6 +73,7 @@ pub const INTERNAL: [&str; 14] = [
     "BelongsToLevel",
     "SceneRoot",
     "Remembered",
+    "PlayingTimelines",
 ];
 
 impl Catalog {

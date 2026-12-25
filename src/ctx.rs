@@ -237,7 +237,7 @@ pub struct Ctx {
     pub sequences: crate::sequence::Sequences,
     /// Whether the player is there, for `Game::pause_when_away`.
     pub(crate) away: crate::away::Away,
-    /// List for the entities with tweens.
+    /// List for the entities with tweens and those with timelines.
     pub(crate) spare_tweening: Vec<ponko_ecs::Entity>,
     /// Seed for `random()`.
     pub(crate) seed: u64,
@@ -268,6 +268,9 @@ pub struct Ctx {
     pub(crate) wipes: crate::wipe::Wipes,
     /// The shake that is laid over the cameras until the next frame.
     pub(crate) shaken: Option<crate::camera::shake::Shaken>,
+    /// The timeline that has the camera, and what it is laid over.
+    pub(crate) shot: Option<crate::timeline::ShotNow>,
+    pub(crate) laid: Option<crate::timeline::Laid>,
     /// The screens of [`Game::state_screen`](crate::game::Game::state_screen) that are up.
     pub(crate) screens_up: crate::state::ScreensUp,
     /// Where the control endpoint listens, if it's on.
@@ -514,6 +517,9 @@ impl Ctx {
         crate::reflect::WorldReflect::reflect::<crate::smooth::SmoothMotion>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::time::RealTime>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::tween::Tweens>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::timeline::Timelines>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::timeline::PlayingTimelines>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::timeline::CameraShot>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::moving_platform::MovingPlatform>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::path::Path>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::path::PathFollower>(&mut world);
@@ -709,6 +715,8 @@ impl Ctx {
             exit_works: Default::default(),
             wipes: Default::default(),
             shaken: None,
+            shot: None,
+            laid: None,
             screens_up: Default::default(),
             control_addr: None,
             extensions: crate::control::GameExtensions::default(),
@@ -1126,6 +1134,7 @@ impl Ctx {
     #[inline]
     pub(crate) fn frame_begin_services(&mut self) {
         crate::camera::shake::take_off(self);
+        crate::timeline::take_off(self);
         self.update_retained_ui();
         self.follow_menus();
         // What a system feeds from now on reaches the UI between systems.

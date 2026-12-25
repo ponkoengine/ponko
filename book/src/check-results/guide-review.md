@@ -91,6 +91,7 @@ not measured again.
 | `events.md` | — | | | | |
 | `sim-clock.md` | — | | | | |
 | `tweens.md` | — | | | | |
+| `timelines.md` | — | | | | |
 | `sequences.md` | — | | | | |
 | `paths.md` | — | | | | |
 | `roads.md` | — | | | | |

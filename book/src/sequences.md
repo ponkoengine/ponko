@@ -56,6 +56,7 @@ name is how you talk about it from then on.
 | `until_event(\|hit: &Hit\| ..)` | When somebody sends such an event |
 | `until_action("confirm")` | When the player presses the button of that [action](actions.md) |
 | `tween(who, tween)` | When the [tween](tweens.md) has ended; at once for an endless one |
+| `timeline(who, "intro")` | When the [timeline](timelines.md) has ended; at once for one that loops |
 | `walk_to(who, place, speed)` | When it is there |
 | `sound("gate.ogg")` | At once |
 | `voice("line_3.ogg")` | When the sound is over |
@@ -74,7 +75,9 @@ character's velocity doesn't matter meanwhile. If something is in the way for a
 second, the walker is put at the place, so a scene can't get stuck.
 
 To move the camera, tween what it follows: see the
-[cutscene in the cookbook](cookbook/time.md#a-cutscene).
+[cutscene in the cookbook](cookbook/time.md#a-cutscene). A scene with cuts, captions
+and many things that move at exact moments is a [timeline](timelines.md), as one of
+the steps.
 
 ## By name
 

@@ -867,6 +867,7 @@ fn what_is_undone_leaves_nothing_in_the_view() {
     for (what, start, more) in [
         ("an item in the hand", &solid, json!({ "HeldItem": {} })),
         ("an animation", &flat, json!({ "Animation": run })),
+        ("a car with its body", &solid, json!({ "Car": {} })),
         (
             "ground that is none",
             &flat,

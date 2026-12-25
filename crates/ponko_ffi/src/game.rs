@@ -768,6 +768,11 @@ pub const PONKO_SYSTEM_PLAY_REAL_TIME_TWEENS: u32 = 19;
 pub const PONKO_SYSTEM_PLAY_SEQUENCES: u32 = 20;
 /// Sounds with a place in the 2D world, at the end of `PONKO_PHASE_DRAW`.
 pub const PONKO_SYSTEM_UPDATE_AUDIO2D: u32 = 21;
+/// Timelines (`ponko_world_play_timeline`), at the end of
+/// `PONKO_PHASE_BEFORE_PHYSICS`, between the sequences and the tweens.
+pub const PONKO_SYSTEM_PLAY_TIMELINES: u32 = 27;
+/// Timelines of entities in real time, at the end of `PONKO_PHASE_ANIMATE`.
+pub const PONKO_SYSTEM_PLAY_REAL_TIME_TIMELINES: u32 = 28;
 
 /// Removes systems by id (Rust's `Game::remove`): an id from
 /// `ponko_game_add_system_id`, or a `PONKO_SYSTEM_*` constant for a

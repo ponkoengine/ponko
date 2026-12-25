@@ -929,6 +929,10 @@ inline constexpr system_id play_tweens{PONKO_SYSTEM_PLAY_TWEENS};
 inline constexpr system_id play_real_time_tweens{PONKO_SYSTEM_PLAY_REAL_TIME_TWEENS};
 /// Sequences (`ctx::play_sequence`), at the end of before_physics, before the tweens.
 inline constexpr system_id play_sequences{PONKO_SYSTEM_PLAY_SEQUENCES};
+/// Timelines (`world::play_timeline`), at the end of before_physics, between the sequences and the tweens.
+inline constexpr system_id play_timelines{PONKO_SYSTEM_PLAY_TIMELINES};
+/// Timelines of entities in real time; stays at the end of phase::animate.
+inline constexpr system_id play_real_time_timelines{PONKO_SYSTEM_PLAY_REAL_TIME_TIMELINES};
 } // namespace systems
 /// Engine services an access declaration can name (see ponko::access).
 enum class service : uint32_t {
@@ -3007,6 +3011,11 @@ public:
     sequence& tween(entity who, const ponko::tween& what) {
         return add("{\"tween\":{\"who\":" + std::to_string(who) + ",\"tween\":" + what.json() + "}}");
     }
+    /// Plays a timeline on an entity, one of its `Timelines` or a file, and waits until it ends; one that loops is
+    /// only started. Skipping the sequence skips it.
+    sequence& timeline(entity who, const std::string& name) {
+        return add("{\"timeline\":{\"who\":" + std::to_string(who) + ",\"name\":" + quoted(name) + "}}");
+    }
     /// Makes an entity walk to a place, `speed` units of the world per second, and waits until it is there. A
     /// character walks on the ground, a nav agent finds its way, anything else goes straight.
     sequence& walk_to(entity who, tween_value place, float speed) {
@@ -3765,6 +3774,23 @@ public:
     void stop_tweens(entity e, const std::string& name = {}) { valid(); detail::check(ponko_world_stop_tweens(raw_, e, name.empty() ? nullptr : name.c_str())); }
     /// Whether a tween plays on `e`.
     bool is_tweening(entity e) const { valid(); bool result = false; detail::check(ponko_world_is_tweening(raw_, e, &result)); return result; }
+    /// Plays timeline `name` on `e` from its start (Rust `play_timeline`): one of its `Timelines`, or a file made in
+    /// the editor. One that is on its way back turns round where it is. Throws if `e` is dead.
+    void play_timeline(entity e, const std::string& name) { valid(); detail::check(ponko_world_play_timeline(raw_, e, name.c_str(), false)); }
+    /// Plays it from its end to its start: a door shuts as it opened. One that is on its way turns round.
+    void play_timeline_backwards(entity e, const std::string& name) { valid(); detail::check(ponko_world_play_timeline(raw_, e, name.c_str(), true)); }
+    /// Stops timeline `name` on `e` where it is.
+    void stop_timeline(entity e, const std::string& name) { valid(); detail::check(ponko_world_stop_timeline(raw_, e, name.c_str())); }
+    /// Brings it to its end in the next tick, as if it had played: a cutscene the player doesn't want to see.
+    void skip_timeline(entity e, const std::string& name) { valid(); detail::check(ponko_world_skip_timeline(raw_, e, name.c_str())); }
+    /// Whether timeline `name` plays on `e`.
+    bool is_timeline_playing(entity e, const std::string& name) const { valid(); bool on = false; detail::check(ponko_world_timeline_time(raw_, e, name.c_str(), &on, nullptr)); return on; }
+    /// How many seconds from its start it is; 0 if it doesn't play.
+    float timeline_time(entity e, const std::string& name) const { valid(); bool on = false; float at = 0.0f; detail::check(ponko_world_timeline_time(raw_, e, name.c_str(), &on, &at)); return at; }
+    /// Has it go on from `seconds` after its start.
+    void seek_timeline(entity e, const std::string& name, float seconds) { valid(); detail::check(ponko_world_seek_timeline(raw_, e, name.c_str(), seconds)); }
+    /// How fast it goes on: 1 is as it was made, 0 holds it, less than 0 goes backwards.
+    void set_timeline_speed(entity e, const std::string& name, float speed) { valid(); detail::check(ponko_world_set_timeline_speed(raw_, e, name.c_str(), speed)); }
     /// Puts `e` (a 3D model or a 2D sprite) on render layers `layers` (Rust `RenderLayers`, bits): a camera draws
     /// it if its layers share one; a 3D model a camera leaves out still casts its shadow there.
     /// render_layers_default takes the component off. Throws if `e` is dead.

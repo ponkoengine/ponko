@@ -30,6 +30,8 @@ pub(crate) enum Need {
     /// The clips and the skeleton of a `CharacterAnimator`.
     #[cfg(feature = "3d")]
     Character(Value),
+    /// A timeline and the sounds in it.
+    Timeline(String),
     /// A field of a game's component, by its number in
     /// [`Assets::scene_asset_field`](crate::assets::Assets::scene_asset_field).
     Field(usize, String),
@@ -44,6 +46,7 @@ impl Need {
             Self::Named(_, path)
             | Self::Clips(path, _)
             | Self::SpriteMaterial(path)
+            | Self::Timeline(path)
             | Self::Field(_, path)
             | Self::Map(path, _) => path.clone(),
             #[cfg(feature = "3d")]
@@ -193,6 +196,14 @@ impl Ctx {
             names.retain(|name| !name.is_empty());
             put(&mut needs, &mut names, &|n| Need::Named(kind, n));
         }
+        reflect::components_within(json, "Timelines", &mut |timelines| {
+            let all = timelines.as_array().into_iter().flatten();
+            names.extend(all.filter_map(|one| one["file"].as_str()).map(str::to_string));
+        });
+        names.retain(|name| !name.is_empty());
+        names.sort_unstable();
+        names.dedup();
+        put(&mut needs, &mut names, &Need::Timeline);
         #[cfg(feature = "physics3d")]
         {
             let mut files = Vec::new();
@@ -239,6 +250,12 @@ impl Ctx {
             Need::Named(kind, name) => self.load_named(*kind, name, json, missing)?,
             Need::Clips(file, layer) => self.load_clips_named(file, layer.as_deref(), missing)?,
             Need::SpriteMaterial(file) => drop(self.gfx.named_sprite_material(file)),
+            Need::Timeline(file) => {
+                let timeline = crate::timeline::load(self, file);
+                for sound in timeline.iter().flat_map(|timeline| timeline.sounds()) {
+                    self.load_named(Named::Sound, sound, json, missing)?;
+                }
+            }
             #[cfg(feature = "3d")]
             Need::Material(file) => drop(self.gfx.named_material(file)),
             #[cfg(feature = "3d")]

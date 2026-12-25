@@ -40,6 +40,7 @@
 - [Events: messages between systems](events.md)
 - [The simulation clock](sim-clock.md)
 - [Tweens: things on their way](tweens.md)
+- [Timelines: things animated by keys](timelines.md)
 - [Sequences: one thing after another](sequences.md)
 - [Paths: things that go along a line](paths.md)
 - [Roads and rails](roads.md)

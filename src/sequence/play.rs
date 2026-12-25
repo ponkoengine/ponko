@@ -9,6 +9,7 @@ use super::{Sequence, Step, Tie, Who};
 use crate::audio::Playing as PlayingSound;
 use crate::ctx::Ctx;
 use crate::hierarchy::EntityName;
+use crate::timeline::WorldTimelines;
 use crate::tween::Tween;
 
 /// Times that differ by less are the same, as in [`timers`](crate::timers).
@@ -84,6 +85,10 @@ enum Now {
     Tween {
         on: Entity,
         id: u64,
+    },
+    Timeline {
+        on: Entity,
+        name: String,
     },
     Walk(Walk),
     Together(Vec<Branch>),
@@ -302,6 +307,7 @@ fn clean_up(ctx: &mut Ctx) {
 fn stop_step(ctx: &mut Ctx, now: &mut Now) {
     match now {
         Now::Tween { on, id } => crate::tween::stop_numbered(&mut ctx.world, *on, *id),
+        Now::Timeline { on, name } => ctx.world.stop_timeline(*on, name),
         Now::Walk(walk) => walk.stand(ctx),
         Now::Voice { sound, .. } => {
             if let Some(sound) = sound.take() {
@@ -321,6 +327,7 @@ fn hold_row(ctx: &mut Ctx, row: &mut Row, hold: bool) {
 fn hold_step(ctx: &mut Ctx, now: &mut Now, hold: bool) {
     match now {
         Now::Tween { on, id } => crate::tween::hold_numbered(&mut ctx.world, *on, *id, hold),
+        Now::Timeline { on, name } => crate::timeline::hold(&mut ctx.world, *on, name, hold),
         Now::Walk(walk) if hold => walk.stand(ctx),
         Now::Walk(walk) => walk.go_again(),
         Now::Voice { sound: Some(sound), .. } => ctx.audio.hold(*sound, hold),
@@ -371,7 +378,7 @@ impl Tick<'_> {
                 // They look around from the next tick on.
                 Some(Now::Until | Now::Event(_)) if !self.skipping => None,
                 // It has started; the time of this tick is behind it.
-                Some(Now::Tween { .. }) if !self.skipping => None,
+                Some(Now::Tween { .. } | Now::Timeline { .. }) if !self.skipping => None,
                 Some(on) => self.go_on(ctx, step, on, left),
                 None => None,
             };
@@ -419,6 +426,14 @@ impl Tick<'_> {
                 let on = self.find(&mut ctx.world, who)?;
                 return self.tween(ctx, on, tween);
             }
+            Step::Timeline { who, name } => {
+                let on = self.find(&mut ctx.world, who)?;
+                ctx.world.play_timeline(on, name);
+                if !crate::timeline::plays_to_its_end(ctx, on, name) {
+                    return None;
+                }
+                Now::Timeline { on, name: name.clone() }
+            }
             Step::Walk { who, to, speed } => {
                 let who = self.find(&mut ctx.world, who)?;
                 Now::Walk(Walk::new(who, *to, *speed))
@@ -455,6 +470,13 @@ impl Tick<'_> {
                     return Some(left);
                 }
                 (!crate::tween::plays_numbered(&ctx.world, *on, *id)).then_some(0.0)
+            }
+            (_, Now::Timeline { on, name }) => {
+                if self.skipping {
+                    crate::timeline::finish(ctx, *on, name);
+                    return Some(left);
+                }
+                (!ctx.world.is_timeline_playing(*on, name)).then_some(0.0)
             }
             (_, Now::Walk(walk)) => {
                 if self.skipping {
