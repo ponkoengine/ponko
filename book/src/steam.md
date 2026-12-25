@@ -9,7 +9,7 @@
 > that uses it.
 
 A game on Steam needs more than a build: an app id, achievements and stats,
-saves that follow the player to another computer, what friends see the player
+leaderboards, saves that follow the player to another computer, what friends see the player
 doing, a pause when the Steam overlay opens, and typing on a Steam Deck. With
 the `steam` feature, `ponko::steam::Steam` does those, and `ponko package`
 builds what goes up to Steam. Multiplayer over Steam (lobbies, invites,
@@ -44,8 +44,8 @@ share one client.
 (a player who bought the game elsewhere, a build for another store, a test
 machine), `Steam::start` returns an absent Steam instead of failing: every call
 does nothing and returns `false` or `None`, and the log says so once
-(`Steam is not running (...): achievements, stats, cloud saves, rich presence
-and the Steam text input do nothing in this run`). `Steam::absent()` makes one
+(`Steam is not running (...): achievements, stats, leaderboards, cloud saves,
+rich presence and the Steam text input do nothing in this run`). `Steam::absent()` makes one
 on purpose. A name Steam refuses, such as an achievement that isn't set up for
 the app, is also said once, so a typo shows up in the log the first time.
 
@@ -79,6 +79,48 @@ Set them up on the Steamworks site first; the game uses their API names.
 `stat_f32` read them back. `store_stats()` sends what changed to Steam's
 servers: call it at moments that matter (a level done, the game quitting), not
 every frame, since Steam limits how often.
+
+### Leaderboards
+
+`steam.leaderboard(name, order)` is a board for a level, a mode or a day, made
+on Steam's servers when it isn't there yet. The order is `Highest` or `Lowest`
+for points, or `Fastest` for a time in milliseconds. A daily run, the same for
+everyone who plays that day:
+
+<div class="lang-pair">
+<div>
+
+```rust
+{{#include ../../tests/steam_services.rs:steam_leaderboard}}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:steam_leaderboard}}
+```
+
+</div>
+</div>
+
+- `submit(score, details)` sends a score with up to 64 whole numbers of the
+  game's own, which come back with it: a seed, the car, the time of each lap.
+  Steam keeps the player's best. Send one when a run is over: Steam takes 10
+  scores in 10 minutes. `take_result()` says once what became of it: whether
+  it's a new best, and the player's place.
+- `top(10)`, `around_me(5)` (five on each side of the player) and `friends()`
+  are the lists. Steam answers later, so a list is `None` until an `update()`
+  has brought it: call them every frame of the score screen and draw what is
+  there. A new best asks for them again; for scores others made since, call
+  `refresh()` when the screen opens.
+- Offline, the lists don't come. A score sent before the board was found waits
+  for the next `submit` or `refresh`, but not past the end of the game: keep
+  the player's best in a save too, and send it at the next launch.
+
+A score comes from the player's machine, so it can be made up. For a board that
+must be right, set "Writes" to "Trusted" on the Steamworks site and send the
+scores from a server of yours.
 
 ### Cloud saves
 
@@ -154,9 +196,12 @@ and `is_big_picture()` say where the game runs.
 tests: set up achievements and stats (`define_achievements`, `define_stats`;
 other names are refused, as Steam would), open the overlay (`set_overlay`),
 play on a Deck (`set_steam_deck`, `set_big_picture`), type and close the text
-input (`close_text_input`), put cloud files written on "another computer"
+input (`close_text_input`), put other players' scores on a leaderboard
+(`put_leaderboard_score`) or take it offline (`set_leaderboards_down`), put
+cloud files written on "another computer"
 (`put_cloud_file`), fill the cloud (`set_cloud_full`), and read back what the
-game did (`achieved`, `stat`, `stores`, `rich_presence`, `cloud_file`). The
+game did (`achieved`, `stat`, `stores`, `rich_presence`, `leaderboard_score`,
+`cloud_file`). The
 test above, `tests/steam_services.rs`, is one.
 
 ## Depots from `ponko package`
@@ -218,6 +263,8 @@ Check these on a real Steam client, from the build Steam installed (not from
   log has no "Steam is not running" line.
 - An achievement unlocks with Steam's pop-up and shows on the game's page;
   stats survive a restart.
+- A score is on the leaderboard after a run, with the player's name and the
+  names of others.
 - A save made on one computer is there on another (or after deleting the
   local folder), and the newest copy wins.
 - Friends see the rich presence; the overlay opens with Shift+Tab and the
@@ -235,14 +282,15 @@ issue #484.
 
 The C functions are `ponko_steam_*` (one Steam per process, started by
 `ponko_steam_start`) and `ponko_ctx_steam_sync_cloud`; C++ has the
-`ponko::steam` namespace and `ctx.steam_sync_cloud`. Build ponko_ffi with
+`ponko::steam` namespace (with `leaderboard` for a board) and
+`ctx.steam_sync_cloud`. Build ponko_ffi with
 `--features steam`; without it every call does nothing, as without Steam. The
 fake (`Steam::fake`, `FakeSteam`) is Rust-only: C and C++ tests run against
 an absent Steam.
 
 ## Not covered
 
-Workshop, inventory, purchases and leaderboards aren't wrapped yet. Until
+Workshop, inventory and purchases aren't wrapped yet. Until
 they are, `steam.client()` gives the `SteamClient`, and its
 `unstable_steamworks()` the `steamworks` crate's client, which is
 [unstable](https://github.com/ponkoengine/ponko/blob/main/STABILITY.md#unstable).

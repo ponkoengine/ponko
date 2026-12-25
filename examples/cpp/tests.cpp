@@ -7182,6 +7182,10 @@ static void steam_services_without_steam() {
     CHECK(ponko::steam::take_text_input().first == PONKO_STEAM_TEXT_NONE);
     CHECK(!ponko::steam::show_floating_keyboard(ponko::steam::text_mode::numeric, 0, 0, 200, 30));
     CHECK(!ponko::steam::cloud_enabled());
+    const ponko::steam::leaderboard daily("daily", ponko::steam::score_order::fastest);
+    CHECK(!daily.submit(61500, {1, 2}) && !daily.submit(61500) && !daily.take_result());
+    daily.refresh();
+    CHECK(!daily.top(10) && !daily.around_me(5) && !daily.friends());
 }
 
 static void joystick_inputs_and_effects() {

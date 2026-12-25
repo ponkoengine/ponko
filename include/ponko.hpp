@@ -16192,6 +16192,73 @@ inline bool show_floating_keyboard(text_mode mode, std::int32_t x, std::int32_t 
 }
 /// Whether Steam Cloud keeps this player's files.
 inline bool cloud_enabled() { return ponko_steam_cloud_enabled(); }
+/// Which score is the best on a leaderboard; `fastest` is a time in milliseconds.
+enum class score_order : std::uint32_t {
+    highest = PONKO_SCORE_HIGHEST,
+    lowest = PONKO_SCORE_LOWEST,
+    fastest = PONKO_SCORE_FASTEST,
+};
+/// What became of a score: whether it is a new best, and the player's place (0: Steam doesn't say).
+using score_result = PonkoSteamScoreResult;
+/// One player's place on a leaderboard.
+struct leaderboard_entry {
+    std::uint32_t rank = 0;
+    std::int32_t score = 0;
+    /// The numbers the game submitted with it.
+    std::vector<std::int32_t> details;
+    /// Empty until Steam has it.
+    std::string name;
+    std::uint64_t user = 0;
+    bool is_me = false;
+};
+/// A Steam leaderboard, made when it isn't there. Steam answers later, in
+/// update(): call these every frame of the score screen.
+class leaderboard {
+public:
+    /// The board `name`; without Steam it takes no scores and has none.
+    explicit leaderboard(std::string name, score_order order = score_order::highest)
+        : name_(std::move(name)), order_(static_cast<std::uint32_t>(order)) {}
+    /// Sends a score when a run is over, with up to 64 numbers of the game's own; Steam keeps the best. True when it
+    /// is on its way.
+    bool submit(std::int32_t score, const std::vector<std::int32_t>& details = {}) const {
+        return ponko_steam_leaderboard_submit(name_.c_str(), order_, score, details.data(), details.size());
+    }
+    /// What became of the last score, once; nothing until Steam has answered.
+    std::optional<score_result> take_result() const {
+        score_result result{};
+        if (!ponko_steam_leaderboard_result(name_.c_str(), order_, &result)) return std::nullopt;
+        return result;
+    }
+    /// The best `count` entries; nothing until Steam has answered.
+    std::optional<std::vector<leaderboard_entry>> top(std::uint32_t count) const { return scores(PONKO_SCORES_TOP, count); }
+    /// The player's entry and `each_side` on each side; empty for a player who isn't on the board.
+    std::optional<std::vector<leaderboard_entry>> around_me(std::uint32_t each_side) const {
+        return scores(PONKO_SCORES_AROUND_ME, each_side);
+    }
+    /// The player and their friends on the board.
+    std::optional<std::vector<leaderboard_entry>> friends() const { return scores(PONKO_SCORES_FRIENDS, 0); }
+    /// Asks again for the lists shown: when the score screen opens, not every frame.
+    void refresh() const { ponko_steam_leaderboard_refresh(name_.c_str(), order_); }
+
+private:
+    std::optional<std::vector<leaderboard_entry>> scores(std::uint32_t which, std::uint32_t count) const {
+        std::vector<PonkoSteamScore> raw;
+        std::size_t n = 0;
+        bool ready = false;
+        // Once for how many there are, once for them.
+        for (int i = 0; i < 2; ++i) {
+            raw.resize(n);
+            detail::check(ponko_steam_leaderboard_scores(name_.c_str(), order_, which, count, raw.data(), raw.size(), &n, &ready));
+            if (!ready) return std::nullopt;
+        }
+        std::vector<leaderboard_entry> out;
+        for (const auto& e : raw)
+            out.push_back({e.rank, e.score, {e.details, e.details + e.detail_count}, e.name, e.user, e.is_me});
+        return out;
+    }
+    std::string name_;
+    std::uint32_t order_;
+};
 } // namespace steam
 
 // ---- glTF files as scenes (from Blender and other editors) ----------------------
