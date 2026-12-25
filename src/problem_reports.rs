@@ -3,12 +3,18 @@
 //! developer the moment: a picture, the world, the input before it, what the
 //! game printed, and the machine.
 //!
+//! ```
+//! use ponko::prelude::*;
+//! use ponko::problem_reports::ProblemReports;
+//!
+//! let game = Game::new("Crab Quest", 1280, 720)
+//!     .app_id("crab-quest")
+//!     .problem_reports(ProblemReports::on_key(Key::F8).game_version("1.0"));
+//! ```
+//!
 //! See [Problem reports](https://ponko.dev/guide/problem-reports.html) in the guide.
 //!
-//! **Maturity: experimental**, from the guide chapter `problem-reports.md`. Game: `ember_hop` (F8).
-//! Tests: `tests/problem_reports.rs`. Platforms: macOS, headless and drawn without a window, and
-//! Chromium (runs by hand). Graphics: Metal, WebGL2. Missing: runs on Windows and Linux, and in
-//! other browsers.
+//! Maturity: [experimental](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! The engine sends nothing. The player sees what is in the file and leaves
 //! out what they like; [`ProblemReports::send_button`] adds a button that

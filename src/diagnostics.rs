@@ -1,28 +1,6 @@
 //! ECS diagnostics for tools and agents: archetype layouts, component
 //! storage and the system schedule, as stable, machine-readable data.
 //!
-//! See [The control endpoint](https://ponko.dev/guide/control.html) in the guide.
-//!
-//! **Maturity: tested**, from the guide chapter `control.md`. Game: none. Tests:
-//! `tests/control.rs`, `tests/console.rs`. Platforms: Linux, macOS and Windows, headless (the
-//! workspace tests in the list of checks). Graphics: not involved. Missing: a reference game that
-//! uses it.
-//!
-//! [`Ctx::ecs_diagnostics`] builds a snapshot from the world and the
-//! schedule only when asked (by game code, a test, or the control
-//! endpoint's `ecs.diagnostics`): the schedule plan, the declared accesses
-//! as names and the dependencies between systems are all worked out then.
-//! A running game keeps only what it has anyway (system timings, the
-//! world's query index counters) plus two counters per batch of the
-//! parallel scheduler, so a game that never asks pays nothing measurable.
-//!
-//! The schedule part answers "why doesn't this system run at the same time
-//! as that one?": every system has its [`declared`](SystemDiagnostics::declared)
-//! access, why it runs [`alone`](SystemDiagnostics::alone) if it does, and
-//! its [`stage`](SystemDiagnostics::stage);
-//! [`schedule`](EcsDiagnostics::schedule) lists the stages with the reason
-//! each one starts where it does, and which systems must stay in order.
-//!
 //! ```
 //! use ponko::access::SystemAccess;
 //! use ponko::prelude::*;
@@ -50,6 +28,25 @@
 //!     .add(Phase::SimLast, check)
 //!     .run_headless(1);
 //! ```
+//!
+//! See [The control endpoint](https://ponko.dev/guide/control.html) in the guide.
+//!
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
+//!
+//! [`Ctx::ecs_diagnostics`] builds a snapshot from the world and the
+//! schedule only when asked (by game code, a test, or the control
+//! endpoint's `ecs.diagnostics`): the schedule plan, the declared accesses
+//! as names and the dependencies between systems are all worked out then.
+//! A running game keeps only what it has anyway (system timings, the
+//! world's query index counters) plus two counters per batch of the
+//! parallel scheduler, so a game that never asks pays nothing measurable.
+//!
+//! The schedule part answers "why doesn't this system run at the same time
+//! as that one?": every system has its [`declared`](SystemDiagnostics::declared)
+//! access, why it runs [`alone`](SystemDiagnostics::alone) if it does, and
+//! its [`stage`](SystemDiagnostics::stage);
+//! [`schedule`](EcsDiagnostics::schedule) lists the stages with the reason
+//! each one starts where it does, and which systems must stay in order.
 
 use serde::{Deserialize, Serialize};
 

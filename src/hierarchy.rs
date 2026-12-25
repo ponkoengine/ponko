@@ -1,14 +1,27 @@
 //! The entity hierarchy: parents, ordered children, and transforms that
 //! follow their parent, in 2D and 3D.
 //!
+//! ```
+//! use ponko::prelude::*;
+//!
+//! let mut world = World::new();
+//! let body = world.spawn((d2::Transform::at(vec2(10.0, 0.0)),));
+//! let arm = world.spawn((d2::Transform::at(vec2(12.0, 0.0)),));
+//! let hand = world.spawn((d2::Transform::at(vec2(14.0, 0.0)),));
+//! world.set_parent(arm, body).unwrap();
+//! world.set_parent(hand, arm).unwrap();
+//!
+//! world.get_mut::<d2::Transform>(body).unwrap().position.y = 5.0;
+//! world.update_hierarchy(); // the game does this every tick
+//! assert_eq!(world.get::<d2::Transform>(hand).unwrap().position, vec2(14.0, 5.0));
+//! assert_eq!(world.descendants(body).collect::<Vec<_>>(), [arm, hand]);
+//! assert_eq!(world.ancestors(hand).collect::<Vec<_>>(), [arm, body]);
+//! assert_eq!(world.despawn_recursive(body), 3);
+//! ```
+//!
 //! See [Hierarchy](https://ponko.dev/guide/hierarchy.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `hierarchy.md`. Game: Coin Dash and Ember Hop,
-//! packaged and played by the list of checks (recorded on macOS) (Ember Hop's prefabs with
-//! children). Tests: `tests/hierarchy.rs`. Platforms: Linux, macOS and Windows, headless (the
-//! workspace tests in the list of checks). Graphics: not involved. Missing: a run on Linux and
-//! Windows recorded under `check-results/` for this release (#500, #528); the level is tested until
-//! it lands (#474).
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! The link from a child to its parent is its attachment:
 //! [`Attached`] in 2D, `Attached3D` in 3D (with the
@@ -49,24 +62,6 @@
 //!
 //! An entity whose parent is despawned is despawned too, with everything
 //! under it, at the next update; so is a chain of links that loops.
-//!
-//! ```
-//! use ponko::prelude::*;
-//!
-//! let mut world = World::new();
-//! let body = world.spawn((d2::Transform::at(vec2(10.0, 0.0)),));
-//! let arm = world.spawn((d2::Transform::at(vec2(12.0, 0.0)),));
-//! let hand = world.spawn((d2::Transform::at(vec2(14.0, 0.0)),));
-//! world.set_parent(arm, body).unwrap();
-//! world.set_parent(hand, arm).unwrap();
-//!
-//! world.get_mut::<d2::Transform>(body).unwrap().position.y = 5.0;
-//! world.update_hierarchy(); // the game does this every tick
-//! assert_eq!(world.get::<d2::Transform>(hand).unwrap().position, vec2(14.0, 5.0));
-//! assert_eq!(world.descendants(body).collect::<Vec<_>>(), [arm, hand]);
-//! assert_eq!(world.ancestors(hand).collect::<Vec<_>>(), [arm, body]);
-//! assert_eq!(world.despawn_recursive(body), 3);
-//! ```
 
 #![deny(missing_docs)]
 

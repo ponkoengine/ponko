@@ -1508,7 +1508,7 @@ impl ApplicationHandler<UserEvent> for App {
 /// (on macOS, `resumed`, where the window opens and setup runs, comes from
 /// AppKit's `applicationDidFinishLaunching`). A panic crossing one aborts
 /// the process with "panic in a function that cannot unwind" and a
-/// backtrace after the game's own message (issue #939). Caught here, the
+/// backtrace after the game's own message. Caught here, the
 /// panic hook has printed that message once; the loop exits, and
 /// [`resume`](Self::resume) carries the panic on from `Game::run`, so the
 /// process ends as it does on other systems (exit code 101).

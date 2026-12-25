@@ -2,21 +2,6 @@
 //! another program: how the editor plays a game inside its own window, and a
 //! crash of the game leaves the editor alone (feature `embed`).
 //!
-//! **Maturity: experimental**, no guide chapter. Game: none. Tests: `tests/shown.rs`. Platforms:
-//! macOS; the others by their compilers only. Graphics: Metal shares the GPU's memory, everything
-//! else copies through the computer's. Missing: shared GPU memory on Windows and Linux.
-//!
-//! 1. The program that shows it, the host, makes a [`Shown`] and starts the
-//!    game with [`Shown::address`] in the environment variable [`BY`].
-//!    [`Game::run`](crate::game::Game::run) then opens no window. Development
-//!    builds listen to it, and release builds with the feature `control-env`.
-//! 2. Each time the host draws its window it calls [`Shown::next`], which lets
-//!    the game draw one more picture, and shows [`Shown::picture`], the newest
-//!    that is finished. So the game goes at the pace of the host's display.
-//! 3. What the person does goes to the game with [`Shown::window_event`],
-//!    [`Shown::mouse_motion`] and [`Shown::pads`]; what the game wants of the
-//!    window it hasn't got is in [`Shown::wishes`].
-//!
 #![cfg_attr(feature = "embed", doc = "```no_run")]
 #![cfg_attr(not(feature = "embed"), doc = "```ignore")]
 //! use ponko::embed::Gpu;
@@ -31,9 +16,22 @@
 //! }
 //! ```
 //!
+//! Maturity: [experimental](https://ponko.dev/guide/maturity.html#modules).
+//!
+//! 1. The program that shows it, the host, makes a [`Shown`] and starts the
+//!    game with [`Shown::address`] in the environment variable [`BY`].
+//!    [`Game::run`](crate::game::Game::run) then opens no window. Development
+//!    builds listen to it, and release builds with the feature `control-env`.
+//! 2. Each time the host draws its window it calls [`Shown::next`], which lets
+//!    the game draw one more picture, and shows [`Shown::picture`], the newest
+//!    that is finished. So the game goes at the pace of the host's display.
+//! 3. What the person does goes to the game with [`Shown::window_event`],
+//!    [`Shown::mouse_motion`] and [`Shown::pads`]; what the game wants of the
+//!    window it hasn't got is in [`Shown::wishes`].
+//!
 //! The pictures lie in memory that both processes see, and only their numbers
 //! go through a socket on this computer, as lines of JSON. The game draws into
-//! one of [`SLOTS`] and says so once the GPU is done with it. The host moves
+//! one of a few pictures there and says so once the GPU is done with it. The host moves
 //! on to newer pictures only, and says with each [`Shown::next`] which one it
 //! has, so the game knows the ones that nobody will look at any more.
 

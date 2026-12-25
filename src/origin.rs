@@ -1,11 +1,24 @@
 //! The world origin: where the game's 3D coordinates sit in a larger world.
 //!
+//! ```
+//! use ponko::prelude::*;
+//! use ponko::math::DVec3;
+//! use ponko::origin::OriginShifted;
+//! Game::new("far", 1, 1).run_headless_with(0, |ctx| {
+//!     let tree = ctx.world.spawn((d3::Transform::at(vec3(9000.0, 0.0, 5.0)),));
+//!     ctx.scene3d.camera.position = vec3(9000.0, 2.0, 0.0);
+//!     ponko::origin::shift(ctx, vec3(8192.0, 0.0, 0.0));
+//!     assert_eq!(ctx.world.get::<d3::Transform>(tree).unwrap().position, vec3(808.0, 0.0, 5.0));
+//!     assert_eq!(ctx.scene3d.camera.position, vec3(808.0, 2.0, 0.0));
+//!     assert_eq!(ctx.gfx.world_origin().position(), DVec3::new(8192.0, 0.0, 0.0));
+//!     assert_eq!(ctx.gfx.world_origin().to_absolute(vec3(808.0, 0.0, 5.0)), DVec3::new(9000.0, 0.0, 5.0));
+//!     assert_eq!(ctx.events.read::<OriginShifted>().len(), 1);
+//! });
+//! ```
+//!
 //! See [Large worlds](https://ponko.dev/guide/terrain.html#large-worlds) in the guide.
 //!
-//! **Maturity: tested**, no guide chapter. "Large worlds" in the chapter `terrain.md` shows it.
-//! Game: none. Tests: `tests/origin.rs`, the unit tests at the bottom of this file and
-//! `crates/ponko_ffi/tests/origin.rs`. Platforms: macOS, headless. Graphics: not involved. Missing:
-//! a reference game that shifts the origin.
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! 3D positions are `f32`, whose spacing grows with the distance from zero:
 //!
@@ -87,22 +100,6 @@
 //! A `d3::NavMesh` (with the `navmesh` feature) is baked measured from
 //! the middle of its sources on the same 1,024 m grid, so its queries and
 //! its crowd's avoidance keep `f32`'s precision far from zero too.
-//!
-//! ```
-//! use ponko::prelude::*;
-//! use ponko::math::DVec3;
-//! use ponko::origin::OriginShifted;
-//! Game::new("far", 1, 1).run_headless_with(0, |ctx| {
-//!     let tree = ctx.world.spawn((d3::Transform::at(vec3(9000.0, 0.0, 5.0)),));
-//!     ctx.scene3d.camera.position = vec3(9000.0, 2.0, 0.0);
-//!     ponko::origin::shift(ctx, vec3(8192.0, 0.0, 0.0));
-//!     assert_eq!(ctx.world.get::<d3::Transform>(tree).unwrap().position, vec3(808.0, 0.0, 5.0));
-//!     assert_eq!(ctx.scene3d.camera.position, vec3(808.0, 2.0, 0.0));
-//!     assert_eq!(ctx.gfx.world_origin().position(), DVec3::new(8192.0, 0.0, 0.0));
-//!     assert_eq!(ctx.gfx.world_origin().to_absolute(vec3(808.0, 0.0, 5.0)), DVec3::new(9000.0, 0.0, 5.0));
-//!     assert_eq!(ctx.events.read::<OriginShifted>().len(), 1);
-//! });
-//! ```
 use crate::ctx::Ctx;
 use glam::{DVec3, Vec3};
 

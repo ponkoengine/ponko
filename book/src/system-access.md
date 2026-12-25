@@ -315,8 +315,6 @@ mixed game, and `ponko_game_schedule_plan` shows the stages.
 
 ## Design: the soundness strategy (RFC)
 
-*Status: implemented (#137, and the executor in #138).*
-
 **Goal.** Let a scheduler run independent systems at the same time without
 ever giving two threads `&mut Ctx` or `&mut World`, and without trusting
 declarations it can't check.
@@ -360,7 +358,7 @@ and whose `run` hands each state's view to its own task, only for the
 states it checked. The scheduler goes through `ViewGroup`.
 `crates/ponko_ecs/tests/views.rs` and `view_groups.rs` run under Miri.
 
-**The executor (#138).** Each view system of a batch has its own command
+**The executor.** Each view system of a batch has its own command
 buffer and event outbox, merged at the batch barrier in registration order
 (the batch contract above), and reads events through a shared, read-only
 slice with its own cursor. A batch runs through the same code on several

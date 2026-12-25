@@ -3,9 +3,17 @@
 use crate::color::Color;
 use glam::{Mat4, Vec2, Vec3};
 
-/// Triangles to make a [`Mesh`](crate::render::Mesh) from: corners with their
-/// normals and texture coordinates, and three indices per triangle
-/// (counter-clockwise seen from the front).
+/// Triangles to make a [`Mesh`](crate::render::Mesh) from.
+///
+/// The simple shapes are ready: [`cube`](Self::cube), [`plane`](Self::plane),
+/// [`sphere`](Self::sphere), [`capsule`](Self::capsule),
+/// [`cylinder`](Self::cylinder), [`cone`](Self::cone) and
+/// [`torus`](Self::torus). `ctx.gfx.shape(MeshData::cube(1.0), Color::RED)`
+/// makes one a thing to spawn.
+///
+/// For a shape of your own, give the corners with their normals and texture
+/// coordinates, and three indices per triangle (counter-clockwise seen from
+/// the front):
 ///
 /// ```
 /// # use ponko::prelude::*;

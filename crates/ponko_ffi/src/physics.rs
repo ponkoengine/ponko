@@ -598,7 +598,7 @@ pub unsafe extern "C" fn ponko_ctx_collisions(
 }
 
 /// Collision events, sent by the 2D and the 3D physics step alike: read
-/// with either feature (gl#122), inside `ponko_query` callbacks too.
+/// with either feature, inside `ponko_query` callbacks too.
 #[cfg(any(feature = "physics", feature = "physics3d"))]
 mod collision_events {
     use ponko::prelude::{CollisionStarted, CollisionStopped};

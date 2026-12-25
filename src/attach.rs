@@ -3,11 +3,18 @@
 //! (`Attached3D`, with the `3d` feature): the parent and child links of a
 //! scene's hierarchy.
 //!
+//! ```
+//! use ponko::prelude::*;
+//! use ponko::attach::Attached;
+//!
+//! fn give_health_bar(ctx: &mut Ctx, crab: Entity, bar: Sprite) {
+//!     ctx.world.spawn((d2::Transform::default(), Attached::to(crab).offset(vec2(0.0, -20.0)), bar));
+//! }
+//! ```
+//!
 //! See [Attachments](https://ponko.dev/guide/attachments.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `attachments.md`. Game: none. Tests:
-//! `tests/attach.rs`. Platforms: Linux, macOS and Windows, headless (the workspace tests in the
-//! list of checks). Graphics: not involved. Missing: a reference game that uses it.
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 
 use crate::ctx::Ctx;
 use crate::d2::Transform as Transform2D;

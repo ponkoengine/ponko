@@ -1,13 +1,33 @@
 //! Game states and run conditions: title, loading, playing, paused.
 //!
+//! ```
+//! use ponko::prelude::*;
+//! use serde::{Deserialize, Serialize};
+//!
+//! #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+//! enum Screen { Title, Playing, Paused }
+//!
+//! #[derive(Default)]
+//! struct Score(u32);
+//!
+//! let world = Game::new("states", 1, 1)
+//!     .state(Screen::Title)
+//!     .on_enter(Screen::Playing, |ctx: &mut Ctx| ctx.world.insert_resource(Score::default()))
+//!     .add(Phase::AfterPhysics, (|ctx: &mut Ctx| ctx.world.resource_mut::<Score>().0 += 1).run_if(in_state(Screen::Playing)))
+//!     .add(Phase::AfterPhysics, |ctx: &mut Ctx| match ctx.time.sim_tick() {
+//!         0 => ctx.set_state(Screen::Playing),
+//!         5 => ctx.push_state(Screen::Paused),
+//!         _ => {}
+//!     })
+//!     .run_headless(10);
+//! // Playing from tick 1, paused from tick 6: five ticks of play.
+//! assert_eq!(world.resource::<Score>().0, 5);
+//! assert_eq!(world.resource::<ponko::state::State<Screen>>().get(), &Screen::Paused);
+//! ```
+//!
 //! See [Game states](https://ponko.dev/guide/states.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `states.md`. Game: Coin Dash and Ember Hop,
-//! packaged and played by the list of checks (recorded on macOS) (title, play, pause and end
-//! screens). Tests: `tests/states.rs`. Platforms: Linux, macOS and Windows, headless (the workspace
-//! tests in the list of checks). Graphics: not involved. Missing: a run on Linux and Windows
-//! recorded under `check-results/` for this release (#500, #528); the level is tested until it
-//! lands (#474).
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! # Design
 //!
@@ -90,31 +110,6 @@
 //!   still come out the same.
 //! - Systems without a condition pay nothing for the feature but an empty
 //!   check per system per run.
-//!
-//! ```
-//! use ponko::prelude::*;
-//! use serde::{Deserialize, Serialize};
-//!
-//! #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-//! enum Screen { Title, Playing, Paused }
-//!
-//! #[derive(Default)]
-//! struct Score(u32);
-//!
-//! let world = Game::new("states", 1, 1)
-//!     .state(Screen::Title)
-//!     .on_enter(Screen::Playing, |ctx: &mut Ctx| ctx.world.insert_resource(Score::default()))
-//!     .add(Phase::AfterPhysics, (|ctx: &mut Ctx| ctx.world.resource_mut::<Score>().0 += 1).run_if(in_state(Screen::Playing)))
-//!     .add(Phase::AfterPhysics, |ctx: &mut Ctx| match ctx.time.sim_tick() {
-//!         0 => ctx.set_state(Screen::Playing),
-//!         5 => ctx.push_state(Screen::Paused),
-//!         _ => {}
-//!     })
-//!     .run_headless(10);
-//! // Playing from tick 1, paused from tick 6: five ticks of play.
-//! assert_eq!(world.resource::<Score>().0, 5);
-//! assert_eq!(world.resource::<ponko::state::State<Screen>>().get(), &Screen::Paused);
-//! ```
 
 #![deny(missing_docs)]
 

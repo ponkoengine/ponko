@@ -2,12 +2,25 @@
 //! through the real input and action path, for reproducible gameplay tests
 //! and for tools that drive a running game.
 //!
+//! ```
+//! use ponko::actions::InputEvent;
+//! use ponko::prelude::*;
+//! use ponko::scenario::{InputScenario, ScenarioCheck};
+//!
+//! let jump = InputScenario::new()
+//!     .at(2, InputEvent::Key(Key::Space, true))
+//!     .expect(2, ScenarioCheck::action("jump").pressed(true))
+//!     .at(5, InputEvent::Key(Key::Space, false));
+//! Game::new("Crab Quest", 1280, 720).input_scenario(jump).run_headless_with(7, |ctx| {
+//!     let mut map = ActionMap::default();
+//!     map.button("jump", Key::Space);
+//!     ctx.input.set_actions(map);
+//! });
+//! ```
+//!
 //! See [Input scenarios](https://ponko.dev/guide/actions.html#input-scenarios) in the guide.
 //!
-//! **Maturity: tested**, no guide chapter. Game: none directly; the reference games' tests script
-//! their input. Tests: `tests/input_scenario.rs`, `tests/scenario_safe_insets.rs`. Platforms:
-//! Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics: not
-//! involved. Missing: a reference game that uses it.
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! A scenario is a list of steps keyed by simulation tick. Input steps feed
 //! an [`InputEvent`] before that tick's simulation systems run; check steps

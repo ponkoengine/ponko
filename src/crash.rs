@@ -2,12 +2,17 @@
 //! error, a text file in the player's data folder says what happened, so
 //! the player can send it and the developer can fix it.
 //!
+//! ```
+//! use ponko::prelude::*;
+//!
+//! let game = Game::new("Space Crab", 1280, 720)
+//!     .app_id("space-crab") // the folder the reports go to
+//!     .crash_reports(true); // also in development builds
+//! ```
+//!
 //! See [Crash reports](https://ponko.dev/guide/crash-reports.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `crash-reports.md`. Game: none. Tests:
-//! `tests/crash_reports.rs`, `tests/native_crash.rs`. Platforms: Linux, macOS and Windows, headless
-//! (the workspace tests in the list of checks). Graphics: not involved. Missing: a reference game
-//! that uses it.
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! A report holds the panic's message, where it happened and the
 //! backtrace, the game's and the engine's versions, the operating system,

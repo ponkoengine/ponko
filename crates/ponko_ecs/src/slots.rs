@@ -3,7 +3,7 @@
 //! are empty and since when, and the storage of reclaimed archetypes kept
 //! for reuse.
 //!
-//! **Skipping empty archetypes (issue #348).** A world whose components
+//! **Skipping empty archetypes.** A world whose components
 //! come and go keeps many empty archetypes, and a query that scans used to
 //! read every archetype's 128-byte struct to find the ones with entities.
 //! In such a world (more than one empty archetype per four with entities,
@@ -16,7 +16,7 @@
 //! worlds without empty archetypes by about 15 % and changed how `Query::iter`
 //! compiles (`crates/ponko_bench/SPARSE_SET.md`).
 //!
-//! **Reclaiming them (issue #347).** Such a world would also keep an
+//! **Reclaiming them.** Such a world would also keep an
 //! archetype, with its buffers, for every combination it ever had. The
 //! policy: a world keeps at most [`KEEP_EMPTY`] empty archetypes, or as
 //! many as it has archetypes with entities if that is more (pinned ones,

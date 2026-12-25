@@ -3,13 +3,23 @@
 //! [`d2::View`](crate::d2::View) and `d3::View`), and what every camera rig shares: [`CameraShake`] and the smoothing
 //! helpers [`smooth_damp`], [`damp`] and [`damp_angle`].
 //!
+//! ```
+//! use ponko::prelude::*;
+//!
+//! fn follow(ctx: &mut Ctx) {
+//!     // Half of the way each 0.1 seconds, at every frame rate.
+//!     let hero = vec2(400.0, 300.0);
+//!     let dt = ctx.time.dt();
+//!     ctx.camera.position = ponko::camera::damp(ctx.camera.position, hero, 7.0, dt);
+//! }
+//!
+//! let game = Game::new("Colony", 1280, 720)
+//!     .system(ponko::camera::camera_controls); // or: drag to pan, wheel to zoom
+//! ```
+//!
 //! See [Cameras and viewports](https://ponko.dev/guide/viewports.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `viewports.md`. Game: none. Tests:
-//! `tests/viewports.rs`, `views_render_test.rs`, `views2d_render_test.rs`. Platforms: Linux, macOS
-//! and Windows, headless (the workspace tests in the list of checks). Graphics: offscreen render
-//! tests, required on Windows (DirectX 12 on the WARP software adapter) and run on Linux and macOS
-//! only where a GPU is found. Missing: a reference game that uses it.
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! The rigs themselves are in the dimension modules: 2D
 //! [`d2::FollowCamera`](crate::d2::FollowCamera),

@@ -396,7 +396,7 @@ The table of 2026-11-20 (revision `e60e15a8`, also idle) had the crowd at
 7.01 ms of GPU time (8.42 with sun shadows, 1.06 with two levels) and the
 skinned models at 27.89 ms of GPU time and 9.39 ms of CPU work (28.89 and
 9.96 ms with shadows). The skinned models got faster when skinning was
-batched, one dispatch per mesh instead of one per model (#637). The crowd's
+batched, one dispatch per mesh instead of one per model. The crowd's
 GPU time was measured again on 2026-11-22 within 0.03 ms of 7.01 ms; what
 brought it to 3.89 ms since was not traced to one change.
 

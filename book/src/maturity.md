@@ -7,7 +7,7 @@ How proven each part of the engine is, from what the repository records:
 the tests in the list of checks (`scripts/checks.yml`), the reference games
 that use a feature and the platforms and graphics backends those runs cover.
 Every chapter of this guide opens with its level, and so does the API
-reference of every top-level module. The levels, and what each promises,
+reference of every top-level module (one line). The levels, and what each promises,
 are written in `STABILITY.md`; here they are again:
 
 | Level | Criteria | What it promises |
@@ -48,43 +48,43 @@ Chapters: 0 proven, 116 tested, 20 experimental.
 | [Levels and objects](cookbook/world.md) | **tested** | none | — |
 | [Sound and saves](cookbook/sound-and-saves.md) | **tested** | none | — |
 | [Bigger systems](cookbook/systems.md) | **tested** | none | — |
-| [Ctx and its services](services.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
-| [Entities, components, queries](ecs.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
-| [Systems and the frame](systems.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
+| [Ctx and its services](services.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) | a run on Linux and Windows recorded under `check-results/` for this release; the level is tested until it lands |
+| [Entities, components, queries](ecs.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) | a run on Linux and Windows recorded under `check-results/` for this release; the level is tested until it lands |
+| [Systems and the frame](systems.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) | a run on Linux and Windows recorded under `check-results/` for this release; the level is tested until it lands |
 | [Plugins for other crates](plugins.md) | **tested** | none | a reference game that uses it |
-| [Game states: menus, loading, playing, paused](states.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (title, play, pause and end screens) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
-| [Events: messages between systems](events.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
-| [The simulation clock](sim-clock.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (fixed-step rules) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
+| [Game states: menus, loading, playing, paused](states.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (title, play, pause and end screens) | a run on Linux and Windows recorded under `check-results/` for this release; the level is tested until it lands |
+| [Events: messages between systems](events.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) | a run on Linux and Windows recorded under `check-results/` for this release; the level is tested until it lands |
+| [The simulation clock](sim-clock.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (fixed-step rules) | a run on Linux and Windows recorded under `check-results/` for this release; the level is tested until it lands |
 | [Tweens: things on their way](tweens.md) | **tested** | none of the reference games; the 2D template uses it | — |
 | [Timelines: things animated by keys](timelines.md) | **experimental** | none | — |
 | [Sequences: one thing after another](sequences.md) | **tested** | none yet | — |
 | [Paths: things that go along a line](paths.md) | **tested** | none yet | — |
 | [Roads and rails](roads.md) | **tested** | none yet | — |
-| [The entity hierarchy](hierarchy.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (Ember Hop's prefabs with children) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
+| [The entity hierarchy](hierarchy.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (Ember Hop's prefabs with children) | a run on Linux and Windows recorded under `check-results/` for this release; the level is tested until it lands |
 | [Attachments: things that follow things](attachments.md) | **tested** | none | a reference game that uses it |
 | [Handles: freeing what you made](handles.md) | **tested** | none | a reference game that uses it |
 | [When something fails: reading the message](errors.md) | **tested** | none | a reference game that uses it |
-| [Window service](window.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS), in a window | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
+| [Window service](window.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS), in a window | a run on Linux and Windows recorded under `check-results/` for this release; the level is tested until it lands |
 | [HDR displays](hdr.md) | **experimental** | none | a person checking the image on the panel and live display checks on other systems |
 | [Input: keyboard, mouse, gamepads](input.md) | **tested** | Coin Dash and Ember Hop read keys, the mouse and gamepads, with scripted input | a recorded run with real devices: the smoke runs script their input |
-| [Named input actions](actions.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (Coin Dash rebinds its controls) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
+| [Named input actions](actions.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (Coin Dash rebinds its controls) | a run on Linux and Windows recorded under `check-results/` for this release; the level is tested until it lands |
 | [Controllers: rumble, prompts, motion, players](controllers.md) | **tested** | none | real controllers: rumble, motion and prompts on a device are checked by hand |
 | [Touch: gestures and on-screen controls](touch.md) | **tested** | Coin Dash and Ember Hop have touch controls; a test plays Coin Dash by touch | a run on a touch device: mobile is not a validated platform |
 | [Click and drag things](pointer.md) | **tested** | none | a reference game that uses it |
-| [Camera, text and UI](camera-ui.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (Ember Hop's following camera, both games' text) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
-| [Retained game UI](ui.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (Coin Dash's menus and settings) | screen readers are checked by hand (Screen reader records). Also missing: a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
+| [Camera, text and UI](camera-ui.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (Ember Hop's following camera, both games' text) | a run on Linux and Windows recorded under `check-results/` for this release; the level is tested until it lands |
+| [Retained game UI](ui.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (Coin Dash's menus and settings) | screen readers are checked by hand (Screen reader records). Also missing: a run on Linux and Windows recorded under `check-results/` for this release; the level is tested until it lands |
 | [Menus as files](ui-files.md) | **tested** | Coin Dash (its pause menu) | — |
 | [One menu for every screen](ui-layout.md) | **tested** | none yet | — |
 | [Themes and styles](ui-themes.md) | **tested** | Shard Grove (its menus and HUD) | — |
 | [Widget gallery](ui-widgets.md) | **tested** | none | a reference game that uses it |
 | [UI animation](ui-animation.md) | **tested** | none | a reference game that uses it |
-| [Localization](localization.md) | **tested** | Coin Dash, packaged and played by the list of checks (recorded on macOS) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
-| [Drawing](drawing.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
-| [Sprite sheets, animation, tilemaps](tiles.md) | **tested** | Ember Hop's Tiled levels, autotiled ground and tile colliders, packaged and played by the list of checks (recorded on macOS) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
+| [Localization](localization.md) | **tested** | Coin Dash, packaged and played by the list of checks (recorded on macOS) | a run on Linux and Windows recorded under `check-results/` for this release; the level is tested until it lands |
+| [Drawing](drawing.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) | a run on Linux and Windows recorded under `check-results/` for this release; the level is tested until it lands |
+| [Sprite sheets, animation, tilemaps](tiles.md) | **tested** | Ember Hop's Tiled levels, autotiled ground and tile colliders, packaged and played by the list of checks (recorded on macOS) | a run on Linux and Windows recorded under `check-results/` for this release; the level is tested until it lands |
 | [2D skeletons: bones, skinned sprites and blending](skeleton2d.md) | **tested** | none | a reference game that uses it |
-| [Physics: bodies that fall, stack and bounce](physics.md) | **tested** | Ember Hop, packaged and played by the list of checks (recorded on macOS) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
+| [Physics: bodies that fall, stack and bounce](physics.md) | **tested** | Ember Hop, packaged and played by the list of checks (recorded on macOS) | a run on Linux and Windows recorded under `check-results/` for this release; the level is tested until it lands |
 | [Several cameras: split screen and minimaps](viewports.md) | **tested** | none | a reference game that uses it |
-| [3D: the first scene](3d.md) | **tested** | Shard Grove, played headless by `tests/shard_grove.rs`; its package is played headless in the list of checks | Shard Grove's frame-time baseline for the `baseline` and `webgl2` tiers (`desktop` is recorded on Windows and macOS), and its web build and window played by a person on a real GPU of each OS (#454) |
+| [3D: the first scene](3d.md) | **tested** | Shard Grove, played headless by `tests/shard_grove.rs`; its package is played headless in the list of checks | Shard Grove's frame-time baseline for the `baseline` and `webgl2` tiers (`desktop` is recorded on Windows and macOS), and its web build and window played by a person on a real GPU of each OS |
 | [Models and materials](3d-models.md) | **tested** | Shard Grove, played headless by `tests/shard_grove.rs` | — |
 | [Materials as files](materials.md) | **tested** | none | a reference game that uses it |
 | [Animated characters](3d-animation.md) | **tested** | Shard Grove, played headless by `tests/shard_grove.rs` | — |
@@ -94,7 +94,7 @@ Chapters: 0 proven, 116 tested, 20 experimental.
 | [Sky, fog and weather](3d-sky.md) | **tested** | Shard Grove, played headless by `tests/shard_grove.rs` (the built-in sky, without fog or weather) | — |
 | [The 3D camera](3d-camera.md) | **tested** | Shard Grove, played headless by `tests/shard_grove.rs` | — |
 | [The picture: exposure, colour, glow](3d-picture.md) | **tested** | none | — |
-| [Graphics quality and cost](3d-quality.md) | **tested** | Shard Grove, played headless by `tests/shard_grove.rs` | Shard Grove's frame-time baseline for the `baseline` and `webgl2` tiers (`desktop` is recorded on Windows and macOS) (#454) |
+| [Graphics quality and cost](3d-quality.md) | **tested** | Shard Grove, played headless by `tests/shard_grove.rs` | Shard Grove's frame-time baseline for the `baseline` and `webgl2` tiers (`desktop` is recorded on Windows and macOS) |
 | [Particles, trails, decals and text](3d-effects.md) | **tested** | none | — |
 | [Terrain and big worlds](terrain.md) | **tested** | none | — |
 | [Grass and flowers](grass.md) | **tested** | none | a reference game that uses it, and the same in C and C++ |
@@ -117,22 +117,22 @@ Chapters: 0 proven, 116 tested, 20 experimental.
 | [Import settings: what an asset is meant to be](import.md) | **tested** | Ember Hop (one cuts its hero into frames) | — |
 | [Asset sources: assets that don't live in `assets/`](asset-sources.md) | **tested** | none | a reference game that uses it |
 | [Mods: what players can add and change](mods.md) | **tested** | a sample mod for Ember Hop, run by `tests/mod_sample.rs` | a shipped game that loads players' mods |
-| [Scenes and prefabs](scenes.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (Ember Hop's prefabs, title scene and world save slots) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
+| [Scenes and prefabs](scenes.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (Ember Hop's prefabs, title scene and world save slots) | a run on Linux and Windows recorded under `check-results/` for this release; the level is tested until it lands |
 | [From Blender to the game](blender.md) | **tested** | Shard Grove's glTF level and characters, headless only | Shard Grove's package played on each OS |
 | [Importing from Unity](unity.md) | **tested** | none | a game built from an imported project |
-| [Saves and settings](storage.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (their saves and progress files, from the package) | browser storage is not part of a recorded browser run. Also missing: a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
+| [Saves and settings](storage.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (their saves and progress files, from the package) | browser storage is not part of a recorded browser run. Also missing: a run on Linux and Windows recorded under `check-results/` for this release; the level is tested until it lands |
 | [Player settings](player-settings.md) | **experimental** | Coin Dash uses them | a recorded run in a window and in a browser. Rust only |
 | [Options page](options-page.md) | **experimental** | Coin Dash uses it | a recorded run with a controller, a phone and a screen reader. Rust only |
 | [Captions](captions.md) | **experimental** | none yet | a game that uses them. Rust only |
 | [Reflection: components as JSON](reflection.md) | **tested** | none | a reference game that uses it |
-| [Randomness, determinism and saving](determinism.md) | **tested** | Ember Hop's autopilot gives the same result on Linux, macOS and Windows with `physics-determinism` | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
+| [Randomness, determinism and saving](determinism.md) | **tested** | Ember Hop's autopilot gives the same result on Linux, macOS and Windows with `physics-determinism` | a run on Linux and Windows recorded under `check-results/` for this release; the level is tested until it lands |
 | [Spatial queries](spatial.md) | **tested** | none (the Legions showcase uses it) | a reference game that uses it |
 | [Pathfinding with flow fields](pathfinding.md) | **tested** | none (the Legions showcase uses it) | a reference game that uses it |
 | [Fog of war](fog.md) | **tested** | none | a reference game that uses it, and the picture on Windows, Linux and the web |
 | [Game AI: behaviour trees and utility scoring](ai.md) | **tested** | none: the reference games keep their AI state by hand | a reference game that uses it |
 | [Declared system access](system-access.md) | **tested** | none | a reference game that uses it |
 | [Parallel systems](parallel-systems.md) | **tested** | none | a reference game that uses it |
-| [Headless runs and testing](headless.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS), headless from their packages | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
+| [Headless runs and testing](headless.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS), headless from their packages | a run on Linux and Windows recorded under `check-results/` for this release; the level is tested until it lands |
 | [A small game with friends](friends.md) | **tested** | none | a reference game and a run over a real network |
 | [Multiplayer: pick a model](multiplayer.md) | **tested** | none | a reference game and a run over a real network |
 | [Replication: the server owns the world](replication.md) | **tested** | none | a reference game and a run over a real network |
@@ -155,7 +155,7 @@ Chapters: 0 proven, 116 tested, 20 experimental.
 | [Performance and profiling](profiling.md) | **tested** | none | a reference game that uses it |
 | [Tools and agents: the control endpoint](control.md) | **tested** | none | a reference game that uses it |
 | [Working with AI agents (MCP)](agents.md) | **tested** | none | a complete game produced with the tools |
-| [A complete game, packaged](packaging.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS); Shard Grove packages, but its package is not played | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
+| [A complete game, packaged](packaging.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS); Shard Grove packages, but its package is not played | a run on Linux and Windows recorded under `check-results/` for this release; the level is tested until it lands |
 | [Shipping on Steam](steam.md) | **tested** | none | a recorded run against a real Steam client, and a released game that uses it |
 | [Ready for the Steam Deck and phones](devices.md) | **experimental** | none | a game that was checked with it and then by Valve |
 | [Crash reports](crash-reports.md) | **tested** | none | a reference game that uses it |
@@ -165,8 +165,8 @@ Chapters: 0 proven, 116 tested, 20 experimental.
 | [Threads on the web](web-threads.md) | **experimental** | none | the chapter calls it experimental; the thread-heaps build has not run in a browser since its last fix |
 | [iOS: games on iPhone and iPad](ios.md) | **experimental** | none (the phone check, `examples/phone.rs`, is a test app) | a run on a device (touch, typing, interruptions, the silent switch, memory warnings, performance and power), signing, and the App Store |
 | [Android: games on phones and tablets](android.md) | **experimental** | none (the phone check, `examples/phone.rs`, is a test app; Coin Dash and the project template are packaged and started by the check) | a run on a phone (touch with fingers, multi-touch, calls, memory pressure, performance, heat and power), an upload to Google Play |
-| [Ember Hop: a platformer, start to finish](ember-hop.md) | **tested** | Ember Hop itself, packaged and played by the list of checks (recorded on macOS) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
-| [Shard Grove: a 3D game, start to finish](shard-grove.md) | **tested** | Shard Grove itself, played headless | a frame-time baseline for the `baseline` and `webgl2` tiers and a browser (the `desktop` tier is recorded on Windows and macOS), and the game opened in a visible WebGPU browser and played in a window on each OS (#454) |
+| [Ember Hop: a platformer, start to finish](ember-hop.md) | **tested** | Ember Hop itself, packaged and played by the list of checks (recorded on macOS) | a run on Linux and Windows recorded under `check-results/` for this release; the level is tested until it lands |
+| [Shard Grove: a 3D game, start to finish](shard-grove.md) | **tested** | Shard Grove itself, played headless | a frame-time baseline for the `baseline` and `webgl2` tiers and a browser (the `desktop` tier is recorded on Windows and macOS), and the game opened in a visible WebGPU browser and played in a window on each OS |
 | [Legions: 100,000 units that replay bit for bit](legions.md) | **tested** | Legions, a showcase rather than a reference game | a reference game that uses it |
 | [C and C++](c-cpp.md) | **tested** | Coin Dash in C++ (`examples/cpp/coin_dash`), played headlessly by its scenario test | the C++ game is not packaged or played in a window by a check |
 | [Validation bundles](validation-bundles.md) | **tested** | none | a reference game that uses it |
@@ -174,7 +174,8 @@ Chapters: 0 proven, 116 tested, 20 experimental.
 
 ## Modules
 
-The level each top-level module of `ponko` gives in its rustdoc.
+The level of each top-level module of `ponko`, and the chapter it is
+from. What the others rest on is below the table.
 
 | Module | Level | From |
 |---|---|---|
@@ -182,7 +183,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::actions` | **tested** | [Named input actions](actions.md) |
 | `ponko::ai` | **tested** | [Game AI: behaviour trees and utility scoring](ai.md) |
 | `ponko::anim` | **tested** | [Animated characters](3d-animation.md) |
-| `ponko::aseprite` | **tested** | its own rustdoc |
+| `ponko::aseprite` | **tested** | below |
 | `ponko::assets` | **tested** | [Asset sources: assets that don't live in `assets/`](asset-sources.md) |
 | `ponko::attach` | **tested** | [Attachments: things that follow things](attachments.md) |
 | `ponko::audio` | **tested** | [Sound](audio.md) |
@@ -202,7 +203,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::device` | **experimental** | [Ready for the Steam Deck and phones](devices.md) |
 | `ponko::diagnostics` | **tested** | [Tools and agents: the control endpoint](control.md) |
 | `ponko::ecs_core` | **tested** | [Entities, components, queries](ecs.md) |
-| `ponko::embed` | **experimental** | its own rustdoc |
+| `ponko::embed` | **experimental** | below |
 | `ponko::error` | **tested** | [When something fails: reading the message](errors.md) |
 | `ponko::events` | **tested** | [Events: messages between systems](events.md) |
 | `ponko::flow` | **tested** | [Pathfinding with flow fields](pathfinding.md) |
@@ -213,23 +214,23 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::hierarchy` | **tested** | [The entity hierarchy](hierarchy.md) |
 | `ponko::import` | **tested** | [Import settings: what an asset is meant to be](import.md) |
 | `ponko::input` | **tested** | [Input: keyboard, mouse, gamepads](input.md) |
-| `ponko::interact` | **tested** | its own rustdoc |
+| `ponko::interact` | **tested** | below |
 | `ponko::inventory` | **tested** | [Handles: freeing what you made](handles.md) |
 | `ponko::level_memory` | **tested** | [Sprite sheets, animation, tilemaps](tiles.md) |
 | `ponko::locale` | **tested** | [Localization](localization.md) |
 | `ponko::look` | **tested** | [The look of a level](looks.md) |
-| `ponko::math` | **tested** | its own rustdoc |
+| `ponko::math` | **tested** | below |
 | `ponko::messages` | **tested** | [What the game says is wrong](screen-messages.md) |
 | `ponko::mods` | **tested** | [Mods: what players can add and change](mods.md) |
-| `ponko::moving_platform` | **tested** | its own rustdoc |
+| `ponko::moving_platform` | **tested** | below |
 | `ponko::nav` | **tested** | [3D navigation meshes](navigation3d.md) |
 | `ponko::net` | **tested** | [Multiplayer: pick a model](multiplayer.md) |
 | `ponko::options` | **experimental** | [Options page](options-page.md) |
-| `ponko::origin` | **tested** | its own rustdoc |
+| `ponko::origin` | **tested** | below |
 | `ponko::particles` | **tested** | [Drawing](drawing.md) |
 | `ponko::path` | **tested** | [Paths: things that go along a line](paths.md) |
 | `ponko::perf` | **tested** | [Performance and profiling](profiling.md) |
-| `ponko::planet` | **tested** | its own rustdoc |
+| `ponko::planet` | **tested** | below |
 | `ponko::pointer` | **tested** | [Click and drag things](pointer.md) |
 | `ponko::problem_reports` | **experimental** | [Problem reports](problem-reports.md) |
 | `ponko::project` | **tested** | [The project file](project.md) |
@@ -238,15 +239,15 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::render` | **tested** | [3D: the first scene](3d.md) |
 | `ponko::rewind` | **experimental** | [Rewind: going back in time](rewind.md) |
 | `ponko::roads` | **tested** | [Roads and rails](roads.md) |
-| `ponko::scenario` | **tested** | its own rustdoc |
+| `ponko::scenario` | **tested** | below |
 | `ponko::schedule` | **tested** | [Parallel systems](parallel-systems.md) |
 | `ponko::sequence` | **tested** | [Sequences: one thing after another](sequences.md) |
 | `ponko::server` | **tested** | [Dedicated servers](servers.md) |
 | `ponko::settings` | **experimental** | [Player settings](player-settings.md) |
 | `ponko::sheet` | **tested** | [Sprite sheets, animation, tilemaps](tiles.md) |
-| `ponko::shown` | **experimental** | its own rustdoc |
+| `ponko::shown` | **experimental** | below |
 | `ponko::skeleton2d` | **tested** | [2D skeletons: bones, skinned sprites and blending](skeleton2d.md) |
-| `ponko::smooth` | **experimental** | its own rustdoc |
+| `ponko::smooth` | **experimental** | below |
 | `ponko::spatial` | **tested** | [Spatial queries](spatial.md) |
 | `ponko::state` | **tested** | [Game states: menus, loading, playing, paused](states.md) |
 | `ponko::steam` | **tested** | [Shipping on Steam](steam.md) |
@@ -260,15 +261,28 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::texture` | **tested** | [Drawing](drawing.md) |
 | `ponko::tilemap` | **tested** | [Sprite sheets, animation, tilemaps](tiles.md) |
 | `ponko::timeline` | **experimental** | [Timelines: things animated by keys](timelines.md) |
-| `ponko::timers` | **tested** | its own rustdoc |
+| `ponko::timers` | **tested** | below |
 | `ponko::tween` | **tested** | [Tweens: things on their way](tweens.md) |
 | `ponko::ui` | **tested** | [Retained game UI](ui.md) |
 | `ponko::video` | **tested** | [Video: intros and screens in the world](video.md) |
-| `ponko::visibility` | **experimental** | its own rustdoc |
+| `ponko::visibility` | **experimental** | below |
 | `ponko::water` | **tested** | [Water: lakes, rivers and seas](water.md) |
 | `ponko::web` | **tested** | [Web builds: games in the browser](web.md) |
 | `ponko::window` | **tested** | [Window service](window.md) |
 | `ponko::wipe` | **tested** | [Game states: menus, loading, playing, paused](states.md) |
+
+- `ponko::aseprite` (tested). Game: none. Tests: `tests/aseprite.rs`, and with `aseprite-source` the loose source files. Platforms: Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics: not involved. Missing: a reference game that uses it.
+- `ponko::embed` (experimental). Game: none. Tests: `tests/embed.rs`. Platforms: only where that test runs. Graphics: whatever device the host opens. Missing: a program that embeds a game and is packaged.
+- `ponko::interact` (tested). Game: none. Tests: `tests/interact.rs`. Platforms: Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics: not covered by an image test. Missing: a reference game that uses it.
+- `ponko::math` (tested). Game: every reference game uses these types. Tests: the engine's tests use them throughout; the types and their methods are the `glam` crate's, tested there. Platforms: Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics: not involved.
+- `ponko::moving_platform` (tested). Game: none. Tests: `tests/net_walk.rs`. Platforms: Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics: not involved. Missing: a reference game that uses it.
+- `ponko::origin` (tested). "Large worlds" in the chapter `terrain.md` shows it. Game: none. Tests: `tests/origin.rs`, the unit tests at the bottom of this file and `crates/ponko_ffi/tests/origin.rs`. Platforms: macOS, headless. Graphics: not involved. Missing: a reference game that shifts the origin.
+- `ponko::planet` (tested). Game: none; the `planet` example. Tests: `tests/planet.rs`, `tests/planet_alloc.rs`, the unit tests in `src/three/planet` and `planet_render_test.rs`. Platforms: macOS, headless. Graphics: offscreen render tests on macOS (Metal). Missing: a reference game that uses it, the C API and a run on Linux and Windows.
+- `ponko::scenario` (tested). Game: none directly; the reference games' tests script their input. Tests: `tests/input_scenario.rs`, `tests/scenario_safe_insets.rs`. Platforms: Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics: not involved. Missing: a reference game that uses it.
+- `ponko::shown` (experimental). Game: none. Tests: `tests/shown.rs`. Platforms: macOS; the others by their compilers only. Graphics: Metal shares the GPU's memory, everything else copies through the computer's. Missing: shared GPU memory on Windows and Linux.
+- `ponko::smooth` (experimental). Game: none. Tests: `tests/reflect.rs`, which saves and loads it, and `tests/headless_frame_rate.rs`, which measures the drawn motion. Platforms: Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics: not covered by an image test.
+- `ponko::timers` (tested). Game: none. Tests: `tests/timers.rs`, `tests/cookbook_time.rs`. Platforms: Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics: not involved. Missing: a reference game that uses it.
+- `ponko::visibility` (experimental). The guide's "When something goes wrong" starts with it. Game: none. Tests: `tests/why_not_visible.rs`. Platforms: Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics: not involved. Missing: what a shader leaves out.
 
 ## Pages that are not a feature
 

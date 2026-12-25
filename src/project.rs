@@ -3,6 +3,10 @@
 //! One place that the game, the editor and `ponko package` read, so changing
 //! the title is no change of code.
 //!
+//! See [The project file](https://ponko.dev/guide/project.html) in the guide.
+//!
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
+//!
 //! ```json
 //! { "format": "ponko-project", "version": 1,
 //!   "title": "Crab Cove",
@@ -13,11 +17,6 @@
 //!
 //! A game starts from it with [`Game::from_project`](crate::game::Game::from_project)
 //! and [`project!`](crate::project!); what code sets after that counts.
-//!
-//! **Maturity: tested**, from the guide chapter `project.md`. Game: Coin Dash and Ember Hop take
-//! their title, window and package from it. Tests: `tests/project_file.rs`. Platforms: Linux, macOS
-//! and Windows, headless (the workspace tests in the list of checks). Graphics: none of its own.
-//! Missing: a reference game with a first level, layers and languages in it.
 
 use glam::{UVec2, Vec2, Vec3};
 use serde::{Deserialize, Serialize};

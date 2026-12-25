@@ -458,8 +458,7 @@ Every chapter opens, right under its title, with its maturity level and what
 the level rests on: the reference game that uses the feature, the tests and
 platforms in the list of checks, and the graphics backends they reach
 (`STABILITY.md`, "Maturity levels", defines the levels and how to pick one).
-The rustdoc of every top-level module of `ponko` repeats its chapter's
-level. A new chapter starts like this:
+A new chapter starts like this:
 
 ```md
 # My feature
@@ -473,8 +472,13 @@ Claim only what the repository records, and choose the lower level when in
 doubt. A page that describes no feature (an index, a tutorial, a migration
 guide) says so and why in a comment in the same place, which readers don't
 see: `<!-- Maturity: not a feature. A migration guide for one release. -->`.
-The [list of levels](maturity.md) is generated, and so are the module
-paragraphs that name a chapter:
+
+The rustdoc of every top-level module of `ponko` starts with what the module
+is for and a short example that compiles, and after it says the level in one
+line, with a link to the list. `scripts/maturity-modules.txt` says which chapter
+the level comes from. Keep how a module is checked, and issue numbers, out of
+its rustdoc. The [list of levels](maturity.md) and the modules' lines are
+generated:
 
 ```sh
 python3 scripts/maturity.py           # fails for a chapter or module without a level

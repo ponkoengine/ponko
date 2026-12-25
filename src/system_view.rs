@@ -1,12 +1,32 @@
 //! The restricted view a declared system gets instead of `&mut Ctx`:
 //! [`SystemView`], for systems that take it ([`Game::add`](crate::game::Game::add)).
 //!
+//! ```
+//! use ponko::access::SystemAccess;
+//! use ponko::prelude::*;
+//! use ponko::system_view::SystemView;
+//!
+//! #[derive(Component)]
+//! struct Health(i32);
+//! struct Hurt(Entity);
+//!
+//! fn report_hurt(sys: &mut SystemView) {
+//!     let mut hurt = Vec::new();
+//!     sys.world.query::<Entity>().filter::<Changed<Health>>().for_each(|e| hurt.push(e));
+//!     for e in hurt {
+//!         sys.events.send(Hurt(e));
+//!     }
+//! }
+//!
+//! let game = Game::new("Crabs", 1280, 720).add(
+//!     Phase::AfterPhysics,
+//!     report_hurt.access(SystemAccess::new().read::<Health>().send_events::<Hurt>()),
+//! );
+//! ```
+//!
 //! See [Declared system access](https://ponko.dev/guide/system-access.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `system-access.md`. Game: none. Tests:
-//! `tests/system_access.rs`, `tests/system_views.rs`. Platforms: Linux, macOS and Windows, headless
-//! (the workspace tests in the list of checks). Graphics: not involved. Missing: a reference game
-//! that uses it.
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! A view system can reach only what its [`SystemAccess`] declares. The
 //! world part is a [`WorldView`] (declared components and resources, no

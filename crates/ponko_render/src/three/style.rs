@@ -249,7 +249,7 @@ impl Outline {
 /// [`render_scale`](super::Post::render_scale) and the upscaler don't count,
 /// and antialiasing in post (temporal, FXAA, SMAA) is off, as it would smear
 /// the pixels. Textures look best with
-/// [`Filter::Nearest`](crate::texture::Filter::Nearest).
+/// `TextureFilter::Nearest`.
 ///
 /// It is much faster than the full picture: 240 lines are a twentieth of
 /// the pixels of 1080.

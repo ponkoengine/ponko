@@ -1,12 +1,26 @@
 //! Events: messages from one system to others.
 //!
+//! ```
+//! use ponko::prelude::*;
+//!
+//! struct Died {
+//!     at: Vec2,
+//! }
+//!
+//! fn fight(ctx: &mut Ctx) {
+//!     ctx.events.send(Died { at: vec2(10.0, 20.0) });
+//! }
+//!
+//! fn explode(ctx: &mut Ctx) {
+//!     for died in ctx.events.read::<Died>() {
+//!         println!("boom at {}", died.at);
+//!     }
+//! }
+//! ```
+//!
 //! See [Events](https://ponko.dev/guide/events.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `events.md`. Game: Coin Dash and Ember Hop,
-//! packaged and played by the list of checks (recorded on macOS). Tests: `tests/events.rs`.
-//! Platforms: Linux, macOS and Windows, headless (the workspace tests in the list of checks).
-//! Graphics: not involved. Missing: a run on Linux and Windows recorded under `check-results/` for
-//! this release (#500, #528); the level is tested until it lands (#474).
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! A system sends with `ctx.events.send(Died { .. })` and others read with
 //! `ctx.events.read::<Died>()`. Every system has its own read position, so a

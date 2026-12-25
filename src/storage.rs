@@ -2,14 +2,19 @@
 //! settings, kept in the per-user data folder on the desktop and in the
 //! browser's storage on the web.
 //!
+//! ```
+//! use ponko::prelude::*;
+//!
+//! Game::new("Crab Quest", 1280, 720).app_id("crab-quest").run_headless_with(0, |ctx| {
+//!     ctx.storage.write("best.txt", b"1200").unwrap();
+//!     assert_eq!(ctx.storage.read("best.txt").unwrap(), b"1200");
+//! #   ctx.storage.delete("best.txt").unwrap();
+//! });
+//! ```
+//!
 //! See [Storage](https://ponko.dev/guide/storage.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `storage.md`. Game: Coin Dash and Ember Hop,
-//! packaged and played by the list of checks (recorded on macOS) (their saves and progress files,
-//! from the package). Tests: `tests/storage.rs`. Platforms: Linux, macOS and Windows, headless (the
-//! workspace tests in the list of checks). Graphics: not involved. Missing: browser storage is not
-//! part of a recorded browser run. Also missing: a run on Linux and Windows recorded under
-//! `check-results/` for this release (#500, #528); the level is tested until it lands (#474).
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! The folder comes from the game's app id ([`Game::app_id`](crate::game::Game::app_id)):
 //!

@@ -1,5 +1,16 @@
 //! The one glob import a game starts with: `use ponko::prelude::*;`.
 //!
+//! ```
+//! use ponko::prelude::*;
+//! use ponko::d2::*;
+//!
+//! struct Pose; // the game's own; no clash with the prelude
+//! let mut world = World::new();
+//! let e = world.spawn((Transform::at(vec2(1.0, 2.0)),));
+//! assert_eq!(world.get::<d2::Transform>(e).unwrap().position, vec2(1.0, 2.0));
+//! # let _ = Pose;
+//! ```
+//!
 //! See [Getting started](https://ponko.dev/guide/getting-started.html) in the guide.
 //!
 //! It holds what a typical game touches in its first hour: the game loop
@@ -25,17 +36,6 @@
 //! `State`, `Storage`, `Mesh`, ...) stay out of the prelude, and so does
 //! machinery a game implements or names only when it extends the engine
 //! (`ponko::assets::AssetSource`, `MemorySource`, `PackSource`).
-//!
-//! ```
-//! use ponko::prelude::*;
-//! use ponko::d2::*;
-//!
-//! struct Pose; // the game's own; no clash with the prelude
-//! let mut world = World::new();
-//! let e = world.spawn((Transform::at(vec2(1.0, 2.0)),));
-//! assert_eq!(world.get::<d2::Transform>(e).unwrap().position, vec2(1.0, 2.0));
-//! # let _ = Pose;
-//! ```
 pub use crate::actions;
 pub use crate::actions::{
     Action, ActionId, ActionMap, ActionRef, Axis2Binding, AxisBinding, ButtonBinding, GamepadSelector, PressedInput,

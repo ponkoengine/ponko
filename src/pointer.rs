@@ -1,12 +1,6 @@
 //! Pointing at things in the world: `ctx.pointer` says what is under the
 //! mouse, what was clicked and what was dragged where.
 //!
-//! **Maturity: tested**, from the guide chapter `pointer.md`. Game: none. Tests:
-//! `tests/pointer.rs`. Platforms: Linux, macOS and Windows, headless (the workspace tests in the
-//! list of checks). Graphics: not involved. Missing: a reference game that uses it.
-//!
-//! See [Click and drag things](https://ponko.dev/guide/pointer.html) in the guide.
-//!
 //! ```
 //! use ponko::prelude::*;
 //! use ponko::d2::{Sprite, Transform};
@@ -24,6 +18,10 @@
 //!     ctx.world.spawn((Coin, Clickable::default(), Sprite::new(gold), Transform::at(vec2(50.0, 50.0))));
 //! });
 //! ```
+//!
+//! See [Click and drag things](https://ponko.dev/guide/pointer.html) in the guide.
+//!
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! Only entities with [`Clickable`] are looked at, once a frame before the
 //! game's systems. The UI goes first: over a button, or while a menu is

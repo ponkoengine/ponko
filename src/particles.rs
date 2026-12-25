@@ -1,27 +1,6 @@
 //! Particle effects: dust, sparks, smoke and pickup flashes from one
 //! component.
 //!
-//! See [Particles](https://ponko.dev/guide/drawing.html#particles) in the guide.
-//!
-//! **Maturity: tested**, from the guide chapter `drawing.md`. Game: Coin Dash and Ember Hop,
-//! packaged and played by the list of checks (recorded on macOS). Tests: the 2D render tests
-//! (`draw_order_render_test.rs`, `views2d_render_test.rs`, `atlas_render_test.rs`, ...). Platforms:
-//! Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics: the
-//! packaged games run in a window on Linux (software Vulkan under Xvfb), macOS and Windows (DirectX
-//! 12, WARP when there is no GPU); Coin Dash also runs in headless Chromium and WebKit on WebGL2;
-//! offscreen render tests, required on Windows (DirectX 12 on the WARP software adapter) and run on
-//! Linux and macOS only where a GPU is found. Missing: a run on Linux and Windows recorded under
-//! `check-results/` for this release (#500, #528); the level is tested until it lands (#474).
-//!
-//! A [`d2::ParticleEmitter`] next
-//! to a [`d2::Transform`] spawns small sprites at a rate or in bursts, moves
-//! them, and draws them in the sprite batch at the emitter's `z`, with the
-//! sprite [`BlendMode`](crate::render::BlendMode)s and
-//! [`SpriteMaterial`](crate::render::SpriteMaterial)s. The 3D emitter
-//! (`d3::ParticleEmitter`, feature `3d`) shares its vocabulary and the
-//! simulation code: [`ParticleCurve`], [`ParticleGradient`] and
-//! [`ParticleSpace`], the types of this module, are the same in both.
-//!
 //! ```
 //! use ponko::prelude::*;
 //! use ponko::d2::{ParticleEmitter, ParticleSettings, ParticleShape};
@@ -41,6 +20,19 @@
 //! let mut world = World::new();
 //! world.spawn((ponko::d2::Transform::at(vec2(400.0, 300.0)), ParticleEmitter::new(sparks)));
 //! ```
+//!
+//! See [Particles](https://ponko.dev/guide/drawing.html#particles) in the guide.
+//!
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
+//!
+//! A [`d2::ParticleEmitter`] next
+//! to a [`d2::Transform`] spawns small sprites at a rate or in bursts, moves
+//! them, and draws them in the sprite batch at the emitter's `z`, with the
+//! sprite [`BlendMode`](crate::render::BlendMode)s and
+//! [`SpriteMaterial`](crate::render::SpriteMaterial)s. The 3D emitter
+//! (`d3::ParticleEmitter`, feature `3d`) shares its vocabulary and the
+//! simulation code: [`ParticleCurve`], [`ParticleGradient`] and
+//! [`ParticleSpace`], the types of this module, are the same in both.
 //!
 //! For an effect that plays once and goes, one call:
 //! [`Ctx::play_effect`](crate::ctx::Ctx::play_effect).

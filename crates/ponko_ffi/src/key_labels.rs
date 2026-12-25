@@ -1,4 +1,4 @@
-//! Key labels on the player's keyboard layout (gl#237): the C side of
+//! Key labels on the player's keyboard layout: the C side of
 //! Rust's `Input::key_labels` (`KeyLabels::label`, `KeyLabels::glyph`),
 //! `Input::key_labels_changed` and `Input::set_key_labels` with
 //! `KeyLabels::from_layout`.

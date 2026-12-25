@@ -231,7 +231,7 @@ impl LightBakeScene {
     /// Adds what `world` draws and lights, as it stands: every
     /// [`Model`](crate::render::Model) (with its
     /// [`ModelMaterial`](crate::render::ModelMaterial),
-    /// [`ModelMaterials`](crate::render::ModelMaterials) and color), the
+    /// [`ModelMaterials`] and color), the
     /// first level of every [`LodGroup`](crate::render::LodGroup), every
     /// instance of the instance batches, and every point and spot light
     /// ([`add_lights_from`](Self::add_lights_from)). Meshes with lightmap

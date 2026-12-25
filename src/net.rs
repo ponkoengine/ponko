@@ -1,12 +1,24 @@
 //! Networking: two ways to keep players in one game, behind one entry,
 //! [`ctx.net`](crate::ctx::Ctx::net) ([`Networking`]).
 //!
+//! ```
+//! use ponko::prelude::*;
+//! use ponko::net::NetStatus;
+//!
+//! fn status_line(ctx: &Ctx) -> String {
+//!     match ctx.net.status() {
+//!         NetStatus::Offline => "Not connected".into(),
+//!         NetStatus::Connecting => "Connecting...".into(),
+//!         NetStatus::Online { players } => format!("{players} players"),
+//!         NetStatus::Failed(why) => why, // a sentence for the player
+//!         _ => String::new(),
+//!     }
+//! }
+//! ```
+//!
 //! See [Multiplayer](https://ponko.dev/guide/multiplayer.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `multiplayer.md`. Game: none. Tests:
-//! `tests/net.rs`, `tests/net_replication.rs`, `tests/net_messages.rs`, `tests/net_rollback.rs`, on
-//! loopback. Platforms: Linux, macOS and Windows, headless (the workspace tests in the list of
-//! checks). Graphics: not involved. Missing: a reference game and a run over a real network.
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! | Pick | When | Start with | Example |
 //! |---|---|---|---|

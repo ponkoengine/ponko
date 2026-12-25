@@ -2,16 +2,17 @@
 //! feature the home of the 3D rendering types: meshes, materials, models,
 //! shaders and effects, levels of detail, instancing and render settings.
 //!
+//! ```
+//! use ponko::prelude::*;
+//!
+//! fn setup(ctx: &mut Ctx) {
+//!     ctx.gfx.set_vsync(false);
+//! }
+//! ```
+//!
 //! See [3D rendering](https://ponko.dev/guide/3d.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `3d.md`. Game: Shard Grove, played headless by
-//! `tests/shard_grove.rs`; its package is played headless in the list of checks. Tests:
-//! `tests/three.rs`, `tests/lights.rs`, `tests/morph3d.rs` and the 3D render tests. Platforms:
-//! Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics:
-//! offscreen render tests, required on Windows (DirectX 12 on the WARP software adapter) and run on
-//! Linux and macOS only where a GPU is found. Missing: Shard Grove's frame-time baseline for the
-//! `baseline` and `webgl2` tiers (`desktop` is recorded on Windows and macOS), and its web build
-//! and window played by a person on a real GPU of each OS (#454).
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 #![cfg_attr(feature = "3d", doc = " [`d3`](crate::d3) re-exports them for `use ponko::d3::*;`.")]
 #![cfg_attr(not(feature = "3d"), doc = " `d3` re-exports them for `use ponko::d3::*;`.")]
 #![deny(missing_docs)]

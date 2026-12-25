@@ -461,11 +461,18 @@ mod web_alloc;
 /// and archetypes. Games normally need only the ECS types in the prelude.
 /// See the [ECS guide](https://ponko.dev/guide/ecs.html) for examples.
 ///
-/// **Maturity: tested**, from the guide chapter `ecs.md`. Game: Coin Dash and Ember Hop, packaged
-/// and played by the list of checks (recorded on macOS). Tests: `crates/ponko_ecs/tests`, and its
-/// unsafe code under Miri. Platforms: Linux, macOS and Windows, headless (the workspace tests in
-/// the list of checks). Graphics: not involved. Missing: a run on Linux and Windows recorded under
-/// `check-results/` for this release (#500, #528); the level is tested until it lands (#474).
+/// ```
+/// use ponko::ecs_core::{Component, World};
+///
+/// #[derive(Component)]
+/// struct Health(i32);
+///
+/// let mut world = World::new();
+/// let crab = world.spawn((Health(3),));
+/// assert_eq!(world.get::<Health>(crab).unwrap().0, 3);
+/// ```
+///
+/// Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 pub mod ecs_core {
     #[doc(no_inline)]
     pub use ponko_ecs::*;

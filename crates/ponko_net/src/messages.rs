@@ -967,19 +967,31 @@ fn invalid(message: &str) -> Error {
     Error::new(ErrorKind::Invalid, message)
 }
 
-/// A game-owned, explicitly polled message endpoint. Hosts talk to clients;
-/// clients talk to their host. For P2P, each peer can host a separate endpoint.
-/// No simulation barriers, background threads or async runtime. Poll and drain
-/// every frame, even when simulation is paused. Application messages allocate;
-/// Renet also allocates outgoing packet batches. Queues are bounded.
+/// A game's own messages between its players: a chat, a lobby, a turn-based
+/// game. One side [hosts](Self::host), the others [join](Self::join) and talk
+/// to the host. What the bytes mean is up to the game.
 ///
 /// ```
 /// # use ponko_net::ponko;
-/// use ponko::prelude::*;
-/// let mut host = ponko::net::NetMessages::host("127.0.0.1:0", 8).unwrap();
-/// host.poll().unwrap();
-/// for event in host.events() { println!("{event:?}"); }
+/// use ponko::net::{Lane, MessageEvent, NetMessages};
+///
+/// // Both ends in one program, as a test has them.
+/// let mut ends = NetMessages::loopback(2);
+/// for _ in 0..10 {
+///     ends.iter_mut().for_each(|end| end.poll().unwrap());
+/// }
+/// ends[0].send_to_all(Lane::Reliable, b"hello").unwrap();
+/// for _ in 0..10 {
+///     ends.iter_mut().for_each(|end| end.poll().unwrap());
+/// }
+/// let heard = ends[1].events().any(|event| matches!(event, MessageEvent::Message { bytes, .. } if bytes == b"hello"));
+/// assert!(heard);
 /// ```
+///
+/// Call [`poll`](Self::poll) and read [`events`](Self::events) every frame,
+/// also while the game is paused: nothing happens in between, there is no
+/// thread behind it. The queues have a limit, so an end that isn't read
+/// doesn't fill the memory.
 pub struct NetMessages {
     wire: Wire,
     hosting: bool,

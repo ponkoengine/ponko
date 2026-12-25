@@ -1,12 +1,18 @@
 //! The water kit: lakes, rivers and seas, ready to use (feature `3d`).
 //!
+//! ```
+//! use ponko::prelude::*;
+//! use ponko::water::{Water, WaterDesc};
+//!
+//! fn setup(ctx: &mut Ctx) {
+//!     // At height 0, the wind from the right, waves of up to 1.2 m.
+//!     Water::spawn(ctx, WaterDesc::sea(0.0, vec2(-0.8, 0.5), 1.2));
+//! }
+//! ```
+//!
 //! See [Water](https://ponko.dev/guide/water.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `water.md`. Game: none. Tests: `tests/water.rs`,
-//! `water_render_test.rs`, `water_kit_render_test.rs`, `water_look_render_test.rs`. Platforms:
-//! Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics:
-//! offscreen render tests, required on Windows (DirectX 12 on the WARP software adapter) and run on
-//! Linux and macOS only where a GPU is found. Missing: a reference game that uses it.
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! A [`Water`] is one body of water: a mesh with a ready-made material on
 //! the engine's custom shader hooks, and the passes it asks for. Make one
@@ -889,6 +895,19 @@ const MAX_WAITING_CONTACTS: usize = 64;
 /// On an entity with a [`d3::Transform`](crate::d3::Transform) it is where
 /// that is: its position is the middle of the area and the level. That is
 /// how water in a level is placed.
+///
+/// ```
+/// use ponko::prelude::*;
+/// use ponko::water::{Water, WaterDesc};
+///
+/// Game::new("sea", 320, 180).run_headless_with(0, |ctx| {
+///     let sea = Water::spawn(ctx, WaterDesc::sea(0.0, vec2(-0.8, 0.5), 1.2));
+///     let water = ctx.world.get::<Water>(sea).unwrap();
+///     // Where the waves are at this moment under a boat at (10, 4):
+///     let height = water.height_at(vec2(10.0, 4.0), water.drawn_time(&ctx.time));
+///     assert!(height.abs() < 2.0);
+/// });
+/// ```
 ///
 /// It says what the water is, and that is what a world's saves, scenes and
 /// hashes hold. What draws it (its mesh, textures and passes) belongs to

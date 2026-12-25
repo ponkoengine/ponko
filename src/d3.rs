@@ -1,16 +1,21 @@
 //! Place models, cameras, and lights in a 3D scene. The `physics3d`
 //! feature adds rigid bodies and colliders to the same scene.
 //!
+//! ```
+//! use ponko::prelude::*;
+//! use ponko::render::MeshData;
+//!
+//! fn setup(ctx: &mut Ctx) {
+//!     let cube = ctx.gfx.shape(MeshData::cube(1.0), Color::RED);
+//!     ctx.world.spawn((d3::Transform::at(vec3(0.0, 0.5, 0.0)), cube));
+//!     ctx.scene3d.camera.position = vec3(3.0, 2.0, 4.0);
+//!     ctx.scene3d.camera.look_at(Vec3::ZERO);
+//! }
+//! ```
+//!
 //! See [3D tutorial](https://ponko.dev/guide/tutorial-3d.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `3d.md`. Game: Shard Grove, played headless by
-//! `tests/shard_grove.rs`; its package is played headless in the list of checks. Tests:
-//! `tests/three.rs`, `tests/lights.rs`, `tests/morph3d.rs` and the 3D render tests. Platforms:
-//! Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics:
-//! offscreen render tests, required on Windows (DirectX 12 on the WARP software adapter) and run on
-//! Linux and macOS only where a GPU is found. Missing: Shard Grove's frame-time baseline for the
-//! `baseline` and `webgl2` tiers (`desktop` is recorded on Windows and macOS), and its web build
-//! and window played by a person on a real GPU of each OS (#454).
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! `use ponko::d3::*;` brings in the types of a 3D world that have a 2D
 //! twin or would otherwise carry a `3D` in their name: the transform, the

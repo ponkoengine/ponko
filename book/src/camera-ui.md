@@ -11,7 +11,7 @@
 > (DirectX 12 on the WARP software adapter) and run on Linux and macOS only
 > where a GPU is found.
 > Missing: a run on Linux and Windows recorded under `check-results/` for
-> this release (#500, #528); the level is tested until it lands (#474).
+> this release; the level is tested until it lands.
 
 Big worlds need a camera, and games need words on screen. Everything here is
 drawn with sprites, so it batches with the rest of the frame.

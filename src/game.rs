@@ -1,14 +1,29 @@
 //! Configure a game, register systems, and run it in a window or
 //! headlessly for tests and servers.
 //!
+//! ```
+//! use ponko::prelude::*;
+//!
+//! #[derive(Component)]
+//! struct Crab;
+//!
+//! fn walk(ctx: &mut Ctx) {
+//!     ctx.world.query::<&mut d2::Transform>().filter::<With<Crab>>().for_each(|t| t.position.x += 1.0);
+//! }
+//!
+//! let game = Game::new("Crab Quest", 1280, 720)
+//!     .setup(|ctx| {
+//!         ctx.world.spawn((Crab, d2::Transform::default()));
+//!     })
+//!     .sim_system(walk);
+//! // `game.run()` opens the window; a test runs without one:
+//! let mut world = game.run_headless(60);
+//! assert_eq!(world.query::<&d2::Transform>().iter().next().unwrap().position.x, 60.0);
+//! ```
+//!
 //! See [Systems and phases](https://ponko.dev/guide/systems.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `systems.md`. Game: Coin Dash and Ember Hop,
-//! packaged and played by the list of checks (recorded on macOS). Tests:
-//! `tests/system_registration.rs`, `tests/phases.rs`, `tests/schedule_barriers.rs`. Platforms:
-//! Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics: not
-//! involved. Missing: a run on Linux and Windows recorded under `check-results/` for this release
-//! (#500, #528); the level is tested until it lands (#474).
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 #![deny(missing_docs)]
 
 use crate::error::OrPanic as _;

@@ -11,13 +11,13 @@
 //! }
 //! ```
 //!
+//! See [Captions](https://ponko.dev/guide/captions.html) in the guide.
+//!
+//! Maturity: [experimental](https://ponko.dev/guide/maturity.html#modules).
+//!
 //! The player turns them off in [`ctx.settings`](crate::settings::Settings::set_captions),
 //! or on the [options page](crate::options). See
 //! [Captions](https://ponko.dev/guide/captions.html) in the guide.
-//!
-//! **Maturity: experimental**, from the guide chapter `captions.md`. Game: none yet. Tests:
-//! `tests/accessibility.rs`. Platforms: macOS, headless. Graphics: the `accessibility` example.
-//! Missing: a game that uses them. Rust only.
 
 #![deny(missing_docs)]
 

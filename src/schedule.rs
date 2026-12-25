@@ -1,12 +1,43 @@
 //! The schedule of a game's systems: which run alone and which share a
 //! batch, and why. From [`Game::schedule_plan`](crate::game::Game::schedule_plan).
 //!
+//! ```
+//! use ponko::access::SystemAccess;
+//! use ponko::prelude::*;
+//! use ponko::system_view::SystemView;
+//!
+//! #[derive(Component)]
+//! struct Pos(f32);
+//! #[derive(Component)]
+//! struct Vel(f32);
+//! #[derive(Component)]
+//! struct Health(i32);
+//!
+//! fn movement(sys: &mut SystemView) {
+//!     sys.world.query::<(&mut Pos, &Vel)>().for_each(|(p, v)| p.0 += v.0);
+//! }
+//! fn regenerate(sys: &mut SystemView) {
+//!     sys.world.query::<&mut Health>().for_each(|h| h.0 += 1);
+//! }
+//! fn stop(sys: &mut SystemView) {
+//!     sys.world.query::<&mut Vel>().for_each(|v| v.0 = 0.0);
+//! }
+//!
+//! let game = Game::new("plan", 1, 1)
+//!     .parallel_systems(true)
+//!     .add(Phase::AfterPhysics, movement.access(SystemAccess::new().write::<Pos>().read::<Vel>()))
+//!     .add(Phase::AfterPhysics, regenerate.access(SystemAccess::new().write::<Health>()))
+//!     .add(Phase::AfterPhysics, stop.access(SystemAccess::new().write::<Vel>()));
+//! let plan = game.schedule_plan();
+//! // `movement` and `regenerate` share a batch; `stop` writes what
+//! // `movement` reads, so it waits for the batch to end.
+//! let stages = plan.stages_in(Phase::AfterPhysics);
+//! assert_eq!((stages[0].len, stages[1].len), (2, 1));
+//! ```
+//!
 //! See [Parallel systems](https://ponko.dev/guide/parallel-systems.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `parallel-systems.md`. Game: none. Tests:
-//! `tests/system_schedule.rs`, and a run of the net and determinism tests with the scheduler forced
-//! on. Platforms: Linux, macOS and Windows, headless (the workspace tests in the list of checks).
-//! Graphics: not involved. Missing: a reference game that uses it.
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! Systems run phase after phase, and inside a phase in registration order.
 //! The plan puts them into **stages**: a stage is either one system that
@@ -109,40 +140,6 @@
 //! that batch as changes, and the batch's change ticks have ended. The
 //! system that panicked is shown its own writes once more, as it is when
 //! it panics running alone.
-//!
-//! ```
-//! use ponko::access::SystemAccess;
-//! use ponko::prelude::*;
-//! use ponko::system_view::SystemView;
-//!
-//! #[derive(Component)]
-//! struct Pos(f32);
-//! #[derive(Component)]
-//! struct Vel(f32);
-//! #[derive(Component)]
-//! struct Health(i32);
-//!
-//! fn movement(sys: &mut SystemView) {
-//!     sys.world.query::<(&mut Pos, &Vel)>().for_each(|(p, v)| p.0 += v.0);
-//! }
-//! fn regenerate(sys: &mut SystemView) {
-//!     sys.world.query::<&mut Health>().for_each(|h| h.0 += 1);
-//! }
-//! fn stop(sys: &mut SystemView) {
-//!     sys.world.query::<&mut Vel>().for_each(|v| v.0 = 0.0);
-//! }
-//!
-//! let game = Game::new("plan", 1, 1)
-//!     .parallel_systems(true)
-//!     .add(Phase::AfterPhysics, movement.access(SystemAccess::new().write::<Pos>().read::<Vel>()))
-//!     .add(Phase::AfterPhysics, regenerate.access(SystemAccess::new().write::<Health>()))
-//!     .add(Phase::AfterPhysics, stop.access(SystemAccess::new().write::<Vel>()));
-//! let plan = game.schedule_plan();
-//! // `movement` and `regenerate` share a batch; `stop` writes what
-//! // `movement` reads, so it waits for the batch to end.
-//! let stages = plan.stages_in(Phase::AfterPhysics);
-//! assert_eq!((stages[0].len, stages[1].len), (2, 1));
-//! ```
 #![deny(missing_docs)]
 
 use std::fmt;

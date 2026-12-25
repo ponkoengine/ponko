@@ -1,10 +1,21 @@
 //! [`SpatialGrid`]: fast "who is near this point?" queries for huge numbers of entities.
 //!
+//! ```
+//! use ponko::prelude::*;
+//!
+//! fn flee(ctx: &mut Ctx) {
+//!     let bomb = vec2(100.0, 100.0);
+//!     ctx.spatial.for_each_in_radius(bomb, 24.0, |near| {
+//!         println!("{:?} is too close", near.entity);
+//!     });
+//! }
+//!
+//! let game = Game::new("Crabs", 1280, 720).spatial_grid(24.0).sim_system(flee);
+//! ```
+//!
 //! See [Spatial](https://ponko.dev/guide/spatial.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `spatial.md`. Game: none (the Legions showcase uses
-//! it). Tests: `tests/spatial.rs`. Platforms: Linux, macOS and Windows, headless (the workspace
-//! tests in the list of checks). Graphics: not involved. Missing: a reference game that uses it.
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 
 use glam::Vec2;
 use ponko_ecs::{Entity, World};

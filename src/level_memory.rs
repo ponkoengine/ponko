@@ -2,14 +2,20 @@
 //! [`Ctx::enter_level`](crate::ctx::Ctx::enter_level),
 //! [`Ctx::leave_level`](crate::ctx::Ctx::leave_level) and [`LevelMemory`].
 //!
-//! **Maturity: tested**, from the guide chapter `tiles.md`. Game: Ember Hop's Tiled levels,
-//! autotiled ground and tile colliders, packaged and played by the list of checks (recorded on
-//! macOS). Tests: `tests/tilemaps.rs`, `tests/tiles.rs`, `tests/tilemap_physics.rs`. Platforms:
-//! Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics: the
-//! packaged games run in a window on Linux (software Vulkan under Xvfb), macOS and Windows (DirectX
-//! 12, WARP when there is no GPU); Coin Dash also runs in headless Chromium and WebKit on WebGL2.
-//! Missing: a run on Linux and Windows recorded under `check-results/` for this release (#500,
-//! #528); the level is tested until it lands (#474).
+//! ```
+//! use ponko::prelude::*;
+//! use ponko::tilemap::LevelOptions;
+//!
+//! fn go_down(ctx: &mut Ctx, cave: Entity) -> Result<Entity, Error> {
+//!     ctx.leave_level(cave);
+//!     // As the player left it, if they were here before.
+//!     ctx.enter_level("levels/deeper.tmx", Vec2::ZERO, LevelOptions::default())
+//! }
+//! ```
+//!
+//! See [Sprite sheets, animation, tilemaps](https://ponko.dev/guide/tiles.html) in the guide.
+//!
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! An object is known by its level's name and by what the file calls it
 //! (Tiled's object id, LDtk's `iid`, a glTF node's path). What a level

@@ -4,13 +4,20 @@
 //! [`Audio`](crate::audio::Audio) for sounds, `Physics3D` for collision
 //! meshes) and on [`Ctx`] for any kind.
 //!
+//! ```
+//! use ponko::prelude::*;
+//!
+//! Game::new("handles", 320, 240).run_headless_with(0, |ctx| {
+//!     let white = ctx.gfx.create_texture(1, 1, &[255; 4]);
+//!     assert!(ctx.is_live(white));
+//!     ctx.free(white);
+//!     assert!(!ctx.is_live(white));
+//! });
+//! ```
+//!
 //! See [Handles](https://ponko.dev/guide/handles.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `handles.md`. Game: none. Tests:
-//! `tests/handles.rs`, `tests/handle_layout.rs`, `handle_render_test.rs`. Platforms: Linux, macOS
-//! and Windows, headless (the workspace tests in the list of checks). Graphics: offscreen render
-//! tests, required on Windows (DirectX 12 on the WARP software adapter) and run on Linux and macOS
-//! only where a GPU is found. Missing: a reference game that uses it.
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! A handle is a small `Copy` value naming something the engine holds for
 //! the game: a texture, a mesh, a sound. Pass it by value. Every kind is

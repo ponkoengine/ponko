@@ -35,7 +35,7 @@ fn too_large(len: usize, limit: usize) -> String {
 /// The most players in one session.
 pub const MAX_PLAYERS: usize = 8;
 /// The ordinary lockstep input limit in bytes. [`Lockstep::serve`] can accept
-/// larger inputs through [`ServeOptions::max_input_bytes`].
+/// larger inputs through [`ServeOptions::max_input_bytes`](crate::ServeOptions::max_input_bytes).
 pub const MAX_INPUT_BYTES: usize = 1024;
 
 pub(super) const MAGIC: [u8; 4] = *b"CRBN";
@@ -252,11 +252,11 @@ pub struct JoinProgress {
     pub behind: u64,
 }
 
-/// A lockstep session: `ctx.net.lockstep`, which `ctx.net` dereferences
-/// to. Start one with [`Lockstep::host`], [`Lockstep::join`] or [`Lockstep::loopback`] and
-/// pass it to `Game::lockstep`. Without one, it is
-/// offline: one player whose input applies on the next tick, so the same
-/// game code runs alone and online.
+/// A lockstep session, as `ctx.net.lockstep`. Start one with
+/// [`Lockstep::host`], [`Lockstep::join`] or [`Lockstep::loopback`] and give it
+/// to `Game::lockstep`, or put it into `ctx.net.lockstep` later. Without one
+/// it is offline: one player whose input applies on the next tick, so the
+/// same game code runs alone and online.
 ///
 /// Systems send their player's input with [`set_input`](Self::set_input)
 /// and read everyone's with [`input`](Self::input) in simulation systems:
@@ -909,7 +909,7 @@ impl Lockstep {
     /// in one tick.
     ///
     /// In a server-ordered session ([`Lockstep::serve`]) an input can be up to
-    /// [`ServeOptions::max_input_bytes`] long: larger ones travel in several
+    /// [`ServeOptions::max_input_bytes`](crate::ServeOptions::max_input_bytes) long: larger ones travel in several
     /// packets and run in one tick once the server has all of it. While
     /// earlier inputs still wait for the server, a new one waits too
     /// ([`try_set_input_bytes`](Self::try_set_input_bytes) says so).

@@ -8,7 +8,7 @@
 > and WebGL2 on a Mac's GPU (`web-examples`). Graphics: not involved. Missing:
 > a frame-time baseline for the `baseline` and `webgl2` tiers and a browser
 > (the `desktop` tier is recorded on Windows and macOS), and the game opened
-> in a visible WebGPU browser and played in a window on each OS (#454).
+> in a visible WebGPU browser and played in a window on each OS.
 
 [`examples/shard_grove`](../../examples/shard_grove)
 is the engine's 3D reference game. The other 3D examples each show one

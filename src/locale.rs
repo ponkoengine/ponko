@@ -1,14 +1,22 @@
 //! Localization: string tables, arguments, plural rules and switching the
 //! language while the game runs.
 //!
+//! ```
+//! use ponko::locale::{Arg, StringTable, Strings};
+//!
+//! let mut strings = Strings::default();
+//! strings.insert(StringTable::from_json(r#"{"language": "en", "strings": {
+//!     "coins": {"one": "{count} coin", "other": "{count} coins"}}}"#).unwrap());
+//! strings.insert(StringTable::from_json(r#"{"language": "fr", "strings": {
+//!     "coins": {"one": "{count} pièce", "other": "{count} pièces"}}}"#).unwrap());
+//! assert_eq!(strings.format("coins", &[("count", Arg::from(1))]), "1 coin");
+//! strings.set_language("fr");
+//! assert_eq!(strings.format("coins", &[("count", Arg::from(0))]), "0 pièce");
+//! ```
+//!
 //! See [Localization](https://ponko.dev/guide/localization.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `localization.md`. Game: Coin Dash, packaged and
-//! played by the list of checks (recorded on macOS). Tests: `tests/locale.rs`,
-//! `tests/coin_dash_languages.rs`. Platforms: Linux, macOS and Windows, headless (the workspace
-//! tests in the list of checks). Graphics: not involved. Missing: a run on Linux and Windows
-//! recorded under `check-results/` for this release (#500, #528); the level is tested until it
-//! lands (#474).
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! **What lives here.** [`Strings`], a resource holding one [`StringTable`]
 //! per language: keyed lookup ([`Strings::get`]), arguments and plural forms
@@ -76,19 +84,6 @@
 //! - Rows that begin with `@` say what the JSON file has beside its texts:
 //!   `@name`, `@direction`, `@plural`, `@decimal`, `@group`, `@digits`, `@font`.
 //! - Columns and rows that begin with `#` are for people.
-//!
-//! ```
-//! use ponko::locale::{Arg, StringTable, Strings};
-//!
-//! let mut strings = Strings::default();
-//! strings.insert(StringTable::from_json(r#"{"language": "en", "strings": {
-//!     "coins": {"one": "{count} coin", "other": "{count} coins"}}}"#).unwrap());
-//! strings.insert(StringTable::from_json(r#"{"language": "fr", "strings": {
-//!     "coins": {"one": "{count} pièce", "other": "{count} pièces"}}}"#).unwrap());
-//! assert_eq!(strings.format("coins", &[("count", Arg::from(1))]), "1 coin");
-//! strings.set_language("fr");
-//! assert_eq!(strings.format("coins", &[("count", Arg::from(0))]), "0 pièce");
-//! ```
 
 #![deny(missing_docs)]
 

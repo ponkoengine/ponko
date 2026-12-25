@@ -2,12 +2,27 @@
 //! agents. A [`BlackboardKey`] names an input or action shared with the
 //! game's systems.
 //!
+//! ```
+//! use ponko::ai::{BehaviorTree, Blackboard, BlackboardKey, Brain};
+//! use std::sync::Arc;
+//!
+//! const HEALTH: BlackboardKey = BlackboardKey::new("health");
+//! const FLEE: BlackboardKey = BlackboardKey::new("flee");
+//!
+//! let tree = Arc::new(BehaviorTree::from_json(r#"{"root": {"selector": [
+//!     {"sequence": [{"check": "health", "below": 0.3}, {"do": "flee"}]},
+//!     {"do": "patrol"}
+//! ]}}"#).unwrap());
+//! let (mut brain, mut board) = (Brain::new("guard"), Blackboard::new());
+//! board.set(HEALTH, 0.2);
+//! brain.think(&tree, &mut board, 0, 1.0 / 60.0);
+//! // The game's own system does what the brain has decided on.
+//! assert!(brain.doing(FLEE));
+//! ```
+//!
 //! See [Game AI](https://ponko.dev/guide/ai.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `ai.md`. Game: none: the reference games keep their
-//! AI state by hand. Tests: `tests/ai.rs`, `tests/ai_guards.rs`. Platforms: Linux, macOS and
-//! Windows, headless (the workspace tests in the list of checks). Graphics: not involved. Missing:
-//! a reference game that uses it.
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! An optional kit: nothing in the engine runs it, and a game that doesn't
 //! use it pays nothing. Plain systems with a `match` on an enum are the

@@ -6,7 +6,7 @@
 > Platforms: Linux, macOS and Windows, headless (the workspace tests in the
 > list of checks). Graphics: not involved.
 > Missing: a run on Linux and Windows recorded under `check-results/` for
-> this release (#500, #528); the level is tested until it lands (#474).
+> this release; the level is tested until it lands.
 
 A simulation that comes out the same every time it runs with the same
 inputs is easy to debug, test and compare: replay a bug, check a balance

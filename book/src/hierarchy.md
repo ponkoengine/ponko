@@ -5,7 +5,7 @@
 > Tests: `tests/hierarchy.rs`. Platforms: Linux, macOS and Windows, headless
 > (the workspace tests in the list of checks). Graphics: not involved.
 > Missing: a run on Linux and Windows recorded under `check-results/` for
-> this release (#500, #528); the level is tested until it lands (#474).
+> this release; the level is tested until it lands.
 
 A body with an arm and a hand on the arm, a cart with its wheels, a level's
 props grouped under one entity: entities that hang off other entities and

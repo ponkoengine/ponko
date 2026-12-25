@@ -1,4 +1,4 @@
-//! Touch input (gl#61): the C side of Rust's touches (`InputEvent::Touch`,
+//! Touch input: the C side of Rust's touches (`InputEvent::Touch`,
 //! `Input::touches`), gestures (`Input::gesture_events`, `drag_delta`,
 //! `pinch_scale`, `rotation_delta`, `GestureSettings`), the touch device
 //! switch, on-screen controls (`Input::set_touch_controls` and friends) and the

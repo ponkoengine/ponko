@@ -1,16 +1,27 @@
 //! [`Graphics`]: drawing and everything that lives on the GPU, as `ctx.gfx`.
 //!
+//! ```
+//! use ponko::prelude::*;
+//!
+//! #[derive(Component)]
+//! struct Crab(Texture);
+//!
+//! fn draw(ctx: &mut Ctx) {
+//!     // `ctx.gfx` is its own field: draw while a query borrows the world.
+//!     for (crab, at) in ctx.world.query::<(&Crab, &ponko::d2::Transform)>().iter() {
+//!         ctx.gfx.draw(crab.0, at.position);
+//!     }
+//! }
+//!
+//! Game::new("gfx", 320, 240).sim_system(draw).run_headless_with(1, |ctx| {
+//!     let pixel = ctx.gfx.create_texture(1, 1, &[255; 4]);
+//!     ctx.world.spawn((Crab(pixel), ponko::d2::Transform::at(vec2(10.0, 20.0))));
+//! });
+//! ```
+//!
 //! See [Drawing](https://ponko.dev/guide/drawing.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `drawing.md`. Game: Coin Dash and Ember Hop,
-//! packaged and played by the list of checks (recorded on macOS). Tests: the 2D render tests
-//! (`draw_order_render_test.rs`, `views2d_render_test.rs`, `atlas_render_test.rs`, ...). Platforms:
-//! Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics: the
-//! packaged games run in a window on Linux (software Vulkan under Xvfb), macOS and Windows (DirectX
-//! 12, WARP when there is no GPU); Coin Dash also runs in headless Chromium and WebKit on WebGL2;
-//! offscreen render tests, required on Windows (DirectX 12 on the WARP software adapter) and run on
-//! Linux and macOS only where a GPU is found. Missing: a run on Linux and Windows recorded under
-//! `check-results/` for this release (#500, #528); the level is tested until it lands (#474).
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! **What lives here.** The frame's draw queues (sprites, text, shapes),
 //! textures and fonts, screenshots, and with the `3d` feature the meshes,
@@ -34,25 +45,6 @@
 //! needs the world: the few calls that read or write entities
 //! (`write_animated_morphs`, the reflection probe calls) take `&mut World`
 //! explicitly, so `ctx.gfx` borrows apart from `ctx.world`.
-//!
-//! ```
-//! use ponko::prelude::*;
-//!
-//! #[derive(Component)]
-//! struct Crab(Texture);
-//!
-//! fn draw(ctx: &mut Ctx) {
-//!     // `ctx.gfx` is its own field: draw while a query borrows the world.
-//!     for (crab, at) in ctx.world.query::<(&Crab, &ponko::d2::Transform)>().iter() {
-//!         ctx.gfx.draw(crab.0, at.position);
-//!     }
-//! }
-//!
-//! Game::new("gfx", 320, 240).sim_system(draw).run_headless_with(1, |ctx| {
-//!     let pixel = ctx.gfx.create_texture(1, 1, &[255; 4]);
-//!     ctx.world.spawn((Crab(pixel), ponko::d2::Transform::at(vec2(10.0, 20.0))));
-//! });
-//! ```
 
 #![deny(missing_docs)]
 

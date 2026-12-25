@@ -7,7 +7,7 @@
 //! At most [`Audio::voice_limit`] sounds (64 unless set) are heard at once,
 //! and a bus can have a limit of its own ([`Audio::set_bus_voice_limit`]:
 //! eight footsteps at most). Past them, sounds are ranked by priority
-//! ([`Audio::set_priority`], 0–255, [`DEFAULT_PRIORITY`] unless set), then
+//! ([`Audio::set_priority`], 0–255, [`DEFAULT_PRIORITY`](crate::audio::DEFAULT_PRIORITY) unless set), then
 //! by how loud they are heard (their volume, distance and buses), then by
 //! age, older first. The ones ranked out are **virtual**: not mixed, but
 //! still followed, so when a slot frees up (a louder sound ends, the
@@ -144,7 +144,7 @@ impl Audio {
     }
 
     /// How important a playing sound is when there are more than the voice
-    /// limits allow: 0–255, higher first; [`DEFAULT_PRIORITY`] unless set.
+    /// limits allow: 0–255, higher first; [`DEFAULT_PRIORITY`](crate::audio::DEFAULT_PRIORITY) unless set.
     /// For a sound on an entity, use `AudioSource::with_priority` (feature `3d`).
     ///
     /// ```
@@ -161,7 +161,7 @@ impl Audio {
     /// Whether `playing` isn't over yet: heard, virtual, fading out, held by a
     /// paused bus or waiting for a browser to allow sound. A headless run
     /// answers as if the sound were heard. To hear of the end of many
-    /// sounds, read the event [`SoundEnded`].
+    /// sounds, read the event [`SoundEnded`](crate::audio::SoundEnded).
     ///
     /// ```
     /// # use ponko::prelude::*;

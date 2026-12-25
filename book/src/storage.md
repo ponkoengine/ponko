@@ -6,7 +6,7 @@
 > Windows, headless (the workspace tests in the list of checks). Graphics: not
 > involved. Missing: browser storage is not part of a recorded browser run.
 > Also missing: a run on Linux and Windows recorded under `check-results/` for
-> this release (#500, #528); the level is tested until it lands (#474).
+> this release; the level is tested until it lands.
 
 `ctx.storage` keeps the player's own files: settings, progress, save games.
 For volume, language, window and keys there is a shorter way: [one line that

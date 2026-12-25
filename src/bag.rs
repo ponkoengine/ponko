@@ -1,13 +1,6 @@
 //! Bags of things: stacks in slots, for the player's bag, a chest, a tool bar
 //! or an oven: [`Bag`], [`Items`], and [`Ui::bags`] that shows them.
 //!
-//! See [A bag with slots](https://ponko.dev/guide/cookbook/systems.html#a-bag-with-slots) in the guide.
-//!
-//! **Maturity: tested**, from the guide chapter `cookbook/systems.md`. Game: none. Tests:
-//! `tests/cookbook_systems.rs` runs every recipe, and all of them together with a save in the
-//! middle; `tests/bags.rs`. Platforms: Linux, macOS and Windows, headless (the workspace tests in
-//! the list of checks). Graphics: not involved.
-//!
 //! ```
 //! use ponko::prelude::*;
 //!
@@ -24,6 +17,10 @@
 //! assert_eq!(bag.count("wood"), 40);
 //! assert_eq!(items.value::<u32>("axe", "price"), Some(120));
 //! ```
+//!
+//! See [A bag with slots](https://ponko.dev/guide/cookbook/systems.html#a-bag-with-slots) in the guide.
+//!
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! The engine moves stacks and knows nothing about what an item does. A bag
 //! names its items by their ids, so a save outlives an `items.json` in which

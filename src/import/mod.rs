@@ -1,8 +1,18 @@
 //! What the game's assets are meant to be: `import.json`, a file beside them.
 //!
-//! **Maturity: tested**, from the guide chapter `import.md`. Game: Ember Hop (one cuts its hero
-//! into frames). Tests: `tests/import_settings.rs`. Platforms: Linux, macOS and Windows, headless
-//! (the workspace tests in the list of checks). Graphics: not covered by an image test of its own.
+//! ```
+//! use ponko::prelude::*;
+//!
+//! fn setup(ctx: &mut Ctx) {
+//!     // Sharp and standing on its feet, because `import.json` says so.
+//!     let hero = ctx.gfx.load_texture("hero.png");
+//!     ctx.world.spawn((d2::Transform::default(), Sprite::new(hero)));
+//! }
+//! ```
+//!
+//! See [Import settings](https://ponko.dev/guide/import.html) in the guide.
+//!
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! An image is sharp and stands on its feet, a model is too big by a
 //! hundred, a song loops from its second bar. All of that is said once, in a
@@ -34,8 +44,6 @@
 //! more than a shorter one, and the file's own name most. What they say is
 //! put together: a file can take its filter from a rule and its point from
 //! its name.
-//!
-//! See [Import settings](https://ponko.dev/guide/import.html) in the guide.
 
 #![deny(missing_docs)]
 

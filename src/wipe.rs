@@ -1,12 +1,22 @@
 //! Fades and wipes between screens and levels: [`ScreenWipe`], shown by
 //! [`Ctx::set_state_with`] and [`Ctx::wipe`].
 //!
-//! **Maturity: tested**, from the guide chapter `states.md`. Game: Coin Dash and Ember Hop,
-//! packaged and played by the list of checks (recorded on macOS) (title, play, pause and end
-//! screens). Tests: `tests/states.rs`. Platforms: Linux, macOS and Windows, headless (the workspace
-//! tests in the list of checks). Graphics: not involved. Missing: a run on Linux and Windows
-//! recorded under `check-results/` for this release (#500, #528); the level is tested until it
-//! lands (#474).
+//! ```
+//! use ponko::prelude::*;
+//!
+//! use ponko::wipe::ScreenWipe;
+//!
+//! fn next_level(ctx: &mut Ctx) {
+//!     // Dark, the work, bright again.
+//!     ctx.wipe(ScreenWipe::fade(0.5), |ctx| {
+//!         ctx.load_scene("levels/2.json").expect("the second level");
+//!     });
+//! }
+//! ```
+//!
+//! See [Game states: menus, loading, playing, paused](https://ponko.dev/guide/states.html) in the guide.
+//!
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! The clock counts ticks, so the change lands on the same tick in every run
 //! of the same inputs; only while no tick runs (the simulation is paused) or

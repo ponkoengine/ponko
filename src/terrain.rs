@@ -1,13 +1,18 @@
 //! Heightfields, tiled terrain and streaming helpers.
 //!
+//! ```
+//! use ponko::prelude::*;
+//! use ponko::terrain::TerrainFile;
+//!
+//! fn setup(ctx: &mut Ctx) {
+//!     // Made and painted in the editor; the ground's corner is where it stands.
+//!     TerrainFile::spawn(ctx, "terrain/hill.json", vec3(-64.0, 0.0, -64.0)).expect("the hill");
+//! }
+//! ```
+//!
 //! See [Terrain and big worlds](https://ponko.dev/guide/terrain.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `terrain.md`. Game: none. Tests:
-//! `tests/terrain_files.rs`, `tests/terrains.rs`, `tests/scatter.rs`, `tests/large_terrain.rs`,
-//! `tests/origin.rs`, `tests/streaming.rs`, `tests/planet.rs` and the terrain and planet render
-//! tests. Platforms: Linux, macOS and Windows, headless (the workspace tests in the list of
-//! checks). Graphics: offscreen render tests, required on Windows (DirectX 12 on the WARP software
-//! adapter) and run on Linux and macOS only where a GPU is found.
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 
 #![deny(missing_docs)]
 #[cfg(feature = "physics3d")]

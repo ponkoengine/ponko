@@ -11,7 +11,7 @@
 > (DirectX 12 on the WARP software adapter) and run on Linux and macOS only
 > where a GPU is found.
 > Missing: a run on Linux and Windows recorded under `check-results/` for
-> this release (#500, #528); the level is tested until it lands (#474).
+> this release; the level is tested until it lands.
 
 There are two ways to put things on screen. Both end up in the same batched
 renderer.

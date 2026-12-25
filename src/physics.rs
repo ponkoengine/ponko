@@ -567,6 +567,23 @@ struct Link {
 /// [`Game::physics`](crate::game::Game::physics); then entities with
 /// [`RigidBody`], [`Collider`] and [`d2::Transform`](crate::d2::Transform) are simulated.
 ///
+/// ```
+/// use ponko::prelude::*;
+/// use ponko::d2::{Collider, QueryFilter, RigidBody, Transform};
+///
+/// Game::new("ray", 1, 1).physics(vec2(0.0, 900.0)).run_headless_with(1, |ctx| {
+///     let wall = (Transform::at(vec2(100.0, 0.0)), RigidBody::fixed(), Collider::rect(vec2(20.0, 20.0)));
+///     ctx.world.spawn(wall);
+/// });
+///
+/// // What the crab sees, 500 pixels to the right:
+/// fn look(ctx: &mut Ctx) {
+///     if let Some(hit) = ctx.physics.cast_ray(Vec2::ZERO, Vec2::X, 500.0, QueryFilter::default()) {
+///         println!("{:?}, {} away", hit.entity, hit.distance);
+///     }
+/// }
+/// ```
+///
 /// It also answers questions about the world as of the last step: rays
 /// ([`cast_ray`](Self::cast_ray), [`cast_ray_all`](Self::cast_ray_all)),
 /// swept shapes ([`cast_circle`](Self::cast_circle), [`cast_box`](Self::cast_box),

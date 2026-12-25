@@ -9,7 +9,7 @@
 //! a 3D scene's first frame makes dozens of pipelines. Safari 27 gives
 //! that wait about 15 seconds: when the compiles ahead of a frame take
 //! longer, the canvas never shows a frame again, and the page sits on its
-//! first picture (issue #701). Spreading the same compiles over frames, or
+//! first picture. Spreading the same compiles over frames, or
 //! not presenting until they are done, keeps the page running.
 //!
 //! So in a browser on WebGPU a frame that may have made pipelines is drawn
@@ -84,7 +84,7 @@ impl CompileHold {
 pub(super) fn held_line(held: std::time::Duration) -> Option<String> {
     (held >= std::time::Duration::from_secs(1)).then(|| {
         format!(
-            "ponko: held frames back {:.1} s while the browser compiled shaders (issue #701)",
+            "ponko: held frames back {:.1} s while the browser compiled shaders",
             held.as_secs_f32()
         )
     })
