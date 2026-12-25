@@ -74,38 +74,10 @@ What to expect:
 - **Cost.** Per frame: one more pass over the world to find what is near
   the grid, a 1024² shadow map of that, `probes_per_frame` times six small
   views, a compute pass, and eight probe lookups in every lit pixel. In a
-  test scene at 1920x1080 on an Apple M4 Max (900 buildings, 1682 bushes
-  in one instance batch, a lamp with shadows; the `gi_cost` benchmark in
-  `src/render/gi_render_test.rs`, on a machine busy with other work, so
-  ranges over four runs), the probes' passes (`gi shadows`, `gi views`,
-  `gi update`) took 0.55 to 0.85 ms of GPU time a frame at the defaults
-  and the probe lookups added 0.6 to 1.5 ms to the opaque pass; at 16
-  probes a frame `gi views` alone took 0.85 to 0.96 ms. Before instance
-  batches were in the probes' views the same passes took 0.35 to 0.65 ms
-  (three runs): the difference is the bushes, and without them they cost
-  the same as before. The lamp's shadows cost the probes nothing to speak of: they
-  read the shadow map the camera's view already drew. Measured again
-  (2026-11-25, three release runs, the machine at load averages of 56 to
-  90 from other builds): the probes' passes took 0.47 to 0.73 ms at the
-  defaults and the lookups added 0.57 to 1.31 ms to the opaque pass;
-  without the bushes the passes took 0.45 to 0.80 ms, and with the
-  lamp's shadow left out of the probes' views 0.43 to 0.86 ms, so neither
-  the batches nor the light shadows showed a cost past the noise there.
-  The Ultra preset
-  turns it on. Finding probes buried in thin walls and the settled light
-  (below) add a few reads per probe looking around: over three interleaved
-  runs each, `gi update` took 0.01 to 0.29 ms of GPU time with them and
-  without, too noisy a pass to tell them apart. Telling how much of each
-  distance cone stops just before the next probe (it finds probes buried
-  just under a wall's top, see "Coarse light") is one more comparison per
-  view pixel summed into a distance tile: over two interleaved runs of
-  each of the benchmark's four scenes at the defaults, `gi update` took
-  0.40 to 0.47 ms with it and 0.35 to 0.48 ms without, on a machine busy
-  with other work, so no difference past the noise. Reading the four
-  distance texels around each way instead of one (see "Coarse light"):
-  over two interleaved runs of each of the four scenes, `gi update` took
-  0.17 to 0.31 ms with it and 0.22 to 0.29 ms without, on a machine very
-  busy with other work, no difference past the noise. Memory: about 2.5 kB per
+  town of 900 buildings at 1920x1080 on an Apple M4 Max the probes took
+  0.5 to 0.9 ms of GPU time a frame and their lookups 0.6 to 1.5 ms
+  ([measured](#what-global-illumination-costs)). The Ultra preset turns it
+  on. Memory: about 2.5 kB per
   probe (6.5 MB for the default grid) and 2 MB for the views and their
   shadow map.
 - **Lag.** Probes take turns, so bounced light catches up with a change
@@ -411,7 +383,7 @@ the probes' light toward six directions) is under 4 % for the lightmaps
 and 10 % for the probes, and within one and a half times the difference
 between two CPU bakes with different seeds (2.3 % and 6.0 % in the room at
 those settings, where the GPU came to 2.0 % and 6.0 %); a bake with the sun
-moved is off by 36 % and 64 %. The town below (63.2 million rays) baked in
+moved is off by 36 % and 64 %. A town of 900 boxes (63.2 million rays) baked in
 1.6 to 2.0 s on an Apple M4 Max's GPU against 5.6 s on its 14 CPU cores
 (release, the machine busy with other work).
 
@@ -458,7 +430,90 @@ sample BC6H (desktop ones); other GPUs (WebGL2, most phones) get the
 shared-exponent `Rgb9e5Ufloat` format, 4 bytes a texel. Uncompressed, a
 texel is 8 bytes (half floats). The file is also packed with LZ4, so the
 empty parts of the pages cost next to nothing.
-In the town below (`lightmap_compression_cost` in
+A town of 900 boxes takes
+1 MB as a file and 2.5 MB on the GPU, a fifth and a seventh of what it takes
+uncompressed, and its light is 1.7 % off
+([measured](#what-compressed-lightmaps-lose)). Light that changes steeply within four texels
+in two colors at once (red rising where blue falls, across a power of
+two) comes out a few percent off: bake with `compress` off for exact half
+floats. Files baked before compression still load.
+
+**Compared with realtime global illumination**, in the same town at 1920x1080 on
+an Apple M4 Max: baked light added 0.06 to 0.07 ms to a frame, realtime light
+0.84 ms. In a red-walled room the baked picture was 5 % off a path-traced one,
+the realtime one 24 % after 80 frames, flat ambient light 39 %
+([measured](#baked-light-against-realtime-global-illumination)).
+
+What to expect:
+
+- **Static.** Moving a lightmapped model leaves its light behind; bake
+  again after the level changes. Moving models are lit by the probes,
+  which are as coarse as `probe_spacing`.
+- **No leaks.** Light is traced against the actual triangles, so a thin
+  wall holds it back (the realtime probes leak through walls much thinner
+  than their spacing, see `bounced_light_leaks_through_a_thin_partition_on_a_probe_plane`):
+  `baked_light_does_not_leak_through_a_thin_partition` checks it.
+- **Texel size.** Light changes no faster than `texels_per_unit` texels
+  per unit; sharp contact shadows of bounced light need more texels
+  (memory and bake time grow with their square). Seams between charts are
+  hidden by filling a gutter around each chart.
+- **Not baked:** specular light (reflections use the reflection probes and
+  the sky as before), transparent surfaces (they let no light through in
+  the bake and draw with the probes), particles, skinned meshes' own
+  lightmaps.
+- **Bake time.** That town traced 64 million rays in 2.5 to 4.6 s on
+  a busy 14-core machine; time grows with texels times `samples`. A debug
+  build bakes several times slower: bake in release. A saved bake is the
+  pages (a byte a texel per layer, compressed) plus the probes, packed
+  with LZ4.
+- **C and C++.** `ponko_mesh_data_generate_lightmap_uvs`,
+  `ponko_ctx_light_bake_scene_new` with `ponko_light_bake_scene_add` and
+  the lamp calls, `ponko_bake_lighting` (it reads only the scene, so it can
+  run on a thread of the game's own), `ponko_baked_lighting_to_bytes`,
+  `_from_bytes` and `ponko_ctx_load_baked_lighting`, the
+  `PonkoLightmapped` component (`ponko_baked_lighting_lightmap` gives it)
+  and `ponko_ctx_set_baked_lighting`. In C++: `ponko::light_bake_scene`,
+  `ponko::baked_lighting` and `ctx.set_baked_lighting`.
+
+## Details
+
+Measurements, and what was tried and turned down. No game needs them.
+
+### What global illumination costs
+
+In a test scene at 1920x1080 on an Apple M4 Max (900 buildings, 1682 bushes in
+one instance batch, a lamp with shadows; the `gi_cost` benchmark in
+`src/render/gi_render_test.rs`, on a machine busy with other work, so ranges
+over four runs), the probes' passes (`gi shadows`, `gi views`, `gi update`)
+took 0.55 to 0.85 ms of GPU time a frame at the defaults and the probe lookups
+added 0.6 to 1.5 ms to the opaque pass; at 16 probes a frame `gi views` alone
+took 0.85 to 0.96 ms. Before instance batches were in the probes' views the
+same passes took 0.35 to 0.65 ms (three runs): the difference is the bushes,
+and without them they cost the same as before. The lamp's shadows cost the
+probes nothing to speak of: they read the shadow map the camera's view already
+drew. Measured again (2026-11-25, three release runs, the machine at load
+averages of 56 to 90 from other builds): the probes' passes took 0.47 to 0.73
+ms at the defaults and the lookups added 0.57 to 1.31 ms to the opaque pass;
+without the bushes the passes took 0.45 to 0.80 ms, and with the lamp's shadow
+left out of the probes' views 0.43 to 0.86 ms, so neither the batches nor the
+light shadows showed a cost past the noise there. The Ultra preset turns it
+on. Finding probes buried in thin walls and the settled light (above) add a
+few reads per probe looking around: over three interleaved runs each, `gi
+update` took 0.01 to 0.29 ms of GPU time with them and without, too noisy a
+pass to tell them apart. Telling how much of each distance cone stops just
+before the next probe (it finds probes buried just under a wall's top, see
+"Coarse light") is one more comparison per view pixel summed into a distance
+tile: over two interleaved runs of each of the benchmark's four scenes at the
+defaults, `gi update` took 0.40 to 0.47 ms with it and 0.35 to 0.48 ms
+without, on a machine busy with other work, so no difference past the noise.
+Reading the four distance texels around each way instead of one (see "Coarse
+light"): over two interleaved runs of each of the four scenes, `gi update`
+took 0.17 to 0.31 ms with it and 0.22 to 0.29 ms without, on a machine very
+busy with other work, no difference past the noise.
+
+### What compressed lightmaps lose
+
+In the town [below](#baked-light-against-realtime-global-illumination) (`lightmap_compression_cost` in
 `src/render/baked_render_test.rs`, release, an Apple M4 Max busy with other
 work):
 
@@ -477,12 +532,11 @@ against 0.0536 uncompressed, with the GPU memory going from 1,096,704 to
 `compressed_lightmaps_draw_as_their_blocks_decode_in_every_format` checks
 that the GPU draws the blocks exactly as they decode on the CPU (a mean
 difference of 0 of 255 on an Apple M4 Max), and the shared-exponent
-format within 0.02 of 255. Light that changes steeply within four texels
-in two colors at once (red rising where blue falls, across a power of
-two) comes out a few percent off: bake with `compress` off for exact half
-floats. Files baked before compression still load.
+format within 0.02 of 255. 
 
-**Compared with realtime global illumination** (`baked_lighting_cost` in
+### Baked light against realtime global illumination
+
+The two were compared (`baked_lighting_cost` in
 `src/render/baked_render_test.rs`, an Apple M4 Max, idle, three runs on
 2026-11-22, 1-minute load 2.2 to 2.7; the error is the mean difference to a path-traced image of the
 same view, over 8 x 8 pixel tiles, as a share of its brightness):
@@ -520,34 +574,3 @@ longer it gets brighter than this reference, toward one that bounces
 until the light runs out (0.05 against that after 1500 frames, flat
 ambient light 0.69: see "How close it comes" under "Global
 illumination").
-
-What to expect:
-
-- **Static.** Moving a lightmapped model leaves its light behind; bake
-  again after the level changes. Moving models are lit by the probes,
-  which are as coarse as `probe_spacing`.
-- **No leaks.** Light is traced against the actual triangles, so a thin
-  wall holds it back (the realtime probes leak through walls much thinner
-  than their spacing, see `bounced_light_leaks_through_a_thin_partition_on_a_probe_plane`):
-  `baked_light_does_not_leak_through_a_thin_partition` checks it.
-- **Texel size.** Light changes no faster than `texels_per_unit` texels
-  per unit; sharp contact shadows of bounced light need more texels
-  (memory and bake time grow with their square). Seams between charts are
-  hidden by filling a gutter around each chart.
-- **Not baked:** specular light (reflections use the reflection probes and
-  the sky as before), transparent surfaces (they let no light through in
-  the bake and draw with the probes), particles, skinned meshes' own
-  lightmaps.
-- **Bake time.** The town above traced 64 million rays in 2.5 to 4.6 s on
-  a busy 14-core machine; time grows with texels times `samples`. A debug
-  build bakes several times slower: bake in release. A saved bake is the
-  pages (a byte a texel per layer, compressed) plus the probes, packed
-  with LZ4.
-- **C and C++.** `ponko_mesh_data_generate_lightmap_uvs`,
-  `ponko_ctx_light_bake_scene_new` with `ponko_light_bake_scene_add` and
-  the lamp calls, `ponko_bake_lighting` (it reads only the scene, so it can
-  run on a thread of the game's own), `ponko_baked_lighting_to_bytes`,
-  `_from_bytes` and `ponko_ctx_load_baked_lighting`, the
-  `PonkoLightmapped` component (`ponko_baked_lighting_lightmap` gives it)
-  and `ponko_ctx_set_baked_lighting`. In C++: `ponko::light_bake_scene`,
-  `ponko::baked_lighting` and `ctx.set_baked_lighting`.

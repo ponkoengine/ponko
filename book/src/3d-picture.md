@@ -448,14 +448,9 @@ at silhouettes. Target cameras and transparent surfaces do not receive AO.
 History resets on resize, mode changes and AO sample/radius/intensity changes.
 Use fewer slices/steps with temporal mode to offset reprojection and bandwidth costs.
 
-Offscreen release measurement on Apple M4 Max (Metal), 1920×1080, a floor and
-2,501 boxes, no contact shadows or TAA: full-resolution 4 slices × 8 steps
-**2.35 ms**, half-resolution 4 × 8 **0.76 ms**, half-resolution temporal 2 × 4
-**0.36 ms** for the two AO passes combined. These are means of the final 20
-of 80 frames per mode from the engine GPU timestamp profiler, excluding scene
-rendering. They measure cost, not equal image quality; results depend on the
-scene and GPU. Reproduce with
-`cargo test --release --features gpu-tests --lib ao_gpu_timings_1080p -- --ignored --nocapture`.
+At 1920×1080 on an Apple M4 Max the two passes took 2.35 ms at full
+resolution, 0.76 ms at half and 0.36 ms with the temporal mode as well
+([measured](#what-ambient-occlusion-costs)).
 
 ### Temporal antialiasing
 
@@ -571,16 +566,9 @@ What to expect:
   nothing else), one resolves the frame. The motion pass is skipped on a
   frame where nothing draws into it (no model moved, no shader `vertex`
   moves on its own, no crowd, no held item moves) once an earlier pass
-  cleared the image. Measured offscreen in release on an Apple M4 Max
-  (Metal) with the rendering baseline at 2560x1440 and
-  `PONKO_RENDER_TAA=1`: in `static-world` (nothing but the camera moves)
-  the empty pass took 0.01 to 0.06 ms on average with frames up to
-  0.22 ms, and now takes nothing; in `game-like` (vehicles and walkers
-  moving) it draws, in 0.21 ms. The resolve reads the depth at one sample
-  a pixel instead of all four: 1.08 ms instead of 1.84 to 2.06 ms in
-  `static-world`, 1.55 ms instead of 2.36 ms in `game-like` (the same
-  pictures within the reference images' tolerance; the whole frame's GPU
-  time 10.5 ms instead of 11.4, and 8.1 instead of 9.0).
+  cleared the image. At 2560x1440 on an Apple M4 Max
+  the resolve took 1.1 to 1.6 ms, the motion pass 0.2 ms
+  ([measured](#what-temporal-antialiasing-costs)).
   Memory: three full-size HDR images (the lit frame and two histories, 8
   bytes a pixel each), a motion image (8 bytes a pixel) and its
   multisampled partner (8 bytes a sample, discarded after use on tiled
@@ -591,29 +579,16 @@ What to expect:
   and upload on the fallback), a second copy of its posed vertices, and
   the last frame's skin matrices and morph weights; the motion pass draws
   them with one more vertex buffer (the second posing writes positions
-  only). With TAA and temporal AO off nothing is kept. Measured offscreen
-  in release on an Apple M4 Max (Metal) with the rendering baseline's
-  `animated` scene (400 figures of 16 joints, every skeleton moving every
-  frame, 1280x720, `PONKO_RENDER_TAA=1`), against the same build with the
-  pose history off, on a busy machine: the skinning pass took about 1 ms
-  more GPU time (fastest frames 0.9 to 1.2 ms without, 2.0 to 2.1 ms
-  with), the motion pass 0.08 ms, preparing the frame about 0.2 ms more
-  CPU time, and 400 KB more skin matrices were uploaded a frame. Most of
+  only). With TAA and temporal AO off nothing is kept. For 400 figures that
+  took about 1 ms more GPU time. Most of
   it is one more compute dispatch per moving model, so characters that
   hold a pose cost nothing.
 - **Moving `vertex` functions** cost one more draw of their models in the
   motion pass every frame (their vertices, `vertex` run twice), whether
   they moved or not, and nothing in the other passes. Shaders whose
   `vertex` reads neither `frame.time` nor `items` cost nothing, nor does
-  anything with TAA and temporal AO off. Measured offscreen in release on
-  an Apple M4 Max (Metal) with the rendering baseline's `game-like` scene
-  (1280x720, high quality, `PONKO_RENDER_WIND=1`: 30,000 trees swaying in
-  their `vertex` and 4,096 cubes placed from a GPU buffer that keeps its
-  last frame) on a busy machine, against the same build with
-  `PONKO_RENDER_VERTEX_MOTION=0`: the motion pass took 0.20 ms instead of
-  0.05 ms of GPU time with `PONKO_RENDER_TAA=1`, and the frame's CPU time
-  did not change beyond the run-to-run noise (about 0.08 ms). At low quality (no TAA, no
-  temporal AO) there is no motion pass and the two builds measure the same.
+  anything with TAA and temporal AO off. 30,000 swaying
+  trees took 0.15 ms more.
 - **Particles, trails and transparent surfaces** have no motion of their
   own. They reproject with the opaque surface behind them, so a still
   one is clean and a fast one can ghost a little before the clipping
@@ -804,57 +779,11 @@ What to expect:
   decal, or rain. Transparent materials count with `ssr_transparent`. A pixel
   that would show less than 3.5% of its reflection (stone of roughness 0.5
   seen from above) sends no ray.
-- **Cost.** A half-resolution full-screen pass after the depth prepass
-  (each of its pixels stands for a 2x2 block), just after a full-screen
-  copy of the depth to one 32-bit float a pixel (`reflection depth`: the
-  trace reads the depth at every step, and reading the multisampled depth
-  cost more than the copy), and a copy of the opaque image after the
-  opaque pass. One compute dispatch builds up to four
-  smaller, depth-aware reflection levels from the trace, starting at
-  quarter resolution; it reads the depth only where there is something to
-  filter. The GPU profiler shows them as `reflection depth` (the depth
-  copy), `screen reflections` (the trace)
-  and `reflection blur` (on tile-based GPUs the latter overlaps the start
-  of the opaque pass, which then carries most of its time). A release
-  offscreen test (`reflection_filter_gpu_cost`, ignored by default), at
-  1920x1080 on an Apple M4 Max with a glossy floor and an emissive box,
-  measured about 0.28 ms for the trace and 0.05 ms of frame time for the
-  levels (frames with and without them, alternated); a scene measurement,
-  not a bound. The blur by hit distance (above) adds a second, half-size
-  target to the trace, a half-size pass that fills in the misses' footprint
-  (`reflection spread`, which waits for the levels' dispatch: that makes
-  the hits' averages it reads), and one texture read to GTAO's denoise.
-  Without GTAO, the opaque pass reads the footprint image itself where it
-  has a texture slot to spare (an 18th, or a 19th with global
-  illumination, which games ask for where the GPU has them); with only the
-  default 16, a full-size pass (`reflection mark`, about 0.02 ms) copies it
-  every frame. `reflection_gpu_cost_at_1080p` (release, ignored by
-  default; the High and Ultra presets, and High without GTAO with and
-  without that slot, thin objects off; they are below) measured on an Apple M4 Max on an idle
-  machine (2026-11-22, three runs within 0.02 ms; frames with and without
-  reflections alternated): the depth copy 0.06 ms, the trace 0.18 ms in
-  High, 0.26 ms in High without GTAO and 0.31 ms in Ultra (with GTAO the
-  trace overlaps GTAO's passes, so its own span is shorter), `reflection
-  spread` 0.04 to 0.05 ms (0.08 to 0.10 ms under Ultra's GTAO), the blur
-  0.03 ms (0.07 ms in Ultra), `reflection mark` 0.015 ms, and 0.35 to
-  0.44 ms of frame time in all with reflections on. On a busy machine
-  before, the trace had measured 0.32 to 0.38 ms and the frame 0.55 to
-  0.7 ms more. Before the depth copy the trace read the multisampled depth
-  and cost 0.44 to 0.62 ms alone with 32 steps; frames alternating the two,
-  in two scenes, put the copy and the 48-step trace together 0.12 to
-  0.18 ms below it. Only the trace reads the copy: GTAO and depth of field
-  measured no faster reading it than the multisampled depth (their reads
-  stay around their own pixel), temporal antialiasing reads every sample,
-  and soft particles read the depth once a fragment.
-  The High and Ultra presets turn SSR on. Memory: the
-  copy (8 bytes a pixel), the depth copy (4 bytes a pixel), the normals (4
-  bytes a pixel, see below) and one image the opaque pass reads both the
-  reflections and GTAO from (8 bytes a pixel, plus a quarter of that for
-  the half-size reflections, plus under 1.8 bytes per full-size pixel for
-  the filter levels and the image they are made in (with the hits' means beside them), plus 1.5 for the
-  half-size images of the hits and their footprints). Turning them on also
-  turns on the solid depth prepass on GPUs that skip it. With `ssr` at 0 none of this is
-  allocated or drawn.
+- **Cost.** With reflections on, a frame in High took 0.35 to 0.44 ms more
+  at 1920x1080 on an Apple M4 Max
+  ([measured](#what-screen-space-reflections-cost)), and they hold about
+  30 bytes a pixel: 60 MB at that size. The High and Ultra presets turn
+  them on. With `ssr` at 0 nothing is allocated or drawn.
 - **Blur limits.** The footprint follows roughness and hit distance (see
   above), up to about 32 full-size pixels: the coarsest level. It is a
   screen-space approximation of the cone, not a cone traced through the
@@ -951,62 +880,12 @@ What to expect:
   setting (an offscreen test turns it on and off and gets the frame before
   back, pixel for pixel).
 
-  Its cost at 2560x1440 (Apple M4 Max, Metal, an idle machine,
-  2026-11-22, revision `9235ea05`: medians of three runs, each pairing the
-  trace with the setting off and on in one run, which agreed within
-  0.03 ms; the coarse depth pass has its own time, which an offscreen test
-  checks). Over a glossy floor with a box
-  (`thin_objects_gpu_cost_at_1440p`) and over the four rails
-  (`thin_objects_gpu_cost_over_rails_at_1440p`):
-
-  | 2560x1440 | trace, off | trace, on | coarse depth | on over off | frame, on over off |
-  |---|---|---|---|---|---|
-  | High (with GTAO), floor | 0.43 ms | 0.62 ms | 0.03 ms | +0.22 ms | +0.14 ms |
-  | High without GTAO, floor | 0.44 ms | 0.52 ms | 0.03 ms | +0.11 ms | +0.12 ms |
-  | rails | 0.36 ms | 0.24 ms | 0.03 ms | -0.09 ms | |
-
-  It was on in High at first, on the strength of these scenes: about
-  0.2 ms at most (0.21 to 0.24 ms in the three idle runs with GTAO,
-  against a 0.2 ms target; on the busy machine it had measured 0.19 ms;
-  with GTAO the trace's span is shorter because GTAO's passes run beside
-  it). The frame grows by less, 0.14 ms. Over the
-  rails it is cheaper than the trace without it: most of the screen is
-  skipped in large blocks. A scene with edges everywhere reads the depth
-  in more blocks, and costs much more: in the bench's eight render scenes
-  (`crates/ponko_bench/RENDER_SCENES.md`, 1280x720, 4x MSAA, `high`), the
-  screen reflections pass went from 0.24 to 0.47 ms with the setting off
-  to 0.34 to 2.31 ms with it on (1.88 ms in the shadow-heavy scene, 2.31
-  ms among see-through models), and the frame by up to 1.3 ms (up to 27%),
-  and wgpu made 20 to 23 more allocations a frame to record it. So
-  `GraphicsQuality::High` leaves it off and only `Ultra` turns it on; to
-  have it after High, set `ctx.scene3d.post.ssr_thin_objects = true`
-  (below; in C and C++ `ssr_thin_objects` of `PonkoPostEx`) after the
-  preset, which makes `ctx.scene3d.quality()` say `None` (custom).
-
-  How it got there: the first version of this trace took the trace's own
-  steps and read the coarse depth along each (0.31 ms more than off at
-  1920x1080 in High, three cheaper takes on it measured no better). Two
-  ways to make it cheaper were measured against it, on the scenes of the
-  thin-object tests at 1920x1080 (the error: the light that differs, as a
-  share of the reflected light, and each reflection's energy and width
-  against the first version's), and timed as above:
-
-  | Tried | error, rails | error, bars | 1440p floor, High: on over off | rails |
-  |---|---|---|---|---|
-  | first version | | | +0.6 ms (one run; +0.92 ms without GTAO, three) | +0.58 ms |
-  | the Hi-Z march (shipped) | 4.7%; energy 0.94 to 1.0, width 0.90 to 1.0 | 0.04% | +0.19 ms | -0.11 ms |
-  | the first version at a quarter of the trace's size (4x4 pixels a ray) | 32%; energy 0.86 to 1.29, width 1.03 to 1.21 | 22% | +0.12 ms, and a pass to scale it up | +0.18 ms |
-
-  Most of the march's error is a change for the better: the first
-  version's reflections of the three farther rails were dashed (its
-  jittered steps missed parts of them), the march's are solid lines; the
-  nearest rail's reflection is the same. The quarter-size trace costs about
-  as much as the march and makes the reflections blocky; it was rejected. The march's first try read the
-  depth a pixel apart, at the same place along every pixel's ray, and lost
-  whole rows of a rail's reflection where the ray is behind the rail for
-  less than a pixel (a rail 14 away kept 0.71 of its light); half a pixel
-  apart keeps 0.99 of it, for the cost above. Memory: the coarse depth,
-  about 0.3 bytes a full-size pixel.
+  Over simple scenes it costs about 0.2 ms at 2560x1440 on an Apple M4 Max.
+  Where edges are everywhere the pass took up to 2.3 ms at 1280x720 and the
+  whole frame up to 1.3 ms more, so `GraphicsQuality::High` leaves it off
+  ([measured](#thin-objects-in-reflections-what-they-cost)). Turned on after
+  the preset, it makes `ctx.scene3d.quality()` say `None` (custom). In C and
+  C++ it is `ssr_thin_objects` of `PonkoPostEx`.
 
 <div class="lang-pair">
 <div>
@@ -1116,3 +995,160 @@ surface: transparent models don't count.
 Each effect costs one full-screen draw: effects take turns between two
 frame buffers, each reading one and writing the other, so the frame is
 never copied. A game with no effects doesn't pay for them.
+
+## Details
+
+Measurements, and what was tried and turned down. No game needs them.
+
+### What ambient occlusion costs
+
+Offscreen release measurement on Apple M4 Max (Metal), 1920×1080, a floor and
+2,501 boxes, no contact shadows or TAA: full-resolution 4 slices × 8 steps
+**2.35 ms**, half-resolution 4 × 8 **0.76 ms**, half-resolution temporal 2 × 4
+**0.36 ms** for the two AO passes combined. These are means of the final 20
+of 80 frames per mode from the engine GPU timestamp profiler, excluding scene
+rendering. They measure cost, not equal image quality; results depend on the
+scene and GPU. Reproduce with
+`cargo test --release --features gpu-tests --lib ao_gpu_timings_1080p -- --ignored --nocapture`.
+
+### What temporal antialiasing costs
+
+Measured offscreen in release on an Apple M4 Max (Metal) with the rendering
+baseline at 2560x1440 and `PONKO_RENDER_TAA=1`: in `static-world` (nothing but
+the camera moves) the empty pass took 0.01 to 0.06 ms on average with frames
+up to 0.22 ms, and now takes nothing; in `game-like` (vehicles and walkers
+moving) it draws, in 0.21 ms. The resolve reads the depth at one sample a
+pixel instead of all four: 1.08 ms instead of 1.84 to 2.06 ms in
+`static-world`, 1.55 ms instead of 2.36 ms in `game-like` (the same pictures
+within the reference images' tolerance; the whole frame's GPU time 10.5 ms
+instead of 11.4, and 8.1 instead of 9.0).
+
+Skinned models: measured offscreen in release on an Apple M4 Max (Metal) with the rendering
+baseline's `animated` scene (400 figures of 16 joints, every skeleton moving
+every frame, 1280x720, `PONKO_RENDER_TAA=1`), against the same build with the
+pose history off, on a busy machine: the skinning pass took about 1 ms more
+GPU time (fastest frames 0.9 to 1.2 ms without, 2.0 to 2.1 ms with), the
+motion pass 0.08 ms, preparing the frame about 0.2 ms more CPU time, and 400
+KB more skin matrices were uploaded a frame.
+
+Moving `vertex` functions: measured offscreen in release on an Apple M4 Max (Metal) with the rendering
+baseline's `game-like` scene (1280x720, high quality, `PONKO_RENDER_WIND=1`:
+30,000 trees swaying in their `vertex` and 4,096 cubes placed from a GPU
+buffer that keeps its last frame) on a busy machine, against the same build
+with `PONKO_RENDER_VERTEX_MOTION=0`: the motion pass took 0.20 ms instead of
+0.05 ms of GPU time with `PONKO_RENDER_TAA=1`, and the frame's CPU time did
+not change beyond the run-to-run noise (about 0.08 ms). At low quality (no
+TAA, no temporal AO) there is no motion pass and the two builds measure the
+same.
+
+### What screen-space reflections cost
+
+A half-resolution full-screen pass after the depth prepass
+(each of its pixels stands for a 2x2 block), just after a full-screen
+copy of the depth to one 32-bit float a pixel (`reflection depth`: the
+trace reads the depth at every step, and reading the multisampled depth
+cost more than the copy), and a copy of the opaque image after the
+opaque pass. One compute dispatch builds up to four
+smaller, depth-aware reflection levels from the trace, starting at
+quarter resolution; it reads the depth only where there is something to
+filter. The GPU profiler shows them as `reflection depth` (the depth
+copy), `screen reflections` (the trace)
+and `reflection blur` (on tile-based GPUs the latter overlaps the start
+of the opaque pass, which then carries most of its time). A release
+offscreen test (`reflection_filter_gpu_cost`, ignored by default), at
+1920x1080 on an Apple M4 Max with a glossy floor and an emissive box,
+measured about 0.28 ms for the trace and 0.05 ms of frame time for the
+levels (frames with and without them, alternated); a scene measurement,
+not a bound. The blur by hit distance (above) adds a second, half-size
+target to the trace, a half-size pass that fills in the misses' footprint
+(`reflection spread`, which waits for the levels' dispatch: that makes
+the hits' averages it reads), and one texture read to GTAO's denoise.
+Without GTAO, the opaque pass reads the footprint image itself where it
+has a texture slot to spare (an 18th, or a 19th with global
+illumination, which games ask for where the GPU has them); with only the
+default 16, a full-size pass (`reflection mark`, about 0.02 ms) copies it
+every frame. `reflection_gpu_cost_at_1080p` (release, ignored by
+default; the High and Ultra presets, and High without GTAO with and
+without that slot, thin objects off; they are below) measured on an Apple M4 Max on an idle
+machine (2026-11-22, three runs within 0.02 ms; frames with and without
+reflections alternated): the depth copy 0.06 ms, the trace 0.18 ms in
+High, 0.26 ms in High without GTAO and 0.31 ms in Ultra (with GTAO the
+trace overlaps GTAO's passes, so its own span is shorter), `reflection
+spread` 0.04 to 0.05 ms (0.08 to 0.10 ms under Ultra's GTAO), the blur
+0.03 ms (0.07 ms in Ultra), `reflection mark` 0.015 ms, and 0.35 to
+0.44 ms of frame time in all with reflections on. On a busy machine
+before, the trace had measured 0.32 to 0.38 ms and the frame 0.55 to
+0.7 ms more. Before the depth copy the trace read the multisampled depth
+and cost 0.44 to 0.62 ms alone with 32 steps; frames alternating the two,
+in two scenes, put the copy and the 48-step trace together 0.12 to
+0.18 ms below it. Only the trace reads the copy: GTAO and depth of field
+measured no faster reading it than the multisampled depth (their reads
+stay around their own pixel), temporal antialiasing reads every sample,
+and soft particles read the depth once a fragment.
+The High and Ultra presets turn SSR on. Memory: the
+copy (8 bytes a pixel), the depth copy (4 bytes a pixel), the normals (4
+bytes a pixel, see "Normals" above) and one image the opaque pass reads both the
+reflections and GTAO from (8 bytes a pixel, plus a quarter of that for
+the half-size reflections, plus under 1.8 bytes per full-size pixel for
+the filter levels and the image they are made in (with the hits' means beside them), plus 1.5 for the
+half-size images of the hits and their footprints). Turning them on also
+turns on the solid depth prepass on GPUs that skip it. With `ssr` at 0 none of this is
+allocated or drawn.
+
+### Thin objects in reflections: what they cost
+
+Its cost at 2560x1440 (Apple M4 Max, Metal, an idle machine,
+2026-11-22, revision `9235ea05`: medians of three runs, each pairing the
+trace with the setting off and on in one run, which agreed within
+0.03 ms; the coarse depth pass has its own time, which an offscreen test
+checks). Over a glossy floor with a box
+(`thin_objects_gpu_cost_at_1440p`) and over the four rails
+(`thin_objects_gpu_cost_over_rails_at_1440p`):
+
+| 2560x1440 | trace, off | trace, on | coarse depth | on over off | frame, on over off |
+|---|---|---|---|---|---|
+| High (with GTAO), floor | 0.43 ms | 0.62 ms | 0.03 ms | +0.22 ms | +0.14 ms |
+| High without GTAO, floor | 0.44 ms | 0.52 ms | 0.03 ms | +0.11 ms | +0.12 ms |
+| rails | 0.36 ms | 0.24 ms | 0.03 ms | -0.09 ms | |
+
+It was on in High at first, on the strength of these scenes: about
+0.2 ms at most (0.21 to 0.24 ms in the three idle runs with GTAO,
+against a 0.2 ms target; on the busy machine it had measured 0.19 ms;
+with GTAO the trace's span is shorter because GTAO's passes run beside
+it). The frame grows by less, 0.14 ms. Over the
+rails it is cheaper than the trace without it: most of the screen is
+skipped in large blocks. A scene with edges everywhere reads the depth
+in more blocks, and costs much more: in the bench's eight render scenes
+(`crates/ponko_bench/RENDER_SCENES.md`, 1280x720, 4x MSAA, `high`), the
+screen reflections pass went from 0.24 to 0.47 ms with the setting off
+to 0.34 to 2.31 ms with it on (1.88 ms in the shadow-heavy scene, 2.31
+ms among see-through models), and the frame by up to 1.3 ms (up to 27%),
+and wgpu made 20 to 23 more allocations a frame to record it. So
+`GraphicsQuality::High` leaves it off and only `Ultra` turns it on; to
+have it after High, set `ctx.scene3d.post.ssr_thin_objects = true`
+after the preset, which makes `ctx.scene3d.quality()` say `None` (custom).
+
+How it got there: the first version of this trace took the trace's own
+steps and read the coarse depth along each (0.31 ms more than off at
+1920x1080 in High, three cheaper takes on it measured no better). Two
+ways to make it cheaper were measured against it, on the scenes of the
+thin-object tests at 1920x1080 (the error: the light that differs, as a
+share of the reflected light, and each reflection's energy and width
+against the first version's), and timed as above:
+
+| Tried | error, rails | error, bars | 1440p floor, High: on over off | rails |
+|---|---|---|---|---|
+| first version | | | +0.6 ms (one run; +0.92 ms without GTAO, three) | +0.58 ms |
+| the Hi-Z march (shipped) | 4.7%; energy 0.94 to 1.0, width 0.90 to 1.0 | 0.04% | +0.19 ms | -0.11 ms |
+| the first version at a quarter of the trace's size (4x4 pixels a ray) | 32%; energy 0.86 to 1.29, width 1.03 to 1.21 | 22% | +0.12 ms, and a pass to scale it up | +0.18 ms |
+
+Most of the march's error is a change for the better: the first
+version's reflections of the three farther rails were dashed (its
+jittered steps missed parts of them), the march's are solid lines; the
+nearest rail's reflection is the same. The quarter-size trace costs about
+as much as the march and makes the reflections blocky; it was rejected. The march's first try read the
+depth a pixel apart, at the same place along every pixel's ray, and lost
+whole rows of a rail's reflection where the ray is behind the rail for
+less than a pixel (a rail 14 away kept 0.71 of its light); half a pixel
+apart keeps 0.99 of it, for the cost above. Memory: the coarse depth,
+about 0.3 bytes a full-size pixel.

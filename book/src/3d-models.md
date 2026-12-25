@@ -801,6 +801,24 @@ The picture is the same as strictly far to near, to the byte (additive
 draws: up to the rounding of their sums): two draws that share no pixel
 blend the same in either order.
 
+C and C++ games get all of this without calling anything: the list is
+the renderer's.
+
+**What sorting can't do.** Models that cross each other, and crossed cards or
+panes in one mesh, show the wrong half in front from some side. Build panes
+of glass that cross as separate models, cut where they cross, and draw leaves
+with `Blend::Cutout`, which needs no order. Two other ways were measured and
+turned down: [order-independent
+transparency](#order-independent-transparency-measured-not-shipped) and
+[sorting a model's own
+triangles](#a-models-own-triangles-measured-not-shipped).
+
+## Details
+
+Measurements, and what was tried and turned down. No game needs them.
+
+### What the far-to-near list saves
+
 The frame statistics count it: `render_inspector.counts.state_changes` is
 every pipeline, bind group, vertex and index buffer the 3D passes set
 (now including the particles, ribbons, lines and text), and
@@ -823,9 +841,6 @@ to 42.8 ms) hid any difference. The test
 it again. Particles,
 ribbons, lines and text also set a pipeline or image only when it changes
 from the draw before.
-
-C and C++ games get all of this without calling anything: the list is
-the renderer's.
 
 ### Order-independent transparency: measured, not shipped
 
