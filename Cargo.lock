@@ -4136,7 +4136,6 @@ dependencies = [
  "fontdue",
  "getrandom 0.4.3",
  "gif",
- "gilrs",
  "glam 0.34.2",
  "gltf",
  "half",
@@ -4175,6 +4174,7 @@ dependencies = [
  "ponko_base",
  "ponko_ecs",
  "ponko_image_diff",
+ "ponko_input",
  "ponko_macros",
  "ponko_net",
  "ponko_reflect",
@@ -4191,7 +4191,6 @@ dependencies = [
  "rmp-serde",
  "rustfft",
  "ruzstd",
- "sdl3-sys",
  "serde",
  "serde_json",
  "siphasher",
@@ -4207,15 +4206,11 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "wasmi",
- "wayland-backend",
- "wayland-client",
  "web-sys",
  "web-time",
  "wgpu",
  "windows",
  "winit",
- "x11rb",
- "xkeysym",
  "zbus",
 ]
 
@@ -4366,6 +4361,29 @@ version = "0.2.0"
 dependencies = [
  "image",
  "serde",
+]
+
+[[package]]
+name = "ponko_input"
+version = "0.2.0"
+dependencies = [
+ "gilrs",
+ "glam 0.34.2",
+ "js-sys",
+ "ponko_base",
+ "ponko_ecs",
+ "sdl3-sys",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "wayland-backend",
+ "wayland-client",
+ "web-sys",
+ "web-time",
+ "winit",
+ "x11rb",
+ "xkeysym",
 ]
 
 [[package]]

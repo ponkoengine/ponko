@@ -22,6 +22,8 @@ pub mod frame_pool;
 #[doc(hidden)]
 pub mod hierarchy;
 #[doc(hidden)]
+pub mod insets;
+#[doc(hidden)]
 pub mod log;
 pub mod math;
 pub mod messages;

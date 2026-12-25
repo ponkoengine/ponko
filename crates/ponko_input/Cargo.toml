@@ -1,0 +1,64 @@
+[package]
+name = "ponko_input"
+version = "0.2.0"
+description = "The input of the Ponko engine: keyboard, mouse, touch, gamepads, joysticks, rebindable actions and recorded input. Use it through `ponko`."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/ponko_input/"
+
+[lib]
+# The examples in the docs are for games: `scripts/check-render-docs.py` runs them.
+doctest = false
+
+[dependencies]
+ponko_base = { path = "../ponko_base", version = "0.2.0" }
+# A scenario's report is a resource of the world.
+ponko_ecs = { path = "../ponko_ecs", version = "0.2.0" }
+glam = { version = "0.34.2", features = ["serde"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+web-time = "1.1.0"
+winit = { version = "0.30.13", optional = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# The desktop's gamepads (feature `gamepad`); web builds read the browser's
+# themselves (src/gamepad_web.rs).
+gilrs = { version = "0.11.2", optional = true }
+# The second desktop gamepad backend (feature `gamepad-sdl`): SDL 3's gamepad
+# API, for gyro, trigger rumble and rumble on macOS, which gilrs lacks
+# (book/src/controllers.md, "Choosing the SDL backend", has the reasons).
+# Low-level bindings only; links the system's SDL 3 (pkg-config, vcpkg).
+sdl3-sys = { version = "0.7.3", optional = true }
+
+[target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dependencies]
+# Key labels from an xkb keymap (feature `window`): keysym names and their
+# characters. Already in winit's tree here.
+xkeysym = { version = "0.2.1", optional = true }
+# Key labels follow the active xkb layout (feature `window`): the X
+# server's XKB map and state on X11, a keyboard object of our own on the
+# compositor's connection on Wayland. Both are winit's own dependencies.
+x11rb = { version = "0.13.2", default-features = false, features = ["xkb"], optional = true }
+wayland-client = { version = "0.31.15", optional = true }
+wayland-backend = { version = "0.3.17", default-features = false, features = ["client_system"], optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2.130"
+wasm-bindgen-futures = "0.4.80"
+js-sys = "0.3.107"
+web-sys = { version = "0.3.107", features = ["Navigator", "MediaQueryList", "Window", "Document", "Element", "HtmlCanvasElement", "HtmlElement", "HtmlTextAreaElement", "CssStyleDeclaration", "CompositionEvent", "InputEvent", "KeyboardEvent", "Event", "EventTarget", "Node", "DomRect"] }
+
+[dev-dependencies]
+# So that the reader of xkb keymaps is tested everywhere.
+xkeysym = "0.2.1"
+
+[features]
+# Reads winit's events.
+window = ["dep:winit", "dep:xkeysym", "dep:x11rb", "dep:wayland-client", "dep:wayland-backend"]
+# Gamepads through gilrs; in web builds the browser's.
+gamepad = ["window", "dep:gilrs"]
+# Gamepads through SDL 3 instead of gilrs, on the desktop.
+gamepad-sdl = ["window", "dep:sdl3-sys"]

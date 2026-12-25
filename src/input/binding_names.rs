@@ -1,7 +1,7 @@
 //! What a key, a button or a stick is called on the devices the player has,
 //! for key-binding fields and options pages.
 
-use super::glyphs::Glyph;
+use super::Glyph;
 use super::key_labels::{KeyLabels, is_layout_key};
 use super::{ControllerFamily, GamepadAxis, GamepadStick, Input, InputDevice, MAX_GAMEPADS, MAX_PLAYERS};
 use crate::actions::{AxisBinding, ButtonBinding, GamepadSelector, PressedInput};
@@ -131,6 +131,7 @@ impl BindingNames {
             GamepadSelector::Any => self.pads.any,
             GamepadSelector::Slot(pad) => self.pads.slots[pad.slot()],
             GamepadSelector::Player(player) => self.pads.players.get(player).copied().unwrap_or(self.pads.any),
+            _ => self.pads.any,
         }
     }
 
@@ -163,6 +164,7 @@ impl BindingNames {
                     .replace("{number}", &hat.saturating_add(1).to_string())
                     .replace("{direction}", &self.word(&format!("joystick.{way}"), way))
             }
+            _ => String::new(),
         }
     }
 
@@ -174,7 +176,7 @@ impl BindingNames {
         let stick = match axis {
             GamepadAxis::LeftStickX | GamepadAxis::LeftStickY => GamepadStick::Left,
             GamepadAxis::RightStickX | GamepadAxis::RightStickY => GamepadStick::Right,
-            GamepadAxis::LeftTrigger | GamepadAxis::RightTrigger => return None,
+            _ => return None,
         };
         Some(self.glyph(Glyph::Stick(self.family(*pad), stick)))
     }
@@ -201,7 +203,9 @@ impl BindingNames {
                     two(back.into(), on.into())
                 }
                 AxisBinding::Joystick { axis, .. } => format!("Joystick axis {}", axis.saturating_add(1)),
+                _ => String::new(),
             },
+            _ => String::new(),
         }
     }
 }

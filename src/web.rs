@@ -18,7 +18,6 @@
 
 mod ended;
 mod failure;
-pub(crate) mod ime;
 mod progress;
 
 pub(crate) use ended::game_ended;

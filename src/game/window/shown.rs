@@ -571,19 +571,14 @@ impl GamepadBackend for PadsOfHost {
                 .iter()
                 .find(|old| old.slot == pad.slot && old.name == pad.name);
             if old.is_none() {
-                events.connected(
-                    key(pad),
-                    GamepadInfo {
-                        name: pad.name.clone(),
-                        family: pad.family,
-                        vendor_id: pad.ids.map(|ids| ids.0),
-                        product_id: pad.ids.map(|ids| ids.1),
-                        capabilities: GamepadCapabilities {
-                            rumble: pad.rumbles,
-                            ..GamepadCapabilities::default()
-                        },
-                    },
-                );
+                let mut info = GamepadInfo::new(pad.name.clone()).capabilities(GamepadCapabilities {
+                    rumble: pad.rumbles,
+                    ..GamepadCapabilities::default()
+                });
+                if let Some((vendor, product)) = pad.ids {
+                    info = info.ids(vendor, product);
+                }
+                events.connected(key(pad), info.family(pad.family));
             }
             let (buttons, axes) = old.map_or((0, [0.0; 6]), |old| (old.buttons, old.axes));
             for (i, &button) in GamepadButton::ALL.iter().enumerate() {

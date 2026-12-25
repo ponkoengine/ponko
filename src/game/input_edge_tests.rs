@@ -8,7 +8,7 @@ use super::*;
 use crate::actions::{Action, ActionMap, AxisBinding, ButtonBinding, InputEvent, PressedInput};
 use crate::input::{Gamepad, GamepadButton, Gesture, GestureAxis, ImeEvent, Input, Key, MouseButton, TouchPhase};
 
-const PAD: Gamepad = Gamepad(0);
+const PAD: Gamepad = Gamepad::from_slot(0).unwrap();
 
 /// What one kind of system saw, added up over the run.
 #[derive(Debug, Clone, Default, PartialEq)]

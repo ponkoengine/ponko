@@ -62,10 +62,10 @@ before using the list to evaluate API changes.
 | `ponko::gfx::Graphics::present_support` | `src/gfx.rs:543` | unexecuted |
 | `ponko::gfx::Graphics::set_italic_slant` | `src/gfx.rs:1057` | unexecuted |
 | `ponko::hierarchy::Children::is_empty` | `src/hierarchy.rs:181` | unexecuted |
-| `ponko::input::GamepadBackend::set_force_feedback` | `src/input/backend.rs:101` | unexecuted |
-| `ponko::input::GamepadBackend::set_light` | `src/input/backend.rs:113` | unexecuted |
-| `ponko::input::GamepadBackend::set_player_leds` | `src/input/backend.rs:118` | unexecuted |
-| `ponko::input::GamepadBackend::set_trigger_effects` | `src/input/backend.rs:123` | unexecuted |
+| `ponko::input::GamepadBackend::set_force_feedback` | `crates/ponko_input/src/input/backend.rs:101` | unexecuted |
+| `ponko::input::GamepadBackend::set_light` | `crates/ponko_input/src/input/backend.rs:113` | unexecuted |
+| `ponko::input::GamepadBackend::set_player_leds` | `crates/ponko_input/src/input/backend.rs:118` | unexecuted |
+| `ponko::input::GamepadBackend::set_trigger_effects` | `crates/ponko_input/src/input/backend.rs:123` | unexecuted |
 | `ponko::mods::ModPack::manifest` | `src/mods.rs:349` | unexecuted |
 | `ponko::net::GameRollback::input` | `src/net/game_rollback.rs:160` | unexecuted |
 | `ponko::net::GameRollback::player` | `src/net/game_rollback.rs:183` | unexecuted |

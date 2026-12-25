@@ -359,12 +359,8 @@ impl Shown {
             pads.rumble = [MotorLevels::OFF; crate::input::MAX_GAMEPADS];
             for (slot, [strong, weak, left_trigger, right_trigger]) in &self.link.state().wishes.rumble {
                 if let Some(rumble) = pads.rumble.get_mut(usize::from(*slot)) {
-                    *rumble = MotorLevels {
-                        strong: *strong,
-                        weak: *weak,
-                        left_trigger: *left_trigger,
-                        right_trigger: *right_trigger,
-                    };
+                    (rumble.strong, rumble.weak) = (*strong, *weak);
+                    (rumble.left_trigger, rumble.right_trigger) = (*left_trigger, *right_trigger);
                 }
             }
         } else {
@@ -583,7 +579,7 @@ impl Pads {
         let mut pads = Self::none();
         #[cfg(feature = "gamepad")]
         pads.driver
-            .install(&mut pads.input, Box::new(crate::gamepad::GilrsBackend::new()));
+            .install(&mut pads.input, Box::new(ponko_input::gamepad::GilrsBackend::new()));
         pads
     }
 
@@ -607,14 +603,15 @@ impl Pads {
     /// Reads them. Call it once in each frame, before [`Shown::pads`].
     pub fn update(&mut self) {
         for (slot, levels) in self.rumble.iter().enumerate() {
-            self.input.controllers.rumble[slot].levels = *levels;
-            self.input.controllers.rumble[slot].left = 1.0;
+            self.input.drive_motors(slot, *levels);
         }
         self.rumble = [MotorLevels::OFF; crate::input::MAX_GAMEPADS];
         self.driver.update(&mut self.input, 0.0);
         self.now.clear();
         for slot in 0..crate::input::MAX_GAMEPADS {
-            let pad = Gamepad(slot as u8);
+            let Some(pad) = Gamepad::from_slot(slot) else {
+                continue;
+            };
             let Some(info) = self.input.gamepad_info(pad) else {
                 continue;
             };

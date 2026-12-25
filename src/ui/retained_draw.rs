@@ -228,9 +228,9 @@ impl Ctx {
             text.push_str(self.input.typed_text());
         }
         let has = |key| match device {
-            None | Some(InputDevice::KeyboardMouse) => true,
             Some(InputDevice::KeyboardHalf(half)) => half.has(key) || key == Key::Escape,
             Some(InputDevice::Gamepad(_)) => false,
+            _ => true,
         };
         let left = device == Some(InputDevice::KeyboardHalf(KeyboardHalf::Left));
         // The left half's players walk through a menu as they walk.

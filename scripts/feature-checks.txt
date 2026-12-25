@@ -11,6 +11,8 @@ ponko_ffi/image-exr test Only turns on the engine's feature, whose files tests/i
 ponko_bench/render test Benchmark drivers are not tests (AGENTS.md); the unit tests the crate has run in cargo test --workspace, and the clippy lines build every driver
 ponko_bench/audio test As ponko_bench/render: the driver needs an audio device, clippy builds it
 ponko_bench/text-shaping test As ponko_bench/render
+ponko/gamepad-sdl test Only turns on ponko_input's feature, whose own tests drive SDL's virtual gamepad
+ponko_input/gamepad-sdl clippy As ponko/gamepad-sdl, which turns it on
 ponko_audio/video clippy As ponko/video, which turns it on
 ponko_bench/video test As ponko_bench/render: the driver needs a clip, clippy builds it
 ponko_bench/rapier-parallel test Only turns on rapier2d's own feature for the scoreboard's tuned physics row; clippy builds it, rapier tests it

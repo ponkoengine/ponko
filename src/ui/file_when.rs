@@ -12,32 +12,13 @@ use serde_json::{Map, Value};
 use super::file::{FileNode, Kind, LAYOUT_KEYS, NODE_KEYS, fits, near};
 use super::file_text::{self, Spot};
 use super::file_tree::Opened;
-use super::{Ui, UiId};
+use super::{Ui, UiDevice, UiId};
 use crate::reflect::ValueSchema;
 use crate::schema::FieldNotes;
 
 /// How long another device is used before the rules follow it: a hand that
 /// brushes the mouse doesn't make a menu jump.
 const DEVICE_WAIT: f32 = 0.4;
-
-/// What the player uses, for the rules of UI files
-/// ([`Ui::set_device`]).
-/// ```
-/// use ponko::ui::{Ui, UiDevice};
-/// let mut ui = Ui::default();
-/// ui.set_device(UiDevice::Touch);
-/// assert_eq!(ui.device(), UiDevice::Touch);
-/// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub enum UiDevice {
-    /// A mouse and a keyboard.
-    #[default]
-    Pointer,
-    /// Fingers on the screen.
-    Touch,
-    /// A gamepad.
-    Controller,
-}
 
 /// The device that the rules go by, and the one used now.
 #[derive(Debug, Clone, Copy, Default)]

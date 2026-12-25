@@ -926,7 +926,7 @@ jobs:
         local-requires: [pkg:sdl3]
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         run: |
-          cargo test -p ponko --no-fail-fast --features gamepad-sdl --lib gamepad_sdl
+          cargo test -p ponko_input --no-fail-fast --features gamepad-sdl gamepad_sdl
       # WebM files with AV1 pictures and Vorbis sound (desktop only: on the
       # web loading a video reports `Unsupported`).
       - name: Tests, video
@@ -1078,7 +1078,7 @@ jobs:
       - name: Docs with every public feature
         run: |
           cargo doc -p ponko --no-deps --features physics,physics3d,physics-determinism,steam,3d,navmesh,accessibility,control-env,profiling,video,lobby,webrtc,mods-wasm,mesh-simplify,embed
-          cargo doc -p ponko_ecs -p ponko_audio -p ponko_anim -p ponko_net -p ponko_reflect -p ponko_render -p ponko_ffi --no-deps --all-features
+          cargo doc -p ponko_ecs -p ponko_audio -p ponko_input -p ponko_anim -p ponko_net -p ponko_reflect -p ponko_render -p ponko_ffi --no-deps --all-features
       # Every published crate as docs.rs builds it: the features of its
       # [package.metadata.docs.rs] table, warnings denied, one crate at a
       # time, so a broken intra-doc link in any of them fails here and not
