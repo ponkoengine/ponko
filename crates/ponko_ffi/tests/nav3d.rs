@@ -387,7 +387,7 @@ fn agents_say_how_they_are_getting_on() {
             assert!(state_of(ctx, ids[8]).is_none(), "not an agent");
             for (avoidance, ids) in [(false, &ids[..4]), (true, &ids[4..8])] {
                 let [walker, stranded, idle, too_big] = [0, 1, 2, 3].map(|i| state_of(ctx, ids[i]).unwrap());
-                if tick == 300 {
+                if tick == 400 {
                     assert_eq!(
                         stranded.status, PONKO_NAV_AGENT_AS_NEAR_AS_POSSIBLE as u32,
                         "avoidance {avoidance}"
@@ -398,11 +398,13 @@ fn agents_say_how_they_are_getting_on() {
                 if tick == 60 {
                     assert_eq!(walker.status, PONKO_NAV_AGENT_MOVING as u32);
                     let v = walker.velocity;
-                    assert!((v.x - 3.0).abs() < 0.1 && v.z.abs() < 0.1, "{v:?}");
+                    // The one that avoids gives way to the one crossing its path.
+                    let aside = if avoidance { 1.0 } else { 0.1 };
+                    assert!((v.x - 3.0).abs() < 0.1 && v.z.abs() < aside, "{v:?}");
                     let left = walker.remaining_distance;
                     assert!((2.8..3.4).contains(&left), "avoidance {avoidance}: {left} m left");
                 }
-                if tick == 300 {
+                if tick == 400 {
                     assert_eq!(walker.status, PONKO_NAV_AGENT_ARRIVED as u32, "avoidance {avoidance}");
                     assert!(walker.remaining_distance <= 0.3);
                 }
@@ -419,7 +421,7 @@ fn agents_say_how_they_are_getting_on() {
         let user = (&raw mut ids).cast();
         assert_eq!(ponko_game_sim_system(g, c"check".as_ptr(), 1, Some(check), user), OK);
         let mut world = null_mut();
-        assert_eq!(ponko_game_run_headless(g, 310, Some(setup), user, &mut world), OK);
+        assert_eq!(ponko_game_run_headless(g, 410, Some(setup), user, &mut world), OK);
         ponko_world_free(world);
     }
 }

@@ -183,6 +183,7 @@ pub(crate) fn hides(world: &World, e: Entity) -> bool {
         .any(|e| hides_itself(world, fog, teams, e))
 }
 
+/// # Fog of war
 impl Ctx {
     /// Whether the fog of war on this screen hides `e`, or what it hangs off:
     /// it is [`HiddenInFog`] or [`RememberedInFog`], and the team on the

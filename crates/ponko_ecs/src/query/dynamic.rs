@@ -75,7 +75,7 @@ pub enum DynFilter {
 pub enum FilterError {
     /// More than 8 different `With` components.
     TooManyWith,
-    /// More than 8 different `Without` components.
+    /// More than 12 different `Without` components.
     TooManyWithout,
     /// More than 4 clauses after expanding the `Or` filters.
     TooManyClauses,

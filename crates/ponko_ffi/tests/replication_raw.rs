@@ -360,7 +360,9 @@ unsafe extern "C" fn frame(ctx: *mut PonkoCtx, user: *mut c_void) {
             }
         }
         side.turns.as_ref().unwrap().pass(side.me);
-        if tick < TICKS {
+        // The server stays until the client has had its last frame too: without
+        // it the client's copies are gone.
+        if tick < TICKS || side.me == 0 {
             side.turns.as_ref().unwrap().wait(side.me);
         }
     }

@@ -310,7 +310,7 @@ fn files_of_version_1_still_load() {
     assert_eq!(back, baked);
     // A later version is refused.
     let mut later = baked.to_bytes();
-    later[8] = 3;
+    later[8] = 4;
     assert_eq!(BakedLighting::from_bytes(&later).unwrap_err().kind(), ErrorKind::Decode);
 }
 

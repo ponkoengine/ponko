@@ -1553,8 +1553,8 @@ impl<'w, Q: QueryData> Query<'w, Q> {
     ///
     /// # Panics
     ///
-    /// With more than 8 different `With` or `Without` components, more than
-    /// 4 expanded `Or` clauses, more than 16 terms across those clauses
+    /// With more than 8 different `With` or 12 different `Without` components,
+    /// more than 4 expanded `Or` clauses, more than 16 terms across those clauses
     /// (see [`Or`]), or more than 4 `Added`/`Changed` filters outside an `Or`.
     /// With an `Added<T>` or `Changed<T>` whose `T` isn't tracked.
     #[track_caller]

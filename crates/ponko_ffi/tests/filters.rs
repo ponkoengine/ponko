@@ -430,8 +430,8 @@ fn a_filter_is_checked_against_the_world_when_a_query_uses_it() {
 #[test]
 fn filters_over_the_limits_are_errors_not_panics() {
     let mut w = Worlds::new();
-    // Nine more components than the limit of 8 `with` or `without`.
-    let many: Vec<u32> = (0..9)
+    // One more than the limits: 8 `with`, 12 `without`.
+    let many: Vec<u32> = (0..13)
         .map(|i| {
             let name = std::ffi::CString::new(format!("Extra{i}")).unwrap();
             let mut id = 0;
@@ -451,18 +451,18 @@ fn filters_over_the_limits_are_errors_not_panics() {
     };
     unsafe {
         let mut arena = Arena::default();
-        for (name, build_one) in [
-            ("with", ponko_filter_with as extern "C" fn(u32) -> *mut PonkoFilter),
-            ("without", ponko_filter_without),
+        for (name, limit, build_one) in [
+            ("with", 8, ponko_filter_with as extern "C" fn(u32) -> *mut PonkoFilter),
+            ("without", 12, ponko_filter_without),
         ] {
             let parts: Vec<*const PonkoFilter> =
                 many.iter().map(|&id| arena.keep(build_one(id)).cast_const()).collect();
-            let eight = arena.keep(ponko_filter_all(parts.as_ptr(), 8));
-            assert_eq!(check(&w, eight).0, PONKO_OK, "8 `{name}` components are fine");
-            let nine = arena.keep(ponko_filter_all(parts.as_ptr(), 9));
-            let (status, message) = check(&w, nine);
-            assert_eq!(status, PONKO_INVALID_ARGUMENT, "9 `{name}` components");
-            assert!(message.contains(&format!("at most 8 `{name}`")), "{message}");
+            let most = arena.keep(ponko_filter_all(parts.as_ptr(), limit));
+            assert_eq!(check(&w, most).0, PONKO_OK, "{limit} `{name}` components are fine");
+            let over = arena.keep(ponko_filter_all(parts.as_ptr(), limit + 1));
+            let (status, message) = check(&w, over);
+            assert_eq!(status, PONKO_INVALID_ARGUMENT, "{} `{name}` components", limit + 1);
+            assert!(message.contains(&format!("at most {limit} `{name}`")), "{message}");
         }
 
         // Five clauses: one `any` of one is a clause of one.

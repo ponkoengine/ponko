@@ -767,8 +767,6 @@ pub struct UiInput {
 }
 
 pub(super) struct Node {
-    /// It was lent out to be changed since the last layout ([`Nodes`]).
-    pub lent: bool,
     /// The id this node was made under: an id naming its slot under an
     /// older generation is stale.
     pub id: UiId,
@@ -1302,7 +1300,6 @@ impl Ui {
         });
         let paint = self.styles.look(look).paint;
         self.nodes.put(Node {
-            lent: false,
             id,
             widget,
             layout,

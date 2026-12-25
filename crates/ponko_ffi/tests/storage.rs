@@ -89,7 +89,7 @@ unsafe extern "C" fn read_files(ctx: *mut PonkoCtx, _: *mut c_void) {
             PONKO_OK
         );
         let names = std::ffi::CStr::from_ptr(list.as_ptr()).to_str().unwrap();
-        assert_eq!(names, "empty\nsaves/a.txt\nsaves/slot1.json");
+        assert_eq!(names, "empty\nsaves/a.txt\nsaves/slot1.about\nsaves/slot1.json");
 
         let mut exists = false;
         assert_eq!(ponko_ctx_storage_exists(ctx, c"empty".as_ptr(), &mut exists), PONKO_OK);

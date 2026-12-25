@@ -630,5 +630,11 @@ fn games_that_track_nothing_keep_no_stamps() {
         .run_headless_with(3, |ctx| {
             ctx.world.spawn((Health(1), Transform2D::default()));
         });
-    assert!(world.components().iter().all(|c| !c.tracks_changes()));
+    // The engine tracks a few of its own: what is attached and hidden.
+    let tracked: Vec<&str> = (world.components().iter())
+        .filter(|c| c.tracks_changes())
+        .map(|c| c.name())
+        .collect();
+    let games_own = |name: &&&str| name.starts_with("change_detection") || name.contains("Transform");
+    assert_eq!(tracked.iter().find(games_own), None, "{tracked:?}");
 }

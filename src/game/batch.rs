@@ -381,6 +381,7 @@ fn run_batch(
                 slots.push(EventSlot {
                     id,
                     items,
+                    held: ctx.events.held(id),
                     unread: ctx.events.unread(id, s.id),
                 });
             }

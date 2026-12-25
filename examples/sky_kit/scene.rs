@@ -78,11 +78,16 @@ pub fn next_cover(ctx: &mut Ctx) {
     }
 }
 
-/// The next [`CloudQuality`], cheapest after the finest.
+/// The next [`CloudQuality`], cheapest after the finest. From `Auto`, which
+/// looks like `Medium` here, the one after that.
 pub fn next_quality(ctx: &mut Ctx) {
     if let Some(kit) = &mut ctx.scene3d.sky.kit {
         let all = CloudQuality::ALL;
-        let at = all.iter().position(|&q| q == kit.quality).unwrap_or(0);
+        let shown = match kit.quality {
+            CloudQuality::Auto => CloudQuality::Medium,
+            own => own,
+        };
+        let at = all.iter().position(|&q| q == shown).unwrap_or(0);
         kit.quality = all[(at + 1) % all.len()];
     }
 }

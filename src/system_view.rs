@@ -436,7 +436,7 @@ impl ViewEvents<'_> {
         match &self.port {
             Port::Direct(events) => events.peek(),
             Port::Batch { slots, .. } => match slots.iter().find(|s| s.id == TypeId::of::<E>()) {
-                Some(slot) => items::<E>(slot),
+                Some(slot) => &items::<E>(slot)[slot.held..],
                 None => &[],
             },
         }

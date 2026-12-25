@@ -271,6 +271,12 @@ impl Events {
         Some(&typed.items)
     }
 
+    /// How many of the kept events of type `id` systems aren't shown any more:
+    /// they are only there to go back in time.
+    pub(crate) fn held(&self, id: TypeId) -> usize {
+        (self.by_key.get(&Key::Type(id))).map_or(0, |&i| self.channels[i].log().held())
+    }
+
     /// Indexes of the events of type `id` that `reader` hasn't seen, without
     /// marking them seen; empty if none were ever sent.
     pub(crate) fn unread(&self, id: TypeId, reader: u32) -> std::ops::Range<usize> {
@@ -868,6 +874,8 @@ pub(crate) struct EventSlot<'a> {
     pub(crate) id: TypeId,
     /// A `Vec<T>` of the kept events.
     pub(crate) items: &'a (dyn Any + Send + Sync),
+    /// How many of the first ones systems aren't shown any more.
+    pub(crate) held: usize,
     pub(crate) unread: std::ops::Range<usize>,
 }
 
