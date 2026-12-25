@@ -12,14 +12,16 @@ showcase. Two armies of 50,000 soldiers and archers march across a map of
 rocks, lakes and mud on shared flow fields, find their enemies with spatial
 grids, fight, shoot arrows that fly and land, and fall. You command red; blue
 attacks. Every battle can be recorded and played again, and the replay ends
-with the same world hash on any thread count and any machine.
+with the same world hash on any thread count and any machine. A second
+player can [command blue over the network](#two-players).
 
 ```sh
 cargo run --release --example legions                      # 100,000 units
 cargo run --release --example legions -- --units 250000    # bigger
 cargo run --release --example legions -- --record my.json  # play and record
 cargo run --release --example legions -- --replay my.json  # check it headless
-cargo test --test legions                                  # 13 headless tests
+cargo run --release --example legions -- --host 7777       # wait for a second player
+cargo test --test legions                                  # 16 headless tests
 ```
 
 | Action | Input |
@@ -40,8 +42,8 @@ it on one core.
 
 ## How the code is laid out
 
-`main.rs` reads the command line. Everything else is in `game.rs`, as three
-plugins, so the tests and the offscreen GPU test build the same game:
+`main.rs` reads the command line, and `versus.rs` has what a second player
+needs. Everything else is in `game.rs`, as three plugins, so the tests and the offscreen GPU test build the same game:
 
 1. `Legions`: the rules, all simulation systems on the fixed tick. They read
    only the world and the orders given at a tick.
@@ -120,14 +122,14 @@ with Escape and every ten seconds while you play:
 ```json
 {
   "format": "ponko-legions-replay",
-  "version": 1,
+  "version": 2,
   "seed": 1,
   "units": 2000,
   "ticks": 600,
   "orders": [
-    { "tick": 61, "order": "Hold" },
-    { "tick": 152, "order": { "Rally": { "x": 700.0, "y": 375.0 } } },
-    { "tick": 301, "order": "Attack" }
+    { "tick": 61, "team": "Red", "order": "Hold" },
+    { "tick": 152, "team": "Red", "order": { "Rally": { "x": 700.0, "y": 375.0 } } },
+    { "tick": 301, "team": "Red", "order": "Attack" }
   ],
   "hash": "..."
 }
@@ -145,6 +147,70 @@ the rules alone replay it to the same hash:
 ```rust
 {{#include ../../tests/legions.rs:record}}
 ```
+
+## Two players
+
+```sh
+legions --host 7777                    # red; prints how the other one joins
+legions --join 192.168.1.5:7777        # blue, on another machine
+legions --host 7777 --web 7778 --units 10000    # browsers can join too
+```
+
+A browser player opens the web build with `?join=ws://<host>:7778`.
+
+A game whose only input is orders is most of the way to
+[lockstep](lockstep.md): both machines play the whole battle, and only the
+orders cross the network. This is all that the rules needed, called first in
+every tick:
+
+```rust
+{{#include ../../examples/legions/game.rs:exchange}}
+```
+
+- **The host starts at once**, against a blue army that attacks on its own.
+  Whoever joins gets the battle as it is and commands blue; the first to join
+  gets a new round. When a player leaves, or is silent for five seconds, blue
+  goes on alone and anybody can take it over.
+- **The game compares its own hash** and leaves the ECS world out of the check
+  (`game_state_only`), so the sprites and the camera may differ between the
+  machines:
+
+```rust
+{{#include ../../examples/legions/versus.rs:session}}
+```
+
+- **A joiner needs more than positions.** Random numbers go by entity, and a
+  sum of floats goes by the order of its parts, so the copy that is sent
+  (`BattleState`) keeps every unit's id and its place in memory
+  (`World::save_arrangement`). The flow fields aren't in it: they follow from
+  the goals.
+- **An order takes 0.1 s to happen**, on both machines: that long it may
+  travel without anybody having to wait. Nobody can pause, change the speed or
+  end a round.
+
+**Try a connection** with a bot on each side. It prints the hash of the battle
+every ten seconds, which must be the same on both machines, and how close to
+real time the battle ran:
+
+```sh
+legions --host 7777 --headless --ticks 7200
+legions --join <host>:7777 --headless --ticks 7200
+```
+
+Two bots on one Apple M4 Max, 20,000 units, 30 seconds, with `--link` making
+one side's connection worse:
+
+| `--link` | Speed | Hashes |
+|---|---|---|
+| `good`, `wifi` | 100% | the same |
+| `mobile` | 99 to 100% | the same |
+| `bad` | 77 to 82% | the same |
+
+100,000 units ran at full speed as well (two processes on that machine, no
+worse link), and each side sent about 2 KB a second. What a joiner gets of
+such a battle is 6.9 MB; making the copy held the host up for 2.2 ms. A page
+in headless Chromium played blue against a desktop host with 10,000 units,
+with no difference between the two.
 
 ## What keeps it bit for bit
 
@@ -187,6 +253,8 @@ grids and sorting. The game adds four habits:
 | `the_committed_replay_ends_with_its_hash_on_one_thread_and_on_many` | `examples/legions/replays/skirmish.json` ends with its recorded hash |
 | `arrows_fly_land_and_kill`, `in_a_full_battle_arrows_hit_and_both_armies_lose_units` | arrows alone kill a soldier; arrows hit in a battle |
 | `hold_keeps_the_red_army_in_place_and_rally_moves_it` | orders steer the army |
+| `two_players_fight_the_same_battle_and_one_can_come_back` | over UDP: blue obeys its player, leaves, is taken over in the middle of the battle; the hash after every tick is the host's, whose recording replays to it |
+| `a_battle_is_only_taken_over_whole_and_with_as_many_units` | half a battle, or one of another size, is refused with the reason |
 | `a_round_ends_and_the_next_begins` | rounds end and restart on their own |
 
 On other platforms: the committed replay ended with its hash on macOS on

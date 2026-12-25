@@ -24,6 +24,7 @@
 #![allow(dead_code)]
 
 use ponko::flow::{FlowField, NavGrid};
+use ponko::net::{LockstepState, PlayerChange};
 use ponko::prelude::*;
 use ponko::sheet::SpriteSheet;
 use ponko::spatial::SpatialGrid;
@@ -66,8 +67,9 @@ pub const ARCHER_EVERY: usize = 4;
 /// Space between units in the starting formation.
 pub const SPACING: f32 = 3.2;
 
-#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Serialize, Deserialize, Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub enum Team {
+    #[default]
     Red,
     Blue,
 }
@@ -98,9 +100,10 @@ impl Team {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Serialize, Deserialize, Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub enum Kind {
     /// Melee: charges what it sees, hits what it reaches.
+    #[default]
     Soldier,
     /// Ranged: stops when an enemy is in range and shoots arrows.
     Archer,
@@ -143,7 +146,7 @@ impl Kind {
 // ---- components and resources ------------------------------------------------------
 
 /// A unit. Reflected, so tools can read and change it.
-#[derive(Serialize, Deserialize, Component)]
+#[derive(Serialize, Deserialize, Clone, Component)]
 pub struct Unit {
     pub team: Team,
     pub kind: Kind,
@@ -175,7 +178,7 @@ pub enum Act {
 
 /// An arrow in flight: it flies straight from `from` to `to` in `flight`
 /// ticks and hits whoever stands nearest to `to` when it lands.
-#[derive(Serialize, Deserialize, Component)]
+#[derive(Serialize, Deserialize, Clone, Default, Component)]
 pub struct Arrow {
     pub team: Team,
     pub from: Vec2,
@@ -197,7 +200,7 @@ impl Arrow {
 }
 
 /// A fallen unit, gone after [`CORPSE_TICKS`].
-#[derive(Serialize, Deserialize, Component)]
+#[derive(Serialize, Deserialize, Clone, Default, Component)]
 pub struct Corpse {
     pub team: Team,
     pub kind: Kind,
@@ -205,9 +208,10 @@ pub struct Corpse {
 }
 
 /// What an army is doing.
-#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Serialize, Deserialize, Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub enum Stance {
     /// March on the enemy army.
+    #[default]
     Attack,
     /// March to the rally point.
     Rally,
@@ -225,6 +229,8 @@ pub struct Battle {
     pub start: [Vec2; 2],
     /// Units per army.
     pub army: usize,
+    /// Whether a second player ever joined (see [`exchange`]).
+    pub begun: bool,
     /// How long the last flow field took (for the HUD only: not game state).
     pub field_ms: f32,
 }
@@ -235,7 +241,8 @@ impl Battle {
         self.nav.size().as_vec2() * CELL
     }
 
-    fn set_goal(&mut self, team: Team, at: Vec2) {
+    /// Sends `team` to `at`: its flow field follows from the goal alone.
+    pub fn set_goal(&mut self, team: Team, at: Vec2) {
         let start = ponko::perf::Instant::now();
         self.goal[team.index()] = at;
         self.fields[team.index()].compute(&self.nav, &[at]);
@@ -277,7 +284,7 @@ pub struct Art {
 
 // ---- orders, recording and replay -----------------------------------------------------
 
-/// What the player can tell the red army. Orders are the game's only input:
+/// What a player can tell an army. Orders are the game's only input:
 /// a replay is the list of orders with the tick each one took effect.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
 pub enum Order {
@@ -291,18 +298,20 @@ pub enum Order {
     Restart,
 }
 
-/// An order and the tick it took effect on.
+/// An order, the army it is for and the tick it took effect on.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
 pub struct Stamped {
     pub tick: u64,
+    pub team: Team,
     pub order: Order,
 }
 
-/// Orders given since the last tick (by [`Controls`], or by a test); the
-/// first simulation system of the next tick applies them.
+/// Orders given since the last tick (by [`Controls`], by the other player
+/// over the network, or by a test); the first simulation system of the next
+/// tick applies them.
 #[derive(Default)]
 pub struct Orders {
-    pub pending: Vec<Order>,
+    pub pending: Vec<(Team, Order)>,
 }
 
 /// Orders of a replay, applied at their ticks.
@@ -324,7 +333,7 @@ pub struct Recorder {
 
 /// The replay file's `format`.
 pub const REPLAY_FORMAT: &str = "ponko-legions-replay";
-pub const REPLAY_VERSION: u32 = 1;
+pub const REPLAY_VERSION: u32 = 2;
 
 /// A recorded battle: everything needed to play it again, and the world
 /// hash it must end with.
@@ -678,6 +687,7 @@ pub fn setup(ctx: &mut Ctx, units: usize, art: Option<Art>) {
         stance: [Stance::Attack; 2],
         start,
         army: units / 2,
+        begun: false,
         field_ms: 0.0,
     });
     ctx.world.insert_resource(Score::default());
@@ -766,14 +776,23 @@ pub fn start_round(ctx: &mut Ctx) {
     s.center = start;
 }
 
-fn unit_transform(at: Vec2) -> d2::Transform {
+pub fn unit_transform(at: Vec2) -> d2::Transform {
     d2::Transform {
         scale: Vec2::splat(0.75),
         ..d2::Transform::at(at)
     }
 }
 
-fn new_unit(team: Team, kind: Kind) -> Unit {
+/// An arrow at `at` on its way. Its angle is only for the picture: nothing in
+/// the game reads it.
+pub fn arrow_transform(at: Vec2, from: Vec2, to: Vec2) -> d2::Transform {
+    d2::Transform {
+        rotation: (to - from).to_angle(),
+        ..d2::Transform::at(at)
+    }
+}
+
+pub fn new_unit(team: Team, kind: Kind) -> Unit {
     Unit {
         team,
         kind,
@@ -793,25 +812,67 @@ fn new_unit(team: Team, kind: Kind) -> Unit {
 /// First simulation system of every tick: applies the orders given since
 /// the last tick and the replay's orders for this tick, and records them.
 pub fn take_orders(ctx: &mut Ctx) {
+    if online(ctx) {
+        exchange(ctx);
+    }
     let tick = ctx.time.sim_tick();
     let mut orders = std::mem::take(&mut ctx.world.resource_mut::<Orders>().pending);
     if let Some(feed) = ctx.world.get_resource_mut::<Feed>() {
         while let Some(s) = feed.orders.get(feed.next).filter(|s| s.tick <= tick) {
-            orders.push(s.order);
+            orders.push((s.team, s.order));
             feed.next += 1;
         }
     }
-    for &order in &orders {
+    for &(team, order) in &orders {
         if let Some(rec) = ctx.world.get_resource_mut::<Recorder>() {
-            rec.orders.push(Stamped { tick, order });
+            rec.orders.push(Stamped { tick, team, order });
         }
-        apply(ctx, Team::Red, order);
+        apply(ctx, team, order);
     }
     orders.clear();
     // Hand the (empty) buffer back, so giving orders doesn't allocate.
     ctx.world.resource_mut::<Orders>().pending = orders;
 }
 // ANCHOR_END: take_orders
+
+// ANCHOR: exchange
+/// With another player: sends the order this player gave since the last tick
+/// (an army follows only its newest), and puts what everybody ordered for
+/// this tick in its place, in the same order on every machine.
+///
+/// The first to join gets a new round; whoever takes blue over later gets the
+/// battle as it is. An army nobody commands attacks.
+fn exchange(ctx: &mut Ctx) {
+    let net = &mut ctx.net.lockstep;
+    let mut orders = std::mem::take(&mut ctx.world.resource_mut::<Orders>().pending);
+    if let Some((_, order)) = orders.last() {
+        net.set_input(order);
+    }
+    orders.clear();
+    for change in net.player_changes() {
+        let begun = &mut ctx.world.resource_mut::<Battle>().begun;
+        match change {
+            PlayerChange::Joined(_) if !*begun => {
+                *begun = true;
+                orders.push((Team::Red, Order::Restart));
+            }
+            PlayerChange::Left(player) => orders.push((team_of(*player), Order::Attack)),
+            _ => {}
+        }
+    }
+    for player in 0..net.players() {
+        // Nobody ends a round that the other player is winning.
+        let order = net.input(player).filter(|&order| order != Order::Restart);
+        orders.extend(order.map(|order| (team_of(player), order)));
+    }
+    ctx.world.resource_mut::<Orders>().pending = orders;
+}
+// ANCHOR_END: exchange
+
+/// The army player `player` commands: the host red, who joined blue.
+pub fn team_of(player: usize) -> Team {
+    Team::BOTH[player.min(1)]
+}
 
 /// What an order does to `team`.
 pub fn apply(ctx: &mut Ctx, team: Team, order: Order) {
@@ -822,22 +883,23 @@ pub fn apply(ctx: &mut Ctx, team: Team, order: Order) {
     let center = ctx.world.resource::<Score>().center;
     let b = ctx.world.resource_mut::<Battle>();
     match order {
-        Order::Rally { x, y } => {
+        // A click beside the map, or nonsense from the other player's machine.
+        Order::Rally { x, y } if x.is_finite() && y.is_finite() => {
             b.stance[team.index()] = Stance::Rally;
-            b.set_goal(team, vec2(x, y));
+            b.set_goal(team, vec2(x, y).clamp(Vec2::ZERO, b.world_size()));
         }
         Order::Attack => {
             b.stance[team.index()] = Stance::Attack;
             b.set_goal(team, center[team.enemy().index()]);
         }
         Order::Hold => b.stance[team.index()] = Stance::Hold,
-        Order::Restart => {}
+        Order::Rally { .. } | Order::Restart => {}
     }
 }
 
 /// Twice a second: an attacking army heads for the enemy unit nearest to
 /// the enemy army's middle (so its goal is always a reachable spot).
-/// Blue always attacks.
+/// Blue always attacks, unless a player commands it.
 pub fn aim(ctx: &mut Ctx) {
     let center = ctx.world.resource::<Score>().center;
     let stance = ctx.world.resource::<Battle>().stance;
@@ -1098,11 +1160,7 @@ pub fn resolve() -> impl FnMut(&mut Ctx) {
                 flight,
                 hit: None,
             };
-            // The angle is only for the picture: nothing in the game reads it.
-            let at = d2::Transform {
-                rotation: (to - from).to_angle(),
-                ..d2::Transform::at(from)
-            };
+            let at = arrow_transform(from, from, to);
             match art {
                 Some(art) => cmds.spawn((at, arrow, arrow_sprite(art))),
                 None => cmds.spawn((at, arrow)),
@@ -1193,6 +1251,16 @@ impl Plugin for Controls {
     }
 }
 
+/// Whether the battle is played with somebody else (see `versus.rs`).
+pub fn online(ctx: &Ctx) -> bool {
+    ctx.net.lockstep.state() != LockstepState::Offline
+}
+
+/// The army this player commands: red, or blue for a player who joined.
+pub fn commanded(ctx: &Ctx) -> Team {
+    team_of(ctx.net.lockstep.player())
+}
+
 /// Left click: rally there. A: attack. H: hold. R: a new round. Space:
 /// pause. 1-3: speed. Escape: quit (writing the recording, if any).
 pub fn controls(ctx: &mut Ctx) {
@@ -1209,18 +1277,22 @@ pub fn controls(ctx: &mut Ctx) {
     }
     // While a replay plays, its orders are the only ones.
     if let (Some(order), false) = (order, ctx.world.get_resource::<Feed>().is_some()) {
-        ctx.world.resource_mut::<Orders>().pending.push(order);
+        let team = commanded(ctx);
+        ctx.world.resource_mut::<Orders>().pending.push((team, order));
     }
-    if ctx.input.key_pressed(Key::Space) {
-        if ctx.time.is_paused() {
-            ctx.time.resume();
-        } else {
-            ctx.time.pause();
+    // Another player's time is not ours to stop.
+    if !online(ctx) {
+        if ctx.input.key_pressed(Key::Space) {
+            if ctx.time.is_paused() {
+                ctx.time.resume();
+            } else {
+                ctx.time.pause();
+            }
         }
-    }
-    for (key, speed) in [(Key::Num1, 1.0), (Key::Num2, 2.0), (Key::Num3, 4.0)] {
-        if ctx.input.key_pressed(key) {
-            ctx.time.set_speed(speed);
+        for (key, speed) in [(Key::Num1, 1.0), (Key::Num2, 2.0), (Key::Num3, 4.0)] {
+            if ctx.input.key_pressed(key) {
+                ctx.time.set_speed(speed);
+            }
         }
     }
     if ctx.input.key_pressed(Key::Escape) {
@@ -1248,17 +1320,17 @@ fn row(team: Team, kind: Kind) -> u32 {
     team.index() as u32 * 2 + kind as u32
 }
 
-fn unit_sprite(art: Art, team: Team, kind: Kind) -> Sprite {
+pub fn unit_sprite(art: Art, team: Team, kind: Kind) -> Sprite {
     art.sheet.sprite(row(team, kind) * COLUMNS + STAND)
 }
 
-fn arrow_sprite(art: Art) -> Sprite {
+pub fn arrow_sprite(art: Art) -> Sprite {
     let mut sprite = art.sheet.sprite(4 * COLUMNS);
     sprite.z = 2.0;
     sprite
 }
 
-fn corpse_sprite(art: Art, team: Team) -> Sprite {
+pub fn corpse_sprite(art: Art, team: Team) -> Sprite {
     let mut sprite = art.sheet.sprite(4 * COLUMNS + 1 + team.index() as u32);
     sprite.z = -1.0;
     sprite
@@ -1443,15 +1515,17 @@ pub fn animate(ctx: &mut Ctx) {
     });
 }
 
-/// Draw system: the ground under everything and the red army's goal.
+/// Draw system: the ground under everything and where this player sent its
+/// army.
 pub fn draw_ground(ctx: &mut Ctx) {
     let Some(&Ground(tex)) = ctx.world.get_resource::<Ground>() else {
         return;
     };
     ctx.gfx.clear(Color::BLACK);
+    let me = commanded(ctx).index();
     let (world, goal, stance) = {
         let b = ctx.world.resource::<Battle>();
-        (b.world_size(), b.goal[0], b.stance[0])
+        (b.world_size(), b.goal[me], b.stance[me])
     };
     ctx.gfx.draw_ex(
         tex,
@@ -1466,9 +1540,10 @@ pub fn draw_ground(ctx: &mut Ctx) {
 /// Draw system: the score, the timings and the keys.
 pub fn hud(ctx: &mut Ctx) {
     let s = ctx.world.resource::<Score>().clone();
+    let me = commanded(ctx);
     let (field_ms, stance) = {
         let b = ctx.world.resource::<Battle>();
-        (b.field_ms, b.stance[0])
+        (b.field_ms, b.stance[me.index()])
     };
     let sim_ms: f32 = ctx
         .perf
@@ -1489,11 +1564,16 @@ pub fn hud(ctx: &mut Ctx) {
     } else {
         ""
     };
-    let panel = Rect::new(12.0, 12.0, 330.0, 170.0);
+    let keys = if online(ctx) {
+        "Esc: quit"
+    } else {
+        "R: new round  1-3: speed  Esc: quit"
+    };
+    let panel = Rect::new(12.0, 12.0, 372.0, 170.0);
     ctx.immediate_ui().panel(panel);
     let at = panel.min + ctx.ui.immediate.style.padding;
     let text = format!(
-        "round {}  red {} vs blue {}  (won {}-{})\nfallen {} / {}, arrows in flight {} ({} hit)\nred: {stance:?}{recording}\nsim {sim_ms:.2} ms/tick, {:.0} FPS, {speed}\nfield {field_ms:.2} ms\nclick: rally  A: attack  H: hold\nR: new round  1-3: speed  Esc: quit",
+        "round {}  red {} vs blue {}  (won {}-{})\nfallen {} / {}, arrows in flight {} ({} hit)\n{me:?}: {stance:?}{recording}\nsim {sim_ms:.2} ms/tick, {:.0} FPS, {speed}\nfield {field_ms:.2} ms\nclick: rally  A: attack  H: hold\n{keys}",
         s.round,
         s.alive[0],
         s.alive[1],

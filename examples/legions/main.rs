@@ -18,17 +18,47 @@
 //!   `legions --replay replay.json`                    play it again headless and check its hash
 //!   `legions --replay replay.json --watch`            watch it in a window
 //!   `legions --headless --ticks T [--units N]`        time T ticks, print the world hash
+//!
+//! Two players, one army each, over a network: only the orders travel.
+//!
+//!   `legions --host 7777`                             play red; anybody can join as blue
+//!   `legions --join 192.168.1.5:7777`                 play blue
+//!   `legions --host 7777 --web 7778`                  browsers can join too (`?join=ws://...:7778`)
+//!   `legions --host 7777 --headless --ticks 7200`     a bot plays, and prints how it goes
+//!   `... --headless --link mobile`                    the same on a phone's connection
+//!
 //!   `--threads N` runs the simulation on N threads (it gives the same hash).
 //!
 //! Package it with `ponko package --example legions` (the root `Cargo.toml`
 //! says what goes in); the web build is `web/build.sh legions`.
 
 mod game;
+mod versus;
 
+/// Units in a browser, which plays on one core.
+#[cfg(target_arch = "wasm32")]
+const WEB_UNITS: usize = 10_000;
+
+/// Alone, or against the player whose address the page names:
+/// `?join=ws://host:port`, and `&units=N` if the host plays with other than
+/// 10,000.
 #[cfg(target_arch = "wasm32")]
 fn main() {
-    // One core in a browser: a smaller battle.
-    game::build(10_000, game::SEED).run();
+    let search = web_sys::window()
+        .and_then(|w| w.location().search().ok())
+        .unwrap_or_default();
+    let named = |name: &str| {
+        let mut pairs = search.trim_start_matches('?').split('&');
+        pairs.find_map(|pair| pair.strip_prefix(name)?.strip_prefix('=').map(str::to_string))
+    };
+    let units = named("units").and_then(|n| n.parse().ok()).unwrap_or(WEB_UNITS);
+    match named("join") {
+        Some(host) => {
+            let net = ponko::net::Lockstep::join_web(&host).expect("?join= takes an address such as ws://host:7778");
+            versus::build(units, game::SEED, net).run();
+        }
+        None => game::build(units, game::SEED).run(),
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -61,6 +91,13 @@ fn main() {
         }
         std::process::exit(check_replay(&replay));
     }
+    if options.host.is_some() || options.join.is_some() {
+        if let Err(e) = versus(&options) {
+            eprintln!("legions: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if options.headless {
         headless(options.units, options.seed, options.ticks);
         return;
@@ -74,7 +111,52 @@ fn main() {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-const USAGE: &str = "usage: legions [--units N] [--seed S] [--threads N] [--record FILE | --replay FILE [--watch] | --headless [--ticks T]]";
+const USAGE: &str = "usage: legions [--units N] [--seed S] [--threads N] [--record FILE | --replay FILE [--watch] | --headless [--ticks T]]
+       legions --host PORT [--web PORT] | --join HOST:PORT   [--units N] [--seed S] [--headless [--ticks T] [--link good|wifi|mobile|bad]]";
+
+/// Two players: this machine's session, and the game or a bot on it.
+#[cfg(not(target_arch = "wasm32"))]
+fn versus(options: &Options) -> Result<(), ponko::prelude::Error> {
+    use ponko::net::Lockstep;
+    // "7777" listens on every interface, "127.0.0.1:7777" on that one only.
+    let at = |addr: &str| {
+        if addr.contains(':') {
+            addr.to_string()
+        } else {
+            format!("0.0.0.0:{addr}")
+        }
+    };
+    let net = match (&options.host, &options.join) {
+        (Some(port), _) => {
+            let mut net = versus::host(&at(port))?;
+            if let Some(web) = &options.web {
+                net = net.accept_web(at(web))?;
+            }
+            println!(
+                "legions: the other player joins with --join <this machine's address>:{}",
+                port_of(port)
+            );
+            net
+        }
+        (None, Some(host)) => Lockstep::join(host.as_str())?,
+        (None, None) => unreachable!("one of the two is given"),
+    };
+    if options.headless {
+        versus::play_bot(options.units, options.seed, net, options.ticks, options.link);
+        return Ok(());
+    }
+    let mut play = versus::build(options.units, options.seed, net);
+    if let Some(path) = options.record.as_ref().filter(|_| options.host.is_some()) {
+        play = game::with_recorder(play, path.clone(), options.units, options.seed, 600);
+    }
+    play.run();
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn port_of(addr: &str) -> &str {
+    addr.rsplit(':').next().unwrap_or(addr)
+}
 
 #[cfg(not(target_arch = "wasm32"))]
 struct Options {
@@ -86,6 +168,10 @@ struct Options {
     record: Option<std::path::PathBuf>,
     replay: Option<std::path::PathBuf>,
     watch: bool,
+    host: Option<String>,
+    web: Option<String>,
+    join: Option<String>,
+    link: Option<ponko::net::LinkQuality>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -100,6 +186,10 @@ impl Options {
             record: None,
             replay: None,
             watch: false,
+            host: None,
+            web: None,
+            join: None,
+            link: None,
         };
         let mut it = args.iter();
         while let Some(arg) = it.next() {
@@ -114,8 +204,15 @@ impl Options {
                 "--record" => o.record = Some(value()?.into()),
                 "--replay" => o.replay = Some(value()?.into()),
                 "--watch" => o.watch = true,
+                "--host" => o.host = Some(value()?.clone()),
+                "--web" => o.web = Some(value()?.clone()),
+                "--join" => o.join = Some(value()?.clone()),
+                "--link" => o.link = Some(value()?.parse().map_err(|e| format!("--link: {e}"))?),
                 _ => return Err(format!("unknown argument {arg}")),
             }
+        }
+        if o.join.is_some() && (o.host.is_some() || o.web.is_some() || o.record.is_some()) {
+            return Err("--join goes with neither --host and --web nor --record: the host has those".into());
         }
         Ok(o)
     }

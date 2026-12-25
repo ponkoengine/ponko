@@ -77,6 +77,11 @@ pub trait JoinState: Send + 'static {
     /// state with what [`capture`](Self::capture) wrote. An error fails the
     /// join with it.
     ///
+    /// Entities that belong to the state need the ids and the order they
+    /// have on the host: [`World::reset`], [`World::spawn_at`] for each, then
+    /// [`World::restore_arrangement`] with what `capture` got from
+    /// [`World::save_arrangement`].
+    ///
     /// # Errors
     ///
     /// Whatever the game finds wrong with `bytes`.

@@ -137,7 +137,7 @@ Chapters: 0 proven, 116 tested, 20 experimental.
 | [Multiplayer: pick a model](multiplayer.md) | **tested** | none | a reference game and a run over a real network |
 | [Replication: the server owns the world](replication.md) | **tested** | none | a reference game and a run over a real network |
 | [Levels in multiplayer](shared-levels.md) | **tested** | none | a reference game and a run over a real network |
-| [Lockstep: every machine runs the game](lockstep.md) | **tested** | none | a reference game and a run over a real network |
+| [Lockstep: every machine runs the game](lockstep.md) | **tested** | Legions with two players, a showcase rather than a reference game | a run over a real network |
 | [Application messages](messages.md) | **tested** | none | a reference game and a run over a real network |
 | [Rollback](rollback.md) | **experimental** | none | a game that uses it, and hosting, joining and a relay: the game carries the packets itself. It may become a setting of lockstep or go |
 | [Parts for your own protocol](net-parts.md) | **experimental** | none | a game that writes its own protocol with them |
