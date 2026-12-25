@@ -142,7 +142,9 @@ fn every_command_has_its_help_its_options_and_its_guide_section() {
 
         let section = chapter_section(&chapter, command);
         let options = options(&help);
-        assert!(!options.is_empty(), "{command} lists no options");
+        // It has those of `ponko run`.
+        let none = command == "open-report";
+        assert_eq!(options.is_empty(), none, "the options of {command}");
         for (flag, takes_value) in options {
             assert!(
                 section.contains(&format!("`{flag}")),
@@ -154,9 +156,16 @@ fn every_command_has_its_help_its_options_and_its_guide_section() {
                 if command == "image-diff" {
                     args.extend(["missing-a.png", "missing-b.png"]);
                 }
+                if command == "blender" {
+                    args.push("install");
+                }
                 args.push(flag);
                 if takes_value {
                     args.push(value_for(flag));
+                }
+                // Else a window would open.
+                if command == "editor" {
+                    args.push("no-such-project");
                 }
                 (args.join(" "), ponko(&args, &dir.0).2)
             };

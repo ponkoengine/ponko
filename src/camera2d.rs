@@ -162,6 +162,12 @@ impl Camera2D {
         }
     }
 
+    /// How many of the display's pixels an art pixel has (`Game::pixel_art`).
+    #[cfg(all(feature = "clips", not(target_arch = "wasm32")))]
+    pub(crate) fn art_pixel(&self) -> Option<f32> {
+        matches!(self.made_for, Some(MadeFor::Pixels(_))).then(|| self.zoom * self.density)
+    }
+
     /// Physical pixels per logical pixel of the window.
     pub(crate) fn density(&self) -> f32 {
         self.density

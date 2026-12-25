@@ -163,6 +163,8 @@ rav1d = { package = "re_rav1d", version = "0.1.3", optional = true, default-feat
 # The desktop's gamepads (feature `gamepad`); web builds read the browser's
 # themselves (src/gamepad_web.rs).
 gilrs = { version = "0.11.2", optional = true }
+# Writes GIF files (feature `clips`); the engine picks the colors itself.
+gif = { version = "0.14.2", default-features = false, features = ["std"], optional = true }
 # The second desktop gamepad backend (feature `gamepad-sdl`): SDL 3's gamepad
 # API, for gyro, trigger rumble and rumble on macOS, which gilrs lacks
 # (book/src/controllers.md, "Choosing the SDL backend", has the reasons).
@@ -369,12 +371,16 @@ bench-internals = ["ponko_base/bench-internals", "ponko_render/bench-internals",
 gpu-tests = ["3d", "window", "ponko_render/gpu-tests"]
 # Pure Rust Recast baking and Detour queries; no window, Bevy or async runtime.
 navmesh = ["3d", "dep:navmesh-rs", "dep:libm"]
-default = ["audio", "window", "inspector", "gamepad", "image-jpeg"]
+default = ["audio", "window", "inspector", "gamepad", "image-jpeg", "clips"]
 # A window and GPU rendering (winit + wgpu). Off: `Game::run_headless` only,
 # for simulation servers and CI; drawing calls do nothing, `Game::run` panics.
 window = ["ponko_render/window", "dep:arboard", "dep:wgpu", "dep:winit", "dep:objc2-metal", "dep:objc2-core-graphics", "dep:windows", "dep:xkeysym", "dep:x11rb", "dep:wayland-client", "dep:wayland-backend", "dep:objc2_06", "dep:block2", "dep:objc2-core-foundation", "dep:objc2-foundation", "dep:objc2-ui-kit", "dep:jni", "dep:objc2-io-surface", "dep:memmap2"]
 # Sound with kira. Off: the sound API stays and is silent (for servers).
 audio = ["ponko_audio/audio", "dep:objc2-avf-audio"]
+# Clips of the game (`ponko::clips`): the last seconds as a GIF with one key,
+# videos with every frame, and the runs of `ponko clip`. Does nothing on the
+# web. Off: no recorder and no GIF writer in the build.
+clips = ["window", "ponko_render/clips", "dep:gif"]
 # The runtime inspector (egui overlay, toggled with the ` key): entities and their
 # components with live editing, resources, system timings, sim controls.
 # Off: no egui in the build.

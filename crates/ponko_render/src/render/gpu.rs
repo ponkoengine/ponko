@@ -368,6 +368,9 @@ pub struct Renderer {
     last_prepare_3d_ms: f32,
     /// How long the last frame waited for the window's next image.
     display_wait_ms: f32,
+    /// The frames of a clip that is recorded.
+    #[cfg(all(feature = "clips", not(target_arch = "wasm32")))]
+    clips: super::clip::Clips,
     /// The last captured frame, waiting to be picked up.
     screenshot: Option<Screenshot>,
     picture: Picture,
@@ -852,6 +855,46 @@ impl Renderer {
             return None;
         }
         Some(self.picture.coming.take()?.0.pixels())
+    }
+
+    /// The next frame goes into a clip like this ([`take_clip_frame`](Self::take_clip_frame)).
+    #[cfg(all(feature = "clips", not(target_arch = "wasm32")))]
+    #[doc(hidden)]
+    pub fn want_clip_frame(&mut self, frame: Option<super::ClipFrame>) {
+        self.clips.wanted = frame;
+        self.clips.rest();
+    }
+
+    /// The window's size, in its own pixels.
+    #[cfg(all(feature = "clips", not(target_arch = "wasm32")))]
+    #[doc(hidden)]
+    pub fn frame_size(&self) -> [u32; 2] {
+        [self.config.width, self.config.height]
+    }
+
+    /// Whether the last frame went into the clip.
+    #[cfg(all(feature = "clips", not(target_arch = "wasm32")))]
+    #[doc(hidden)]
+    pub fn clip_frame_recorded(&mut self) -> bool {
+        self.clips.recorded()
+    }
+
+    /// The oldest frame for the clip, if the GPU is done with it; with
+    /// `wait`, once it is. And how many are still on their way.
+    #[cfg(all(feature = "clips", not(target_arch = "wasm32")))]
+    #[doc(hidden)]
+    pub fn take_clip_frame(&mut self, wait: bool) -> (Option<Screenshot>, usize) {
+        if self.clips.waiting() == 0 {
+            return (None, 0);
+        }
+        let how = if wait {
+            wgpu::PollType::wait_indefinitely()
+        } else {
+            wgpu::PollType::Poll
+        };
+        super::gpu_loss::poll(&self.device, how);
+        let taken = self.clips.take();
+        (taken, self.clips.waiting())
     }
 
     /// The last captured frame, if one is waiting.
@@ -1683,6 +1726,8 @@ impl Renderer {
             last_prepare_3d_ms: 0.0,
             screenshot: None,
             picture: Picture::default(),
+            #[cfg(all(feature = "clips", not(target_arch = "wasm32")))]
+            clips: Default::default(),
             views: Default::default(),
             #[cfg(feature = "inspector")]
             overlay: None,
@@ -4064,6 +4109,10 @@ impl Renderer {
                 .compile_hold
                 .as_mut()
                 .is_some_and(|hold| hold.offscreen(made, has_3d));
+        // Nobody has to see the window for a picture of it.
+        let must = capture;
+        #[cfg(all(feature = "clips", not(target_arch = "wasm32")))]
+        let must = must || self.clips.wanted.is_some_and(|c| c.must);
         // `None` when the window can't be drawn to right now; a requested
         // screenshot is still drawn (offscreen), so it never waits on the
         // window being visible.
@@ -4079,7 +4128,7 @@ impl Renderer {
             self.paced_drawable = None;
             self.frame_gen.asked
                 && self.frame_gen.generated_last
-                && !capture
+                && !must
                 && !self.only_hidden
                 && self.window_surface.is_some()
                 && self.frame_gen.output().is_some()
@@ -4092,7 +4141,7 @@ impl Renderer {
         let paced = late_frames()
             && self.frame_gen.asked
             && self.frame_gen.generated_last
-            && !capture
+            && !must
             && !self.only_hidden
             && self.window_surface.is_some()
             && self.frame_gen.output().is_some();
@@ -4113,7 +4162,7 @@ impl Renderer {
         #[cfg(all(feature = "3d", target_os = "macos"))]
         let own_frame = {
             self.paced_frame = None;
-            let hold = if paced || self.frame_gen.asked || capture || self.only_hidden || self.lifecycle.suspended() {
+            let hold = if paced || self.frame_gen.asked || must || self.only_hidden || self.lifecycle.suspended() {
                 None
             } else {
                 self.adaptive_hold()
@@ -4156,7 +4205,7 @@ impl Renderer {
         };
         if !super::surface_lifecycle::SurfaceLifecycle::draw(
             frame.is_some() || paced || own_frame || compile_offscreen,
-            capture,
+            must,
             self.draw_hidden,
         ) {
             return status;
@@ -4617,6 +4666,20 @@ impl Renderer {
         };
         #[cfg(not(feature = "3d"))]
         let (view_3d, view_ui) = (view.clone(), view.clone());
+        // A frame for a clip is drawn into an image that can be read, and
+        // shown from there.
+        #[cfg(all(feature = "clips", not(target_arch = "wasm32")))]
+        let clip = self.clips.wanted.take().filter(|_| view.is_some());
+        #[cfg(all(feature = "clips", not(target_arch = "wasm32")))]
+        let shown_by_clip = clip.is_some_and(|c| !c.world_only) && !generating && hdr_target.is_none();
+        #[cfg(all(feature = "clips", not(target_arch = "wasm32")))]
+        let (view_3d, view_ui, clip_shows) = if shown_by_clip {
+            let size = [self.config.width, self.config.height];
+            let full = self.clips.full(&self.device, size, self.view_format);
+            (Some(full.clone()), Some(full), view.as_ref())
+        } else {
+            (view_3d, view_ui, None)
+        };
         // The 3D passes come in command buffers of their own (recorded in
         // parallel), submitted before `encoder`'s sprites go on top.
         let mut buffers_3d = std::mem::take(&mut self.buffers_3d);
@@ -4656,6 +4719,44 @@ impl Renderer {
                     views2d,
                 );
             }
+        }
+        #[cfg(all(feature = "clips", not(target_arch = "wasm32")))]
+        if let Some(clip) = clip {
+            if let Some(window) = clip_shows {
+                self.clips.show(&mut encoder, window);
+            } else {
+                let size = [self.config.width, self.config.height];
+                let full = self.clips.full(&self.device, size, self.view_format);
+                let pass = SpritePass {
+                    layers: if clip.world_only { &layers[..1] } else { &layers },
+                    ..pass
+                };
+                if looks {
+                    self.draw_with_looks(
+                        &mut buffers_3d,
+                        &mut encoder,
+                        &full,
+                        clear,
+                        None,
+                        &pass,
+                        lighting.as_ref(),
+                        views2d,
+                    );
+                } else {
+                    let sprite_clear = self.draw_3d_views(&mut buffers_3d, &mut encoder, &full, clear, None);
+                    Self::sprites_in_views(
+                        &mut encoder,
+                        &full,
+                        sprite_clear,
+                        None,
+                        &pass,
+                        Some((&self.sprite_pipelines, self.view_format)),
+                        lighting.as_ref(),
+                        views2d,
+                    );
+                }
+            }
+            self.clips.record(&self.device, &mut encoder, clip);
         }
         // With HDR output a screenshot is the frame image in SDR: white and
         // what is brighter clip, as on an SDR display.
@@ -4900,6 +5001,8 @@ impl Renderer {
             self.frame_gen.generated_last = generated;
         }
         let _ = generated;
+        #[cfg(all(feature = "clips", not(target_arch = "wasm32")))]
+        self.clips.submitted();
         if let Some(picture) = picture {
             let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
             let tell = done.clone();

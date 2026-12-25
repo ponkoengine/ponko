@@ -506,6 +506,10 @@ impl App {
         if !self.messages.on || !ctx.gfx.screenshots.is_empty() || ctx.perf.profiler.benchmarking() {
             return;
         }
+        #[cfg(all(feature = "clips", not(target_arch = "wasm32")))]
+        if ctx.clips.is_recording() {
+            return;
+        }
         let covered = ctx.window.safe_insets();
         let size = ctx.window_size() - Vec2::new(covered.left + covered.right, covered.top + covered.bottom);
         let room = crate::camera::Rect::new(covered.left, covered.top, size.x, size.y);
@@ -559,7 +563,15 @@ impl App {
         // A benchmark with a fixed step plays out the same however fast it draws.
         let bench_step = self.ctx.perf.profiler.bench_step();
         let clock_dt = bench_step.unwrap_or(frame_dt);
+        // Every frame of a recording is as long as the next, however long it
+        // takes to draw.
+        #[cfg(all(feature = "clips", not(target_arch = "wasm32")))]
+        let clip_step = self.ctx.clips.frame_step(1.0 / self.ctx.time.fixed_step());
+        #[cfg(all(feature = "clips", not(target_arch = "wasm32")))]
+        let clock_dt = clip_step.unwrap_or(clock_dt);
         let max_sim_time = bench_step.map_or(self.config.max_sim_time, |_| Duration::MAX);
+        #[cfg(all(feature = "clips", not(target_arch = "wasm32")))]
+        let max_sim_time = clip_step.map_or(max_sim_time, |_| Duration::MAX);
         let timing = frame_timing(&mut self.clock, &mut self.ctx, clock_dt);
         self.ctx.begin_frame(timing);
         // While a game is made, F3 shows and hides the overlay.
@@ -639,6 +651,11 @@ impl App {
             use winit::platform::web::WindowExtWebSys;
             let canvas = || self.window.as_ref().and_then(|window| window.canvas());
             control.after_frame(canvas, status == FrameStatus::Presented);
+        }
+        // And not faster than it is played.
+        #[cfg(all(feature = "clips", not(target_arch = "wasm32")))]
+        if let Some(step) = clip_step {
+            std::thread::sleep(Duration::from_secs_f64(step).saturating_sub(now.elapsed()));
         }
         match status {
             FrameStatus::Presented | FrameStatus::Skipped | FrameStatus::Offscreen => self.occluded = false,

@@ -23,7 +23,10 @@ pub(crate) fn open(args: &[String], cwd: &Path) -> Result<String, String> {
     if before.clone().any(|a| a == "-h" || a == "--help") {
         return Ok(USAGE.to_string());
     }
-    let Some((report, rest)) = args.split_first().filter(|(report, _)| !report.starts_with('-')) else {
+    if let Some(option) = args.first().filter(|a| a.starts_with('-')) {
+        return Err(format!("first the report, then {option}\n\n{USAGE}"));
+    }
+    let Some((report, rest)) = args.split_first() else {
         return Err(format!("which report?\n\n{USAGE}"));
     };
     if let Some(no) = before.clone().find(|a| *a == "--hot" || *a == "--release") {
@@ -34,7 +37,11 @@ pub(crate) fn open(args: &[String], cwd: &Path) -> Result<String, String> {
         return Err(format!("there is no file {}", report.display()));
     }
     let data = std::env::temp_dir().join("ponko-open-report");
-    run::start_game(rest, cwd, &[("PONKO_OPEN_REPORT", report), ("PONKO_DATA_DIR", data)])
+    run::start_game(
+        rest,
+        cwd,
+        &[("PONKO_OPEN_REPORT", report.into()), ("PONKO_DATA_DIR", data.into())],
+    )
 }
 
 #[cfg(test)]

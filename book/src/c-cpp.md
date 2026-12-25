@@ -775,6 +775,7 @@ bound nor listed here:
 | `Ctx::save_world_by_region` | [Saves and settings](storage.md#saving-by-region) | Not bound yet: `ponko_ctx_save_world` writes the whole world each time |
 | `Ctx::reload_material` | [Materials in files](materials.md) | Not bound yet: a changed file is read again by itself in a debug build |
 | `Game::problem_reports`, `Ctx::report_problem` | [Problem reports](problem-reports.md) | Not bound yet: `ponko_crash_report` writes a [crash report](crash-reports.md) with a message of yours |
+| `ponko::clips`, `Game::clip_key` | [Clips](clips.md) | `PONKO_CLIP=trailer.mp4` makes a clip of a C or C++ game that uses `ponko_game_run`, and `PONKO_RECORD_INPUT=play.json` with `PONKO_CLIP_INPUT=play.json` one of you playing; the key and recording from code are not bound yet |
 | `Ctx::load_collision_mesh_with` | [3D physics](physics3d.md) | Not bound yet: scale the vertices and build it with `ponko_collision_mesh_data_trimesh` or `ponko_collision_mesh_data_convex_hull` |
 | `Ctx::asset_inventory` | [Handles](handles.md#finding-a-leak) | Not bound yet: the control endpoint's `perf.get` gives the same counts under `assets` |
 | `Game::run_server` | [Dedicated servers](servers.md) | Not bound yet: `ponko_game_run_headless` runs a number of ticks as fast as it can |

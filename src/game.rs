@@ -606,6 +606,12 @@ pub struct Game {
     /// From `crash_reports`.
     crash: crate::crash::CrashReports,
     /// From `problem_reports`.
+    /// The key that saves the last seconds.
+    #[cfg(feature = "clips")]
+    clip_key: Option<crate::input::Key>,
+    /// This run is for a clip.
+    #[cfg(all(feature = "clips", not(target_arch = "wasm32")))]
+    clip_run: Option<crate::clips::ClipRun>,
     problems: Option<crate::problem_reports::ProblemReports>,
     /// From `from_project`, with what the builder held then.
     project: Option<Box<project::Made>>,
@@ -1313,6 +1319,10 @@ impl Game {
             console_key: crate::console::DEFAULT_KEY,
             gamepad_backend: None,
             crash: crate::crash::CrashReports::default(),
+            #[cfg(feature = "clips")]
+            clip_key: None,
+            #[cfg(all(feature = "clips", not(target_arch = "wasm32")))]
+            clip_run: None,
             problems: None,
             project: None,
             own_settings: None,
@@ -3516,6 +3526,18 @@ impl Game {
         self.start_networking(&mut ctx);
         ctx.storage = crate::storage::Storage::for_game(self.app_id.as_deref(), self.data_dir.clone());
         ctx.crash = crate::crash::start(&self.crash, headless, &ctx.storage, &self.title, self.vsync);
+        #[cfg(all(feature = "clips", not(target_arch = "wasm32")))]
+        {
+            // While the game is made: a shipped one keeps nothing unasked.
+            if let Some(key) = self.clip_key.filter(|_| cfg!(debug_assertions)) {
+                ctx.clips.use_key(key, &self.title);
+            }
+            if let Some(file) = crate::clips::input_file() {
+                ctx.clips.record_input(file);
+            }
+        }
+        #[cfg(all(feature = "clips", target_arch = "wasm32"))]
+        let _ = self.clip_key;
         ctx.problems = crate::problem_reports::start(self.problems.as_ref(), self.crash.version(), &self.title);
         self.start_project(&mut ctx);
         self.ext.install(&mut ctx);
@@ -3600,6 +3622,25 @@ impl Game {
     /// ```
     pub fn data_dir(mut self, dir: impl Into<std::path::PathBuf>) -> Self {
         self.data_dir = Some(dir.into());
+        self
+    }
+
+    /// While the game is made, `key` saves its last ten seconds as a GIF in
+    /// the folder `clips/` of the project: to show somebody a jump, or a bug
+    /// that only just happened. The picture is 360 pixels high, and up to 540
+    /// for [pixel art](Self::pixel_art), whose pixels stay whole.
+    ///
+    /// Only in debug builds; for one's players there is
+    /// [`ctx.clips`](crate::clips::Clips::keep_last). In a browser it does
+    /// nothing. See the guide's [Clips](https://ponko.dev/guide/clips.html).
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// let game = Game::new("Crab Quest", 1280, 720).clip_key(Key::F10);
+    /// ```
+    #[cfg(feature = "clips")]
+    pub fn clip_key(mut self, key: crate::input::Key) -> Self {
+        self.clip_key = Some(key);
         self
     }
 
@@ -4649,6 +4690,22 @@ impl Game {
         self.profile_headless_with(warmup, ticks, |_| {})
     }
 
+    /// Plays without a window for a clip, as `ponko clip` asked.
+    #[cfg(all(feature = "clips", not(target_arch = "wasm32")))]
+    fn play_clip_run(mut self, mut run: crate::clips::ClipRun) -> Result<(), crate::error::Error> {
+        let ticks = run.ticks(self.fixed_hz);
+        self.headless_frame_rate = Some(run.frame_rate(self.fixed_hz));
+        self.headless_frames = true;
+        // The window of the clip, not the player's last one.
+        self.restore_window = false;
+        self.first_window = None;
+        if let Some(input) = run.input.take() {
+            self.input_scenario = Some(input);
+        }
+        self.clip_run = Some(run);
+        self.draw_offscreen(true).try_run_headless(ticks).map(drop)
+    }
+
     /// Whether a headless run draws ([`draw_offscreen`](Self::draw_offscreen)).
     fn draws_offscreen(&self) -> bool {
         #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
@@ -4694,6 +4751,10 @@ impl Game {
             match crate::render::Renderer::without_window(size) {
                 Ok(renderer) => {
                     ctx.gfx.renderer = Some(renderer);
+                    #[cfg(all(feature = "clips", not(target_arch = "wasm32")))]
+                    if let Some(run) = &self.clip_run {
+                        ctx.play_for_clip(run, [self.width, self.height]);
+                    }
                     // Only the window and audio device are absent. Setup
                     // must create real GPU assets for offscreen drawing.
                     ctx.gfx.headless = false;
@@ -4735,6 +4796,10 @@ impl Game {
         ctx.set_in_setup(false);
         ctx.apply_commands();
         ctx.gfx.discard_draws();
+        #[cfg(all(feature = "clips", not(target_arch = "wasm32")))]
+        if let Some(run) = self.clip_run.take() {
+            ctx.clips.start(run.clip);
+        }
 
         let frame_duration = match frame_rate {
             Some(fps) => Some(Duration::from_secs_f64(1.0 / fps)),
@@ -5056,6 +5121,10 @@ impl Game {
             let world = self.headless_frames(true).try_run_headless(ticks)?;
             ponko_base::say!(Info, "smoke run passed: {ticks} ticks, {} entities", world.len());
             return Ok(());
+        }
+        #[cfg(all(feature = "clips", not(target_arch = "wasm32")))]
+        if let Some(run) = crate::clips::asked()? {
+            return self.play_clip_run(run);
         }
         #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
         if offscreen_asked() {

@@ -4032,6 +4032,7 @@ dependencies = [
  "fontdb",
  "fontdue",
  "getrandom 0.4.3",
+ "gif",
  "gilrs",
  "glam 0.34.2",
  "gltf",

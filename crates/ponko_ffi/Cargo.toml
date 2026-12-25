@@ -22,7 +22,7 @@ targets = ["x86_64-unknown-linux-gnu"]
 rustdoc-args = ["--cfg", "docsrs"]
 
 [features]
-default = ["audio", "window", "inspector", "gamepad", "physics", "physics3d", "text-shaping"]
+default = ["audio", "window", "inspector", "gamepad", "physics", "physics3d", "text-shaping", "clips"]
 # A window and GPU rendering. Off: ponko_game_run fails with an error and
 # only headless runs work, from a build half the size.
 window = ["ponko/window"]
@@ -30,6 +30,9 @@ window = ["ponko/window"]
 audio = ["ponko/audio"]
 # The runtime inspector overlay (backquote key); see ponko_game_inspector.
 inspector = ["ponko/inspector"]
+# Runs of a game for a video or GIF of it, started with PONKO_CLIP=<file>.
+# Off: that variable does nothing.
+clips = ["window", "ponko/clips"]
 # Gamepads (ponko_ctx_gamepad_*). Off: no pads are ever connected.
 gamepad = ["ponko/gamepad"]
 # Screen readers read and operate the retained UI of the game's window

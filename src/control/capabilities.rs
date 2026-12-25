@@ -43,6 +43,7 @@ pub(super) const FEATURES: &[(&str, bool)] = &[
     ("mesh-simplify", cfg!(feature = "mesh-simplify")),
     ("wasm-simd", cfg!(feature = "wasm-simd")),
     ("aseprite-source", cfg!(feature = "aseprite-source")),
+    ("clips", cfg!(feature = "clips")),
     ("image-jpeg", cfg!(feature = "image-jpeg")),
     ("image-webp", cfg!(feature = "image-webp")),
     ("image-bmp", cfg!(feature = "image-bmp")),
@@ -68,6 +69,12 @@ pub(super) fn unavailable(ctx: &Ctx, method: &str) -> Option<String> {
     match method {
         "debug.console.help" | "debug.console.run" => ctx.console.unavailable().map(String::from),
         "screenshot" if !ctx.draws_frames() => {
+            Some("this headless game draws nothing; start it with PONKO_OFFSCREEN=1 to draw without a window".into())
+        }
+        "clip.frames" if cfg!(any(not(feature = "clips"), target_arch = "wasm32")) => {
+            Some("this build can't: it needs the engine's `clips` feature, and not in a browser".into())
+        }
+        "clip.frames" if !ctx.draws_frames() => {
             Some("this headless game draws nothing; start it with PONKO_OFFSCREEN=1 to draw without a window".into())
         }
         "perf.trace" if ctx.headless => Some("headless games have no frames to trace".into()),
@@ -350,9 +357,12 @@ mod tests {
             .skip_while(|line| !line.starts_with("pub(crate) fn handle("))
             .take_while(|line| line.trim_end() != "}")
             .filter_map(|line| {
-                let (name, rest) = line.trim_start().strip_prefix('"')?.split_once('"')?;
-                rest.trim_start().starts_with("=>").then_some(name)
+                let (names, _) = line.trim_start().split_once(" =>")?;
+                names
+                    .starts_with('"')
+                    .then(|| names.split(" | ").filter_map(|name| name.split('"').nth(1)))
             })
+            .flatten()
             .collect();
         assert!(!methods.is_empty(), "no methods found in control.rs's handle");
         methods
@@ -388,7 +398,7 @@ mod tests {
                     continue;
                 };
                 // A windowed screenshot is answered after the next frame.
-                let deferred = name == "screenshot" && !headless;
+                let deferred = ["screenshot", "clip.frames"].contains(&name) && !headless;
                 assert!(
                     e.starts_with("missing param") || deferred,
                     "{name} is reported available (headless: {headless}) but refused an empty call: {e}"

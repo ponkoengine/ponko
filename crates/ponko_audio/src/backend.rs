@@ -533,8 +533,7 @@ impl Audio {
         }
         self.manager.as_mut()?.as_mut()
     }
-    /// For tests: the backend playing into a buffer the test renders.
-    #[cfg(any(test, feature = "test-support"))]
+    /// The backend playing into a buffer: for a clip of the game, and tests.
     pub fn with_buffer_output(sample_rate: u32) -> (Self, super::dsp::buffer::Output) {
         let (manager, output) = Manager::buffer(sample_rate).expect("the buffer backend opens");
         (

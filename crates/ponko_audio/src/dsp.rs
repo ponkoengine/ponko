@@ -252,7 +252,11 @@ pub mod buffer {
     impl Output {
         /// The next `seconds` of the mix, as (left, right) pairs.
         pub fn render(&self, seconds: f32) -> Vec<[f32; 2]> {
-            let frames = (seconds * self.sample_rate as f32).round() as usize;
+            self.samples((seconds * self.sample_rate as f32).round() as usize)
+        }
+
+        /// The next `frames` samples of it.
+        pub fn samples(&self, frames: usize) -> Vec<[f32; 2]> {
             let mut guard = self.renderer.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             let Some(renderer) = guard.as_mut() else {
                 return vec![[0.0; 2]; frames];

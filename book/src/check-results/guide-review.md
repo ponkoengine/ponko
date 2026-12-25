@@ -194,6 +194,7 @@ not measured again.
 | `devices.md` | — | | | | |
 | `crash-reports.md` | — | | | | |
 | `problem-reports.md` | — | | | | |
+| `clips.md` | — | | | | |
 | `web.md` | — | | | | |
 | `web-threads.md` | — | | | | |
 | `ios.md` | 0.2.1 | `9ea329d7` | an agent | 120-tick smoke, mute variable, safe-area figures match `scripts/ios-simulator.sh`; the simulator run itself was not repeated |  |

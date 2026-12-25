@@ -346,6 +346,8 @@ pub struct InputScenario {
     /// How many steps were added; the next step's number.
     steps: usize,
     duration: Option<u64>,
+    /// How big the window was.
+    window: Option<[f32; 2]>,
     release_when_done: bool,
 }
 
@@ -633,6 +635,22 @@ impl InputScenario {
         }
     }
 
+    /// Says how big the window was that the input was recorded in, in
+    /// logical pixels: the mouse is at the same place only in one as high.
+    /// ```
+    /// let s = ponko::scenario::InputScenario::new().played_in(1280.0, 720.0);
+    /// assert_eq!(s.window_size(), Some([1280.0, 720.0]));
+    /// ```
+    pub fn played_in(mut self, width: f32, height: f32) -> Self {
+        self.window = Some([width, height]);
+        self
+    }
+
+    /// How big the window was that the input was recorded in, if it is known.
+    pub fn window_size(&self) -> Option<[f32; 2]> {
+        self.window
+    }
+
     /// The scenario's name, if it has one.
     pub fn id(&self) -> Option<&str> {
         self.id.as_deref()
@@ -722,7 +740,8 @@ impl InputScenario {
     /// `expect_count` (`component`, `equals`) and `expect_ui` (`node` and any
     /// of `exists`, `shown`, `focused`, `text`). Every step has a `tick`.
     /// Steps may come in any order; their step number is their position in
-    /// the file, from 0. Unknown fields, a newer `version`, more than
+    /// the file, from 0. Beside the steps, `window` may say how big the window
+    /// was ([`played_in`](Self::played_in)). Unknown fields, a newer `version`, more than
     /// [`crate::scenario::MAX_SCENARIO_STEPS`] steps, a duration over [`crate::scenario::MAX_SCENARIO_TICKS`]
     /// and steps at or after `duration` are errors, so a typo can't silently
     /// weaken a test.
@@ -768,6 +787,13 @@ impl InputScenario {
         scenario.id = file.id;
         scenario.release_when_done = file.release_when_done;
         scenario.duration = file.duration;
+        if file
+            .window
+            .is_some_and(|size| size.iter().any(|side| !(*side >= 1.0 && side.is_finite())))
+        {
+            return Err(ScenarioError("`window` has to be two sizes of at least 1".into()));
+        }
+        scenario.window = file.window;
         for (n, step) in file.steps.into_iter().enumerate() {
             let tick = step.tick();
             if tick > MAX_SCENARIO_TICKS || file.duration.is_some_and(|d| tick >= d) {
@@ -850,6 +876,7 @@ impl InputScenario {
             version: SCENARIO_VERSION,
             id: self.id.clone(),
             duration: self.duration,
+            window: self.window,
             release_when_done: self.release_when_done,
             steps: steps.into_iter().map(|s| s.1).collect(),
         };
@@ -1768,6 +1795,8 @@ struct FileWire {
     id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     duration: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    window: Option<[f32; 2]>,
     #[serde(default)]
     release_when_done: bool,
     steps: Vec<StepWire>,

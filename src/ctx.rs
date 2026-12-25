@@ -41,6 +41,7 @@ use std::path::Path;
 /// | [`audio`](Self::audio) | [`Audio`](crate::audio::Audio): sounds, music, buses, the 3D listener. |
 /// | [`ui`](Self::ui) | [`Ui`](crate::ui::Ui): the retained widget tree and the immediate debug widgets. |
 /// | [`assets`](Self::assets) | [`Assets`](crate::assets::Assets): asset sources, data files, saving scenes and prefabs, hot reload. |
+/// | `clips` | [`Clips`](crate::clips::Clips): the last seconds as a GIF, and videos (feature `clips`). |
 /// | [`perf`](Self::perf) | [`Perf`](crate::perf::Perf): timings, the HUD, traces, profiling reports. |
 /// | [`settings`](Self::settings) | [`Settings`](crate::settings::Settings): the player's volume, language, text size, graphics and keys. |
 /// | [`storage`](Self::storage) | [`Storage`](crate::storage::Storage): the player's saves and settings, crash-safe, on the desktop and the web. |
@@ -252,6 +253,9 @@ pub struct Ctx {
     pub(crate) own_frame_rate: bool,
     /// Crash reports for this run, when they are on (`Game::crash_reports`).
     pub(crate) crash: Option<crate::crash::Running>,
+    /// Clips of the game: the last seconds as a GIF, and videos.
+    #[cfg(feature = "clips")]
+    pub clips: crate::clips::Clips,
     /// The player's problem reports, when they are on (`Game::problem_reports`).
     pub(crate) problems: Option<Box<crate::problem_reports::Running>>,
     /// What level objects become, by class (`Game::level_class`).
@@ -706,6 +710,8 @@ impl Ctx {
             headless: false,
             own_frame_rate: false,
             crash: None,
+            #[cfg(feature = "clips")]
+            clips: Default::default(),
             problems: None,
             level_classes: Default::default(),
             placed_maps: Default::default(),
@@ -854,6 +860,8 @@ impl Ctx {
         if self.gfx.renderer.is_some() {
             self.collect_lights2d();
         }
+        #[cfg(all(feature = "clips", not(target_arch = "wasm32")))]
+        crate::clips::before_drawing(self);
         #[cfg(feature = "3d")]
         let panels = self.ui_state.panels.frame_draws();
         #[cfg(not(feature = "3d"))]
@@ -917,6 +925,8 @@ impl Ctx {
         self.gfx.masks.clear();
         #[cfg(feature = "window")]
         self.follow_picture(false);
+        #[cfg(all(feature = "clips", not(target_arch = "wasm32")))]
+        crate::clips::after_drawing(self);
         if let Some(shot) = self.gfx.renderer.as_mut().and_then(Renderer::take_screenshot) {
             if let Some(problems) = &mut self.problems {
                 problems.picture(&shot);
@@ -960,6 +970,8 @@ impl Ctx {
     /// settings, and the picture of a save made in the last frame.
     pub(crate) fn before_leaving(&mut self) {
         self.save_settings();
+        #[cfg(all(feature = "clips", not(target_arch = "wasm32")))]
+        crate::clips::before_leaving(self);
         #[cfg(feature = "window")]
         if self.gfx.renderer.is_some() && self.gpu_loss_error().is_none() {
             // "Save and quit": the frame that ends the game isn't drawn.
@@ -995,6 +1007,8 @@ impl Ctx {
         self.pump_asset_groups();
         self.pump_streaming();
         crate::problem_reports::open_wanted(self);
+        #[cfg(all(feature = "clips", not(target_arch = "wasm32")))]
+        crate::clips::begin_frame(self);
         self.hold_sounds();
         self.audio.advance_mixer(self.time.frame_dt());
         for ended in self.audio.backend.ended.drain(..) {
@@ -2285,7 +2299,7 @@ pub(crate) fn png_of(shot: &Screenshot, max_size: u32) -> Result<Vec<u8>, String
 
 /// [`save_png`] into a file the control endpoint claimed, through its
 /// handle; the file is removed if it can't be written.
-fn save_claimed_png(
+pub(crate) fn save_claimed_png(
     mut claimed: crate::control::ClaimedFile,
     shot: &Screenshot,
     max_size: u32,
