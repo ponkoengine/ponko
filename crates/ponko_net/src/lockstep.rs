@@ -22,8 +22,6 @@ use super::{
     JoinState, JoinStats, LinkQuality, StateHash, StateSections, bind, desync, gate, join, link, messages, served,
     websocket,
 };
-#[cfg(feature = "steam")]
-use super::{SteamClient, SteamLobbyId};
 
 fn too_large(len: usize, limit: usize) -> String {
     format!(
@@ -2970,9 +2968,9 @@ pub(super) trait Transport: Send {
     fn departed(&mut self) -> Option<(SocketAddr, &'static str)> {
         None
     }
-    /// The Steam client and lobby, for Steam sessions.
+    /// The Steam lobby, for Steam sessions.
     #[cfg(feature = "steam")]
-    fn steam(&self) -> Option<(&SteamClient, Option<SteamLobbyId>)> {
+    fn steam_lobby(&self) -> Option<&super::SteamLobby> {
         None
     }
     /// Starts taking browser players over WebSocket on `addr` (hosts).
@@ -3060,8 +3058,8 @@ impl Transport for Slowed {
         self.inner.departed()
     }
     #[cfg(feature = "steam")]
-    fn steam(&self) -> Option<(&SteamClient, Option<SteamLobbyId>)> {
-        self.inner.steam()
+    fn steam_lobby(&self) -> Option<&super::SteamLobby> {
+        self.inner.steam_lobby()
     }
     fn accept_web(&mut self, addrs: &[SocketAddr]) -> Result<(), Error> {
         self.inner.accept_web(addrs)

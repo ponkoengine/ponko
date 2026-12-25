@@ -227,7 +227,7 @@ headless server process) and for games that want a connection per player.
 | Lobby | friends-only (`steam_host_with`: the visibility you pass) | the visibility you pass (`Public` for a host nobody plays on) |
 | Joining | `steam_join` | the same `steam_join`: it reads the host's choice from the lobby |
 | Who can send to the host | lobby members (others are filtered) | lobby members; the host refuses other connections |
-| Leaving the lobby | the host stops hearing that player | the host closes that player's connection at once |
+| Leaving the lobby | that player is gone from the session at once | the same, and the host closes the connection |
 
 Everything else is the same: lanes, events, `steam_peer`, invites, lobby
 metadata and the protocol check. The host's protocol metadata names its
@@ -237,6 +237,10 @@ an error from `poll` instead of a silent timeout, and still joins a
 Messages host. A dropped connection is dialed again while the client is
 still in the lobby; renet's resends cover what was lost meanwhile, and the
 session only ends if the gap outlasts the timeout.
+
+The session ends for everyone when its host leaves the lobby or its game
+crashes. Steam then makes another player the lobby's owner; that player
+doesn't take the session over.
 
 A dedicated host is a game process run headless (`Game::run_headless` or
 no `Game` at all) that is signed in to a Steam account of its own: start it

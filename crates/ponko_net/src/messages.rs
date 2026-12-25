@@ -704,6 +704,11 @@ pub trait PacketTransport: Send {
     fn lobby(&self) -> Option<&super::SteamLobby> {
         None
     }
+    /// The Steam user behind a client's host address (Steam).
+    #[cfg(feature = "steam")]
+    fn steam_host(&self) -> Option<super::SteamUserId> {
+        None
+    }
     /// The lobby connection under a relay endpoint.
     #[cfg(feature = "lobby")]
     fn relay_lobby(&mut self) -> Option<&mut super::lobby::LobbyClient> {
@@ -1080,6 +1085,13 @@ impl NetMessages {
     pub(super) fn transport_relay_lobby(&mut self) -> Option<&mut super::lobby::LobbyClient> {
         match &mut self.wire {
             Wire::Custom(t) => t.relay_lobby(),
+            _ => None,
+        }
+    }
+    #[cfg(feature = "steam")]
+    pub(super) fn transport_steam_host(&self) -> Option<super::SteamUserId> {
+        match &self.wire {
+            Wire::Custom(t) => t.steam_host(),
             _ => None,
         }
     }
