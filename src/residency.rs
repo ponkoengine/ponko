@@ -180,9 +180,11 @@ impl Entry {
     /// previous frame covers what the game asks for every frame (the budget
     /// is enforced at the start of a frame, before the game asks again);
     /// the previous tick covers what fixed-step systems ask for every tick
-    /// when frames without a tick run between them.
+    /// when frames without a tick run between them. A tick that is still to
+    /// come is one of before a save from an earlier time was loaded: long ago.
     fn recent(&self, now: (u64, u64)) -> bool {
-        self.used_in.0 + 1 >= now.0 || self.used_in.1 + 1 >= now.1
+        let (frame, tick) = self.used_in;
+        frame + 1 >= now.0 || (tick..=tick + 1).contains(&now.1)
     }
 
     fn evictable(&self, now: (u64, u64)) -> bool {
