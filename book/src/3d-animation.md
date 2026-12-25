@@ -712,7 +712,6 @@ What it doesn't handle yet:
 - Unity's humanoid muscle clips: the Unity importer still skips their muscle
   curves (or rejects a clip made only of them). Export such clips with
   their joint curves baked, then retarget those.
-- C and C++: the bone map and retargeter have no native bindings yet.
 
 ### IK and look-at
 

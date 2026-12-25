@@ -558,8 +558,8 @@ front. Give your own sprites the `z` of the object layer, which is
 `LevelOptions::z` (0 by default), and they take part.
 
 A tree of several tiles is cut at its rows: the trunk stands where it is, its top
-one row further up. Use tiles taller than the grid for tall things, a collection
-of images in Tiled for example, or put the tops on a layer above everything.
+one row further up. Use tiles taller than the grid for tall things (a tileset of
+its own, with larger tiles), or put the tops on a layer above everything.
 
 ### Solid tiles and ledges
 
@@ -754,7 +754,9 @@ tileset or template it uses) spawns it again in place; a file that doesn't
 load keeps the old level and prints why. Things your game spawned on top
 (the player) stay.
 
-Not supported yet: Tiled's zstd compression. The editors' own painting rules (Tiled's Wang sets,
+Not supported yet: Tiled's zstd compression, tilesets made of separate images
+("Collection of Images"), whose tiles are not drawn, and text objects, which are
+left out; LDtk's background images of levels. The editors' own painting rules (Tiled's Wang sets,
 LDtk's auto-layer rules) don't run in the engine: the tiles they painted,
 which the editors save, are spawned.
 
