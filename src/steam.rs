@@ -1,5 +1,5 @@
 //! Steam's store-side services (feature `steam`): achievements and stats,
-//! cloud saves kept in step with [`Storage`], rich presence, the overlay's
+//! leaderboards, cloud saves kept in step with [`Storage`], rich presence, the overlay's
 //! state, and the text input of Steam Deck and Big Picture.
 //!
 //! ```no_run
@@ -46,6 +46,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::error::{Error, ErrorKind};
 use crate::net::{SteamClient, unstable_steamworks as steamworks};
 use crate::storage::Storage;
+
+mod leaderboard;
+pub use leaderboard::{Leaderboard, LeaderboardEntry, LeaderboardResult, LeaderboardScores, ScoreOrder};
 
 /// What the text input shows and accepts
 /// ([`Steam::show_text_input`], [`Steam::show_floating_keyboard`]).
@@ -108,6 +111,8 @@ struct Reports {
     overlay: Vec<bool>,
     /// The full-screen text input closed.
     text: Option<SteamText>,
+    /// What Steam's servers said about leaderboards, oldest first.
+    boards: Vec<leaderboard::Answer>,
 }
 type Shared = Arc<Mutex<Reports>>;
 
@@ -157,6 +162,11 @@ trait Backend: Send + Sync {
     /// When the file was last written, in seconds since 1970.
     fn cloud_time(&self, name: &str) -> i64;
     fn cloud_delete(&self, name: &str) -> bool;
+    /// The leaderboard calls. The answers come in a later `pump`, for the
+    /// number the caller gave the board.
+    fn board_find(&self, board: usize, name: &str, order: ScoreOrder);
+    fn board_submit(&self, board: usize, score: i32, details: &[i32]);
+    fn board_entries(&self, board: usize, ask: leaderboard::Ask);
 }
 
 struct Inner {
@@ -168,6 +178,8 @@ struct Inner {
     /// The state [`Steam::update`] last read.
     overlay_open: Mutex<bool>,
     text: Mutex<Option<SteamText>>,
+    /// The leaderboards the game asked for.
+    boards: Mutex<Vec<leaderboard::Board>>,
     /// What was already said in the log: `""` for "Steam is absent", else
     /// one entry per refused name.
     told: Mutex<BTreeSet<String>>,
@@ -175,7 +187,7 @@ struct Inner {
     log: Mutex<Vec<String>>,
 }
 
-/// Steam's achievements, stats, cloud saves, rich presence, overlay state
+/// Steam's achievements, stats, leaderboards, cloud saves, rich presence, overlay state
 /// and Deck text input (feature `steam`). Clones share the same Steam.
 ///
 /// Every call works without Steam: on an absent Steam ([`Steam::absent`],
@@ -217,6 +229,7 @@ impl Steam {
                 absent_because: why,
                 overlay_open: Mutex::new(false),
                 text: Mutex::new(None),
+                boards: Mutex::default(),
                 told: Mutex::default(),
                 log: Mutex::default(),
             }),
@@ -356,7 +369,7 @@ impl Steam {
         self.say_once(
             "",
             &format!(
-                "ponko: Steam is not running ({}): achievements, stats, cloud saves, rich presence and the Steam text input do nothing in this run",
+                "ponko: Steam is not running ({}): achievements, stats, leaderboards, cloud saves, rich presence and the Steam text input do nothing in this run",
                 self.inner.absent_because
             ),
         );
@@ -387,7 +400,8 @@ impl Steam {
     }
 
     /// Runs Steam's callbacks and takes in what they reported: the
-    /// overlay's state and a closed text input. Call it once a frame. The
+    /// overlay's state, a closed text input and the leaderboards' scores.
+    /// Call it once a frame. The
     /// Steam transports and lobbies run the same callbacks; calling both is
     /// fine.
     ///
@@ -407,6 +421,11 @@ impl Steam {
         reports.overlay.clear();
         if let Some(text) = reports.text.take() {
             *lock(&self.inner.text) = Some(text);
+        }
+        let boards = std::mem::take(&mut reports.boards);
+        drop(reports);
+        if !boards.is_empty() {
+            self.boards_answered(boards, b);
         }
     }
 
@@ -804,6 +823,7 @@ struct Real {
     /// Registered again after each `show_gamepad_text_input`: the crate
     /// keeps one callback per kind and drops the one it registers.
     text: Mutex<Option<steamworks::CallbackHandle>>,
+    boards: leaderboard::RealBoards,
 }
 
 impl Real {
@@ -819,6 +839,7 @@ impl Real {
             reports,
             _overlay: overlay,
             text: Mutex::new(None),
+            boards: Default::default(),
         };
         real.listen_for_text();
         real
@@ -853,6 +874,16 @@ impl Real {
 impl Backend for Real {
     fn pump(&self) {
         self.client.run_callbacks();
+        self.look_for_names();
+    }
+    fn board_find(&self, board: usize, name: &str, order: ScoreOrder) {
+        self.find_board(board, name, order);
+    }
+    fn board_submit(&self, board: usize, score: i32, details: &[i32]) {
+        self.submit_score(board, score, details);
+    }
+    fn board_entries(&self, board: usize, ask: leaderboard::Ask) {
+        self.ask_for_entries(board, ask);
     }
     fn achievement(&self, name: &str) -> Option<bool> {
         if name.contains('\0') {
@@ -988,6 +1019,7 @@ struct FakeState {
     cloud_enabled: bool,
     cloud_full: bool,
     cloud: BTreeMap<String, (Vec<u8>, i64)>,
+    boards: leaderboard::FakeBoards,
 }
 
 /// The controls of a fake Steam ([`Steam::fake`]): what Steam knows
@@ -1230,6 +1262,18 @@ fn now_secs() -> i64 {
 
 impl Backend for FakeSteam {
     fn pump(&self) {}
+    fn board_find(&self, board: usize, name: &str, order: ScoreOrder) {
+        let answer = self.state().boards.find(board, name, order);
+        lock(&self.reports).boards.push(answer);
+    }
+    fn board_submit(&self, board: usize, score: i32, details: &[i32]) {
+        let answer = self.state().boards.submit(board, score, details);
+        lock(&self.reports).boards.push(answer);
+    }
+    fn board_entries(&self, board: usize, ask: leaderboard::Ask) {
+        let answer = self.state().boards.entries(board, ask);
+        lock(&self.reports).boards.push(answer);
+    }
     fn achievement(&self, name: &str) -> Option<bool> {
         self.state().achievements.get(name).copied()
     }

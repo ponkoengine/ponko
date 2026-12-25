@@ -39,6 +39,37 @@ fn every_service_does_nothing_before_steam_starts() {
 }
 
 #[test]
+fn a_leaderboard_takes_no_scores_and_has_none_without_steam() {
+    unsafe {
+        let (board, order) = (c"daily".as_ptr(), PONKO_SCORE_FASTEST);
+        assert!(!ponko_steam_leaderboard_submit(
+            board,
+            order,
+            61_500,
+            [1, 2].as_ptr(),
+            2
+        ));
+        assert!(!ponko_steam_leaderboard_submit(board, order, 61_500, null(), 2));
+        assert!(!ponko_steam_leaderboard_submit(null(), order, 61_500, null(), 0));
+        let mut result = PonkoSteamScoreResult::default();
+        assert!(!ponko_steam_leaderboard_result(board, order, &mut result));
+        assert!(!ponko_steam_leaderboard_result(board, order, null_mut()));
+        ponko_steam_leaderboard_refresh(board, order);
+        let mut scores = [PonkoSteamScore::default(); 3];
+        let (mut count, mut ready) = (9, true);
+        let mut ask = |which, at, room| {
+            let status = ponko_steam_leaderboard_scores(board, order, which, 3, at, room, &mut count, &mut ready);
+            (status, count, ready)
+        };
+        for which in [PONKO_SCORES_TOP, PONKO_SCORES_AROUND_ME, PONKO_SCORES_FRIENDS] {
+            assert_eq!(ask(which, scores.as_mut_ptr(), 3), (PONKO_OK, 0, false));
+        }
+        assert_eq!(ask(3, null_mut(), 0).0, PONKO_INVALID_ARGUMENT);
+        assert_eq!(ask(PONKO_SCORES_TOP, null_mut(), 3).0, PONKO_INVALID_ARGUMENT);
+    }
+}
+
+#[test]
 fn no_text_input_result_without_steam_and_outputs_are_checked() {
     unsafe {
         let (mut state, mut len) = (9, 9);

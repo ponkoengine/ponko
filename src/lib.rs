@@ -87,8 +87,8 @@
 //!   Orca). On the web it builds and does nothing. Needs `window`.
 //! - `steam`: lockstep and byte messages over Steam's relays and lobbies
 //!   (`Lockstep::steam_host`, `net::SteamClient`), and the store's services:
-//!   achievements, stats, cloud saves, rich presence, the overlay and the
-//!   Deck's text input (`steam::Steam`); the raw `steamworks` crate is
+//!   achievements, stats, leaderboards, cloud saves, rich presence, the
+//!   overlay and the Deck's text input (`steam::Steam`); the raw `steamworks` crate is
 //!   `ponko::net::unstable_steamworks`, outside the versions.
 //! - `bench-internals`: **unstable** benchmark drivers for the engine's own
 //!   benchmark crate. Not part of the API; they change in any release.

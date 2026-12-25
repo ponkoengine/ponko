@@ -24,7 +24,7 @@ pub const PONKO_STEAM_TEXT_SUBMITTED: u32 = 1;
 pub const PONKO_STEAM_TEXT_CANCELLED: u32 = 2;
 
 #[cfg(feature = "steam")]
-mod imp {
+pub(crate) mod imp {
     use ponko::steam::{Steam, SteamText, SteamTextMode};
     use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -43,8 +43,14 @@ mod imp {
     }
 
     /// The process's Steam: absent until `start`.
-    pub(super) fn steam() -> Steam {
+    pub(crate) fn steam() -> Steam {
         process().steam.get_or_insert_with(Steam::absent).clone()
+    }
+
+    /// Takes `steam` as the process's (tests: a fake one).
+    #[cfg(test)]
+    pub(crate) fn use_steam(steam: Steam) {
+        process().steam = Some(steam);
     }
 
     pub(super) fn start(app_id: u32) -> bool {
@@ -93,7 +99,7 @@ mod imp {
 }
 
 #[cfg(not(feature = "steam"))]
-fn without_steam() {
+pub(crate) fn without_steam() {
     use std::sync::atomic::{AtomicBool, Ordering};
     static SAID: AtomicBool = AtomicBool::new(false);
     if !SAID.swap(true, Ordering::Relaxed) {
@@ -118,7 +124,7 @@ macro_rules! with_steam {
 }
 
 /// A NUL-terminated string, or `None` for null or not UTF-8.
-unsafe fn name<'a>(p: *const c_char) -> Option<&'a str> {
+pub(crate) unsafe fn steam_text<'a>(p: *const c_char) -> Option<&'a str> {
     // SAFETY: forwarded caller contract.
     unsafe { text(p) }.ok()
 }
@@ -182,7 +188,7 @@ pub extern "C" fn ponko_steam_update() {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_steam_unlock_achievement(achievement: *const c_char) -> bool {
     // SAFETY: forwarded caller contract.
-    let Some(n) = (unsafe { name(achievement) }) else {
+    let Some(n) = (unsafe { steam_text(achievement) }) else {
         return false;
     };
     with_steam!(false, |s| s.unlock_achievement(n))
@@ -197,7 +203,7 @@ pub unsafe extern "C" fn ponko_steam_unlock_achievement(achievement: *const c_ch
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_steam_clear_achievement(achievement: *const c_char) -> bool {
     // SAFETY: forwarded caller contract.
-    let Some(n) = (unsafe { name(achievement) }) else {
+    let Some(n) = (unsafe { steam_text(achievement) }) else {
         return false;
     };
     with_steam!(false, |s| s.clear_achievement(n))
@@ -213,7 +219,7 @@ pub unsafe extern "C" fn ponko_steam_clear_achievement(achievement: *const c_cha
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_steam_achievement(achievement: *const c_char) -> i32 {
     // SAFETY: forwarded caller contract.
-    let Some(n) = (unsafe { name(achievement) }) else {
+    let Some(n) = (unsafe { steam_text(achievement) }) else {
         return -1;
     };
     with_steam!(-1, |s| s.achievement(n).map_or(-1, i32::from))
@@ -229,7 +235,9 @@ pub unsafe extern "C" fn ponko_steam_achievement(achievement: *const c_char) -> 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_steam_set_stat_i32(stat: *const c_char, value: i32) -> bool {
     // SAFETY: forwarded caller contract.
-    let Some(n) = (unsafe { name(stat) }) else { return false };
+    let Some(n) = (unsafe { steam_text(stat) }) else {
+        return false;
+    };
     with_steam!(false, |s| s.set_stat_i32(n, value))
 }
 
@@ -242,7 +250,9 @@ pub unsafe extern "C" fn ponko_steam_set_stat_i32(stat: *const c_char, value: i3
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_steam_set_stat_f32(stat: *const c_char, value: f32) -> bool {
     // SAFETY: forwarded caller contract.
-    let Some(n) = (unsafe { name(stat) }) else { return false };
+    let Some(n) = (unsafe { steam_text(stat) }) else {
+        return false;
+    };
     with_steam!(false, |s| s.set_stat_f32(n, value))
 }
 
@@ -257,7 +267,9 @@ pub unsafe extern "C" fn ponko_steam_set_stat_f32(stat: *const c_char, value: f3
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_steam_stat_i32(stat: *const c_char, out_value: *mut i32) -> bool {
     // SAFETY: forwarded caller contract.
-    let Some(n) = (unsafe { name(stat) }) else { return false };
+    let Some(n) = (unsafe { steam_text(stat) }) else {
+        return false;
+    };
     let value: Option<i32> = with_steam!(None, |s| s.stat_i32(n));
     // SAFETY: forwarded caller contract.
     value.is_some_and(|v| unsafe { out(out_value, v) }.is_ok())
@@ -273,7 +285,9 @@ pub unsafe extern "C" fn ponko_steam_stat_i32(stat: *const c_char, out_value: *m
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_steam_stat_f32(stat: *const c_char, out_value: *mut f32) -> bool {
     // SAFETY: forwarded caller contract.
-    let Some(n) = (unsafe { name(stat) }) else { return false };
+    let Some(n) = (unsafe { steam_text(stat) }) else {
+        return false;
+    };
     let value: Option<f32> = with_steam!(None, |s| s.stat_f32(n));
     // SAFETY: forwarded caller contract.
     value.is_some_and(|v| unsafe { out(out_value, v) }.is_ok())
@@ -300,7 +314,7 @@ pub extern "C" fn ponko_steam_store_stats() -> bool {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_steam_set_rich_presence(key: *const c_char, value: *const c_char) -> bool {
     // SAFETY: forwarded caller contract.
-    let (Some(k), Some(v)) = (unsafe { name(key) }, unsafe { name(value) }) else {
+    let (Some(k), Some(v)) = (unsafe { steam_text(key) }, unsafe { steam_text(value) }) else {
         return false;
     };
     with_steam!(false, |s| s.set_rich_presence(k, v))
@@ -383,7 +397,7 @@ pub unsafe extern "C" fn ponko_steam_show_text_input(
     max_chars: u32,
 ) -> bool {
     // SAFETY: forwarded caller contract.
-    let (Some(d), Some(e)) = (unsafe { name(description) }, unsafe { name(existing) }) else {
+    let (Some(d), Some(e)) = (unsafe { steam_text(description) }, unsafe { steam_text(existing) }) else {
         return false;
     };
     #[cfg(feature = "steam")]

@@ -294,6 +294,22 @@
 
 #define PONKO_BLEND_PREMULTIPLIED 3
 
+#define PONKO_SCORE_HIGHEST 0
+
+#define PONKO_SCORE_LOWEST 1
+
+#define PONKO_SCORE_FASTEST 2
+
+#define PONKO_SCORES_TOP 0
+
+#define PONKO_SCORES_AROUND_ME 1
+
+#define PONKO_SCORES_FRIENDS 2
+
+#define PONKO_SCORE_DETAILS 64
+
+#define PONKO_SCORE_NAME 128
+
 #define PONKO_STEAM_TEXT_NONE 0
 
 #define PONKO_STEAM_TEXT_SUBMITTED 1
@@ -3797,6 +3813,23 @@ typedef struct PonkoTileFrame {
   uint16_t tile;
   float seconds;
 } PonkoTileFrame;
+
+typedef struct PonkoSteamScoreResult {
+  int32_t score;
+  bool new_best;
+  uint32_t rank;
+  uint32_t previous_rank;
+} PonkoSteamScoreResult;
+
+typedef struct PonkoSteamScore {
+  uint64_t user;
+  uint32_t rank;
+  int32_t score;
+  bool is_me;
+  uint32_t detail_count;
+  int32_t details[PONKO_SCORE_DETAILS];
+  char name[PONKO_SCORE_NAME];
+} PonkoSteamScore;
 
 typedef struct PonkoStencilFace {
   uint32_t compare;
@@ -10379,6 +10412,27 @@ enum PonkoStatus ponko_steam_wait_for_invite(uint32_t app_id,
 enum PonkoStatus ponko_ctx_steam_lobby(struct PonkoCtx *ctx, uint64_t *out_lobby);
 
 enum PonkoStatus ponko_ctx_steam_invite(struct PonkoCtx *ctx);
+
+bool ponko_steam_leaderboard_submit(const char *board,
+                                    uint32_t order,
+                                    int32_t score,
+                                    const int32_t *details,
+                                    size_t detail_count);
+
+bool ponko_steam_leaderboard_result(const char *board,
+                                    uint32_t order,
+                                    struct PonkoSteamScoreResult *out);
+
+enum PonkoStatus ponko_steam_leaderboard_scores(const char *board,
+                                                uint32_t order,
+                                                uint32_t which,
+                                                uint32_t count,
+                                                struct PonkoSteamScore *scores,
+                                                size_t capacity,
+                                                size_t *out_count,
+                                                bool *out_ready);
+
+void ponko_steam_leaderboard_refresh(const char *board, uint32_t order);
 
 enum PonkoStatus ponko_steam_lobby_create(uint32_t app_id,
                                           uint32_t visibility,

@@ -6917,6 +6917,21 @@ int main() {
     ponko::steam::store_stats();
     // ANCHOR_END: steam_services
 }
+[[maybe_unused]] static void steam_leaderboard(ponko::ctx& ctx, bool run_is_over, int score, int seed) {
+    // ANCHOR: steam_leaderboard
+    // One board a day; the seed comes back with each score.
+    ponko::steam::leaderboard daily("daily-2026-12-23");
+    if (run_is_over) daily.submit(score, {seed});
+    if (auto result = daily.take_result(); result && result->new_best) ctx.toast("New best!");
+    float y = 20;
+    if (auto scores = daily.around_me(5)) // nothing until Steam has answered
+        for (const auto& e : *scores) {
+            const auto line = std::to_string(e.rank) + ". " + e.name + "  " + std::to_string(e.score);
+            ctx.draw_text(line.c_str(), {20, y}, 20, e.is_me ? ponko::rgb(1, 0.8f, 0.2f) : ponko::rgb(1, 1, 1));
+            y += 24;
+        }
+    // ANCHOR_END: steam_leaderboard
+}
 
 // Compiled for the guide's 2D skeleton chapter; a game calls these from its
 // setup and systems.

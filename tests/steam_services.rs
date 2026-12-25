@@ -1,5 +1,5 @@
 //! Steam's store-side services against the fake backend: achievements and
-//! stats, cloud saves kept in step with `Storage`, rich presence, the
+//! stats, leaderboards, cloud saves kept in step with `Storage`, rich presence, the
 //! overlay, Deck and Big Picture text input, and an absent Steam. The real
 //! calls are on the person's checklist (two Steam accounts).
 #![cfg(feature = "steam")]
@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 
 use ponko::prelude::*;
-use ponko::steam::{CloudSync, Steam, SteamText, SteamTextMode};
+use ponko::steam::{CloudSync, LeaderboardScores, ScoreOrder, Steam, SteamText, SteamTextMode};
 use ponko::storage::Storage;
 
 fn folder(tag: &str) -> PathBuf {
@@ -308,6 +308,149 @@ fn deleting_a_cloud_file_keeps_it_from_coming_back() {
     );
     assert!(!storage.exists("saves/a.json"));
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A few frames, for Steam's answers.
+fn frames(steam: &Steam) {
+    (0..4).for_each(|_| steam.update());
+}
+
+fn ranks(scores: Option<LeaderboardScores>) -> Vec<(u32, i32)> {
+    let scores = scores.expect("Steam has answered");
+    scores.iter().map(|e| (e.rank, e.score)).collect()
+}
+
+#[test]
+fn a_leaderboard_keeps_the_best_score_and_says_what_became_of_each() {
+    let (steam, fake) = Steam::fake();
+    fake.put_leaderboard_score("daily", "Ana", 1000, false);
+    let board = steam.leaderboard("daily", ScoreOrder::Highest);
+    assert!(board.submit(800, &[7, -2]));
+    assert_eq!(board.take_result(), None, "Steam answers later");
+    frames(&steam);
+    let first = board.take_result().unwrap();
+    assert_eq!((first.score, first.new_best), (800, true));
+    assert_eq!((first.rank, first.previous_rank), (Some(2), None));
+
+    board.submit(700, &[]);
+    frames(&steam);
+    let worse = board.take_result().unwrap();
+    assert_eq!((worse.score, worse.new_best, worse.rank), (700, false, Some(2)));
+    assert_eq!(fake.leaderboard_score("daily"), Some(800));
+
+    // Three in one frame: the first is on its way, and of the others only
+    // the best follows.
+    for score in [810, 1200, 900] {
+        assert!(board.submit(score, &[score]));
+    }
+    frames(&steam);
+    let last = board.take_result().unwrap();
+    assert_eq!((last.score, last.rank, last.previous_rank), (1200, Some(1), Some(2)));
+    let _ = board.top(1);
+    frames(&steam);
+    let top = board.top(1).unwrap();
+    assert_eq!((top[0].details.as_slice(), top[0].is_me), (&[1200][..], true));
+}
+
+#[test]
+fn a_leaderboard_shows_the_top_the_places_around_the_player_and_friends() {
+    let (steam, fake) = Steam::fake();
+    for (i, name) in ["Ana", "Bo", "Cy", "Di", "Ed", "Flo"].into_iter().enumerate() {
+        fake.put_leaderboard_score("lap", name, 60_000 + 1000 * i as i32, name == "Ed");
+    }
+    let board = steam.leaderboard("lap", ScoreOrder::Fastest);
+    let _ = (board.top(2), board.around_me(1), board.friends());
+    frames(&steam);
+    assert_eq!(ranks(board.top(2)), [(1, 60_000), (2, 61_000)], "the shortest first");
+    assert!(ranks(board.around_me(1)).is_empty(), "the player has no score yet");
+    assert_eq!(ranks(board.friends()), [(5, 64_000)]);
+
+    // A new best asks for all of them again.
+    board.submit(62_500, &[]);
+    frames(&steam);
+    assert_eq!(ranks(board.around_me(1)), [(3, 62_000), (4, 62_500), (5, 63_000)]);
+    assert_eq!(ranks(board.friends()), [(4, 62_500), (6, 64_000)]);
+    // At an end of the board, the rest comes from the other side.
+    board.submit(1, &[]);
+    frames(&steam);
+    assert_eq!(ranks(board.around_me(1)), [(1, 1), (2, 60_000), (3, 61_000)]);
+
+    // Others' scores show after `refresh`, and the old list stays till then.
+    fake.put_leaderboard_score("lap", "Gus", 0, false);
+    frames(&steam);
+    assert_eq!(ranks(board.top(2)), [(1, 1), (2, 60_000)]);
+    board.refresh();
+    assert_eq!(ranks(board.top(2)), [(1, 1), (2, 60_000)]);
+    frames(&steam);
+    assert_eq!(ranks(board.top(2)), [(1, 0), (2, 1)]);
+}
+
+#[test]
+fn a_leaderboard_that_was_offline_is_found_later_with_the_score_that_waited() {
+    let (steam, fake) = Steam::fake();
+    fake.set_leaderboards_down(true);
+    let board = steam.leaderboard("daily", ScoreOrder::Highest);
+    assert!(board.submit(500, &[]));
+    assert_eq!(board.top(3), None);
+    frames(&steam);
+    assert_eq!((board.top(3), board.take_result()), (None, None));
+    fake.set_leaderboards_down(false);
+    frames(&steam);
+    assert_eq!(board.top(3), None, "nobody asked again");
+    steam.leaderboard("daily", ScoreOrder::Highest).refresh(); // the same board
+    frames(&steam);
+    assert_eq!(ranks(board.top(3)), [(1, 500)]);
+    assert!(board.take_result().is_some_and(|r| r.new_best));
+}
+
+#[test]
+fn a_leaderboard_refuses_what_steam_would_and_does_nothing_without_it() {
+    let (steam, _fake) = Steam::fake();
+    let board = steam.leaderboard("daily", ScoreOrder::Highest);
+    assert!(board.submit(1, &[0; 64]));
+    assert!(!board.submit(2, &[0; 65]), "at most 64 numbers");
+    for name in ["", "a\0b", &"n".repeat(129)] {
+        assert!(!steam.leaderboard(name, ScoreOrder::Highest).submit(1, &[]), "{name:?}");
+    }
+    let none = Steam::absent().leaderboard("daily", ScoreOrder::Highest);
+    assert!(!none.submit(1, &[]));
+    none.refresh();
+    assert_eq!((none.top(1), none.around_me(1), none.friends()), (None, None, None));
+    assert_eq!(none.take_result(), None);
+}
+
+#[test]
+fn the_guide_daily_run_sends_its_score_and_shows_the_places_around_it() {
+    let (steam, fake) = Steam::fake();
+    fake.put_leaderboard_score("daily-2026-12-23", "Ana", 900, false);
+    let (score, seed) = (1200, 77);
+    let at_end = steam.clone();
+    let game = Game::new("Crabs", 1280, 720).headless_frames(true);
+    // ANCHOR: steam_leaderboard
+    let game = game.system(move |ctx: &mut Ctx| {
+        steam.update();
+        // One board a day; the seed comes back with each score.
+        let daily = steam.leaderboard("daily-2026-12-23", ScoreOrder::Highest);
+        if ctx.time.frame() == 2 {
+            daily.submit(score, &[seed]); // the run is over
+        }
+        if daily.take_result().is_some_and(|r| r.new_best) {
+            ctx.ui.toast("New best!");
+        }
+        let mut at = vec2(20.0, 20.0);
+        for e in daily.around_me(5).iter().flatten() {
+            let line = format_args!("{}. {}  {}", e.rank, e.name, e.score);
+            let color = if e.is_me { Color::YELLOW } else { Color::WHITE };
+            ctx.gfx.draw_text(line, at, 20.0, color);
+            at.y += 24.0;
+        }
+    });
+    // ANCHOR_END: steam_leaderboard
+    game.run_headless(8);
+    let daily = at_end.leaderboard("daily-2026-12-23", ScoreOrder::Highest);
+    let scores = daily.around_me(5).expect("asked for while the game ran");
+    assert_eq!((scores.len(), scores[0].score, scores[0].details[0]), (2, 1200, 77));
+    assert_eq!(daily.take_result(), None, "the game took it");
 }
 
 #[test]
