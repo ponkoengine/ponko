@@ -554,6 +554,7 @@ impl Ctx {
         world.on_remove::<crate::d3::Ragdoll>(crate::physics3d_impl::ragdoll_leaving);
         crate::reflect::WorldReflect::reflect::<RenderLayers>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::camera::CameraTarget>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::d2::CameraArea>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::storage::SaveRegion>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::tilemap::FromLevel>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::interact::Usable>(&mut world);

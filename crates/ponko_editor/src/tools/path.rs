@@ -477,6 +477,17 @@ fn draw(view: &View, on: Option<&On>, next: Option<Vec3>, closes: bool) {
 pub struct Shown {
     pub id: Id,
     line: Vec<Vec3>,
+    /// Whether it is walked along, and not only an outline.
+    goes: bool,
+}
+
+/// The outline of a room for the camera, drawn like a path so that all of a
+/// level's are seen together.
+fn area(doc: &Document, id: Id) -> Option<Shown> {
+    let place = dots::place(doc, id, false)?;
+    let form = dots::camera_area(doc.component(id, dots::AREA)?, place)?;
+    let line = form.lines.first()?.points.iter().map(|p| form.frame.put(*p)).collect();
+    Some(Shown { id, line, goes: false })
 }
 
 /// The paths of a level, worked out again when something changed.
@@ -493,13 +504,16 @@ impl Paths {
             self.from = from;
             let solid = kind == Kind::Solid;
             let ids = doc.ids().iter().copied();
-            let ids = ids.filter(|id| is_path(doc, *id) && !hidden.contains(id));
+            let ids = ids.filter(|id| !hidden.contains(id));
             let shown = |id| {
+                if !is_path(doc, id) {
+                    return area(doc, id).filter(|_| !solid);
+                }
                 let place = dots::place(doc, id, solid)?;
                 let path = path::read(doc.component(id, NAME)?)?;
                 let line = path::line(&path, place.scale, solid);
                 let line = line.into_iter().map(|p| place.frame.put(p)).collect();
-                Some(Shown { id, line })
+                Some(Shown { id, line, goes: true })
             };
             self.list = Arc::new(ids.filter_map(shown).collect());
         }
@@ -519,7 +533,7 @@ pub fn draw_all(view: &View) {
             lines: vec![Line {
                 points: path.line.clone(),
                 faint: false,
-                goes: true,
+                goes: path.goes,
             }],
             dots: Vec::new(),
             ring: false,

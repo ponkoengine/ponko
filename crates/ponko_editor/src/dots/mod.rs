@@ -19,6 +19,8 @@ use crate::schema::Catalog;
 use crate::tools::motion::round_to;
 use crate::{components, transform};
 
+pub use table::{AREA, camera_area};
+
 /// Where a form is: turned, but never stretched, so that its lengths are
 /// those of the world. What scale does to a component is for the form.
 #[derive(Clone, Copy, Debug, PartialEq)]

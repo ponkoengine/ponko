@@ -818,3 +818,85 @@ mod three {
         assert!((at.z - 5.0).abs() < 1e-2, "with all its distance: {at}");
     }
 }
+
+/// A one-screen room, one beside it that is glided to, and a cellar far away
+/// with an alcove in it. The hero is put where `path` says, a frame each; the
+/// camera's middle in each frame. The world is saved in frame `save_at` and
+/// loaded again five frames later.
+fn through_rooms(path: Vec<Vec2>, save_at: Option<usize>) -> Vec<Vec2> {
+    use ponko::reflect::WorldReflect as _;
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let out = seen.clone();
+    let name = format!("ponko-test-camera-areas-{}-{save_at:?}", std::process::id());
+    let dir = std::env::temp_dir().join(name);
+    let (mut frame, frames) = (0, path.len() as u64);
+    Game::new("rooms", 320, 180)
+        .data_dir(&dir)
+        .headless_frames(true)
+        .setup(|ctx| {
+            let bounds = Rect::new(-5000.0, -5000.0, 10_000.0, 10_000.0);
+            ctx.world.insert_resource(FollowCamera::default().with_bounds(bounds));
+            for (at, scale, area) in [
+                (vec2(160.0, 90.0), 1.0, r#"{ "size": [320, 180] }"#),
+                (vec2(480.0, 90.0), 2.0, r#"{ "size": [160, 90], "glide": 0.5 }"#),
+                (vec2(2000.0, 0.0), 1.0, r#"{ "size": [1000, 600], "glide": 0.5 }"#),
+                (vec2(2000.0, 0.0), 1.0, r#"{ "size": [320, 180], "offset": [0, 90] }"#),
+            ] {
+                let mut place = d2::Transform::at(at);
+                place.scale = Vec2::splat(scale);
+                let room = ctx.world.spawn((place,));
+                let area = serde_json::from_str(area).unwrap();
+                ctx.world.set_json(room, "CameraArea2D", area).unwrap();
+            }
+            ctx.world.spawn((d2::Transform::default(), CameraTarget));
+        })
+        .system(move |ctx: &mut Ctx| {
+            if save_at == Some(frame) {
+                ctx.save_world("rooms").unwrap();
+            }
+            if save_at.is_some_and(|at| at + 5 == frame) {
+                ctx.load_world("rooms").unwrap();
+            } else {
+                let hero = ctx.world.query::<&mut d2::Transform>().filter::<With<CameraTarget>>();
+                hero.single().unwrap().position = path[frame.min(path.len() - 1)];
+            }
+            frame += 1;
+        })
+        .add(Phase::Late, move |ctx: &mut Ctx| {
+            out.borrow_mut().push(ctx.camera.center());
+        })
+        .run_headless(frames);
+    let _ = std::fs::remove_dir_all(&dir);
+    seen.take()
+}
+
+#[test]
+fn the_camera_stays_in_the_room_its_target_is_in() {
+    let (first, second) = (vec2(160.0, 90.0), vec2(480.0, 90.0));
+    let mut path = vec![vec2(300.0, 20.0); 5]; // in the first room, at its edge
+    path.extend([vec2(330.0, 20.0); 40]); // walks into the second, which glides
+    path.extend([vec2(310.0, 20.0); 5]); // and back, which cuts
+    path.extend([vec2(2000.0, -200.0); 5]); // a door to the cellar: too far to glide
+    path.extend([vec2(2100.0, 100.0); 5]); // its alcove
+    path.extend([vec2(-1000.0, 0.0); 5]); // outside of all
+    let seen = through_rooms(path, None);
+    assert_eq!(seen[..5], [first; 5]);
+    let way = &seen[5..35];
+    assert!(way[0].x < 170.0 && way[14].x > 300.0 && way[14].x < 340.0, "{way:?}");
+    assert!(way.windows(2).all(|w| w[1].x > w[0].x), "{way:?}");
+    assert_eq!(seen[40], second);
+    assert_eq!(seen[45], first);
+    // The cellar is larger than the view: it scrolls, and stops at its edge.
+    assert_eq!(seen[50], vec2(2000.0, -200.0));
+    assert_eq!(seen[55], vec2(2000.0, 90.0), "the smaller of two");
+    assert_eq!(seen[60], vec2(-1000.0, 0.0), "as its own bounds say");
+}
+
+#[test]
+fn a_load_shows_the_room_of_the_save() {
+    let mut path = vec![vec2(300.0, 20.0); 5];
+    path.extend([vec2(2000.0, -250.0); 6]);
+    let seen = through_rooms(path, Some(2));
+    assert_eq!(seen[6], vec2(2000.0, -210.0));
+    assert_eq!(seen[7], vec2(160.0, 90.0), "in the frame of the load");
+}

@@ -28,6 +28,8 @@ use ponko_ecs::{Component, Entity, With};
 /// - While no entity has it, the rigs are left alone: a title screen
 ///   can move the camera itself.
 /// - With several, the first one found is followed.
+/// - The 2D rig stays in the [`d2::CameraArea`](crate::d2::CameraArea) its
+///   target is in, if the level has some: its rooms.
 /// - A `MapCamera` ([2D](crate::d2::MapCamera) or 3D) follows no entity: as
 ///   a resource the engine runs it with the player's input.
 /// - A rig that isn't a resource (a field of your own, a second camera)
@@ -59,6 +61,8 @@ pub struct CameraTarget;
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct FedTarget {
     entity2d: Option<Entity>,
+    /// The room it is in for the 2D rig.
+    area: super::area2d::InArea,
     #[cfg(feature = "3d")]
     entity3d: Option<Entity>,
     /// Where it was then, for how fast it moves.
@@ -109,17 +113,18 @@ fn feed_rigs(ctx: &mut crate::ctx::Ctx) {
         let fed = ctx.world.resource_mut::<FedTarget>();
         let cut = target.map(|(e, _)| e) != fed.entity2d;
         fed.entity2d = target.map(|(e, _)| e);
+        let mut area = fed.area;
         if let Some((_, at)) = target {
-            let rig = ctx.world.resource_mut::<super::follow2d::FollowCamera2D>();
+            // A copy, put back below: the areas are asked of the world.
+            let mut rig = *ctx.world.resource::<super::follow2d::FollowCamera2D>();
             // The level's edges, unless the game gave the camera its own.
             let own = rig.bounds;
             rig.bounds = own.or(ctx.look.bounds);
-            if cut {
-                rig.snap(&mut ctx.camera, at);
-            } else {
-                rig.update(&mut ctx.camera, at, dt);
-            }
+            let before = rig.last_target;
+            area.follow(&ctx.world, &mut rig, &mut ctx.camera, [at, before], cut, dt);
             rig.bounds = own;
+            *ctx.world.resource_mut::<super::follow2d::FollowCamera2D>() = rig;
+            ctx.world.resource_mut::<FedTarget>().area = area;
         }
     }
     #[cfg(feature = "3d")]

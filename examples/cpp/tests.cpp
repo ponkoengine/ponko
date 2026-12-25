@@ -6838,6 +6838,8 @@ static void native_parity_round5() {
             at.scale = {1, 1};
             hero = ctx.world().spawn(at);
             ctx.set_camera_target(hero);
+            ctx.set_camera_area(hero, {4000, 4000}, 0.4f);
+            throws([&] { ctx.set_camera_area(hero, {-1, 5}); });
             CHECK(!ctx.view_model());
             auto lens = ctx.view_model_defaults();
             lens.fov_y = 0.8f;

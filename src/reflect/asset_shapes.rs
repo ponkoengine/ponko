@@ -379,6 +379,7 @@ pub(in crate::reflect) mod tests {
         }
         check!(crate::camera::RenderLayers, crate::camera::RenderLayers::layer(1));
         check!(crate::camera::CameraTarget, crate::camera::CameraTarget);
+        check!(crate::d2::CameraArea, crate::d2::CameraArea::default().with_glide(0.5));
         #[cfg(any(feature = "physics", feature = "physics3d"))]
         let kinds = [
             crate::collision::BodyKind::Dynamic,

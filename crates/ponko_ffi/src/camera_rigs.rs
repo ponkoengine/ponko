@@ -1875,6 +1875,47 @@ pub unsafe extern "C" fn ponko_ctx_set_camera_target(ctx: *mut PonkoCtx, entity:
     })
 }
 
+/// Makes entity `entity` a room for the 2D follow camera (Rust
+/// `d2::CameraArea`): while the target of the rig kept with
+/// `ponko_ctx_set_follow_camera2d_rig` is in the area of `size` around the
+/// entity's `PonkoTransform2D`, the camera shows nothing outside of it. When
+/// the target comes in, the camera cuts to it, or takes `glide` seconds. Of
+/// areas inside each other the smallest counts. A `size` of 0 by 0 takes it
+/// away. A dead entity: `PONKO_NOT_FOUND`; a negative or endless number:
+/// `PONKO_INVALID_ARGUMENT`. A level file can hold it too, as `CameraArea2D`.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_set_camera_area(std::ptr::null_mut(), 0, Default::default(), 0.0) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_set_camera_area(
+    ctx: *mut PonkoCtx,
+    entity: u64,
+    size: PonkoVec2,
+    glide: f32,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let e = ponko::prelude::Entity::from_bits(entity);
+            if !c.world.is_alive(e) {
+                return Err(error(PonkoStatus::PONKO_NOT_FOUND, "entity is not alive"));
+            }
+            if ![size.x, size.y, glide].iter().all(|v| v.is_finite() && *v >= 0.0) {
+                return Err(invalid("the size and the glide of a camera area must be 0 or more"));
+            }
+            if size.x == 0.0 && size.y == 0.0 {
+                c.world.remove::<ponko::d2::CameraArea>(e);
+            } else {
+                let size = ponko::prelude::Vec2::new(size.x, size.y);
+                c.world.insert(e, ponko::d2::CameraArea::new(size).with_glide(glide));
+            }
+            Ok(())
+        })
+    })
+}
+
 /// Shakes the main camera, 2D and 3D (Rust `Ctx::shake_camera`): 0.2 for a
 /// bump, 0.5 for a hit, 1 for an explosion. It adds up and wears off by
 /// itself, and the camera stays where the game or a rig puts it.

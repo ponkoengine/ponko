@@ -1088,6 +1088,7 @@ presets! {
         "Transform3D": { "position": [0.0, 1.0, 0.0] },
         "Collider3D": { "shape": { "Cuboid": { "size": [3.0, 2.0, 3.0] } }, "sensor": true },
     };
+    14 "Movement" "Camera Area" FRAME_CORNERS Some(Kind::Flat) => { "CameraArea2D": { "size": [640.0, 360.0] } };
     15 "Movement" "Path" PATH None => { "Path": { "points": [[0.0, 0.0, 0.0]] } };
     20 "Light" "Point Light" LIGHTBULB Some(Kind::Flat) => { "PointLight2D": {} };
     21 "Light" "Spot Light" LIGHTBULB Some(Kind::Flat) => { "SpotLight2D": {} };
