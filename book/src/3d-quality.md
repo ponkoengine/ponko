@@ -463,48 +463,11 @@ There are two back ends (`GpuFeature::FrameGeneration` in
   of its own, is not used: wgpu owns the swap chain, and the engine
   presents both images through it.
 
-Elsewhere than macOS the engine takes the window's images late as well:
-the generated image is put into the swap chain's next image and presented
-at the end of the frame, and the drawn one waits for the middle of the
-next frame's 3D work (half its command buffers are submitted, then the
-drawn image is presented, then the rest), so the GPU's own order spaces
-the two about half a drawn frame apart, whatever the present mode.
-`PONKO_FRAME_GENERATION_PACING=immediate` presents both back to back at
-the end of the frame instead (for comparing). On Direct3D 12
-`FrameGenerationStats::shown_intervals_ms` comes from the swap chain's
-statistics (the refreshes the images were really shown on); on Vulkan wgpu
-gives no presentation times, so there it holds when the images were
-handed to the swap chain.
-
-Measured with AMD's back end on an NVIDIA GTX 1650 SUPER (4 GB, a 144 Hz
-display with variable refresh, windowed at 1920x1080), in a heavy 3D scene
-of a private game walking and driving, on Vulkan:
-
-| | drawn per second, off | on: drawn / shown | generator GPU time | shown intervals p5 / p50 / p95 |
-|---|---|---|---|---|
-| walking, native | 58 | 42 / 85 | 5.6 ms | 7.4 / 11.5 / 15.0 ms |
-| walking, native, `immediate` | 58 | 37 / 73 | 6.1 ms | 0.7 / 6.9 / 27.2 ms |
-| walking, `render_scale` 0.67 | 71 | 50 / 100 | 4.3 ms | 2.7 / 10.0 / 18.2 ms |
-| walking, `render_scale` 0.59 | 70 | 55 / 110 | 4.2 ms | 2.6 / 8.4 / 16.0 ms |
-| driving, native | 61 | 46 / 92 | 4.9 ms | 5.3 / 10.7 / 16.7 ms |
-| driving, `render_scale` 0.59 | 77 | 55 / 110 | 4.0 ms | 2.0 / 8.4 / 16.3 ms |
-
-(The frames drawn smaller were scaled up with AMD's FSR upscaler, which the
-engine no longer has.) So on that GPU it doubles the frames shown but costs a quarter to a third
-of the frames drawn: the generator's 4 to 6 ms come out of each drawn
-frame. Input is read once per drawn frame, and each drawn frame reaches the
-screen later: about 6 ms more for the slower drawn frame and half a drawn
-frame (about 12 ms) for the wait, some 18 ms in all at native size by the
-engine's own frame times. The late presentation keeps the two images
-apart (the `immediate` row shows what back-to-back presents do: pairs of
-images 1 ms apart); it doesn't make them exactly even when the frames
-themselves vary. In a light scene (the `3d` example at 1280x720, 3.0 to
-3.5 ms per generated frame) both back ends ran at 72 drawn and 144 shown
-frames a second, and on Direct3D 12 the swap chain's statistics showed
-every image on its own refresh (6.94 ms apart, p5 to p95). The images and
-buffers take about 160 MB of video memory at 1920x1080. Compiling its 17
-compute pipelines takes about a minute on Direct3D 12 the first time it
-runs (wgpu compiles with FXC there), during which that frame waits.
+On an NVIDIA GTX 1650 SUPER a heavy scene went from 58 drawn frames a second to
+42 drawn and 85 shown, and each drawn frame reached the screen about 18 ms
+later ([measured](#frame-generation-pacing-and-cost)). The images and buffers
+take about 160 MB of video memory at 1920x1080. On Direct3D 12 the first use
+waits about a minute while its shaders are compiled.
 
 Generated frames are softer than drawn ones (each is resampled from the
 two drawn frames along the motion), most visibly in fine foliage; text and
@@ -1076,3 +1039,52 @@ drawn.
   testing a model costs far less than drawing it. `ctx.perf.render_stats().occluded`
   counts the models skipped last frame. Needs compute shaders: on WebGL2
   nothing is culled. Cameras that draw into render targets don't cull.
+
+## Details
+
+Measurements, and what was tried and turned down. No game needs them.
+
+### Frame generation: pacing and cost
+
+Elsewhere than macOS the engine takes the window's images late as well:
+the generated image is put into the swap chain's next image and presented
+at the end of the frame, and the drawn one waits for the middle of the
+next frame's 3D work (half its command buffers are submitted, then the
+drawn image is presented, then the rest), so the GPU's own order spaces
+the two about half a drawn frame apart, whatever the present mode.
+`PONKO_FRAME_GENERATION_PACING=immediate` presents both back to back at
+the end of the frame instead (for comparing). On Direct3D 12
+`FrameGenerationStats::shown_intervals_ms` comes from the swap chain's
+statistics (the refreshes the images were really shown on); on Vulkan wgpu
+gives no presentation times, so there it holds when the images were
+handed to the swap chain.
+
+Measured with AMD's back end on an NVIDIA GTX 1650 SUPER (4 GB, a 144 Hz
+display with variable refresh, windowed at 1920x1080), in a heavy 3D scene
+of a private game walking and driving, on Vulkan:
+
+| | drawn per second, off | on: drawn / shown | generator GPU time | shown intervals p5 / p50 / p95 |
+|---|---|---|---|---|
+| walking, native | 58 | 42 / 85 | 5.6 ms | 7.4 / 11.5 / 15.0 ms |
+| walking, native, `immediate` | 58 | 37 / 73 | 6.1 ms | 0.7 / 6.9 / 27.2 ms |
+| walking, `render_scale` 0.67 | 71 | 50 / 100 | 4.3 ms | 2.7 / 10.0 / 18.2 ms |
+| walking, `render_scale` 0.59 | 70 | 55 / 110 | 4.2 ms | 2.6 / 8.4 / 16.0 ms |
+| driving, native | 61 | 46 / 92 | 4.9 ms | 5.3 / 10.7 / 16.7 ms |
+| driving, `render_scale` 0.59 | 77 | 55 / 110 | 4.0 ms | 2.0 / 8.4 / 16.3 ms |
+
+(The frames drawn smaller were scaled up with AMD's FSR upscaler, which the
+engine no longer has.) So on that GPU it doubles the frames shown but costs a quarter to a third
+of the frames drawn: the generator's 4 to 6 ms come out of each drawn
+frame. Input is read once per drawn frame, and each drawn frame reaches the
+screen later: about 6 ms more for the slower drawn frame and half a drawn
+frame (about 12 ms) for the wait, some 18 ms in all at native size by the
+engine's own frame times. The late presentation keeps the two images
+apart (the `immediate` row shows what back-to-back presents do: pairs of
+images 1 ms apart); it doesn't make them exactly even when the frames
+themselves vary. In a light scene (the `3d` example at 1280x720, 3.0 to
+3.5 ms per generated frame) both back ends ran at 72 drawn and 144 shown
+frames a second, and on Direct3D 12 the swap chain's statistics showed
+every image on its own refresh (6.94 ms apart, p5 to p95). The images and
+buffers take about 160 MB of video memory at 1920x1080. Compiling its 17
+compute pipelines takes about a minute on Direct3D 12 the first time it
+runs (wgpu compiles with FXC there), during which that frame waits.

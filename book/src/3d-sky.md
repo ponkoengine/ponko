@@ -178,20 +178,9 @@ resolution, which the surfaces then read:
   sky behind everything and for held items. Each split-screen view runs a
   pass of its own.
 
-What the shafts cost on the `light_shafts` example (mist over a lake and
-a forest behind three panes of glass, temporal antialiasing on), as GPU
-time per frame over the same frame without shafts, on an Apple M4 Max
-(medians of five runs; `PONKO_BENCH=600 PONKO_BENCH_STEP=16.667 cargo run
---release --example light_shafts --features 3d` with `SHAFTS=material`,
-`half`, `quarter` or `off`):
-
-| Resolution  | `InMaterial` | `Half` | `Quarter` |
-|-------------|--------------|--------|-----------|
-| 1920 x 1080 | 5.7 ms       | 2.4 ms | 2.0 ms    |
-| 3456 x 2234 | 19.4 ms      | 7.6 ms | 6.4 ms    |
-
-The pass itself is 0.6 ms of that at 1080p (0.4 ms at a quarter); the rest
-is the sky's own march and the surfaces' reads.
+In the `light_shafts` example the shafts took 5.7 ms a frame in the material,
+2.4 ms at half and 2.0 ms at a quarter of the size, at 1920 x 1080 on an Apple
+M4 Max ([measured](#what-the-sky-costs)).
 
 ### A sky of your own
 
@@ -314,17 +303,9 @@ move fast across the screen. `High` marches every pixel every frame.
 `Flat` draws a 2D cloud layer in the sky shader instead, with no cloud
 passes; a WebGL2-class GPU always gets it.
 
-At 1920x1080 on an Apple M4 Max (Metal), on an idle machine (2026-11-22,
-revision `9235ea05`, load average 1.8 to 2.4; nine runs in three
-invocations of `cloud_presets_gpu_time`, which agreed within 0.05 ms), the
-kit added a median of 0.57 ms (`Flat`), 0.45 ms (`Low`), 0.90 ms
-(`Medium`) and 3.96 ms (`High`) to a frame. Marching every pixel, as they
-did before, `Low` takes 0.85 ms and `Medium` 1.81 ms: interleaving halves
-both. In this scene `Flat` costs a little more than `Low`; it still has no
-cloud passes and is the one that runs on WebGL2-class GPUs. On a busy machine (ten runs, before these)
-the same presets had measured 0.64, 1.33, 1.43 and 3.96 ms.
-`CloudQuality`'s documentation has the ranges.
-A new kit's `quality` is `CloudQuality::Auto`: what the
+At 1920x1080 on an Apple M4 Max the kit took 0.57 ms (`Flat`), 0.45 ms
+(`Low`), 0.90 ms (`Medium`) and 3.96 ms (`High`)
+([measured](#what-the-sky-costs)). A new kit's `quality` is `CloudQuality::Auto`: what the
 [graphics quality](3d-quality.md#graphics-quality) says. Any other value is kept whatever
 the player picks.
 
@@ -476,7 +457,47 @@ let ground = ctx.gfx.create_material(MaterialDesc::color(Color::rgb(0.4, 0.45, 0
 
 The cost is one instanced draw per view of `ceil(intensity * count)` quads
 (fewer from high up), placed, lit and fogged on the GPU, with no CPU work
-per particle and no allocation per frame in the pass. At 2560 × 1440 on an
+per particle and no allocation per frame in the pass. Heavy rain or snow
+took about 0.1 ms at 2560 × 1440 on an Apple M4 Max
+([measured](#what-rain-and-snow-cost)). Point and spot lights don't
+light the particles, and they are drawn over see-through surfaces instead
+of being sorted among them. Native (C/C++) bindings don't have it yet.
+
+## Details
+
+Measurements, and what was tried and turned down. No game needs them.
+
+### What the sky costs
+
+What the shafts cost on the `light_shafts` example (mist over a lake and
+a forest behind three panes of glass, temporal antialiasing on), as GPU
+time per frame over the same frame without shafts, on an Apple M4 Max
+(medians of five runs; `PONKO_BENCH=600 PONKO_BENCH_STEP=16.667 cargo run
+--release --example light_shafts --features 3d` with `SHAFTS=material`,
+`half`, `quarter` or `off`):
+
+| Resolution  | `InMaterial` | `Half` | `Quarter` |
+|-------------|--------------|--------|-----------|
+| 1920 x 1080 | 5.7 ms       | 2.4 ms | 2.0 ms    |
+| 3456 x 2234 | 19.4 ms      | 7.6 ms | 6.4 ms    |
+
+The pass itself is 0.6 ms of that at 1080p (0.4 ms at a quarter); the rest
+is the sky's own march and the surfaces' reads.
+
+The clouds: at 1920x1080 on an Apple M4 Max (Metal), on an idle machine (2026-11-22,
+revision `9235ea05`, load average 1.8 to 2.4; nine runs in three
+invocations of `cloud_presets_gpu_time`, which agreed within 0.05 ms), the
+kit added a median of 0.57 ms (`Flat`), 0.45 ms (`Low`), 0.90 ms
+(`Medium`) and 3.96 ms (`High`) to a frame. Marching every pixel, as they
+did before, `Low` takes 0.85 ms and `Medium` 1.81 ms: interleaving halves
+both. In this scene `Flat` costs a little more than `Low`; it still has no
+cloud passes and is the one that runs on WebGL2-class GPUs. On a busy machine (ten runs, before these)
+the same presets had measured 0.64, 1.33, 1.43 and 3.96 ms.
+`CloudQuality`'s documentation has the ranges.
+
+### What rain and snow cost
+
+At 2560 × 1440 on an
 Apple M4 Max (Metal), the `precipitation` example's frame took about
 0.1 ms more GPU time with heavy rain or heavy snow (intensity 1, weathered
 ground included) than without, from close to the ground or from high up,
@@ -484,6 +505,4 @@ and about 0.15 ms more with a second view inset. Run it with
 `PONKO_BENCH=400 KIND=rain INTENSITY=1 STILL=1 cargo run --release --example
 precipitation --features 3d`; `SIZE` sets the window in logical pixels
 (`SIZE=1280x720` on a 2× display is 2560 × 1440), and `HIGH=1`, `FRONT=1`
-and `INSET=1` measure the other cases. Point and spot lights don't
-light the particles, and they are drawn over see-through surfaces instead
-of being sorted among them. Native (C/C++) bindings don't have it yet.
+and `INSET=1` measure the other cases. 

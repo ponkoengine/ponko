@@ -480,30 +480,10 @@ Which to choose:
 | Picking | `Heightfield::raycast` per tile | `cast_ray`, `ground_at`, `profile` over the whole terrain |
 | Physics per tile | direct: you own each tile | `with_colliders`: heightfield colliders round each `ColliderFocus` |
 
-The `large_terrain` example flies over a procedural world 256 km across,
-12 levels deep. `BENCH=1` flies a fixed path for 3000 frames. These are
-release builds on an M4 Max at 1280 × 720 with shadows, measured while other
-builds kept the machine busy (load average about 30), so the frame-time tails
-are noisier than on an idle machine. They were measured before the example
-painted its tiles: with its 64-pixel colour images and a crater every 500
-frames, the slower flight measured 4.4 / 15 / 21 / 49 ms a frame, terrain
-updates of 0.08 / 1.7 / 2.2 ms (an upload with its image and material costs
-more), 1,361 tiles and 420 MB on the GPU (load average about 40):
-
-| Flight | Frame p50 / p95 / p99 / max | Terrain update p50 / p99 / max | Uploads a frame | Tiles loaded (drawn) | CPU / GPU memory |
-|---|---|---|---|---|---|
-| 340 m/s, 17 km | 4.5 / 15 / 26 / 107 ms | 0.13 / 0.44 / 0.59 ms | 0.48 (at most 4) | 1,345 (970) | 22 / 387 MB |
-| 6.8 km/s, 339 km corner to corner | 4.7 / 19 / 33 / 51 ms | 0.55 / 1.0 / 1.1 ms | 3.75 (at most 4) | at most 2,314 (823) | at most 41 / 666 MB |
-
-The terrain's own cost on the game's thread is its update, uploads included:
-at most 1.1 ms in any frame. The worst frames came from elsewhere: their
-terrain update took 0.14 and 0.38 ms. On the slower flight, frames that
-uploaded tiles averaged 5.98 ms against 5.50 ms for frames that didn't. On
-the fast flight the uploads are capped, so the quadtree falls behind and
-draws coarser ground (finest level 9 instead of 11) until it catches up. It
-never leaves a hole. Memory follows the screen error: with
-`max_screen_error` at 4 pixels, the slower flight holds 605 tiles (424 drawn)
-and 174 MB on the GPU.
+The `large_terrain` example flies over a procedural world 256 km across. The
+terrain took at most 1.1 ms of the game's thread in any frame, at 340 m/s and at
+6.8 km/s, and 387 to 666 MB on the GPU; a `max_screen_error` of 4 pixels brings
+that to 174 MB ([measured](#a-flight-over-the-large-terrain)).
 
 ### Colours per tile, and editing the ground
 
@@ -548,24 +528,10 @@ or colliders yet.
 
 Refreshing a small edit rebuilds the finest tiles under it and the coarser
 ones with a height or pixel inside it, so its cost is that of loading as
-many tiles. `cargo run --release -p ponko_bench -- terrain/` times a 40 m
-crater on the guide's 256 km terrain (12 levels, 65 × 65 heights, heights
-from 10 octaves of waves) under a camera 60 m above it, headless on an M4
-Max with the machine busy with other builds (load average about 25):
-
-| | Refresh to swap p50 | Tiles built | Fill functions (job time) | Game thread in uploading updates |
-|---|---|---|---|---|
-| Heights | 6.3 ms | 7 | 12.0 ms | 0.38 ms |
-| Heights and 64 × 64 colours | 9.8 ms | 12 | 27.7 ms | 0.62 ms |
-
-Before tiles were picked by what they read, every level rebuilt one tile:
-12 tiles and 18.1 ms of fill functions for heights alone. With colours,
-the benchmark's crater lies where the 64-pixel images of every level have
-a pixel, so all 12 are still built. Colour images carry their mipmaps,
-made on the workers, so a tile's upload makes no mipmap passes on the
-game's thread. In the `large_terrain` example, which paints its
-tiles with 64-pixel images, the craters C digs (`BENCH=1` digs one every
-500 frames) swap in 4 to 5 frames after the dig.
+many tiles. A 40 m crater shows 6 to
+10 ms after the edit on an Apple M4 Max
+([measured](#what-an-edit-and-a-query-cost)). Colour images carry their
+mipmaps, made on the workers.
 
 ### Picking, ground queries and colliders
 
@@ -620,24 +586,9 @@ hits sits on the drawn surface from any distance.
 
 In the `large_terrain` example, an orange marker follows the ground under
 the mouse, a left drag levels the ground to the height where it started,
-and Space stops and starts the flight. `cargo run --release -p ponko_bench
--- terrain/` measures the queries on the guide's 256 km terrain, headless
-on an M4 Max (load average about 25):
-
-| | p50 | p99 |
-|---|---|---|
-| A ray, 40 m up looking down at 75 degrees (finest tiles) | 0.8 µs | 1.0 µs |
-| A ray, 300 m up looking down at 30 degrees | 1.1 µs | 2.9 µs |
-| A ray, 300 m up, 4 degrees down to the horizon | 1.3 µs | 3.5 µs |
-| A 1 km profile (245 points) | 6.9 µs | 10.2 µs |
-| One tile's collision mesh (65 × 65) | 11 µs | 11 µs |
-| An update while a drag levels a strip, refreshing every update | 0.20 ms | 2.6 ms |
-| The same with colliders following the drag | 0.23 ms | 2.6 ms |
-
-The drag rebuilds 6.4 tiles an update on the workers; its slow updates
-are those that upload them. In the windowed example (1280 × 720, colour
-images on every tile), a drag over the ground 150 m below the camera took
-0.38 / 1.1 ms an update (p50 / p99), and the ray under the mouse 5.5 µs.
+and Space stops and starts the flight. A ray
+took 1 to 4 µs and a profile a kilometre long 7 to 10 µs on an Apple M4 Max
+([measured](#what-an-edit-and-a-query-cost)).
 
 ## Large worlds
 
@@ -1004,3 +955,74 @@ again, on the workers; the old ones draw until all of them are uploaded,
 then they swap in within one update, so the edit never shows half done.
 
 Rust only for now: the C API has no planet yet.
+
+## Details
+
+Measurements, and what was tried and turned down. No game needs them.
+
+### A flight over the large terrain
+
+The `large_terrain` example flies over a procedural world 256 km across,
+12 levels deep. `BENCH=1` flies a fixed path for 3000 frames. These are
+release builds on an M4 Max at 1280 × 720 with shadows, measured while other
+builds kept the machine busy (load average about 30), so the frame-time tails
+are noisier than on an idle machine. They were measured before the example
+painted its tiles: with its 64-pixel colour images and a crater every 500
+frames, the slower flight measured 4.4 / 15 / 21 / 49 ms a frame, terrain
+updates of 0.08 / 1.7 / 2.2 ms (an upload with its image and material costs
+more), 1,361 tiles and 420 MB on the GPU (load average about 40):
+
+| Flight | Frame p50 / p95 / p99 / max | Terrain update p50 / p99 / max | Uploads a frame | Tiles loaded (drawn) | CPU / GPU memory |
+|---|---|---|---|---|---|
+| 340 m/s, 17 km | 4.5 / 15 / 26 / 107 ms | 0.13 / 0.44 / 0.59 ms | 0.48 (at most 4) | 1,345 (970) | 22 / 387 MB |
+| 6.8 km/s, 339 km corner to corner | 4.7 / 19 / 33 / 51 ms | 0.55 / 1.0 / 1.1 ms | 3.75 (at most 4) | at most 2,314 (823) | at most 41 / 666 MB |
+
+The terrain's own cost on the game's thread is its update, uploads included:
+at most 1.1 ms in any frame. The worst frames came from elsewhere: their
+terrain update took 0.14 and 0.38 ms. On the slower flight, frames that
+uploaded tiles averaged 5.98 ms against 5.50 ms for frames that didn't. On
+the fast flight the uploads are capped, so the quadtree falls behind and
+draws coarser ground (finest level 9 instead of 11) until it catches up. It
+never leaves a hole. Memory follows the screen error: with
+`max_screen_error` at 4 pixels, the slower flight holds 605 tiles (424 drawn)
+and 174 MB on the GPU.
+
+### What an edit and a query cost
+
+`cargo run --release -p ponko_bench -- terrain/` times a 40 m
+crater on the guide's 256 km terrain (12 levels, 65 × 65 heights, heights
+from 10 octaves of waves) under a camera 60 m above it, headless on an M4
+Max with the machine busy with other builds (load average about 25):
+
+| | Refresh to swap p50 | Tiles built | Fill functions (job time) | Game thread in uploading updates |
+|---|---|---|---|---|
+| Heights | 6.3 ms | 7 | 12.0 ms | 0.38 ms |
+| Heights and 64 × 64 colours | 9.8 ms | 12 | 27.7 ms | 0.62 ms |
+
+Before tiles were picked by what they read, every level rebuilt one tile:
+12 tiles and 18.1 ms of fill functions for heights alone. With colours,
+the benchmark's crater lies where the 64-pixel images of every level have
+a pixel, so all 12 are still built. Colour images carry their mipmaps,
+made on the workers, so a tile's upload makes no mipmap passes on the
+game's thread. In the `large_terrain` example, which paints its
+tiles with 64-pixel images, the craters C digs (`BENCH=1` digs one every
+500 frames) swap in 4 to 5 frames after the dig.
+
+`cargo run --release -p ponko_bench
+-- terrain/` measures the queries on the guide's 256 km terrain, headless
+on an M4 Max (load average about 25):
+
+| | p50 | p99 |
+|---|---|---|
+| A ray, 40 m up looking down at 75 degrees (finest tiles) | 0.8 µs | 1.0 µs |
+| A ray, 300 m up looking down at 30 degrees | 1.1 µs | 2.9 µs |
+| A ray, 300 m up, 4 degrees down to the horizon | 1.3 µs | 3.5 µs |
+| A 1 km profile (245 points) | 6.9 µs | 10.2 µs |
+| One tile's collision mesh (65 × 65) | 11 µs | 11 µs |
+| An update while a drag levels a strip, refreshing every update | 0.20 ms | 2.6 ms |
+| The same with colliders following the drag | 0.23 ms | 2.6 ms |
+
+The drag rebuilds 6.4 tiles an update on the workers; its slow updates
+are those that upload them. In the windowed example (1280 × 720, colour
+images on every tile), a drag over the ground 150 m below the camera took
+0.38 / 1.1 ms an update (p50 / p99), and the ray under the mouse 5.5 µs.

@@ -284,26 +284,9 @@ From C and C++ the filters are `shadow_filter` in `PonkoLighting` and
 (5) and `PONKO_SHADOW_FILTER_TENT7` (6); in C++ `ponko::shadow_filter_tent5`
 and so on.
 
-What the tents cost, measured on the rendering benchmark's town scene
-(`game-like`, see `crates/ponko_bench/RENDER_SCENES.md`;
-`PONKO_RENDER_SHADOW_FILTER` picks the filter, 5 and 6 the tents) at
-1920×1080 with 4× multisampling on an Apple M4 Max, as the opaque pass's
-GPU time (the pass that looks the sun's shadow up), 11 runs of 600 frames
-per filter, the filters taking turns. The GPU was shared with other work,
-so the runs spread widely; the median of each run's median and of each
-run's fastest frame:
-
-| Preset | `Softest` | `Tent5` | `Tent7` |
-|---|---|---|---|
-| High, median | 0.95 ms | 1.14 ms (+0.18) | 1.15 ms (+0.20) |
-| High, fastest frame | 0.51 ms | 0.58 ms (+0.06) | 0.61 ms (+0.10) |
-| Ultra, median | 0.91 ms | 1.07 ms (+0.15) | 1.23 ms (+0.31) |
-| Ultra, fastest frame | 0.55 ms | 0.61 ms (+0.06) | 0.69 ms (+0.14) |
-
-So a tent costs about a tenth to a third of a millisecond more than
-`Softest` there, out of a frame's 5.5 to 6.5 ms of GPU time; no preset
-turns one on.
-
+A tent costs a tenth to a third of a millisecond more than `Softest` at
+1920×1080 on an Apple M4 Max ([measured](#what-the-shadow-filters-cost)). No
+preset turns one on.
 
 ### Contact-hardening shadows
 
@@ -339,20 +322,10 @@ lighting.shadow_sun_size_degrees = 1.0;
 - Each lit pixel first looks for what casts its shadow (16 reads around
   it), then blurs across the width that distance gives (16 lookups).
   Pixels with nothing near enough to cast a shadow stop after the first 16,
-  and so do pixels with casters all around. What it costs, measured on
-  the rendering benchmark's town scene (`game-like`, see
-  `crates/ponko_bench/RENDER_SCENES.md`; `PONKO_RENDER_SHADOW_FILTER`
-  picks the filter) at 1920×1080 with 4× multisampling on an Apple M4 Max,
-  as the opaque pass's median GPU time over three alternating runs:
-
-  | Preset | `Softest` | `ContactHardening` | Difference |
-  |---|---|---|---|
-  | High | 1.02 ms | 1.31 ms | +0.29 ms |
-  | Ultra | 0.92 ms | 1.18 ms | +0.26 ms |
-
-  That is about 5% of the frame's GPU time (5 to 6.5 ms). Where the sun
-  lights most of the screen it is more: 1.1 ms of a 5.4 ms frame in the
-  `meadow` example at 2560×1440.
+  and so do pixels with casters all around. That is
+  about 0.3 ms at 1920×1080 on an Apple M4 Max, and 1.1 ms where the sun
+  lights most of a 2560×1440 picture
+  ([measured](#what-the-shadow-filters-cost)).
 - The lookups turn by a different angle at each pixel. With temporal
   antialiasing on they also turn every frame, and the antialiasing averages
   the pattern away; without it, the pattern stays still (a fine, steady
@@ -468,21 +441,9 @@ cameras get the light unshadowed. The atlas is made the first time a light
 casts shadows.
 
 Point and spot lights don't have the sun's
-[contact-hardening](#contact-hardening-shadows) edges, and keep the 3×3
-filter. A spike tried it: 16 reads to find the casters and 16 lookups
-across the edge, in place of the 9, kept inside each light's tile, for
-lights 0.05 units in radius. On the rendering benchmark's `shadow-heavy`
-scene (3 point and 6 spot lights, all shadowed, over most of the screen;
-see `crates/ponko_bench/RENDER_SCENES.md`), at 1920×1080 with 4×
-multisampling on the High preset on an Apple M4 Max, it raised the opaque
-pass's median GPU time from 2.65–3.06 ms to 4.12–4.68 ms (three runs of
-each, alternated, on a machine busy with other builds). In `game-like`,
-where 6 shadowed spot lights cover little of the screen, the difference
-was within the noise (0.70–0.75 ms against 0.69–0.73 ms). The sun's costs
-0.3 ms because each pixel looks it up once; every shadowed light that
-reaches a pixel pays its 32 reads again, so the cost grows with how many
-overlap. It would also need a size for every light (lights are points),
-and a far light's tile can be 64 texels wide, too few for a wide edge. A
+[contact-hardening](#contact-hardening-shadows) edges and keep the 3×3 filter:
+every lamp that reaches a pixel would pay for them again
+([tried](#contact-hardening-for-lamps-tried-not-shipped)). A
 light's shadow edge is 3 texels of its tile wide: a smaller tile (a
 farther light, or a lower `shadow_resolution`) gives a softer edge.
 
@@ -498,77 +459,12 @@ A windowless release benchmark of 0, 100 and 1,000 lights is available with
 `cargo test --release --features gpu-tests --lib offscreen_light_benchmark -- --ignored --nocapture`.
 It reports `ctx.perf.render_stats()` CPU and GPU milliseconds after warmup at 1280×720.
 
-### Area lights: measured, not shipped
+### A window, a screen, a strip light
 
-Lights are points, spots and the sun. A window, a screen or a strip light
-has a size: its light is soft, its highlights are shaped like it, and its
-shadows widen with distance. Rectangle and tube lights were measured for
-the clustered path and turned down for now; below is what they cost and
-how to get their look without them.
-
-The comparison is an offscreen test (`src/render/area_lights_render_test.rs`,
-shaders in `area_lights_eval.wgsl`): a full-screen pass shades a bumpy
-surface (roughness 0.25 to 0.9) with every light in a records texture laid
-out like the engine's, as a pixel shades every light of its froxel. The
-methods: the engine's point light; a rectangle with linearly transformed
-cosines (LTC: Heitz et al. 2016, the horizon as Hill and Heitz 2017; two
-lookups in 64x64 half-float tables, four edge integrals for diffuse and
-four for specular); a rectangle with a representative point (Drobot 2014:
-diffuse from the exact form factor, specular from the rectangle's point
-nearest the reflected ray); a tube with a representative point (Karis
-2013). GPU time at 1920x1080, every pixel within reach of every light, on
-an Apple M4 Max (Metal), median of about 45 frames, three runs on an idle
-machine on 2026-11-22 (1-minute load 2.0 to 2.1; the runs agreed within
-0.001 ms; an earlier pair of runs on a machine with load average about 70
-gave up to 15 % more)
-(`area_light_gpu_cost_benchmark`, an ignored test: run it with
-`cargo test -p ponko --lib --features gpu-tests area_light_gpu_cost_benchmark -- --ignored --nocapture`):
-
-| Light | 8 lights a pixel | 32 lights a pixel | Each light, full screen | Against a point light |
-|---|---|---|---|---|
-| Point (the engine's) | 0.31 ms | 1.14 ms | 0.035 ms | 1x |
-| Tube, representative point | 0.54 ms | 2.08 ms | 0.064 ms | 1.8x |
-| Rectangle, representative point | 0.87 ms | 3.39 ms | 0.105 ms | 3.0x |
-| Rectangle, LTC | 1.46 ms | 5.77 ms | 0.180 ms | 5.2x |
-
-How close each comes to the light's real shading, against a reference
-that samples the light's surface on a 64x64 grid (mean error of the
-luminance, relative to the mean; share of pixels more than 10 % off), at
-roughness 0.3, 0.6 and 0.9:
-
-| Light | Diffuse only | Diffuse and specular |
-|---|---|---|
-| Rectangle, representative point | exact (within the reference's noise) | 4.5 to 4.7 %; 0 to 2 % of pixels |
-| Rectangle, LTC | 2 % bright: the analytic horizon fit | not measured: the test's tables hold the identity, not a fitted GGX |
-| Tube, representative point | 22 %: 6 % bright beside its middle, 2.2x off its ends (it ignores that a tube seen along its axis is narrower) | 27 %; 87 % of pixels |
-
-The diffuse comparisons are tests that run with the rest
-(`rectangle_light_diffuse_matches_the_sampled_reference`,
-`tube_light_diffuse_is_close_beside_the_tube_and_bright_off_its_ends`).
-All methods run on WebGL2: the lights are read from a float texture with
-`textureLoad`, like the engine's point lights, and LTC's tables are
-filterable half-float textures; the test draws the same picture on a
-device opened with WebGL2's limits
-(`area_light_shaders_draw_the_same_with_webgl2_limits`). Shipping LTC
-would also need the fitted tables (two 64x64 tables, 64 KB) made and
-checked against a GGX reference.
-
-The shading alone would be affordable: a rectangle costs three and a half
-point lights. Shadows are what isn't. A shadow that widens with distance,
-as an area light's does, needs what the sun's contact-hardening filter
-does for every pixel the light reaches: 16 reads to find the caster and
-16 lookups to blur, which costs 0.26 to 0.29 ms at 1920x1080 for the sun
-alone (see [Contact-hardening shadows](#contact-hardening-shadows)), and
-each area light would also need its own shadow views in the atlas (a
-one-sided rectangle up to five cube faces, a tube six). WebGL2 can't do it
-at all: its shading language can't read a shadow map's depths. Without
-it, an area light shadows like a point at its centre (a hard edge beside
-a soft light, the look it is meant to replace) or not at all, and an
-unshadowed light the size of a window lights everything in its reach,
-through walls. So there is no rectangle or tube light yet, and nothing for
-the C and C++ bindings to cover.
-
-How to get their look:
+Such a light has a size: it is soft, its highlights are shaped like it, and
+its shadows widen with distance. The engine has points, spots and the sun, and
+no light with a size: its shadows would cost too much in every frame
+([measured](#area-lights-measured-not-shipped)). How to get their look:
 
 - **Windows and fixed panels in a static room: bake them.** Give the
   window or panel an `emissive` material (brighter than 1 to glow: glTF's
@@ -772,3 +668,129 @@ counted under `probes` in the GPU memory report). `bake_reflection_probe` and
 loading a file still replace a probe's content at once and cancel its refresh.
 `ReflectionRefresh` and `refresh_reflection_probe` have no C or C++ binding
 yet: native games bake again with `ponko_ctx_bake_reflection_probe`.
+
+## Details
+
+Measurements, and what was tried and turned down. No game needs them.
+
+### What the shadow filters cost
+
+What the tents cost, measured on the rendering benchmark's town scene
+(`game-like`, see `crates/ponko_bench/RENDER_SCENES.md`;
+`PONKO_RENDER_SHADOW_FILTER` picks the filter, 5 and 6 the tents) at
+1920×1080 with 4× multisampling on an Apple M4 Max, as the opaque pass's
+GPU time (the pass that looks the sun's shadow up), 11 runs of 600 frames
+per filter, the filters taking turns. The GPU was shared with other work,
+so the runs spread widely; the median of each run's median and of each
+run's fastest frame:
+
+| Preset | `Softest` | `Tent5` | `Tent7` |
+|---|---|---|---|
+| High, median | 0.95 ms | 1.14 ms (+0.18) | 1.15 ms (+0.20) |
+| High, fastest frame | 0.51 ms | 0.58 ms (+0.06) | 0.61 ms (+0.10) |
+| Ultra, median | 0.91 ms | 1.07 ms (+0.15) | 1.23 ms (+0.31) |
+| Ultra, fastest frame | 0.55 ms | 0.61 ms (+0.06) | 0.69 ms (+0.14) |
+
+Contact hardening: measured on
+the rendering benchmark's town scene (`game-like`, see
+`crates/ponko_bench/RENDER_SCENES.md`; `PONKO_RENDER_SHADOW_FILTER`
+picks the filter) at 1920×1080 with 4× multisampling on an Apple M4 Max,
+as the opaque pass's median GPU time over three alternating runs:
+
+| Preset | `Softest` | `ContactHardening` | Difference |
+|---|---|---|---|
+| High | 1.02 ms | 1.31 ms | +0.29 ms |
+| Ultra | 0.92 ms | 1.18 ms | +0.26 ms |
+
+That is about 5% of the frame's GPU time (5 to 6.5 ms). Where the sun
+lights most of the screen it is more: 1.1 ms of a 5.4 ms frame in the
+`meadow` example at 2560×1440.
+
+### Contact hardening for lamps: tried, not shipped
+
+Point and spot lights don't have the sun's
+[contact-hardening](#contact-hardening-shadows) edges, and keep the 3×3
+filter. A spike tried it: 16 reads to find the casters and 16 lookups
+across the edge, in place of the 9, kept inside each light's tile, for
+lights 0.05 units in radius. On the rendering benchmark's `shadow-heavy`
+scene (3 point and 6 spot lights, all shadowed, over most of the screen;
+see `crates/ponko_bench/RENDER_SCENES.md`), at 1920×1080 with 4×
+multisampling on the High preset on an Apple M4 Max, it raised the opaque
+pass's median GPU time from 2.65–3.06 ms to 4.12–4.68 ms (three runs of
+each, alternated, on a machine busy with other builds). In `game-like`,
+where 6 shadowed spot lights cover little of the screen, the difference
+was within the noise (0.70–0.75 ms against 0.69–0.73 ms). The sun's costs
+0.3 ms because each pixel looks it up once; every shadowed light that
+reaches a pixel pays its 32 reads again, so the cost grows with how many
+overlap. It would also need a size for every light (lights are points),
+and a far light's tile can be 64 texels wide, too few for a wide edge. 
+
+### Area lights: measured, not shipped
+
+Lights are points, spots and the sun. A window, a screen or a strip light
+has a size: its light is soft, its highlights are shaped like it, and its
+shadows widen with distance. Rectangle and tube lights were measured for
+the clustered path and turned down for now. [How to get their look without
+them](#a-window-a-screen-a-strip-light).
+
+The comparison is an offscreen test (`src/render/area_lights_render_test.rs`,
+shaders in `area_lights_eval.wgsl`): a full-screen pass shades a bumpy
+surface (roughness 0.25 to 0.9) with every light in a records texture laid
+out like the engine's, as a pixel shades every light of its froxel. The
+methods: the engine's point light; a rectangle with linearly transformed
+cosines (LTC: Heitz et al. 2016, the horizon as Hill and Heitz 2017; two
+lookups in 64x64 half-float tables, four edge integrals for diffuse and
+four for specular); a rectangle with a representative point (Drobot 2014:
+diffuse from the exact form factor, specular from the rectangle's point
+nearest the reflected ray); a tube with a representative point (Karis
+2013). GPU time at 1920x1080, every pixel within reach of every light, on
+an Apple M4 Max (Metal), median of about 45 frames, three runs on an idle
+machine on 2026-11-22 (1-minute load 2.0 to 2.1; the runs agreed within
+0.001 ms; an earlier pair of runs on a machine with load average about 70
+gave up to 15 % more)
+(`area_light_gpu_cost_benchmark`, an ignored test: run it with
+`cargo test -p ponko --lib --features gpu-tests area_light_gpu_cost_benchmark -- --ignored --nocapture`):
+
+| Light | 8 lights a pixel | 32 lights a pixel | Each light, full screen | Against a point light |
+|---|---|---|---|---|
+| Point (the engine's) | 0.31 ms | 1.14 ms | 0.035 ms | 1x |
+| Tube, representative point | 0.54 ms | 2.08 ms | 0.064 ms | 1.8x |
+| Rectangle, representative point | 0.87 ms | 3.39 ms | 0.105 ms | 3.0x |
+| Rectangle, LTC | 1.46 ms | 5.77 ms | 0.180 ms | 5.2x |
+
+How close each comes to the light's real shading, against a reference
+that samples the light's surface on a 64x64 grid (mean error of the
+luminance, relative to the mean; share of pixels more than 10 % off), at
+roughness 0.3, 0.6 and 0.9:
+
+| Light | Diffuse only | Diffuse and specular |
+|---|---|---|
+| Rectangle, representative point | exact (within the reference's noise) | 4.5 to 4.7 %; 0 to 2 % of pixels |
+| Rectangle, LTC | 2 % bright: the analytic horizon fit | not measured: the test's tables hold the identity, not a fitted GGX |
+| Tube, representative point | 22 %: 6 % bright beside its middle, 2.2x off its ends (it ignores that a tube seen along its axis is narrower) | 27 %; 87 % of pixels |
+
+The diffuse comparisons are tests that run with the rest
+(`rectangle_light_diffuse_matches_the_sampled_reference`,
+`tube_light_diffuse_is_close_beside_the_tube_and_bright_off_its_ends`).
+All methods run on WebGL2: the lights are read from a float texture with
+`textureLoad`, like the engine's point lights, and LTC's tables are
+filterable half-float textures; the test draws the same picture on a
+device opened with WebGL2's limits
+(`area_light_shaders_draw_the_same_with_webgl2_limits`). Shipping LTC
+would also need the fitted tables (two 64x64 tables, 64 KB) made and
+checked against a GGX reference.
+
+The shading alone would be affordable: a rectangle costs three and a half
+point lights. Shadows are what isn't. A shadow that widens with distance,
+as an area light's does, needs what the sun's contact-hardening filter
+does for every pixel the light reaches: 16 reads to find the caster and
+16 lookups to blur, which costs 0.26 to 0.29 ms at 1920x1080 for the sun
+alone (see [Contact-hardening shadows](#contact-hardening-shadows)), and
+each area light would also need its own shadow views in the atlas (a
+one-sided rectangle up to five cube faces, a tube six). WebGL2 can't do it
+at all: its shading language can't read a shadow map's depths. Without
+it, an area light shadows like a point at its centre (a hard edge beside
+a soft light, the look it is meant to replace) or not at all, and an
+unshadowed light the size of a window lights everything in its reach,
+through walls. So there is no rectangle or tube light yet, and nothing for
+the C and C++ bindings to cover.
