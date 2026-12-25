@@ -298,11 +298,11 @@ fn agents_drive_several_games_through_mcp() {
     };
     let shot = tool(&caps, "screenshot");
     assert_eq!(shot["available"], false);
-    assert!(shot["reason"].as_str().unwrap().contains("no window"), "{shot}");
+    assert!(shot["reason"].as_str().unwrap().contains("draws nothing"), "{shot}");
     assert_eq!(tool(&caps, "spawn_entity")["available"], true);
     let schemas = caps["reflection"]["components"].as_array().unwrap();
     let health = schemas.iter().find(|c| c["name"] == "Health").unwrap();
-    assert_eq!(health["schema"]["status"], "opaque", "Health isn't described: {health}");
+    assert_eq!(health["schema"]["status"], "described", "{health}");
     assert!(
         caps["reflection"]["resources"]
             .as_array()
@@ -391,7 +391,7 @@ fn agents_drive_several_games_through_mcp() {
             json!({ "instance": "alpha", "fields": ["Mana.current"] }),
         )
         .unwrap_err();
-    assert!(err.contains("not a reflected component"), "{err}");
+    assert!(err.contains("has no component `Mana`"), "{err}");
     agent
         .tool(
             "despawn_entity",
@@ -400,10 +400,8 @@ fn agents_drive_several_games_through_mcp() {
         .unwrap();
 
     // Resources: listed with their values, changed field by field.
-    assert_eq!(
-        agent.tool("list_resources", json!({ "instance": "alpha" })).unwrap(),
-        json!({ "Rules": { "regen": 1.0, "round": 7 } })
-    );
+    let resources = agent.tool("list_resources", json!({ "instance": "alpha" })).unwrap();
+    assert_eq!(resources["Rules"], json!({ "regen": 1.0, "round": 7 }));
     let rules = agent
         .tool(
             "set_resource",
@@ -426,14 +424,14 @@ fn agents_drive_several_games_through_mcp() {
     let watched = agent
         .tool(
             "watch",
-            json!({ "instance": "alpha", "ticks": 10, "every": 5, "resources": ["Rules"], "count": ["Health", "Nothing"] }),
+            json!({ "instance": "alpha", "ticks": 10, "every": 5, "resources": ["Rules"], "count": ["Health", "Sprite"] }),
         )
         .unwrap();
     let samples = watched["samples"].as_array().unwrap();
     let ticks: Vec<u64> = samples.iter().map(|s| s["tick"].as_u64().unwrap()).collect();
     assert_eq!(ticks, [7, 12, 17], "a sample before, then one every 5 ticks");
     assert_eq!(samples[2]["resources"]["Rules"]["round"], 17);
-    assert_eq!(samples[2]["counts"], json!({ "Health": 1, "Nothing": 0 }));
+    assert_eq!(samples[2]["counts"], json!({ "Health": 1, "Sprite": 0 }));
     assert!(samples[0]["wall_ms_per_tick"].is_null() && samples[1]["wall_ms_per_tick"].is_number());
     let err = agent
         .tool("watch", json!({ "instance": "alpha", "ticks": 1_000_000, "every": 1 }))

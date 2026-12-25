@@ -490,7 +490,8 @@ pub struct LevelLook {
     /// The colour behind everything: in 2D, and in 3D under a `flat` sky.
     #[serde(with = "hex", skip_serializing_if = "Option::is_none")]
     pub background: Option<Color>,
-    /// The light that is everywhere in 2D; what is darker needs lights.
+    /// The light that is everywhere in 2D: dark for a night or a cave, where
+    /// 2D lights then show best. Without one all is as bright as it is drawn.
     #[serde(with = "hex", skip_serializing_if = "Option::is_none")]
     pub light_2d: Option<Color>,
     /// Where the camera starts in 2D, and the frame it stays in.

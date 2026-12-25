@@ -551,7 +551,8 @@ impl LightFrame2D {
         if !self.on {
             return;
         }
-        let a = light_color(ambient.unwrap_or(Color::BLACK), 0.5);
+        // The first light makes its place brighter and nothing darker.
+        let a = light_color(ambient.unwrap_or(Color::WHITE), 0.5);
         self.ambient = [a[0], a[1], a[2], 1.0];
         let (lights, shadowed, view) = (&mut self.lights, &mut self.shadowed, &self.views[..]);
         let mut push = |light: LightInstance, shadows: bool| {

@@ -2,7 +2,6 @@
 //! the engine shows it, whole, for the panel; and what the view does to it
 //! for working in it.
 
-use ponko::d2;
 use ponko::prelude::*;
 use serde_json::{Map, Value};
 
@@ -120,12 +119,7 @@ impl Mood {
     /// give back to [`after`](Self::after).
     pub fn before(&self, ctx: &mut Ctx, options: &Options, solid: bool, night: bool, lamp: bool) -> Usual {
         ctx.gfx.clear(self.background.unwrap_or(self.behind));
-        // With lamps in a 2D level, what they don't reach would be black.
-        let lamps = ctx.world.query::<&d2::PointLight>().count()
-            + ctx.world.query::<&d2::SpotLight>().count()
-            + ctx.world.query::<&d2::DirectionalLight>().count();
-        let dim = (lamps > 0).then_some(Color::rgb(0.45, 0.45, 0.5));
-        ctx.gfx.set_ambient_light2d(self.light_2d.or(dim));
+        ctx.gfx.set_ambient_light2d(self.light_2d);
         let scene = &mut ctx.scene3d;
         let usual = (scene.lighting, scene.sky, scene.post);
         if solid && options.shading == Shading::Unlit {
