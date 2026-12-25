@@ -38,6 +38,11 @@ pub struct TerrainLayer {
     /// How many world units the picture covers before it repeats. Default 4.
     #[serde(default = "layer_size")]
     pub size: f32,
+    /// Whether the picture is a pattern whose pieces must line up, as paving
+    /// is. The others are moved about from patch to patch, so that from afar
+    /// nobody sees them repeat. Default no.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pattern: bool,
     /// Where it shows by itself, until something is painted there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rule: Option<TerrainRule>,
@@ -60,6 +65,7 @@ impl TerrainLayer {
             texture: texture.into(),
             normal: None,
             size: layer_size(),
+            pattern: false,
             rule: None,
             surface: None,
         }
@@ -89,6 +95,8 @@ impl TerrainLayer {
     with_fields! {
         /// Sets [`size`](Self::size).
         size: f32 => with_size;
+        /// Sets [`pattern`](Self::pattern).
+        pattern: bool => with_pattern;
     }
 
     /// The layer with a normal map.

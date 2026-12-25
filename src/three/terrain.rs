@@ -94,7 +94,10 @@ impl Graphics {
                 desc.layers.layers() as f32,
                 desc.normal_strength,
                 if desc.normals.is_some() { 1.0 } else { 0.0 },
-                0.0,
+                desc.varied
+                    .iter()
+                    .rev()
+                    .fold(0.0, |bits, &on| bits * 2.0 + f32::from(on)),
             ),
             Vec4::from_slice(&inverse[..4]),
             Vec4::from_slice(&inverse[4..]),

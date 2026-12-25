@@ -355,6 +355,8 @@ mod shader_namespace_render_test;
 mod shader_noise_render_test;
 #[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod terrain_height_render_test;
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
+mod terrain_layers_render_test;
 
 #[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod material_inputs_render_test;
