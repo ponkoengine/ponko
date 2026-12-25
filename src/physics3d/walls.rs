@@ -104,14 +104,12 @@ impl Physics3D {
     }
 
     /// Whether one of [`those things`](Self::things_on) lies on the ground at
-    /// `at`, or less than `reach` over it. What is level with the ground
-    /// may be what the ground is.
-    pub(crate) fn is_covered(&self, ground: Entity, at: Vec3, reach: f32) -> bool {
-        const LEVEL: f32 = 0.02;
+    /// `at`: from `level` over it to `reach`.
+    pub(crate) fn is_covered(&self, ground: Entity, at: Vec3, reach: f32, level: f32) -> bool {
         let lies = |_: rp::ColliderHandle, collider: &rp::Collider| self.lies_on(ground, collider);
         let filter = rp::QueryFilter::default().predicate(&lies);
         let ray = rp::Ray::new(to(at + Vec3::Y * reach), to(Vec3::NEG_Y));
-        self.world.cast_ray(&ray, reach - LEVEL, true, filter).is_some()
+        self.world.cast_ray(&ray, reach - level, true, filter).is_some()
     }
 
     fn lies_on(&self, ground: Entity, collider: &rp::Collider) -> bool {

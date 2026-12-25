@@ -78,10 +78,7 @@ fn grass_covers_its_layer_and_leaves_the_path_free() {
         }
         let bare = image(&mut ctx, "bare");
         // Wide and red: it stands out from the ground also from above.
-        let mut grass = Grass::default()
-            .on_layer("grass")
-            .blade(0.08, 0.4)
-            .colors(Color::RED, Color::RED);
+        let mut grass = Grass::default().blade(0.08, 0.4).colors(Color::RED, Color::RED);
         grass.match_ground = 0.0;
         ctx.world.insert(ground, grass);
         for _ in 0..3 {
