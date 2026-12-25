@@ -6840,6 +6840,17 @@ static void native_parity_round5() {
             ctx.set_camera_target(hero);
             ctx.set_camera_area(hero, {4000, 4000}, 0.4f);
             throws([&] { ctx.set_camera_area(hero, {-1, 5}); });
+            CHECK(!ctx.day_clock());
+            auto clock = ponko::day_clock_default();
+            clock.day = 30;
+            ctx.set_day_clock(clock);
+            CHECK(ctx.day_clock()->day == 30 && ponko::day_clock_season(clock) == 1);
+            CHECK(ponko::day_clock_day_of_season(clock) == 3 && ponko::day_clock_year(clock) == 1);
+            CHECK(ponko::day_clock_dark(ponko::day_clock_skip_to(clock, 23)) == 1.0f);
+            ctx.set_day_clock(std::nullopt);
+            CHECK(!ctx.day_clock());
+            ctx.set_tileset_picture("ground", nullptr);
+            throws([&] { ctx.set_tileset_picture("ground", "no such.png"); });
             CHECK(!ctx.view_model());
             auto lens = ctx.view_model_defaults();
             lens.fov_y = 0.8f;

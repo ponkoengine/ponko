@@ -180,6 +180,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::crash` | **tested** | [Crash reports](crash-reports.md) |
 | `ponko::d2` | **tested** | [Drawing](drawing.md) |
 | `ponko::d3` | **tested** | [3D: meshes, materials and the sun](3d.md) |
+| `ponko::day` | **tested** | [The look of a level](looks.md) |
 | `ponko::debug` | **tested** | [Debug drawing](debug-draw.md) |
 | `ponko::device` | **experimental** | [Ready for the Steam Deck and phones](devices.md) |
 | `ponko::diagnostics` | **tested** | [Tools and agents: the control endpoint](control.md) |

@@ -630,6 +630,29 @@ pub unsafe extern "C" fn ponko_ctx_go_to_level(
     })
 }
 
+/// Shows the tileset called `tileset` with the image `picture` in every
+/// level, now and later: the ground of another season (Rust
+/// `Ctx::set_tileset_picture`). Null gives it its own back.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_set_tileset_picture(std::ptr::null_mut(), c"ground".as_ptr(), std::ptr::null()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `tileset` NUL-terminated; `picture` null or
+/// NUL-terminated.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_set_tileset_picture(
+    ctx: *mut PonkoCtx,
+    tileset: *const c_char,
+    picture: *const c_char,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let tileset = text(tileset)?;
+        let picture = if picture.is_null() { None } else { Some(text(picture)?) };
+        ctx_access(ctx, |c| c.set_tileset_picture(tileset, picture).map_err(engine_error))
+    })
+}
+
 /// For a new game (Rust `Ctx::forget_levels`): takes every level that was
 /// entered out of the world and forgets what the levels remember.
 /// ```

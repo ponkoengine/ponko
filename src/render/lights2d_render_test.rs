@@ -197,7 +197,7 @@ impl Rig {
                 min: Vec2::ZERO,
                 max: Vec2::splat(SIZE as f32),
             };
-            frame.collect(world, [view], ambient, crate::light2d::map_shadows);
+            frame.collect(world, [view], ambient, 1.0, crate::light2d::map_shadows);
         }
         if frame.on {
             self.lights.prepare(

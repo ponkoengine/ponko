@@ -2645,6 +2645,17 @@ typedef struct PonkoStringArg {
   double number;
 } PonkoStringArg;
 
+typedef struct PonkoDayClock {
+  double hour;
+  uint32_t day;
+  float minutes_per_second;
+  uint32_t days_in_a_season;
+  uint32_t seasons;
+  float sunrise;
+  float sunset;
+  float twilight;
+} PonkoDayClock;
+
 typedef struct PonkoJointMotion {
   enum PonkoJointMotionKind kind;
   float min;
@@ -2834,6 +2845,7 @@ typedef struct PonkoPointLight2D {
   float falloff;
   float height;
   bool shadows;
+  bool only_at_night;
 } PonkoPointLight2D;
 
 typedef struct PonkoSpotLight2D {
@@ -2845,6 +2857,7 @@ typedef struct PonkoSpotLight2D {
   float outer_angle;
   float softness;
   bool shadows;
+  bool only_at_night;
 } PonkoSpotLight2D;
 
 typedef struct PonkoDirectionalLight2D {
@@ -7765,6 +7778,24 @@ enum PonkoStatus ponko_ctx_ui_clear_toasts(struct PonkoCtx *ctx);
 
 enum PonkoStatus ponko_ctx_ui_toast_count(struct PonkoCtx *ctx, size_t *out_count);
 
+struct PonkoDayClock ponko_day_clock_default(void);
+
+float ponko_day_clock_dark(struct PonkoDayClock clock);
+
+uint32_t ponko_day_clock_season(struct PonkoDayClock clock);
+
+uint32_t ponko_day_clock_day_of_season(struct PonkoDayClock clock);
+
+uint32_t ponko_day_clock_year(struct PonkoDayClock clock);
+
+struct PonkoDayClock ponko_day_clock_skip_to(struct PonkoDayClock clock, double hour);
+
+enum PonkoStatus ponko_ctx_set_day_clock(struct PonkoCtx *ctx, const struct PonkoDayClock *clock);
+
+enum PonkoStatus ponko_ctx_day_clock(struct PonkoCtx *ctx,
+                                     bool *out_on,
+                                     struct PonkoDayClock *out_clock);
+
 enum PonkoStatus ponko_game_headless_frames(struct PonkoGame *game, bool on);
 
 enum PonkoStatus ponko_input_scenario_click(struct PonkoInputScenario *scenario,
@@ -7936,6 +7967,10 @@ enum PonkoStatus ponko_ctx_enter_level3d(struct PonkoCtx *ctx,
 enum PonkoStatus ponko_ctx_go_to_level(struct PonkoCtx *ctx,
                                        const char *path,
                                        const struct PonkoLevelOptionsEx *options);
+
+enum PonkoStatus ponko_ctx_set_tileset_picture(struct PonkoCtx *ctx,
+                                               const char *tileset,
+                                               const char *picture);
 
 enum PonkoStatus ponko_ctx_forget_levels(struct PonkoCtx *ctx);
 

@@ -258,6 +258,8 @@ pub struct Ctx {
     pub(crate) level_classes: crate::tilemap::classes::LevelClasses,
     /// The maps of the entities that name one.
     pub(crate) placed_maps: crate::tilemap::PlacedMaps,
+    /// The pictures tilesets are shown with now.
+    pub(crate) tileset_pictures: crate::tilemap::TilesetPictures,
     #[cfg(feature = "3d")]
     pub(crate) block_maps: crate::blocks::BlockMaps,
     /// What [`on_exit`](Self::on_exit) runs when the game leaves a state.
@@ -581,6 +583,10 @@ impl Ctx {
         world.on_add::<crate::sheet::SpriteAnimator>(crate::sheet::dress);
         crate::reflect::reflect_sprite_material(&mut world);
         crate::reflect::WorldReflect::reflect_resource::<crate::look::LevelLook>(&mut world);
+        crate::reflect::WorldReflect::reflect_resource::<crate::day::DayClock>(&mut world);
+        world.snapshot_resource::<crate::day::DayClock>();
+        crate::reflect::WorldReflect::reflect_resource::<crate::tilemap::TilesetPictures>(&mut world);
+        world.snapshot_resource::<crate::tilemap::TilesetPictures>();
         #[cfg(feature = "3d")]
         {
             use crate::camera::rigs3d::{FirstPersonCamera, OrbitCamera, ThirdPersonCamera};
@@ -695,6 +701,7 @@ impl Ctx {
             problems: None,
             level_classes: Default::default(),
             placed_maps: Default::default(),
+            tileset_pictures: Default::default(),
             #[cfg(feature = "3d")]
             block_maps: Default::default(),
             exit_works: Default::default(),
@@ -984,6 +991,7 @@ impl Ctx {
             self.events.send(ended);
         }
         crate::tilemap::follow_maps(self);
+        crate::tilemap::follow_pictures(self);
         // Tiles for entities naming a terrain file, wherever they came from.
         #[cfg(feature = "3d")]
         {
@@ -1019,12 +1027,17 @@ impl Ctx {
     /// This frame's 2D lights and shadows, for every 2D camera's view:
     /// split screen lights each half.
     pub(crate) fn collect_lights2d(&mut self) {
+        let dark = crate::day::dark(&self.world);
         let lights = &mut self.gfx.lights2d;
         let views =
             std::iter::once(self.camera.visible_rect()).chain(self.views2d.iter().map(|v| v.camera.visible_rect()));
-        lights
-            .frame
-            .collect(&mut self.world, views, lights.ambient, crate::light2d::map_shadows);
+        lights.frame.collect(
+            &mut self.world,
+            views,
+            lights.ambient,
+            dark,
+            crate::light2d::map_shadows,
+        );
     }
 
     /// This frame's 2D cameras for the renderer: none while the main camera
@@ -1158,6 +1171,7 @@ impl Ctx {
         // Each camera's part of the window, for this frame's conversions
         // (headless frames too).
         self.place_cameras();
+        self.follow_hours();
         self.fade_look(self.time.game_dt());
         #[cfg(feature = "3d")]
         self.follow_bake();
@@ -1319,6 +1333,11 @@ impl Ctx {
     pub(crate) fn advance_tick(&mut self) {
         self.time.advance_tick();
         crate::timers::tick_ran(&mut self.world);
+        // Without a window a paused game's ticks come here, too.
+        let stands = self.timers_held() || self.headless && self.time.paused_by_state();
+        if !stands {
+            crate::day::tick_ran(&mut self.world, f64::from(self.time.fixed_dt()));
+        }
         self.set_sim_tick(self.time.sim_tick());
         self.debug.end_tick();
         self.audio.forget_started();

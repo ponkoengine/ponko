@@ -37,6 +37,9 @@ pub struct PonkoPointLight2D {
     pub height: f32,
     /// Occluders cast shadows from it. Default false.
     pub shadows: bool,
+    /// On when it is dark by the world's day clock
+    /// (`ponko_ctx_set_day_clock`), off by day. Default false.
+    pub only_at_night: bool,
 }
 
 /// The built-in `SpotLight2D` component: a cone of light from the entity's
@@ -65,6 +68,8 @@ pub struct PonkoSpotLight2D {
     pub softness: f32,
     /// Occluders cast shadows from it. Default false.
     pub shadows: bool,
+    /// As `PonkoPointLight2D::only_at_night`. Default false.
+    pub only_at_night: bool,
 }
 
 /// The built-in `DirectionalLight2D` component: light falling evenly
@@ -97,7 +102,8 @@ same_layout!(
     range = range,
     falloff = falloff,
     height = height,
-    shadows = shadows
+    shadows = shadows,
+    only_at_night = only_at_night
 );
 same_layout!(
     PonkoSpotLight2D,
@@ -109,7 +115,8 @@ same_layout!(
     height = height,
     outer_angle = outer_angle,
     softness = softness,
-    shadows = shadows
+    shadows = shadows,
+    only_at_night = only_at_night
 );
 same_layout!(
     PonkoDirectionalLight2D,

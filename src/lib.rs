@@ -184,6 +184,7 @@ mod control;
 pub use control::features;
 pub mod crash;
 mod ctx;
+pub mod day;
 pub mod debug;
 pub mod device;
 pub mod diagnostics;

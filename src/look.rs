@@ -428,6 +428,33 @@ pub enum PictureCurve {
     None,
 }
 
+/// The 2D light of one hour of the day ([`LevelLook::hours_2d`]).
+#[derive(ponko_macros::Describe, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct HourOfLight {
+    /// The time of day, 0 to 24: 18.5 for half past six in the evening.
+    #[field(range = 0.0..=24.0)]
+    pub hour: f32,
+    /// The light then. White is as bright as everything is drawn.
+    #[serde(with = "crate::render::shader_inputs::hex_color")]
+    pub light: Color,
+}
+
+impl Default for HourOfLight {
+    /// White at noon.
+    fn default() -> Self {
+        Self::new(12.0, Color::WHITE)
+    }
+}
+
+impl HourOfLight {
+    /// `light` at `hour` o'clock.
+    #[must_use]
+    pub const fn new(hour: f32, light: Color) -> Self {
+        Self { hour, light }
+    }
+}
+
 /// How a level looks: its sun, sky, fog, weather, picture and start camera.
 /// A level keeps one among its `"resources"`, and
 /// [`load_scene`](crate::ctx::Ctx::load_scene) shows it:
@@ -494,6 +521,13 @@ pub struct LevelLook {
     /// 2D lights then show best. Without one all is as bright as it is drawn.
     #[serde(with = "hex", skip_serializing_if = "Option::is_none")]
     pub light_2d: Option<Color>,
+    /// The light that is everywhere in 2D by the hour of the game's
+    /// [`DayClock`](crate::day::DayClock), or at noon without one. It changes
+    /// evenly from each hour to the next, and over midnight from the last to
+    /// the first. Where [`light_2d`](Self::light_2d) is said too, each tints
+    /// the other: white by the hour under a grey sky is grey.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub hours_2d: Vec<HourOfLight>,
     /// Where the camera starts in 2D, and the frame it stays in.
     #[serde(skip_serializing_if = "unsaid")]
     pub camera_2d: Camera2DLook,
@@ -540,6 +574,41 @@ impl LevelLook {
         READY.iter().map(|(name, _)| *name)
     }
 
+    /// The light that is everywhere in 2D at `hour` o'clock: that of
+    /// [`hours_2d`](Self::hours_2d) with [`light_2d`](Self::light_2d).
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::look::HourOfLight;
+    /// let mut look = LevelLook::default();
+    /// look.hours_2d = vec![
+    ///     HourOfLight::new(8.0, Color::WHITE),
+    ///     HourOfLight::new(20.0, Color::rgb(0.2, 0.2, 0.4)),
+    /// ];
+    /// assert_eq!(look.light_2d_at(8.0), Some(Color::WHITE));
+    /// assert_eq!(look.light_2d_at(14.0), Some(Color::rgb(0.6, 0.6, 0.7)));
+    /// ```
+    #[must_use]
+    pub fn light_2d_at(&self, hour: f32) -> Option<Color> {
+        // How long before `hour` one of them was, and how long after it comes.
+        let since = |h: &HourOfLight| (hour - h.hour).rem_euclid(24.0);
+        let until = |h: &HourOfLight| (h.hour - hour).rem_euclid(24.0);
+        let sure = || self.hours_2d.iter().filter(|h| h.hour.is_finite());
+        let last = sure().min_by(|a, b| since(a).total_cmp(&since(b)));
+        let next = sure().min_by(|a, b| until(a).total_cmp(&until(b)));
+        let (Some(last), Some(next)) = (last, next) else {
+            return self.light_2d;
+        };
+        let (gone, left) = (since(last), until(next));
+        let light = if gone + left > 0.0 {
+            last.light.lerp(next.light, gone / (gone + left))
+        } else {
+            last.light
+        };
+        let tint = self.light_2d.unwrap_or(Color::WHITE);
+        Some(Color::rgb(light.r * tint.r, light.g * tint.g, light.b * tint.b))
+    }
+
     /// The text of a look file: this look, for several levels to be
     /// [based on](Self::based_on).
     ///
@@ -573,6 +642,11 @@ impl LevelLook {
             camera: self.camera.over(base.camera),
             background: self.background.or(base.background),
             light_2d: self.light_2d.or(base.light_2d),
+            hours_2d: if self.hours_2d.is_empty() {
+                base.hours_2d
+            } else {
+                self.hours_2d
+            },
             camera_2d: self.camera_2d.over(base.camera_2d),
             baked: self.baked.or(base.baked),
             baked_on: self.baked_on.or(base.baked_on),
