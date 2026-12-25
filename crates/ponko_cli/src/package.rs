@@ -86,7 +86,9 @@ Options:
                                   service worker that sends those headers
                                   on hosts that can't (one reload on the
                                   first visit; see the guide)
-  --features <list>, --no-default-features   As for cargo build
+  --features <list>, --no-default-features   As for cargo build. The game's
+                                  default feature `dev` (its inspector, in the
+                                  templates) is left out unless you name it
   --profile <name>                The Cargo profile (default: release)
   --locked                        As for cargo build
   --no-build                      Package the program as already built
@@ -693,6 +695,26 @@ fn cook_loose(game: &mut Game, out: &Path, cook: &crate::cook::Settings) -> Resu
     Ok(Some(format!("assets: loose files, {}", cooked.summary())))
 }
 
+/// The feature of a game with what only its developers need (the inspector).
+const DEV: &str = "dev";
+
+/// Leaves the game's default feature [`DEV`] out, unless `--features` names
+/// it; whether it did.
+fn leave_out_dev(options: &mut Options, package: &Value) -> bool {
+    let default = package["features"]["default"].as_array();
+    let default = default.into_iter().flatten().filter_map(Value::as_str);
+    let (dev, others): (Vec<&str>, Vec<&str>) = default.partition(|&f| f == DEV);
+    let asked = options.features.clone().unwrap_or_default();
+    let mut features: Vec<&str> = asked.split([',', ' ']).filter(|f| !f.is_empty()).collect();
+    if dev.is_empty() || options.no_default_features || features.contains(&DEV) {
+        return false;
+    }
+    features.extend(others);
+    options.features = (!features.is_empty()).then(|| features.join(","));
+    options.no_default_features = true;
+    true
+}
+
 /// `--features` and `--no-default-features`, for build and tree alike.
 fn feature_args(options: &Options) -> Vec<String> {
     let mut out = Vec::new();
@@ -1270,6 +1292,14 @@ pub(crate) fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
 /// `ponko package`.
 pub fn package_command(options: &Options, cwd: &Path) -> Result<String, String> {
     let project = project(options, cwd)?;
+    let mut shipped = options.clone();
+    let mut notes = Vec::new();
+    if leave_out_dev(&mut shipped, &project.package) && !options.no_build {
+        notes.push(format!(
+            "built without the game's feature `{DEV}`, which players don't need (`--features {DEV}` keeps it)"
+        ));
+    }
+    let options = &shipped;
     let (target, example) = program(options, &project.package)?;
     let host = Platform::from_triple(&host_triple()?)?;
     let env_target = std::env::var("CARGO_BUILD_TARGET").ok().filter(|t| !t.is_empty());
@@ -1289,7 +1319,6 @@ pub fn package_command(options: &Options, cwd: &Path) -> Result<String, String> 
     if archives.contains(&Format::Dmg) && !can_dmg {
         return Err("a dmg needs hdiutil, so a Mac: use --format zip".into());
     }
-    let mut notes = Vec::new();
     let (mut game, icon, pack_meta) = game(&project, &target, example, &mut notes)?;
     // Found before the build, so a missing SDK is said at once.
     let android_tools = match platform.os {
@@ -1626,6 +1655,34 @@ mod tests {
                 .unwrap_err()
                 .starts_with("--title is for `ponko notices`")
         );
+    }
+
+    #[test]
+    fn what_only_developers_need_is_left_out_unless_it_is_named() {
+        let left_out = |default: &[&str], given: Option<&str>, no_default: bool| {
+            let mut options = Options {
+                features: given.map(str::to_string),
+                no_default_features: no_default,
+                ..Options::default()
+            };
+            let package = serde_json::json!({ "features": { "default": default, "dev": ["ponko/inspector"] } });
+            leave_out_dev(&mut options, &package).then(|| feature_args(&options).join(" "))
+        };
+        assert_eq!(
+            left_out(&["dev"], None, false).as_deref(),
+            Some("--no-default-features")
+        );
+        let with_others = left_out(&["dev", "music", "demo"], Some("steam"), false);
+        assert_eq!(
+            with_others.as_deref(),
+            Some("--features steam,music,demo --no-default-features")
+        );
+        // As cargo builds it.
+        assert_eq!(left_out(&["dev"], Some("steam, dev"), false), None);
+        assert_eq!(left_out(&["dev"], None, true), None);
+        assert_eq!(left_out(&["music"], None, false), None);
+        let mut options = Options::default();
+        assert!(!leave_out_dev(&mut options, &serde_json::json!({ "features": {} })));
     }
 
     #[test]

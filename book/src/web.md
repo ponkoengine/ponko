@@ -80,9 +80,9 @@ with WASM SIMD (a faster CPU wave spectrum for the water; see the water
 guide's "On the web"), for browsers that have it.
 
 `dist-web` is the templates' profile for small downloads. For the 2D template,
-`game_bg.wasm` is 15.1 MB in a release build (3.4 MB as hosts send it,
-brotli-compressed) and 10.2 MB with `dist-web` (2.8 MB), at about a minute and
-a half of build time instead of 39 s; [Build times and download
+`game_bg.wasm` is 24.1 MB in a release build (5.0 MB as hosts send it,
+brotli-compressed) and 16.1 MB with `dist-web` (4.2 MB), at about three times
+the build time; [Build times and download
 sizes](performance.md#download-sizes) has the measurements. A project made by hand adds the profile to its `Cargo.toml`:
 
 ```toml

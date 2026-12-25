@@ -429,6 +429,29 @@ mod tests {
         }
     }
 
+    /// All of the engine's default features, the inspector as the game's own
+    /// feature `dev`, which `ponko package` leaves out.
+    #[test]
+    fn window_templates_keep_the_inspector_in_their_dev_feature() {
+        let engine = include_str!("../../../Cargo.toml");
+        let default = engine.lines().find(|l| l.starts_with("default = [")).unwrap();
+        for kind in [Kind::TwoD, Kind::ThreeD] {
+            let manifest = kind.text("Cargo.toml");
+            assert!(manifest.contains("default = [\"dev\"]\ndev = [\"ponko/inspector\"]\n"));
+            let line = manifest.lines().find(|l| l.starts_with("ponko = ")).unwrap();
+            assert!(
+                line.contains("default-features = false") && !line.contains("inspector"),
+                "{line}"
+            );
+            for feature in default.split('"').skip(1).step_by(2).filter(|&f| f != "inspector") {
+                // `3d` brings `image-jpeg`.
+                let there =
+                    line.contains(&format!("\"{feature}\"")) || feature == "image-jpeg" && line.contains("\"3d\"");
+                assert!(there, "{feature}: {line}");
+            }
+        }
+    }
+
     /// The size profiles the packaging and web chapters name.
     #[test]
     fn window_templates_have_the_size_profiles_for_downloads() {

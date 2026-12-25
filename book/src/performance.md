@@ -1697,7 +1697,8 @@ What was looked at and not changed, with the measurement:
   is one large default feature: a 2D template with `default-features =
   false, features = ["audio", "window", "gamepad", "image-jpeg"]` builds
   clean in 41.6 s instead of 45.8 s (9% less). It stays a default (the backquote
-  key opens it in any game); a game that doesn't want it can leave it out.
+  key opens it in any game); the templates have it as a feature for
+  development, and `ponko package` [leaves it out](#download-sizes).
 - **Dynamic linking of the engine** (as Bevy's `dynamic_linking`): the link
   is 0.15 s of the 0.46 s rebuild, so linking the engine as a shared
   library could save at most that. It would need a separate `dylib` crate
@@ -1737,7 +1738,27 @@ Uncomment the block for your machine.
 
 ### Download sizes
 
-The 2D template, one clean build each. The templates have two size
+The 2D template, one clean build each. First what `ponko package` makes of
+it, on 2026-12-25 at revision `9bbd6c77d` on the same machine: the
+[inspector](inspector.md#leaving-it-out-of-the-download) is left out unless
+`--features dev` asks for it.
+
+| `ponko package` | without the inspector | with it |
+|---|---|---|
+| `--web --profile dist-web`: `.wasm` | **16.1 MB** (gzip 5.9, brotli 4.2) | 18.5 MB (gzip 6.9, brotli 4.8) |
+| `--web`: `.wasm` | 24.1 MB (gzip 8.1, brotli 5.0) | 27.9 MB (gzip 9.5, brotli 5.7) |
+| `--profile dist`: macOS program | **23.3 MB** (gzip 11.1) | 26.2 MB (gzip 12.5) |
+| `--profile dist`: macOS `.dmg` | 13.1 MB | 14.6 MB |
+
+The same template was 16.1 MB with `dist` on 2026-12-13
+(`cbcd31ab7`, inspector included). Two things grew it: it now has 2D physics,
+and a level file can hold much more (tile layers, timelines, triggers, paths,
+fog, navigation), so the code that reads all of that is in every game.
+Reading data (serde's deserializers) went from 0.6 to 2.0 MB of the program;
+egui, wgpu and the shader compiler stayed as they were.
+
+The tables below compare the profiles with each other. They are from
+2026-11-22, with the inspector. The templates have two size
 profiles: `dist` for desktop downloads (`ponko package --profile dist`) and
 `dist-web` for the web (`ponko package --web --profile dist-web`, or
 `web/build.sh --profile dist-web --bin <game>`):

@@ -132,7 +132,9 @@ comes from `Cargo.toml`.
 
 The other options follow Cargo: `--bin <name>` or `--example <name>` (by
 default the package's only binary, or its `default-run`), `-p <package>` in a
-workspace, `--manifest-path`, `--features`, `--no-default-features`,
+workspace, `--manifest-path`, `--features`, `--no-default-features` (the game's
+default feature `dev`, with [the inspector](inspector.md#leaving-it-out-of-the-download)
+in the templates, is left out unless `--features` names it),
 `--profile <name>` (default `release`), `--locked`, and `--no-build` to
 package what is already built (honouring `CARGO_BUILD_TARGET`). What the
 package needs from the machine (the Rust target, the iPhone or Android SDK,
@@ -151,9 +153,9 @@ ponko package --profile dist                # desktop
 ponko package --web --profile dist-web      # the web folder
 ```
 
-For the 2D template on macOS, `dist` makes the program 14.8 MB instead of
-24.5 MB (19.4 MB stripped) and takes 2 min 18 s to build instead of 36 s;
-`dist-web` makes the `.wasm` 10.2 MB instead of 15.1 MB. The numbers and the
+For the 2D template, `dist-web` makes the `.wasm` 16.1 MB instead of
+24.1 MB, and `dist` made the macOS program a quarter smaller than a stripped
+release build, at four times the build time. The numbers and the
 other settings that were tried are in [Build times and download
 sizes](performance.md#download-sizes). A project made by hand adds the
 profiles to its `Cargo.toml`:

@@ -82,8 +82,10 @@ new one, but other components that pointed at it still point at nothing.
 
 ## Turning it on and off
 
-The inspector is on by default in debug builds and off in release builds.
-To ship it in a release build for playtesters:
+The inspector is on by default in debug builds and off in release builds, and
+`ponko package` leaves its code out of what players download
+([below](#leaving-it-out-of-the-download)). To ship it in a release build for
+playtesters, turn it on and package with `ponko package --features dev`:
 
 <div class="lang-pair">
 <div>
@@ -112,13 +114,27 @@ the panel stay in the panel, and `ctx.ui.wants_pointer()` is `true` there,
 so a game that checks it doesn't also act on clicks in the panel. The
 panel isn't in screenshots taken with `ctx.gfx.save_screenshot` or by agents.
 
-The overlay is built with [egui](https://github.com/emilk/egui), behind
-the `inspector` cargo feature (on by default). Games that don't want egui
-in their build turn default features off:
+### Leaving it out of the download
+
+The overlay is built with [egui](https://github.com/emilk/egui), behind the
+engine's `inspector` cargo feature, and is 2.5 MB of a small game's web build
+([the sizes](performance.md#download-sizes)). The templates and starter kits
+have it as a feature of the game, `dev`, that is on by default:
 
 ```toml
-ponko = { version = "0.2", default-features = false, features = ["window", "audio"] }
+[features]
+default = ["dev"]
+dev = ["ponko/inspector"]
+
+[dependencies]
+ponko = { version = "0.2", default-features = false, features = ["window", "audio", "gamepad", "image-jpeg", "clips"] }
 ```
+
+`cargo run`, the editor and `ponko run` build with it. `ponko package` leaves
+out a default feature called `dev`, and says so, unless `--features` names it.
+Put your own tools for development there too (`#[cfg(feature = "dev")]`). A
+project made before this has the engine's default features and ships the
+inspector; give its `Cargo.toml` the lines above.
 
 C and C++ games get the inspector from `ponko_ffi`'s `inspector` feature,
 also on by default.
