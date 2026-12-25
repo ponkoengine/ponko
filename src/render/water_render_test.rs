@@ -899,6 +899,23 @@ fn under_water_the_view_is_tinted_and_fades_with_distance() {
     let far_spot = vec3(-6.0, -2.6, -22.0);
     let far = rig.color_at(&image, far_spot, 2);
     let far_clear = dry.color_at(&clear, far_spot, 2);
+    // Sideways and up at the surface the water glows in its own colour; it
+    // is not black.
+    let open = |y: std::ops::Range<u32>| {
+        let mut sum = [0.0f32; 3];
+        for y in y.clone() {
+            for x in 4..20 {
+                (0..3).for_each(|c| sum[c] += f32::from(image.pixel(x, y)[c]));
+            }
+        }
+        sum.map(|s| s / (16 * y.len()) as f32)
+    };
+    let (up, level) = (open(30..50), open(74..80));
+    assert!(
+        level[1] > 60.0 && level[1] > level[0] * 2.0,
+        "water lit from above: {level:?}"
+    );
+    assert!(up[1] > 60.0, "and mirrored in the surface: {up:?}");
     // The near post still shows red.
     let post = rig.color_at(&image, vec3(1.0, -1.8, -5.0), 1);
     eprintln!(

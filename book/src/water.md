@@ -20,7 +20,8 @@ water needs, and the game keeps them up to date each frame.
 - **Flow maps** for rivers: the surface detail drifts with the current.
 - **Gerstner waves** for the sea, or **waves from a spectrum** (an FFT
   ocean), with a CPU query of the same waves for buoyancy and gameplay.
-- An **underwater** screen effect when the camera dips below the surface.
+- An **underwater** screen effect when the camera dips below the surface:
+  the water glows brighter toward the surface and the sun, darker below.
 - **Contact ripples** where things touch the water.
 - **Buoyancy** for 3D physics bodies (the `physics3d` feature).
 
