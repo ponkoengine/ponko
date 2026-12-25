@@ -45,6 +45,7 @@ pub fn bake_file(level: &str) -> String {
 
 impl Ctx {
     /// The file of baked light the level's look names.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn look_bake(&self) -> Option<&str> {
         self.look.bake.wanted.as_deref()
     }

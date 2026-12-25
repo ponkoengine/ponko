@@ -13,8 +13,8 @@ python3 -m http.server -d target/web/gallery 8000
 ```
 
 It needs what [`web/build.sh`](../build.sh) needs (the `wasm32-unknown-unknown`
-target and `wasm-bindgen-cli` at the version in `Cargo.lock`, see the guide's
-[web chapter](../../book/src/web.md)) and Node. Options:
+target and `wasm-bindgen-cli` at the version in `Cargo.lock`; its first lines
+have the commands) and Node. Options:
 
 | Option | Meaning |
 |---|---|

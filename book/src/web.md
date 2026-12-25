@@ -26,41 +26,64 @@ where it doesn't ([WebGPU first, WebGL2 as the
 fallback](#webgpu-first-webgl2-as-the-fallback)). Running the game requires
 at least one usable graphics backend.
 
-## Building your game
+## Playing while you work
 
-Once:
-
-```sh
-rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli --version 0.2.130   # the wasm-bindgen version in your Cargo.lock
-```
-
-Then, from your game's folder, with
-[`web/build.sh`](../../web/build.sh)
-and [`web/index.html`](../../web/index.html)
-copied from the engine's repository:
+In your game's folder:
 
 ```sh
-web/build.sh --bin my_game               # -> target/web/my_game/
-python3 -m http.server -d target/web/my_game 8000
+ponko run --web
 ```
 
-and open <http://localhost:8000>. In the engine's repository,
-`web/build.sh battle` builds an example. `--simd` builds with WASM SIMD (a
-faster CPU wave spectrum for the water; see the water guide's "On the
-web"), for browsers that have it.
+builds the game, opens it in your browser and stays there while you work:
 
-The output folder is a static site: put it on any web host (GitHub Pages,
-itch.io, your own server). It holds the page, the game (`game_bg.wasm`) and
-a copy of `assets/`.
+- Save its **code** and it is built again, and the page loads again by
+  itself: after about two seconds for a small game on a fast laptop. Code that
+  doesn't compile is said on the page, and the terminal has the errors; the
+  page keeps the game it has.
+- Save an **asset** and it changes in the running game, as [hot
+  reload](data-files.md) does it on the desktop: pictures, sounds, levels, UI
+  files, shaders. The page isn't loaded again.
 
-For the version players download, build with the templates' size profile:
-`web/build.sh --profile dist-web --bin my_game` (or `ponko package --web
---profile dist-web`). For the 2D template, `game_bg.wasm` is 15.1 MB in a
-release build (3.4 MB as hosts send it, brotli-compressed) and 10.2 MB with
-`dist-web` (2.8 MB), at about a minute and a half of build time instead of 39 s; [Build
-times and download sizes](performance.md#download-sizes) has the
-measurements. A project made by hand adds the profile to its `Cargo.toml`:
+Nothing has to be installed before. If Rust's web target is missing, the
+command asks and adds it (`--yes` answers for you). The
+[`wasm-bindgen`](https://github.com/wasm-bindgen/wasm-bindgen) in your
+`Cargo.lock`'s version is fetched from its releases, checked and kept in a
+folder of Ponko's own (`PONKO_TOOLS_DIR` names another), so an update of your
+dependencies needs no step either, and two games can use two versions.
+
+| Option | Does |
+|---|---|
+| `--lan` | Lets phones and other computers on your network play too; the address is printed. Without it only this computer gets an answer. Browsers give a page over the network that isn't https no WebGPU and no threads: the game draws with WebGL2 there |
+| `--threads` | A build [with worker threads](web-threads.md), served with the headers they need |
+| `--port <number>` | The port; without it the first free one from 8000 on |
+| `--release` | An optimized build, slower to make |
+| `--no-open` | Doesn't open the page |
+
+The options that pick the program (`--bin`, `--example`, `-p`, `--features`)
+are those of [`ponko run`](cli.md#ponko-run).
+
+## The files for a web host
+
+```sh
+ponko package --web --profile dist-web
+```
+
+makes a folder for players in `target/package/`: a static site to put on any
+web host (GitHub Pages, itch.io, your own server). It holds the page, the game
+(`game_bg.wasm`) and its assets in one pack
+([The web folder](packaging.md#the-web-folder)).
+
+The engine's own examples are built by a script,
+[`web/build.sh`](../../web/build.sh), whose folder has a copy of `assets/`
+instead: `web/build.sh battle` writes `target/web/battle/`. `--simd` builds
+with WASM SIMD (a faster CPU wave spectrum for the water; see the water
+guide's "On the web"), for browsers that have it.
+
+`dist-web` is the templates' profile for small downloads. For the 2D template,
+`game_bg.wasm` is 15.1 MB in a release build (3.4 MB as hosts send it,
+brotli-compressed) and 10.2 MB with `dist-web` (2.8 MB), at about a minute and
+a half of build time instead of 39 s; [Build times and download
+sizes](performance.md#download-sizes) has the measurements. A project made by hand adds the profile to its `Cargo.toml`:
 
 ```toml
 [profile.dist-web]
@@ -399,7 +422,8 @@ takes browser players with `accept_web` next to its desktop players (see
 MCP tools can inspect the game, step it and capture its canvas. See
 [Controlling a browser tab](control.md#controlling-a-browser-tab).
 
-**Not available on the web:** [hot reload](data-files.md) of files, [hot
+**Not available on the web:** [hot reload](data-files.md) of files outside
+of [`ponko run --web`](#playing-while-you-work), [hot
 patching](hot-patching.md) of code, and APIs that write native files
 (`ctx.gfx.save_screenshot`, saving the world to a path), and [video
 playback](video.md#in-a-browser) (the page's own `<video>` element plays

@@ -54,16 +54,15 @@ Once:
 rustup toolchain install nightly --component rust-src
 ```
 
-Then, with [`web/build.sh`](../../web/build.sh) and
-[`web/ponko-worker.js`](../../web/ponko-worker.js) copied from the
-engine's repository, or with [`ponko package`](packaging.md#the-web-folder):
+Then:
 
 ```sh
-web/build.sh --threads --bin my_game     # -> target/web/my_game/
+ponko run --web --threads                # play it here, with the two headers
 ponko package --web --threads            # -> target/package/my-game-0.1.0-web/
 ```
 
-Both build the same way. The folder gets `ponko-worker.js` beside
+(In the engine's repository, `web/build.sh --threads web_threads` builds an
+example.) [The folder](packaging.md#the-web-folder) gets `ponko-worker.js` beside
 `game.js`; it starts one worker thread. The engine starts the workers
 itself, so a page of your own needs no code for them (a canvas's
 `data-worker="path/to/ponko-worker.js"` attribute names the script if it
@@ -145,19 +144,7 @@ headers, set the two above for every file; if it doesn't, use the service
 worker. A site that shows the game in a frame of its own page (a game
 portal) must isolate that page itself.
 
-On your own computer, `python3 -m http.server` sends neither header. This
-serves the game's folder with them, on <http://localhost:8000>:
-
-```sh
-cd target/web/my_game && python3 -c '
-import http.server
-class Isolated(http.server.SimpleHTTPRequestHandler):
-    def end_headers(self):
-        self.send_header("Cross-Origin-Opener-Policy", "same-origin")
-        self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
-        super().end_headers()
-http.server.test(Isolated, port=8000)'
-```
+On your own computer, `ponko run --web --threads` sends both headers.
 
 `require-corp` has a cost: the page may then load files from other origins
 only if they allow it (with `Cross-Origin-Resource-Policy` or CORS
@@ -176,11 +163,10 @@ game's own origin, and the page reloads once to come through it. Add it
 with:
 
 ```sh
-web/build.sh --threads --isolation-worker --bin my_game
 ponko package --web --threads --isolation-worker
 ```
 
-Both put `ponko-isolate.js` beside `index.html` and load it in the page's
+It puts `ponko-isolate.js` beside `index.html` and loads it in the page's
 `<head>`, before the game's script. A page of your own adds
 `<script src="ponko-isolate.js"></script>` to its `<head>`. It must stay
 its own file, on the game's origin, beside the page or in a folder above

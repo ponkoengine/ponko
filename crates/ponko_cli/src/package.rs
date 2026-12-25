@@ -8,12 +8,14 @@
 
 mod android;
 pub(crate) mod archive;
+mod bindgen;
 mod dxc;
 mod flags;
 mod layout;
 mod licenses;
 mod notices;
 mod pe;
+pub(crate) mod serve;
 mod smoke;
 mod symbols;
 mod tools;
@@ -72,7 +74,7 @@ Options:
                                   `android` aarch64-linux-android (needs
                                   the Android SDK and NDK, see the guide)
   --web                           Build for browsers (wasm32-unknown-unknown;
-                                  needs wasm-bindgen, see the guide)
+                                  `ponko run --web` tries one here)
   --threads                       With --web: build with worker threads
                                   (nightly with rust-src, or the toolchain
                                   PONKO_WEB_TOOLCHAIN names). Adds
@@ -168,6 +170,9 @@ pub struct Options {
     pub sign: Option<PathBuf>,
     /// The caps the game's asset pack must stay within.
     pub limits: crate::pack::Limits,
+    /// Settings of the profile for this build alone, as for `cargo --config`
+    /// (`ponko run --web`).
+    pub config: Vec<String>,
     /// `ponko notices` only.
     pub title: Option<String>,
 }
@@ -849,7 +854,7 @@ fn build(
         flags::cargo_config(build_cargo(options), &project.cwd, key)
     });
     let threads = if options.threads { ", with threads" } else { "" };
-    println!("ponko package: building {kind} `{target}` ({profile}, {triple}{threads})");
+    println!("ponko: building {kind} `{target}` ({profile}, {triple}{threads})");
     let mut cmd = build_cargo(options);
     cmd.current_dir(&project.cwd);
     if options.threads {
@@ -864,6 +869,9 @@ fn build(
         .args(["-p", package, &format!("--{kind}"), target])
         .args(feature_args(options));
     added.apply(&mut cmd);
+    for value in &options.config {
+        cmd.args(["--config", value]);
+    }
     if options.locked {
         cmd.arg("--locked");
     }
@@ -1114,68 +1122,6 @@ pub fn notices_command(options: &Options, cwd: &Path) -> Result<String, String> 
         ));
     }
     Ok(msg)
-}
-
-/// The wasm-bindgen version the project's Cargo.lock names.
-fn locked_wasm_bindgen(workspace_root: &Path) -> Option<String> {
-    let lock = std::fs::read_to_string(workspace_root.join("Cargo.lock")).ok()?;
-    let mut lines = lock.lines();
-    while let Some(line) = lines.next() {
-        if line == "name = \"wasm-bindgen\"" {
-            return lines
-                .next()?
-                .strip_prefix("version = \"")?
-                .strip_suffix('"')
-                .map(str::to_string);
-        }
-    }
-    None
-}
-
-/// Fails when wasm-bindgen is missing, or not the version the game uses.
-fn check_wasm_bindgen(workspace_root: &Path) -> Result<(), String> {
-    let locked = locked_wasm_bindgen(workspace_root);
-    let install = format!(
-        "cargo install wasm-bindgen-cli --version {}",
-        locked.as_deref().unwrap_or("<the wasm-bindgen version in Cargo.lock>")
-    );
-    let version = Command::new("wasm-bindgen")
-        .arg("--version")
-        .output()
-        .map_err(|_| format!("the web build needs wasm-bindgen: {install}"))?;
-    let have = String::from_utf8_lossy(&version.stdout);
-    let have = have.split_whitespace().nth(1).unwrap_or_default();
-    if let Some(locked) = &locked
-        && have != locked
-    {
-        return Err(format!(
-            "wasm-bindgen {have} is installed, but the game uses {locked}: {install}"
-        ));
-    }
-    Ok(())
-}
-
-/// Runs wasm-bindgen on the build into `dir` (as `web/build.sh` does).
-fn bindgen(wasm: &Path, dir: &Path) -> Result<(), String> {
-    let _ = std::fs::remove_dir_all(dir);
-    let status = Command::new("wasm-bindgen")
-        .args([
-            "--target",
-            "web",
-            "--no-typescript",
-            "--remove-name-section",
-            "--remove-producers-section",
-        ])
-        .arg("--out-dir")
-        .arg(dir)
-        .args(["--out-name", "game"])
-        .arg(wasm)
-        .status()
-        .map_err(|e| format!("can't run wasm-bindgen: {e}"))?;
-    if !status.success() {
-        return Err(format!("wasm-bindgen failed ({status})"));
-    }
-    Ok(())
 }
 
 fn write_plan(out: &Path, plan: &layout::Plan) -> Result<(), String> {
@@ -1431,7 +1377,8 @@ pub fn package_command(options: &Options, cwd: &Path) -> Result<String, String> 
     let _ = std::fs::remove_dir_all(out.join(&folder));
     let web_dir = out.join(format!(".{folder}-wasm-bindgen"));
     let plan = if platform.os == Os::Web {
-        bindgen(&built, &web_dir)?;
+        let program = bindgen::find(&project.workspace_root)?;
+        bindgen::run(&program, &built, &web_dir, false)?;
         layout::plan(
             &game,
             &platform,
@@ -1645,7 +1592,7 @@ pub fn package_command(options: &Options, cwd: &Path) -> Result<String, String> 
         ));
     } else if platform.os == Os::Web {
         report.push(format!(
-            "serve it with any static web server, e.g. `python3 -m http.server -d \"{}\" 8000`",
+            "put {} on any static web host; `ponko run --web` plays the game here",
             dir.display()
         ));
     }
@@ -1854,18 +1801,5 @@ mod tests {
             }
             assert!(text.contains("-Zbuild-std=panic_abort,std"));
         }
-    }
-
-    #[test]
-    fn the_locked_wasm_bindgen_version_is_read_from_cargo_lock() {
-        let dir = std::env::temp_dir().join(format!("ponko-lock-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(
-            dir.join("Cargo.lock"),
-            "[[package]]\nname = \"wasm-bindgen-shared\"\nversion = \"9\"\n\n[[package]]\nname = \"wasm-bindgen\"\nversion = \"0.2.130\"\n",
-        )
-        .unwrap();
-        assert_eq!(locked_wasm_bindgen(&dir).as_deref(), Some("0.2.130"));
-        let _ = std::fs::remove_dir_all(dir);
     }
 }

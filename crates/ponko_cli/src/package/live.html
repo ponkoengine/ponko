@@ -1,0 +1,30 @@
+<script type="module">
+  // Added by `ponko run --web`, not in a package: loads the page again when
+  // the game was built again, and gives a running game the assets saved since.
+  import * as game from "./game.js";
+  const build = "{{BUILD}}";
+  const note = document.createElement("div");
+  note.id = "ponko-live";
+  note.style.cssText = "position:fixed;left:0;bottom:0;padding:.4em .8em;font:13px/1.4 system-ui,sans-serif;" +
+    "background:#14161bdd;color:#ffd479;pointer-events:none;z-index:9999";
+  note.hidden = true;
+  document.body.append(note);
+  function say(text) {
+    note.textContent = text;
+    note.hidden = !text;
+  }
+  const live = new EventSource("./ponko-live");
+  live.addEventListener("build", (e) => {
+    if (JSON.parse(e.data) !== build) location.reload();
+  });
+  live.addEventListener("say", (e) => say(JSON.parse(e.data)));
+  live.addEventListener("asset", async (e) => {
+    const name = JSON.parse(e.data);
+    // An engine from before this: the whole page then.
+    if (!game.ponkoAssetSaved) return location.reload();
+    const answer = await fetch("./assets/" + name.split("/").map(encodeURIComponent).join("/"));
+    if (answer.ok) game.ponkoAssetSaved(name, new Uint8Array(await answer.arrayBuffer()));
+  });
+  live.addEventListener("error", () => say("`ponko run --web` has ended"));
+  live.addEventListener("open", () => say(""));
+</script>

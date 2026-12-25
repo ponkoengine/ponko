@@ -258,6 +258,24 @@ pub(crate) async fn fetch_assets() {
     fetch_files().await;
 }
 
+/// Whether the page gives the game assets that change while it runs: the
+/// canvas says so (`data-hot-reload`), on the page of `ponko run --web`.
+pub(crate) fn assets_change() -> bool {
+    web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.get_element_by_id(CANVAS_ID))
+        .is_some_and(|canvas| canvas.has_attribute("data-hot-reload"))
+}
+
+/// An asset was saved while the game runs: later loads read the new `bytes`,
+/// and hot reload applies them where the game shows it. `name` is the one
+/// inside `assets/`. What the page of `ponko run --web` calls.
+#[wasm_bindgen(js_name = ponkoAssetSaved)]
+#[doc(hidden)]
+pub fn ponko_asset_saved(name: String, bytes: Vec<u8>) {
+    crate::assets::insert_web_file(name, bytes);
+}
+
 /// [`fetch_assets`]' downloads: the pack, else the files in the index.
 async fn fetch_files() {
     let Some(window) = web_sys::window() else {

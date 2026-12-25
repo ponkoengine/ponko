@@ -5,8 +5,6 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use sha2::{Digest, Sha256};
-
 /// The version whose patches the engine's `subsecond` reads.
 const VERSION: &str = "0.7.10";
 
@@ -75,21 +73,9 @@ fn fits(file: &Path) -> bool {
         })
 }
 
-/// Where Ponko keeps its copy: `PONKO_TOOLS_DIR`, or a folder of the person's
-/// own that programs keep such things in.
+/// Where Ponko keeps its copy.
 fn folder() -> Option<PathBuf> {
-    let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
-    let tools = var("PONKO_TOOLS_DIR").or_else(|| {
-        let base = if cfg!(windows) {
-            var("LOCALAPPDATA")
-        } else if cfg!(target_os = "macos") {
-            std::env::home_dir().map(|home| home.join("Library/Application Support"))
-        } else {
-            var("XDG_DATA_HOME").or_else(|| Some(std::env::home_dir()?.join(".local/share")))
-        };
-        Some(base?.join("ponko").join("tools"))
-    })?;
-    Some(tools.join(format!("dx-{VERSION}")))
+    crate::fetch::folder(&format!("dx-{VERSION}"))
 }
 
 /// Fetches `dx` into [`folder`]; where it is then.
@@ -107,53 +93,8 @@ pub fn install() -> Result<PathBuf, String> {
         ));
     };
     let folder = folder().ok_or_else(|| format!("no home folder to keep dx in: {by_hand}"))?;
-    let part = folder.with_extension("part");
-    let _ = std::fs::remove_dir_all(&part);
-    std::fs::create_dir_all(&part).map_err(|e| format!("{}: {e}", part.display()))?;
-    let done = fetch(name, sum, &part).and_then(|()| {
-        let _ = std::fs::remove_dir_all(&folder);
-        std::fs::rename(&part, &folder).map_err(|e| format!("{}: {e}", folder.display()))
-    });
-    if let Err(why) = done {
-        let _ = std::fs::remove_dir_all(&part);
-        return Err(format!("dx couldn't be fetched: {why}. Or {by_hand}"));
-    }
-    Ok(folder.join(format!("dx{}", std::env::consts::EXE_SUFFIX)))
-}
-
-fn fetch(name: &str, sum: &str, into: &Path) -> Result<(), String> {
     let address = format!("https://github.com/DioxusLabs/dioxus/releases/download/v{VERSION}/{name}");
-    let archive = into.join(name);
-    // Both programs come with every system Ponko's tools run on.
-    let mut load = Command::new("curl");
-    load.args([
-        "--fail",
-        "--silent",
-        "--show-error",
-        "--location",
-        "--proto",
-        "=https",
-        "--output",
-    ]);
-    run(load.arg(&archive).arg(&address))?;
-    let bytes = std::fs::read(&archive).map_err(|e| e.to_string())?;
-    let is: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
-    if is != sum {
-        return Err(format!("{address} isn't the file it should be (its SHA-256 is {is})"));
-    }
-    run(Command::new("tar").arg("-xf").arg(&archive).arg("-C").arg(into))?;
-    let _ = std::fs::remove_file(&archive);
-    Ok(())
-}
-
-fn run(command: &mut Command) -> Result<(), String> {
-    let name = command.get_program().to_string_lossy().into_owned();
-    let out = command
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("can't run {name}: {e}"))?;
-    if out.status.success() {
-        return Ok(());
-    }
-    Err(format!("{name}: {}", String::from_utf8_lossy(&out.stderr).trim()))
+    crate::fetch::install(&address, sum, &folder)
+        .map_err(|why| format!("dx couldn't be fetched: {why}. Or {by_hand}"))?;
+    Ok(folder.join(format!("dx{}", std::env::consts::EXE_SUFFIX)))
 }

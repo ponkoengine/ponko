@@ -135,9 +135,8 @@ default the package's only binary, or its `default-run`), `-p <package>` in a
 workspace, `--manifest-path`, `--features`, `--no-default-features`,
 `--profile <name>` (default `release`), `--locked`, and `--no-build` to
 package what is already built (honouring `CARGO_BUILD_TARGET`). What the
-package needs from the machine (the Rust target, `wasm-bindgen` in the game's
-version, the iPhone or Android SDK, the signing program) is looked for before
-the build; an error names the command that installs it. `ponko help
+package needs from the machine (the Rust target, the iPhone or Android SDK,
+the signing program) is looked for before the build; an error names the command that installs it. `ponko help
 package` lists them all.
 
 ### Smaller downloads: the `dist` profiles
@@ -607,18 +606,18 @@ are left unsigned. Release signing with the project's certificates is
 ### The web folder
 
 `ponko package --web` builds for `wasm32-unknown-unknown` and runs
-`wasm-bindgen` the way `web/build.sh` does (`rustup target add
-wasm32-unknown-unknown` and `cargo install wasm-bindgen-cli --version <the
-version in the game's Cargo.lock>` first; a different version is refused with
-the command to install the right one). The page is the engine's
+`wasm-bindgen`, in the version the game's `Cargo.lock` names, which it fetches
+if it isn't there (Rust's web target must be: `ponko run --web` adds it, or
+`rustup target add wasm32-unknown-unknown`). To play the game in a browser
+while you work on it, use [`ponko run
+--web`](web.md#playing-while-you-work). The page is the engine's
 [`web/index.html`](../../web/index.html), titled with the game's name and with the icon as favicon,
 and its canvas names the pack (`<canvas id="ponko" data-pack="assets.pack">`),
 which the engine fetches before setup. While the game loads, the page shows
 how much of the `.wasm` and the pack has arrived. With `--no-pack` the assets are loose
 (cooked) and `assets/index.json` lists the files under `assets/` the engine fetches
-instead. Serve the folder from any static host (`python3 -m http.server -d
-<folder> 8000` locally). There is no smoke run for it: the browser runner in
-`web/smoke` is the engine's own test, not part of the command.
+instead. Put the folder on any static host. There is no smoke run for it: the
+browser runner in `web/smoke` is the engine's own test, not part of the command.
 
 #### Your own web page
 

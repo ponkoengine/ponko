@@ -1,5 +1,6 @@
 //! `ponko run`: starts the game as `cargo run` does; with `--hot` its code
-//! can change while it runs ([`ponko_cli::hot`]).
+//! can change while it runs ([`ponko_cli::hot`]); with `--web` it plays in the
+//! browser ([`crate::package::serve`]).
 
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -7,36 +8,55 @@ use std::process::{Child, Command};
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::Duration;
 
+use crate::package::serve::{self, Serve};
+use ponko_cli::fetch::asked;
 use ponko_cli::hot::{self, Hot, Ready, Said, Wanted};
 
 pub(crate) const USAGE: &str = "\
 ponko run: start the game
 
 Usage: ponko run [<project>] [--hot] [options] [-- <arguments of the game>]
+       ponko run [<project>] --web [--lan] [--threads] [options]
 
 With --hot the game keeps running while you change its code: save, and the
 new code of a system runs from the next frame on, with everything in the
 game as it was. A change that can't go into a running game (the fields of a
 component, `main`) starts it again and says why.
 
+With --web the game plays in your browser. Saving its code builds it again
+and loads the page again; a saved asset changes in the running game. What
+is missing for it (Rust's web target, the right wasm-bindgen) is fetched.
+
 Arguments:
   <project>           The game's folder; without it the one you are in
 
 Options:
   --hot               Change code while the game runs (debug builds)
-  --yes               With --hot: fetch the helper `dx` (30 MB) without asking
+  --web               Play in the browser
+  --lan               With --web: let phones and others on your network play
+  --port <number>     With --web: the port (default: the first free from 8000)
+  --threads           With --web: a build with worker threads (nightly Rust)
+  --no-open           With --web: don't open the page by itself
+  --yes               Fetch what is missing without asking (--hot: the helper
+                      `dx`, 30 MB; --web: parts of Rust)
   --bin <name>        The program, if there are several
   --example <name>    An example instead
   -p, --package <name>
   --features <list>   Features of the game to turn on
   --release           An optimized build; not with --hot
 
-Guide: https://ponko.dev/guide/hot-patching.html";
+Guide: https://ponko.dev/guide/hot-patching.html and
+       https://ponko.dev/guide/web.html";
 
 #[derive(Debug, Default, PartialEq)]
 struct Options {
     project: Option<PathBuf>,
     hot: bool,
+    web: bool,
+    lan: bool,
+    port: Option<u16>,
+    threads: bool,
+    no_open: bool,
     yes: bool,
     release: bool,
     program: Option<String>,
@@ -61,6 +81,17 @@ impl Options {
                     break;
                 }
                 "--hot" => options.hot = true,
+                "--web" => options.web = true,
+                "--lan" => options.lan = true,
+                "--threads" => options.threads = true,
+                "--no-open" => options.no_open = true,
+                "--port" => {
+                    let port = value()?;
+                    let number = port
+                        .parse()
+                        .map_err(|_| format!("--port takes a number, not `{port}`"))?;
+                    options.port = Some(number);
+                }
                 "--yes" | "-y" => options.yes = true,
                 "--release" => options.release = true,
                 "--bin" => options.program = Some(value()?),
@@ -74,6 +105,15 @@ impl Options {
         }
         if options.hot && options.release {
             return Err("--hot needs a debug build: leave --release out".into());
+        }
+        if options.web && options.hot {
+            return Err("--hot is for the desktop; with --web the page loads again when you save".into());
+        }
+        if options.web && !options.args.is_empty() {
+            return Err("a game in a browser gets no arguments".into());
+        }
+        if !options.web && (options.lan || options.threads || options.no_open || options.port.is_some()) {
+            return Err("--lan, --port, --threads and --no-open are for --web".into());
         }
         Ok(options)
     }
@@ -104,10 +144,34 @@ pub(crate) fn start_game(args: &[String], cwd: &Path, envs: &[(&str, PathBuf)]) 
             root.display()
         ));
     }
-    if options.hot {
+    if options.web {
+        serve::run(for_web(options), &root)
+    } else if options.hot {
         run_hot(&options, root)
     } else {
         run_once(&options, &root, envs)
+    }
+}
+
+fn for_web(options: Options) -> Serve {
+    let (bin, example) = match options.example {
+        true => (None, options.program),
+        false => (options.program, None),
+    };
+    Serve {
+        options: crate::package::Options {
+            bin,
+            example,
+            package: options.package,
+            features: Some(options.features.join(",")).filter(|f| !f.is_empty()),
+            profile: options.release.then(|| "release".into()),
+            threads: options.threads,
+            ..Default::default()
+        },
+        yes: options.yes,
+        lan: options.lan,
+        port: options.port,
+        open: !options.no_open && serve::somebody_watches(),
     }
 }
 
@@ -144,17 +208,9 @@ fn helper(yes: bool) -> Result<PathBuf, String> {
     if let Some(dx) = hot::find(&std::env::split_paths(&path).collect::<Vec<_>>()) {
         return Ok(dx);
     }
-    if !yes {
-        if !std::io::stdin().is_terminal() {
-            return Err(format!("{} Say so with `ponko run --hot --yes`.", hot::QUESTION));
-        }
-        eprint!("{} [Y/n] ", hot::QUESTION);
-        let _ = std::io::stderr().flush();
-        let mut answer = String::new();
-        std::io::stdin().read_line(&mut answer).map_err(|e| e.to_string())?;
-        if !["", "y", "yes"].contains(&answer.trim().to_lowercase().as_str()) {
-            return Err("nothing was fetched; `ponko run` without --hot needs no helper".into());
-        }
+    let get = asked(hot::QUESTION, yes).map_err(|why| format!("{why} Say so with `ponko run --hot --yes`."))?;
+    if !get {
+        return Err("nothing was fetched; `ponko run` without --hot needs no helper".into());
     }
     eprintln!("ponko: fetching dx...");
     hot::install()
@@ -291,5 +347,34 @@ mod tests {
         assert_eq!(options.args, ["--hot", "x"]);
         let both = Options::parse(&["--hot".into(), "--release".into()]).unwrap_err();
         assert!(both.contains("debug build"), "{both}");
+    }
+
+    #[test]
+    fn a_web_run_takes_the_program_and_its_own_options() {
+        let parse = |args: &[&str]| Options::parse(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+        let web = parse(&[
+            "--web",
+            "--lan",
+            "--port",
+            "9000",
+            "--example",
+            "arena",
+            "--features",
+            "a,b",
+        ])
+        .unwrap();
+        let web = for_web(web);
+        assert_eq!((web.lan, web.port), (true, Some(9000)));
+        assert_eq!((web.options.bin, web.options.example.as_deref()), (None, Some("arena")));
+        assert_eq!(web.options.features.as_deref(), Some("a,b"));
+        for (args, why) in [
+            (&["--lan"][..], "for --web"),
+            (&["--web", "--hot"], "for the desktop"),
+            (&["--web", "--port", "x"], "a number"),
+            (&["--web", "--", "x"], "no arguments"),
+        ] {
+            let said = parse(args).unwrap_err();
+            assert!(said.contains(why), "{said}");
+        }
     }
 }
