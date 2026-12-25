@@ -578,6 +578,9 @@ batch past the GPU path's limits below, stay on the CPU path.
 `ctx.gfx.gpu_capabilities()`'s `instance_batches` (`GpuBatchLimits`) says what the
 device allows before any batch exists, and `ctx.perf.render_stats().instance_batches`
 (`InstanceBatchStats`) counts the batches on each path while the game runs.
+On desktop the engine asks the GPU for buffers and storage bindings of up to
+1 GiB, which is 8.3 million instances in a GPU-driven batch; most browsers
+give 256 MiB and 128 MiB, which is a million.
 Nothing here panics or fails GPU validation: a batch past a limit takes
 the next path down. Anything not drawn is counted in the stats and warned
 about once (in the terminal, or the browser's console on the web), again
