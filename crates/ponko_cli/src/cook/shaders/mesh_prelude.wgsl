@@ -1234,7 +1234,8 @@ fn contact_light(i: i32, c: vec4<f32>, n: vec3<f32>, turn: f32) -> f32 {
         way = ponko_contact_next(way);
         let at = clamp(vec2<i32>((c.xy + o * to_uv) * vec2<f32>(size)), vec2<i32>(0), size - 1);
         let depth = textureLoad(shadow_map, at, i, 0);
-        let surface = c.z + dot(slope, o) - bias;
+        // Nothing is drawn past the map's far end, 1: empty there isn't a caster.
+        let surface = min(c.z + dot(slope, o) - bias, 1.0);
         if depth < surface {
             blockers += 1.0;
             gap += surface - depth;
@@ -1256,7 +1257,8 @@ fn contact_light(i: i32, c: vec4<f32>, n: vec3<f32>, turn: f32) -> f32 {
     for (var k = 0; k < 16; k++) {
         let o = way * ponko_contact_out(k) * radius;
         way = ponko_contact_next(way);
-        lit += textureSampleCompareLevel(shadow_map, shadow_sampler, c.xy + o * to_uv, i, c.z + dot(slope, o) - bias);
+        let surface = min(c.z + dot(slope, o) - bias, 1.0);
+        lit += textureSampleCompareLevel(shadow_map, shadow_sampler, c.xy + o * to_uv, i, surface);
     }
     return lit / 16.0;
 }
