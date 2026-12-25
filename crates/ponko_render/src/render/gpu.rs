@@ -1260,20 +1260,7 @@ impl Renderer {
                 & (wgpu::Features::TIMESTAMP_QUERY
                     | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
                     | wgpu::Features::INDIRECT_FIRST_INSTANCE),
-            required_limits: {
-                let limits = wgpu::Limits {
-                    max_sampled_textures_per_shader_stage: adapter
-                        .limits()
-                        .max_sampled_textures_per_shader_stage
-                        .clamp(16, 24),
-                    ..wgpu::Limits::default()
-                };
-                // As the window's device: native OpenGL as WebGL2.
-                match super::GpuTier::of_backend(info.backend) {
-                    Some(tier) => tier.window_limits(limits),
-                    None => limits,
-                }
-            },
+            required_limits: desktop_limits(&adapter),
             ..Default::default()
         };
         let (device, queue) = pollster::block_on(adapter.request_device(&descriptor))
@@ -5668,6 +5655,36 @@ impl MsaaCounts {
     }
 }
 
+/// The largest buffer, and the largest binding of one, the engine asks a GPU
+/// for: four and eight times wgpu's defaults. The meshes that don't fit the
+/// buffer they share are bound one by one, and a batch past a binding is
+/// culled on the CPU. Not more, because a buffer that grows is there twice
+/// while it is copied, and the culling shader reads a batch's length from a
+/// float, exact to 16 million (8 million records fit here).
+const MOST_BUFFER_BYTES: u64 = 1 << 30;
+
+/// The limits a device outside a browser is opened with, when no tier is
+/// forced: never better than the adapter's (the iOS simulator's Metal device
+/// has 15 inter-stage variables, not 16; the tier then follows the device's
+/// real limits).
+fn desktop_limits(adapter: &wgpu::Adapter) -> wgpu::Limits {
+    let has = adapter.limits();
+    let defaults = wgpu::Limits::default();
+    if let Some(tier) = super::GpuTier::of_backend(adapter.get_info().backend) {
+        // Native OpenGL draws as WebGL2 does (see `of_backend`), with a
+        // surface as large as the window.
+        return tier.window_limits(defaults.or_worse_values_from(&has));
+    }
+    wgpu::Limits {
+        // One more than the default 16: projected decals' images.
+        max_sampled_textures_per_shader_stage: 24,
+        max_buffer_size: MOST_BUFFER_BYTES,
+        max_storage_buffer_binding_size: MOST_BUFFER_BYTES,
+        ..defaults
+    }
+    .or_worse_values_from(&has)
+}
+
 /// What the engine asks of a device: the features and limits it draws with,
 /// where `adapter` has them. `forced_tier` opens it as a weaker GPU would be.
 #[doc(hidden)]
@@ -5708,24 +5725,8 @@ pub fn device_descriptor(
             })
         } else if cfg!(target_arch = "wasm32") {
             adapter.limits()
-        } else if let Some(tier) = super::GpuTier::of_backend(adapter.get_info().backend) {
-            // Native OpenGL draws as WebGL2 does (see `of_backend`),
-            // with a surface as large as the window.
-            tier.window_limits(wgpu::Limits::default().or_worse_values_from(&adapter.limits()))
         } else {
-            // One more sampled texture than the default 16, where
-            // the adapter has it: projected decals' images. No
-            // limit better than the adapter's: the iOS simulator's
-            // Metal device has 15 inter-stage variables, not 16
-            // (the tier then follows the device's real limits).
-            wgpu::Limits {
-                max_sampled_textures_per_shader_stage: adapter
-                    .limits()
-                    .max_sampled_textures_per_shader_stage
-                    .clamp(16, 24),
-                ..wgpu::Limits::default()
-            }
-            .or_worse_values_from(&adapter.limits())
+            desktop_limits(adapter)
         },
         ..Default::default()
     }
