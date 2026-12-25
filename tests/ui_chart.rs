@@ -240,6 +240,8 @@ fn a_right_to_left_language_puts_the_numbers_at_the_right() {
     strings.insert(StringTable::from_json(r#"{"language": "he", "direction": "rtl"}"#).unwrap());
     ui.localize(&strings);
     idle(&mut ui);
+    // The whole screen is mirrored, so the chart is at another place.
+    let rect = ui.rect(chart).unwrap();
     let rtl = ui.chart_plot(chart).unwrap();
     assert_eq!(rtl.min.x, rect.min.x);
     assert!(rtl.max.x < rect.max.x - 4.0);

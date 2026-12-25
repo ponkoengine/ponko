@@ -631,13 +631,14 @@ fn the_window_buttons_names_follow_the_language() {
     use ponko::locale::{StringTable, Strings};
     let (mut ui, window, _) = one_window(options(40.0, 30.0, 300.0, 200.0));
     let mut strings = Strings::default();
-    let mut de = StringTable::new("de");
-    de.set("ui.window.close", "Schliessen");
-    strings.insert(de);
+    // A language that the engine has no words of its own for.
+    let mut table = StringTable::new("is");
+    table.set("ui.window.close", "Loka");
+    strings.insert(table);
     ui.localize(&strings);
     idle(&mut ui);
     let tree = ui.accessibility_tree();
-    assert!(tree.nodes().iter().any(|n| n.name == "Schliessen"));
+    assert!(tree.nodes().iter().any(|n| n.name == "Loka"));
     assert!(
         tree.nodes().iter().any(|n| n.name == "Collapse"),
         "a missing key stays English"
