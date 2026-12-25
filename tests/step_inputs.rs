@@ -287,12 +287,19 @@ mod physics3d {
 
     #[cfg(feature = "physics")]
     #[test]
-    fn the_2d_and_3d_steps_only_share_the_collision_events() {
+    fn the_2d_and_3d_steps_only_share_the_collision_events_and_what_hangs_on_what() {
         let conflicts = systems::step_physics_access().conflicts_with(&systems::step_physics3d_access());
         assert!(!conflicts.is_empty());
+        // Both find a collider's surface through its parents, and the 3D step
+        // turns a car's wheels, which hang on it.
+        let shared = |c: &AccessConflict| match c {
+            AccessConflict::Event(_) => true,
+            AccessConflict::Component(name) => name.ends_with("::Attached3D"),
+            _ => false,
+        };
         assert!(
-            conflicts.iter().all(|c| matches!(c, AccessConflict::Event(_))),
-            "separate worlds and components; both send the collision events: {conflicts:?}"
+            conflicts.iter().all(shared),
+            "separate worlds and components otherwise: {conflicts:?}"
         );
     }
 
