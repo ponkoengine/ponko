@@ -181,14 +181,75 @@ fn grounds(looks: &[Look]) -> Option<Seen> {
     })
 }
 
-/// Finds out how `ids` join up; nothing if they don't seem to.
-pub fn guess(picture: &RgbaImage, set: &Set, ids: &[u32]) -> Option<Seen> {
+/// Finds out how `ids` join up; empty if they don't seem to. More than one if
+/// there are the border tiles of several grounds that don't go over into one
+/// another, like earth and below it water.
+pub fn guess(picture: &RgbaImage, set: &Set, ids: &[u32]) -> Vec<Seen> {
     let looks: Vec<Look> = ids.iter().filter_map(|&id| look(picture, set, id)).take(256).collect();
+    let all = join(&looks);
+    if all.as_ref().is_some_and(|seen| seen.kind == TerrainKind::Corners) {
+        return all.into_iter().collect();
+    }
+    let apart = by_color(looks).into_iter().map(|looks| join(&looks));
+    match apart.collect::<Option<Vec<Seen>>>() {
+        Some(apart) if are_alike(&apart) => apart,
+        _ => all.into_iter().collect(),
+    }
+}
+
+/// Tiles whose middles have the same color, those of which there are many.
+fn by_color(looks: Vec<Look>) -> Vec<Vec<Look>> {
+    let mut heaps: Vec<(Vec4, Vec<Look>)> = Vec::new();
+    for look in looks {
+        let near = heaps
+            .iter_mut()
+            .map(|heap| (heap.0.distance(look.middle), heap))
+            .filter(|(far, _)| *far < 0.16)
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        match near {
+            Some((_, (color, heap))) => {
+                heap.push(look);
+                *color += (heap[heap.len() - 1].middle - *color) / heap.len() as f32;
+            }
+            None => heaps.push((look.middle, vec![look])),
+        }
+    }
+    heaps
+        .into_iter()
+        .map(|heap| heap.1)
+        .filter(|heap| heap.len() >= 12)
+        .collect()
+}
+
+/// Whether each of these has the borders the others have: then they are
+/// grounds of their own, not parts of one.
+fn are_alike(all: &[Seen]) -> bool {
+    let borders = |seen: &Seen| seen.marks.values().map(|marks| marks.around).collect::<HashSet<_>>();
+    let sets: Vec<_> = all.iter().map(borders).collect();
+    let alike = |a: &HashSet<[u8; 8]>, b: &HashSet<[u8; 8]>| a.intersection(b).count() * 3 >= a.len().max(b.len()) * 2;
+    all.len() > 1
+        && all
+            .iter()
+            .all(|seen| seen.kind == all[0].kind && seen.kind != TerrainKind::Corners)
+        && sets.iter().skip(1).all(|set| alike(set, &sets[0]))
+}
+
+impl Seen {
+    /// Whether nearly every border is there more than once: tiles to choose
+    /// from, or those of a second ground that looks much the same.
+    pub fn is_double(&self) -> bool {
+        let borders: HashSet<_> = self.marks.values().map(|marks| marks.around).collect();
+        borders.len() >= 12 && self.marks.len() * 4 >= borders.len() * 7
+    }
+}
+
+/// Finds out how these join up as one ground, or as such that blend.
+fn join(looks: &[Look]) -> Option<Seen> {
     if looks.len() < 5 {
         return None;
     }
     let mut best: Option<(f32, Seen)> = None;
-    for full in &looks {
+    for full in looks {
         let far = |look: &Look, i: usize| [0, 1].map(|half| look.around[i][half].distance(full.around[i][half]));
         let all = |from: usize| {
             let places = move |look| (from..8).step_by(2).flat_map(move |i| far(look, i));
@@ -209,7 +270,7 @@ pub fn guess(picture: &RgbaImage, set: &Set, ids: &[u32]) -> Option<Seen> {
         // Otherwise only a corner between two sides that go on says something:
         // the outer ones are often cut away, and further off than all inner.
         let mut inner = Vec::new();
-        for look in &looks {
+        for look in looks {
             let on: [bool; 4] = std::array::from_fn(|i| halves(look, i * 2) == [true; 2]);
             let between = (0..4).filter(|&i| on[i] && on[(i + 1) % 4]);
             inner.extend(between.map(|i| far(look, i * 2 + 1)[0]));
@@ -286,7 +347,7 @@ pub fn guess(picture: &RgbaImage, set: &Set, ids: &[u32]) -> Option<Seen> {
     }
     let (_, seen) = best?;
     if seen.kind == TerrainKind::Corners
-        && let Some(all) = grounds(&looks)
+        && let Some(all) = grounds(looks)
     {
         return Some(all);
     }
@@ -348,6 +409,11 @@ mod tests {
         (0..4).any(|i| side[i] && marks[i * 2] == 0 || corner[i] && marks[i * 2 + 1] == 0)
     }
 
+    fn alone(mut seen: Vec<Seen>) -> Seen {
+        assert_eq!(seen.len(), 1);
+        seen.remove(0)
+    }
+
     fn check(all: &[[u8; 8]], seen: &Seen, kind: TerrainKind) {
         assert_eq!(seen.kind, kind);
         for (id, marks) in all.iter().enumerate() {
@@ -372,7 +438,7 @@ mod tests {
                     [70, 150, 60, 255]
                 }
             });
-            let seen = guess(&picture, &set, &ids).unwrap();
+            let seen = alone(guess(&picture, &set, &ids));
             check(&all, &seen, TerrainKind::Both);
             assert!(seen.marks.values().all(|marks| marks.middle == 1));
         }
@@ -402,7 +468,7 @@ mod tests {
             }
         });
         let ids: Vec<u32> = (0..47).collect();
-        check(&all, &guess(&picture, &set, &ids).unwrap(), TerrainKind::Both);
+        check(&all, &alone(guess(&picture, &set, &ids)), TerrainKind::Both);
     }
 
     #[test]
@@ -420,7 +486,7 @@ mod tests {
             }
         });
         let ids: Vec<u32> = (0..16).collect();
-        check(&all, &guess(&picture, &set, &ids).unwrap(), TerrainKind::Edges);
+        check(&all, &alone(guess(&picture, &set, &ids)), TerrainKind::Edges);
     }
 
     #[test]
@@ -438,7 +504,7 @@ mod tests {
             }
         });
         let ids: Vec<u32> = (0..16).collect();
-        let seen = guess(&picture, &set, &ids).unwrap();
+        let seen = alone(guess(&picture, &set, &ids));
         assert_eq!((seen.kind, seen.names.len()), (TerrainKind::Corners, 2));
         // Which of the two is the first is all the same.
         let swap = seen.marks[&0].around != all[0];
@@ -468,7 +534,7 @@ mod tests {
             [[70, 150, 60, 255], [220, 200, 130, 255], [50, 110, 200, 255]][usize::from(most.unwrap_or(1)) - 1]
         });
         let ids: Vec<u32> = (0..all.len() as u32).collect();
-        let seen = guess(&picture, &set, &ids).unwrap();
+        let seen = alone(guess(&picture, &set, &ids));
         let mut names = seen.names.clone();
         names.sort_unstable();
         assert_eq!(names, ["Blue", "Green", "Sand"]);
@@ -481,11 +547,52 @@ mod tests {
     }
 
     #[test]
+    fn two_sets_of_border_tiles_are_two_grounds() {
+        let both = |mask: u8| std::array::from_fn(|i| mask >> i & 1);
+        let one: Vec<[u8; 8]> = ponko::tilemap::AutoTile::BLOB_MASKS
+            .iter()
+            .map(|mask| both(*mask))
+            .collect();
+        let all: Vec<[u8; 8]> = mix(one.clone()).into_iter().chain(mix(one)).collect();
+        // The second half is water, or more of the same earth.
+        for second in [[50, 110, 200, 255], [150, 100, 60, 255]] {
+            let (mut picture, set) = sheet(&all, |marks, x, y| {
+                if ends(marks, x, y, 0.2) {
+                    [0, 0, 0, 0]
+                } else {
+                    [150, 100, 60, 255]
+                }
+            });
+            for id in 47..94_u32 {
+                for (x, y) in (0..16).flat_map(|y| (0..16).map(move |x| (x, y))) {
+                    let pixel = picture.get_pixel_mut(id % 8 * 16 + x, id / 8 * 16 + y);
+                    if pixel.0[3] > 0 {
+                        *pixel = Rgba(second);
+                    }
+                }
+            }
+            let seen = guess(&picture, &set, &(0..94).collect::<Vec<_>>());
+            if second[2] == 200 {
+                assert_eq!(seen.len(), 2);
+                assert_eq!([seen[0].names[0], seen[1].names[0]], ["Brown", "Blue"]);
+                assert!(seen.iter().all(|seen| seen.marks.len() == 47 && !seen.is_double()));
+                for (id, marks) in all.iter().enumerate() {
+                    let of = &seen[usize::from(id >= 47)];
+                    assert_eq!(of.marks[&(id as u32)].around, *marks, "tile {id}");
+                }
+            } else {
+                assert_eq!(seen.len(), 1);
+                assert!(seen[0].is_double());
+            }
+        }
+    }
+
+    #[test]
     fn a_heap_of_other_tiles_is_no_ground() {
         let all = vec![[0; 8]; 24];
         let (picture, set) = sheet(&all, |_, x, y| {
             [(x * 100.0 + 120.0) as u8, (y * 9.0 + 40.0) as u8, 60, 255]
         });
-        assert!(guess(&picture, &set, &(0..24).collect::<Vec<_>>()).is_none());
+        assert!(guess(&picture, &set, &(0..24).collect::<Vec<_>>()).is_empty());
     }
 }

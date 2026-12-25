@@ -607,6 +607,7 @@ impl TilesPanel {
                 self.tabs(ui, editor, target, &list);
             }
             self.tools(ui, editor, target, set);
+            self.terrains.bar(ui, set);
             self.picture(ui, editor, set, &stamp);
         }
         if grounds && self.terrains.is_marking(set) {

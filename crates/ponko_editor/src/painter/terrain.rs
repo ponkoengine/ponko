@@ -1,7 +1,7 @@
 //! Terrains in the Tiles panel: the list to paint with, and the page where
 //! their borders are marked on the tiles.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -29,10 +29,10 @@ const FIELD: IVec2 = ivec2(11, 7);
 
 #[derive(Default)]
 pub struct Terrains {
-    /// The terrain that is marked now.
-    pub editing: Option<Ground>,
     /// Where the pointer was in the picture while marking.
     last: Option<egui::Pos2>,
+    /// The tiles whose marks the drag has changed.
+    stroke: HashSet<u32>,
     /// What was painted in the field.
     tried: HashMap<IVec2, u8>,
     /// The terrain that was tried last.
@@ -41,8 +41,9 @@ pub struct Terrains {
     named: bool,
     /// What is missing in a state of a tileset's set.
     missing: Option<(Arc<Value>, usize, Rc<Vec<TerrainMarks>>)>,
-    /// What came of looking at the picture.
-    said: Option<String>,
+    /// What came of looking at the picture or of a drag, and the state of the
+    /// tileset it is about.
+    said: Option<(String, Option<Arc<Value>>)>,
 }
 
 /// The color of a terrain on the tiles.
@@ -130,10 +131,16 @@ fn take(set: &Set, ground: Ground) {
     super::with(|p| p.take_ground(ground, stamp));
 }
 
+/// Has the tiles of `ground` marked in the picture, or lets it be one to
+/// choose from again.
+fn set_marked(ground: Option<Ground>) {
+    super::with(|p| p.marked = ground);
+}
+
 impl Terrains {
     /// The one that is marked, if it is of `set`.
     fn of(&self, set: &Set) -> Option<(Ground, Rc<Vec<TerrainSet>>)> {
-        let ground = self.editing.filter(|ground| ground.tileset == set.index)?;
+        let ground = super::with(|p| p.marked).filter(|ground| ground.tileset == set.index)?;
         let sets = terrain::of(set);
         let there = sets.get(ground.set)?.terrains.len() >= usize::from(ground.terrain);
         there.then_some((ground, sets))
@@ -176,12 +183,12 @@ impl Terrains {
                     let response = decor::chip(ui, sets, on, &own.name, tile);
                     if response.clicked() {
                         take(tileset, ground);
-                        if self.editing.is_some() {
-                            self.editing = Some(ground);
+                        if super::with(|p| p.marked.is_some()) {
+                            set_marked(Some(ground));
                         }
                     }
                     if response.double_clicked() {
-                        self.editing = Some(ground);
+                        set_marked(Some(ground));
                     }
                     response
                         .on_hover_text("Paint with it: borders come by themselves")
@@ -190,10 +197,10 @@ impl Terrains {
                                 .clicked()
                             {
                                 take(tileset, ground);
-                                self.editing = Some(ground);
+                                set_marked(Some(ground));
                             }
                             if widgets::menu_item(ui, icons::TRASH, "Remove", None, tileset.is_ours()).clicked() {
-                                self.editing = None;
+                                set_marked(None);
                                 super::with(|p| p.terrain = None);
                                 edit(editor, tileset, "Remove Terrain", None, |json| {
                                     terrain::remove(json, ground.set, ground.terrain);
@@ -203,11 +210,12 @@ impl Terrains {
                 }
             }
         }
-        if !self.is_marking(set) && set.is_ours() {
-            if let Some(ground) = now.filter(|ground| ground.tileset == set.index)
+        let marking = self.is_marking(set);
+        if set.is_ours() {
+            if let Some(ground) = now.filter(|ground| ground.tileset == set.index && !marking)
                 && widgets::icon_button(ui, icons::PENCIL_SIMPLE, false, "Mark its tiles").clicked()
             {
-                self.editing = Some(ground);
+                set_marked(Some(ground));
             }
             let hint = "Grass, walls or roads whose borders come by themselves. Choose their tiles first, or have all looked at";
             if widgets::button(ui, icons::PLUS, "New Terrain")
@@ -215,6 +223,9 @@ impl Terrains {
                 .clicked()
             {
                 self.add(editor, set, chosen);
+            }
+            if marking {
+                return;
             }
             let places: Vec<IVec2> = chosen.iter().map(|&id| set.at(id)).collect();
             if let Some(from) = block::is_one(&places).and_then(|at| set.id_at(at))
@@ -231,21 +242,18 @@ impl Terrains {
         }
     }
 
-    /// Makes a terrain of the tiles that were chosen, or of all.
+    /// Makes a terrain of the tiles that were chosen, or of all that no
+    /// terrain has yet.
     fn add(&mut self, editor: &mut Editor, set: &Set, chosen: &[u32]) {
-        let sets = terrain::of(set);
+        let at = terrain::of(set).len();
         let seen = see(set, chosen);
-        let first = seen.as_ref().and_then(|seen| seen.names.first());
-        let name = terrain::free_name(&sets, first.unwrap_or(&"Terrain"));
-        let at = sets.len();
         edit(editor, set, "New Terrain", None, |json| {
-            let kind = seen.as_ref().map_or(TerrainKind::Both, |seen| seen.kind);
-            let at = terrain::add(json, &name, kind);
-            if let Some(seen) = &seen {
-                for name in seen.names.iter().skip(1) {
-                    terrain::add_terrain(json, at, &terrain::free_name(&sets, name));
-                }
-                terrain::set_marks(json, at, &seen.marks);
+            if seen.is_empty() {
+                let name = terrain::free_name(&TerrainSet::from_tiled(json), "Terrain");
+                terrain::add(json, &name, TerrainKind::Both);
+            }
+            for seen in &seen {
+                add_seen(json, seen);
             }
         });
         let ground = Ground {
@@ -253,8 +261,8 @@ impl Terrains {
             set: at,
             terrain: 1,
         };
-        self.said = Some(said(seen.as_ref()));
-        self.editing = Some(ground);
+        self.said = Some((said(&seen), None));
+        set_marked(Some(ground));
         self.named = true;
         self.tried.clear();
         take(&set.now(), ground);
@@ -284,10 +292,6 @@ impl Terrains {
         let of = &all[ground.set];
         let own = &of.terrains[usize::from(ground.terrain) - 1];
         let t = theme(ui);
-        if let Some(said) = &self.said {
-            sections::note(ui, icons::INFO, t.text_dim, said);
-            ui.add_space(4.0);
-        }
         row(ui, "Name", |ui| {
             let mut name = own.name.clone();
             let field = ui.add(TextEdit::singleline(&mut name).desired_width(f32::INFINITY));
@@ -318,7 +322,7 @@ impl Terrains {
                         terrain: mark,
                         ..ground
                     };
-                    self.editing = Some(ground);
+                    set_marked(Some(ground));
                     take(set, ground);
                 }
             }
@@ -328,10 +332,10 @@ impl Terrains {
                 edit(editor, set, "New Terrain", None, |json| {
                     terrain::add_terrain(json, ground.set, &name);
                 });
-                self.editing = Some(Ground {
+                set_marked(Some(Ground {
                     terrain: of.terrains.len() as u8 + 1,
                     ..ground
-                });
+                }));
                 self.named = true;
             }
         });
@@ -376,9 +380,9 @@ impl Terrains {
                 .clicked()
             {
                 let seen = see(set, chosen);
-                self.said = Some(said(seen.as_ref()));
-                if let Some(seen) = seen {
-                    self.put(editor, set, ground, &seen.marks, seen.kind, &seen.names);
+                self.said = Some((said(&seen), None));
+                if let Some((first, more)) = seen.split_first() {
+                    self.put(editor, set, ground, first, more);
                 }
             }
             let usual = terrain::usual(chosen.len());
@@ -390,47 +394,85 @@ impl Terrains {
                             let mut chosen = chosen.to_vec();
                             chosen.sort_unstable();
                             let marks = chosen.into_iter().zip(marks).collect();
-                            self.put(editor, set, ground, &marks, kind, &[]);
+                            let names = Vec::new();
+                            self.put(editor, set, ground, &look::Seen { kind, marks, names }, &[]);
                         }
                     }
                 });
             }
-            if widgets::button(ui, icons::CHECK, "Done").clicked() {
-                self.editing = None;
-                self.said = None;
-            }
         });
     }
 
-    fn put(
-        &mut self,
-        editor: &mut Editor,
-        set: &Set,
-        ground: Ground,
-        new: &BTreeMap<u32, TerrainMarks>,
-        kind: TerrainKind,
-        names: &[&str],
-    ) {
+    /// Marks what was seen as terrain `ground`; `more` get terrains of their
+    /// own.
+    fn put(&mut self, editor: &mut Editor, set: &Set, ground: Ground, seen: &look::Seen, more: &[look::Seen]) {
         edit(editor, set, "Mark Tiles", None, |json| {
             let count = json["wangsets"][ground.set]["colors"].as_array().map_or(0, Vec::len);
             let mut own = vec![0, ground.terrain];
             own.extend((1..=count as u8).filter(|n| *n != ground.terrain));
-            while own.len() <= names.len() {
-                own.push(terrain::add_terrain(json, ground.set, names[own.len() - 1]));
+            while own.len() <= seen.names.len() {
+                own.push(terrain::add_terrain(json, ground.set, seen.names[own.len() - 1]));
             }
             let to = |mark: u8| own.get(usize::from(mark)).copied().unwrap_or(0);
             let mut marks = terrain::marks(json, ground.set);
-            for (id, own) in new {
+            marks.retain(|id, _| !more.iter().any(|seen| seen.marks.contains_key(id)));
+            for (id, own) in &seen.marks {
                 let (middle, around) = (to(own.middle), own.around.map(to));
                 marks.insert(*id, TerrainMarks { middle, around });
             }
             json["wangsets"][ground.set]["type"] = terrain::KINDS
                 .iter()
-                .find(|k| k.0 == kind)
+                .find(|k| k.0 == seen.kind)
                 .map_or("mixed", |k| k.1)
                 .into();
             terrain::set_marks(json, ground.set, &marks);
+            for seen in more {
+                add_seen(json, seen);
+            }
         });
+    }
+
+    /// Above the picture while it is marked: says so, and leads out.
+    pub fn bar(&mut self, ui: &mut Ui, set: &Set) {
+        let Some((ground, all)) = self.of(set) else {
+            // One that was just made is there in the next frame.
+            if super::with(|p| p.marked.is_none()) {
+                self.said = None;
+            }
+            return;
+        };
+        let of = &all[ground.set];
+        let t = theme(ui);
+        let margin = egui::Margin::symmetric(8, 4);
+        egui::Frame::new().fill(t.selected).inner_margin(margin).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                let (dot, _) = ui.allocate_exact_size(Vec2::splat(12.0), Sense::hover());
+                ui.painter().rect_filled(dot, 3.0, color(of, ground.terrain));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let hint = "Choose tiles to paint with again   Escape";
+                    if widgets::button(ui, icons::CHECK, "Done").on_hover_text(hint).clicked() {
+                        set_marked(None);
+                    }
+                    let name = &of.terrains[usize::from(ground.terrain) - 1].name;
+                    let text = RichText::new(format!("Marking the tiles of {name}")).color(t.text);
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.add(egui::Label::new(text).truncate());
+                    });
+                });
+            });
+        });
+        // Another step, or an undone one: it isn't so any more.
+        self.said = self
+            .said
+            .take()
+            .filter(|(_, of)| of.as_ref().is_none_or(|of| Arc::ptr_eq(of, &set.json)));
+        if let Some((said, of)) = &mut self.said {
+            of.get_or_insert_with(|| set.json.clone());
+            ui.add_space(4.0);
+            sections::note(ui, icons::INFO, t.text_dim, said);
+        }
+        ui.add_space(4.0);
     }
 
     /// A small map to try the terrain in.
@@ -603,6 +645,14 @@ impl Terrains {
                 && let Some(level) = editor.level_mut()
             {
                 level.doc.seal();
+                let name = &of.terrains[usize::from(ground.terrain) - 1].name;
+                self.said = match std::mem::take(&mut self.stroke).len() {
+                    0 | 1 => None,
+                    n => Some((
+                        format!("That drag changed the marks of {n} tiles, for {name}. Undo takes it back."),
+                        None,
+                    )),
+                };
             }
             return;
         };
@@ -635,6 +685,8 @@ impl Terrains {
         }
         marks.retain(|_, marks| *marks != TerrainMarks::default());
         if marks != of.tiles {
+            let other = |id: &&u32| marks.get(id) != of.tiles.get(id);
+            self.stroke.extend(marks.keys().chain(of.tiles.keys()).filter(other));
             edit(editor, set, "Mark Tiles", Some(MARK), |json| {
                 terrain::set_marks(json, ground.set, &marks);
             });
@@ -653,11 +705,24 @@ pub fn unfit(painter: &egui::Painter, t: &theme::Theme, rect: Rect) {
     painter.add(egui::Shape::convex_polygon(points, t.warn, Stroke::NONE));
 }
 
+/// Adds the terrain that was seen, with those it goes over into.
+fn add_seen(json: &mut Value, seen: &look::Seen) {
+    let name = |json: &Value, name: &str| terrain::free_name(&TerrainSet::from_tiled(json), name);
+    let first = name(json, seen.names.first().unwrap_or(&"Terrain"));
+    let at = terrain::add(json, &first, seen.kind);
+    for word in seen.names.iter().skip(1) {
+        let name = name(json, word);
+        terrain::add_terrain(json, at, &name);
+    }
+    terrain::set_marks(json, at, &seen.marks);
+}
+
 /// Looks at the picture of a tileset.
-fn see(set: &Set, chosen: &[u32]) -> Option<look::Seen> {
-    let picture = image::load_from_memory(&live::read(&set.image()?).ok()?)
-        .ok()?
-        .to_rgba8();
+fn see(set: &Set, chosen: &[u32]) -> Vec<look::Seen> {
+    let read = |file: std::path::PathBuf| image::load_from_memory(&live::read(&file).ok()?).ok();
+    let Some(picture) = set.image().and_then(read) else {
+        return Vec::new();
+    };
     let ids: Vec<u32> = if chosen.len() > 4 {
         chosen.to_vec()
     } else {
@@ -667,12 +732,17 @@ fn see(set: &Set, chosen: &[u32]) -> Option<look::Seen> {
             .collect();
         (0..set.count()).filter(|id| !marked.contains(id)).take(256).collect()
     };
-    look::guess(&picture, set, &ids)
+    look::guess(&picture.to_rgba8(), set, &ids)
 }
 
-fn said(seen: Option<&look::Seen>) -> String {
+fn said(seen: &[look::Seen]) -> String {
     match seen {
-        Some(seen) => {
+        [] => "The borders weren't clear from the picture. Choose just the tiles of one ground and guess again, or mark them yourself.".into(),
+        [seen] if seen.is_double() => format!(
+            "Saw {} tiles, with nearly every border twice. If they are two grounds, undo, choose the tiles of one and make a terrain of these.",
+            seen.marks.len()
+        ),
+        [seen] => {
             let kind = match seen.kind {
                 TerrainKind::Corners => "that blend at their corners",
                 TerrainKind::Edges => "that join at their sides",
@@ -680,6 +750,12 @@ fn said(seen: Option<&look::Seen>) -> String {
             };
             format!("Saw {} tiles {kind}. Look below whether it is right.", seen.marks.len())
         }
-        None => "The borders weren't clear from the picture. Choose just the tiles of one ground and guess again, or mark them yourself.".into(),
+        all => {
+            let list: Vec<String> = all
+                .iter()
+                .map(|seen| format!("{} ({} tiles)", seen.names.first().unwrap_or(&"Terrain"), seen.marks.len()))
+                .collect();
+            format!("Saw {} grounds with borders of their own: {}. Each is a terrain now.", all.len(), list.join(", "))
+        }
     }
 }
