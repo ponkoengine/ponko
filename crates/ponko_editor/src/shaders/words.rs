@@ -342,7 +342,7 @@ fn own(source: &str, values: &ShaderValues) -> Vec<Word> {
             for start in ["let ", "var ", "const "] {
                 if let Some(rest) = line.strip_prefix(start) {
                     let name = &rest[..rest.find(|c| !is_word(c)).unwrap_or(rest.len())];
-                    add(name, "in this file", "");
+                    add(name, LOCAL, "");
                 }
             }
         }
@@ -360,6 +360,9 @@ fn engine(kind: ShaderKind) -> Vec<&'static [Known]> {
         _ => vec![WORLD],
     }
 }
+
+/// The sign of a variable in a function.
+const LOCAL: &str = "in this file";
 
 /// What could be meant at byte `at`: the bytes of what is there already,
 /// and the words, best first.
@@ -451,11 +454,12 @@ pub fn at(source: &str, at: usize, kind: ShaderKind, values: &ShaderValues) -> O
         word.name = format!("{of}.{name}");
         return Some(word);
     }
-    let own = own(source, values).into_iter().find(|word| word.name == name);
-    own.or_else(|| {
-        let mut all = engine(kind).into_iter().chain([LANGUAGE]).flatten();
-        all.find(|(known, ..)| *known == name).map(Word::from)
-    })
+    if let Some(own) = own(source, values).into_iter().find(|word| word.name == name) {
+        // Of a variable in a function there is nothing to say.
+        return (own.sign != LOCAL).then_some(own);
+    }
+    let mut all = engine(kind).into_iter().chain([LANGUAGE]).flatten();
+    all.find(|(known, ..)| *known == name).map(Word::from)
 }
 
 #[cfg(test)]

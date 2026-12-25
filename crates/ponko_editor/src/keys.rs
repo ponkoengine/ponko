@@ -51,6 +51,7 @@ impl Like {
                 ("play.beginning", ""),
                 ("view.snap", "Shift+S"),
                 ("view.local", "T"),
+                ("tool.terrain", "Shift+T"),
             ],
             Self::Unity => &[
                 ("play.start", "Command+P"),

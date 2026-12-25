@@ -214,15 +214,19 @@ fn ground(graph: &mut Value, clip: Clip) {
             line.push(json!([at, clip]));
         }
     }
-    let range = if clip("run").is_some() { 6.0 } else { 2.0 };
-    value(
-        graph,
-        json!({ "name": "speed", "float": 0.0, "range": [0.0, range], "from": "speed" }),
-    );
+    speed(graph, if clip("run").is_some() { 6.0 } else { 2.0 });
     state(
         graph,
         json!({ "name": "move", "blend1d": { "parameter": "speed", "clips": line } }),
         [60.0, 120.0],
+    );
+}
+
+/// The value for how fast it goes, up to `most`.
+fn speed(graph: &mut Value, most: f64) {
+    value(
+        graph,
+        json!({ "name": "speed", "float": 0.0, "range": [0.0, most], "from": "speed" }),
     );
 }
 
@@ -293,6 +297,10 @@ fn air(graph: &mut Value, clip: Clip) {
             json!({ "name": "land", "clip": clip, "loop": false }),
             [260.0, 220.0],
         );
+        let has_speed = |graph: &mut Value| file::list_mut(graph, "parameters").iter().any(|p| p["name"] == "speed");
+        if !has_speed(graph) {
+            speed(graph, 2.0);
+        }
         way(graph, "land", "move", json!([]), Some(0.7), FADE);
         way(
             graph,

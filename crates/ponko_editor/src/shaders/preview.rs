@@ -518,10 +518,10 @@ mod tests {
         let on = |source: &str| On::best(source, super::super::kind_of(source).unwrap());
         assert_eq!(on(include_str!("ready/water.wgsl")), On::Water);
         assert_eq!(on(include_str!("ready/flag.wgsl")), On::Cloth);
-        assert_eq!(on(include_str!("ready/dissolve.wgsl")), On::Shape("shape:sphere"));
+        assert_eq!(on(include_str!("ready/dissolve.wgsl")), On::Shape("shape:cube"));
         assert_eq!(on(include_str!("ready/screen.wgsl")), On::Scene);
         assert_eq!(blend(include_str!("ready/hologram.wgsl")), "transparent");
-        assert_eq!(blend(include_str!("ready/dissolve.wgsl")), "opaque");
+        assert_eq!(blend(include_str!("ready/dissolve.wgsl")), "cutout");
     }
 
     #[test]
