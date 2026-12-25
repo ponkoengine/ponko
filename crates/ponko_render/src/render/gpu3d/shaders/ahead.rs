@@ -56,6 +56,19 @@ impl Uses {
             };
         model || self.batched & bit(variant) != 0
     }
+
+    /// Whether `variant` shows the backs of one-sided solid surfaces to
+    /// global illumination's probes (see `Renderer3D::seen_variant`).
+    fn backs(&self, variant: ShaderVariant, needs: DrawNeeds) -> bool {
+        let one = ShaderVariant {
+            sides: Sides::One,
+            ..variant
+        };
+        variant.sides == Sides::Both
+            && variant.instancing != Instancing::Crossfade
+            && self.solid[Sides::One.index()]
+            && self.want(one, needs)
+    }
 }
 
 /// A pipeline (or a variant's set of them) to build.
@@ -229,7 +242,7 @@ impl Renderer3D {
         }
         crate::profile_scope!("render/build_ahead");
         let (needs, view_model) = (self.shaders.ahead.needs, self.shaders.ahead.view_model);
-        let normals = self.screen.ssr.is_some();
+        let (normals, probes) = (self.screen.ssr.is_some(), self.gi.is_some());
         let mut jobs = std::mem::take(&mut self.shaders.ahead.jobs);
         jobs.clear();
         for (slot, set) in self.shaders.sets.iter().enumerate() {
@@ -238,7 +251,7 @@ impl Renderer3D {
             };
             for variant in ShaderVariant::ALL {
                 let side = variant.sides.index();
-                if !uses.want(variant, needs) && !set.asked(variant) {
+                if !uses.want(variant, needs) && !set.asked(variant) && !(probes && uses.backs(variant, needs)) {
                     continue;
                 }
                 if set.has_own_set(variant) && !set.built(variant) {

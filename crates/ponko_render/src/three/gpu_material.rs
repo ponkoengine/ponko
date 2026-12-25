@@ -202,6 +202,9 @@ impl GpuMaterialDesc {
         }
         // `mesh.wgsl`'s `ponko_toon` and `mesh_main.wgsl`'s `opaque_color`.
         gpu.uniform.layer_info[2] |= super::Toon::of_material(desc.toon) | u32::from(!desc.outlined) << 31;
+        // `mesh_main.wgsl`'s `opaque_color`: its back faces are drawn only
+        // in global illumination's probe views.
+        gpu.uniform.layer_info[2] |= u32::from(!gpu.double_sided) << 2;
         gpu.set_uvs(desc, live);
         // `mesh.wgsl`'s `fog`: what the fog always leaves of the surface.
         gpu.uniform.uv_transform[0][3] = 1.0 - desc.fog_limit.clamp(0.0, 1.0);

@@ -1574,36 +1574,36 @@ fn bounced_light_stops_at_a_thin_partition_on_a_probe_plane() {
     assert!(on_plane <= 5, "on a probe plane the partition holds too: {on_plane}");
 }
 
-/// A closed room with white walls (the inside from -2 to 2 across, -0.5 to
+/// A closed room with bright walls (the inside from -2 to 2 across, -0.5 to
 /// 2.5 high, walls 0.4 thick), lit only by a shadowed lamp inside it, no
 /// sun, sky or ambient light; probes every unit (7 x 5 x 7 = 245, so a
 /// full round of updates is 16 frames at 16 a frame). Each bounce keeps
-/// 94% of the light, so the probes' own light takes over a thousand frames
-/// to settle. Draws `checkpoints` frames in turn and returns, after each,
+/// most of the light, so the probes' own light takes some 500 frames to
+/// settle. Draws `checkpoints` frames in turn and returns, after each,
 /// how bright the roof is (the linear sum of red, green and blue over a
 /// few points; no tonemapping). `unsettled`: the camera's view reads the
 /// probes' latest light instead of the settled estimate.
 fn closed_lamp_room(checkpoints: &[usize], unsettled: bool) -> Option<Vec<f32>> {
     let mut rig = Rig::new(true)?;
     rig.renderer.gi_unsettled = unsettled;
-    let white = rig.mesh(
+    let bright = rig.mesh(
         &MeshData::cube(1.0),
-        MaterialDesc::color(Color::WHITE).with_roughness(1.0),
+        MaterialDesc::color(Color::rgb(0.95, 0.95, 0.95)).with_roughness(1.0),
     );
     let (inner, outer) = (2.0, 2.4);
     let walls = [
-        (white, vec3(-outer, -0.9, -outer), vec3(outer, -0.5, outer)), // floor
-        (white, vec3(-outer, 2.5, -outer), vec3(outer, 2.9, outer)),   // roof
-        (white, vec3(-outer, -0.5, -outer), vec3(-inner, 2.5, outer)), // west
-        (white, vec3(inner, -0.5, -outer), vec3(outer, 2.5, outer)),   // east
-        (white, vec3(-inner, -0.5, -outer), vec3(inner, 2.5, -inner)), // north
-        (white, vec3(-inner, -0.5, inner), vec3(inner, 2.5, outer)),   // south
+        (bright, vec3(-outer, -0.9, -outer), vec3(outer, -0.5, outer)), // floor
+        (bright, vec3(-outer, 2.5, -outer), vec3(outer, 2.9, outer)),   // roof
+        (bright, vec3(-outer, -0.5, -outer), vec3(-inner, 2.5, outer)), // west
+        (bright, vec3(inner, -0.5, -outer), vec3(outer, 2.5, outer)),   // east
+        (bright, vec3(-inner, -0.5, -outer), vec3(inner, 2.5, -inner)), // north
+        (bright, vec3(-inner, -0.5, inner), vec3(inner, 2.5, outer)),   // south
     ];
     rig.blocks(&walls, Build::Models);
     rig.ctx.world.spawn((
         Transform3D::at(vec3(1.2, 0.0, 1.2)),
         crate::d3::PointLight {
-            intensity: 0.6,
+            intensity: 0.2,
             range: 10.0,
             shadows: true,
             ..Default::default()
@@ -1654,12 +1654,12 @@ fn dark_world(rig: &mut Rig) {
     rig.ctx.scene3d.post.bloom = 0.0;
 }
 
-/// The bound: from 400 frames (25 rounds of probe updates) after the light
+/// The bound: from 200 frames (13 rounds of probe updates) after the light
 /// comes on, the roof of a bright closed room stays within 6% of where it
 /// settles, and on its way it never overshoots by more than 2%. The
 /// probes' latest light alone is still more than 10% short then.
 #[test]
-fn probe_light_in_a_bright_closed_room_settles_within_400_frames() {
+fn probe_light_in_a_bright_closed_room_settles_within_200_frames() {
     let checkpoints: Vec<usize> = (1..=16).map(|k| k * 100).collect();
     let Some(settled) = closed_lamp_room(&checkpoints, false) else {
         return;
@@ -1676,12 +1676,12 @@ fn probe_light_in_a_bright_closed_room_settles_within_400_frames() {
     };
     eprintln!("roof against where it settles, every 100 frames: {}", print(&settled));
     eprintln!("without the settled estimate: {}", print(&unsettled));
-    let at_400 = settled[3] / last;
+    let at_200 = settled[1] / last;
     assert!(
-        (0.94..=1.02).contains(&at_400),
-        "settled within 400 frames: {at_400:.3}"
+        (0.94..=1.02).contains(&at_200),
+        "settled within 200 frames: {at_200:.3}"
     );
-    for (k, v) in settled.iter().enumerate().skip(3) {
+    for (k, v) in settled.iter().enumerate().skip(1) {
         assert!(
             (v / last - 1.0).abs() <= 0.06,
             "stays settled at frame {}: {:.3}",
@@ -1697,7 +1697,7 @@ fn probe_light_in_a_bright_closed_room_settles_within_400_frames() {
     let at_1600 = settled[15] / last;
     assert!((at_1600 - 1.0).abs() <= 0.02, "both reach the same light: {at_1600:.3}");
     assert!(
-        unsettled[3] / last < 0.9,
+        unsettled[1] / last < 0.9,
         "negative control: the latest light alone is short: {}",
         print(&unsettled)
     );
@@ -1769,18 +1769,18 @@ fn split_rooms(
     Some((rig, pixels, boxes))
 }
 
-/// The white `boxes` and the lamps of `rig`'s world as its camera sees
+/// The `boxes` (of one `color`) and the lamps of `rig`'s world as its camera sees
 /// them, path traced (`samples` rays a pixel) with light bounced until it
 /// has all but run out (256 times): what realtime global illumination
 /// settles on. Linear color, row by row from the top.
-fn path_traced(rig: &mut Rig, boxes: &[(Vec3, Vec3)], samples: u32) -> Vec<Vec3> {
+fn path_traced(rig: &mut Rig, boxes: &[(Vec3, Vec3)], color: Color, samples: u32) -> Vec<Vec3> {
     use crate::render::{BakeModel, LightBakeScene};
     let mut scene = LightBakeScene::new(&rig.ctx.scene3d.lighting, &rig.ctx.scene3d.sky);
     let cube = MeshData::cube(1.0);
-    let white = MaterialDesc::color(Color::WHITE);
+    let material = MaterialDesc::color(color);
     for &(lo, hi) in boxes {
         let place = Mat4::from_scale_rotation_translation(hi - lo, Quat::IDENTITY, (lo + hi) * 0.5);
-        scene.add(BakeModel::new(&cube, place).with_material(&white));
+        scene.add(BakeModel::new(&cube, place).with_material(&material));
     }
     scene.add_lights_from(&mut rig.ctx.world);
     let camera = &rig.ctx.scene3d.camera;
@@ -1885,6 +1885,123 @@ fn floor_east_of(rig: &Rig, pixels: &[u8], x: f32, points: &[f32]) -> Vec<i32> {
         .collect()
 }
 
+/// The walls, floor and roof of a closed room, `t` thick, around the
+/// inside from `lo` to `hi`.
+fn closed_room(lo: Vec3, hi: Vec3, t: f32) -> Vec<(Vec3, Vec3)> {
+    let (a, b) = (lo - t, hi + t);
+    vec![
+        (a, vec3(b.x, lo.y, b.z)),
+        (vec3(a.x, hi.y, a.z), b),
+        (vec3(a.x, lo.y, a.z), vec3(lo.x, hi.y, b.z)),
+        (vec3(hi.x, lo.y, a.z), vec3(b.x, hi.y, b.z)),
+        (vec3(lo.x, lo.y, a.z), vec3(hi.x, hi.y, lo.z)),
+        (vec3(lo.x, lo.y, hi.z), vec3(hi.x, hi.y, b.z)),
+    ]
+}
+
+/// A closed room of light grey walls 20 cm thick under a bright sky and the
+/// sun is dark inside, along the edges where its walls meet the roof too.
+/// The probes there, 1 unit apart, lie inside a wall and the roof at once,
+/// where no neighbour along an axis sees them blocked: their own views show
+/// them the backs of the walls. The probes inside don't take the floor's
+/// light from where it runs on under a wall. With probes 2 units apart the
+/// walls are a tenth of the spacing, the least that holds: some light still
+/// gets in from the probes above the roof. Before, the closed room was as
+/// bright as the open one in both (543 and 555 against 579 and 575).
+#[test]
+fn a_closed_room_catches_no_sky_light_along_its_edges() {
+    let edges = |closed: bool, spacing: f32| -> Option<i32> {
+        let mut rig = Rig::new(true)?;
+        let grey = rig.mesh(&MeshData::cube(1.0), MaterialDesc::color(Color::rgb(0.85, 0.85, 0.85)));
+        let mut boxes = closed_room(vec3(-5.0, 0.0, -5.0), vec3(5.0, 3.0, 5.0), 0.2);
+        if !closed {
+            boxes.remove(3); // open to the east
+        }
+        let walls: Vec<_> = boxes.iter().map(|&(a, b)| (grey, a, b)).collect();
+        rig.blocks(&walls, Build::Models);
+        let lighting = &mut rig.ctx.scene3d.lighting;
+        lighting.sun_direction = vec3(-1.0, -1.0, 0.3);
+        lighting.sun_intensity = 4.0;
+        lighting.shadow_distance = 40.0;
+        lighting.gi = GlobalIllumination {
+            enabled: true,
+            extent: vec3(16.0, 8.0, 16.0),
+            spacing,
+            probes_per_frame: crate::render::GlobalIllumination::MAX_PROBES_PER_FRAME,
+            intensity: 1.0,
+        };
+        rig.ctx.scene3d.sky.sky_color = Color::rgb(0.6, 0.7, 0.9);
+        rig.ctx.scene3d.sky.ground_color = Color::rgb(0.5, 0.5, 0.5);
+        // From the middle to the edge of the north wall and the roof.
+        rig.ctx.scene3d.camera.position = vec3(1.0, 1.2, 1.0);
+        rig.ctx.scene3d.camera.look_at(vec3(-1.0, 2.4, -5.0));
+        let pixels = rig.draw(600);
+        let along = |y: f32| (-18..=8).map(move |k| vec3(k as f32 * 0.2, y, -5.0));
+        let points = along(2.97).chain(along(2.9)).chain(along(2.75)).chain(along(2.5));
+        points.map(|p| rig.at(&pixels, p).iter().sum::<i32>()).max()
+    };
+    for (spacing, held) in [(1.0, 20), (2.0, 3)] {
+        let Some(open) = edges(false, spacing) else {
+            return;
+        };
+        let closed = edges(true, spacing).unwrap();
+        eprintln!("brightest under the roof, probes {spacing} apart: {open} open to the east, {closed} closed");
+        assert!(open > 200, "positive control: light comes in at the open side: {open}");
+        assert!(closed * held < open, "no light along the edges: {closed} vs {open}");
+    }
+}
+
+/// Light bounces around a closed room of light grey walls (each keeps 69%
+/// of it) without getting lost in them: with the probes 2 units apart the
+/// roof and the walls are within a quarter of the path tracer's light.
+/// Before, the probes on the far side of the walls, in the dark, counted
+/// too, and they were up to 48% too dark.
+#[test]
+fn a_light_grey_room_is_as_bright_as_the_path_tracer_has_it() {
+    let Some(mut rig) = Rig::new(true) else {
+        return;
+    };
+    let grey = Color::rgb(0.85, 0.85, 0.85);
+    let mesh = rig.mesh(&MeshData::cube(1.0), MaterialDesc::color(grey).with_roughness(1.0));
+    let boxes = closed_room(vec3(-2.0, -0.5, -2.0), vec3(2.0, 2.5, 2.0), 0.4);
+    let walls: Vec<_> = boxes.iter().map(|&(a, b)| (mesh, a, b)).collect();
+    rig.blocks(&walls, Build::Models);
+    rig.ctx.world.spawn((
+        Transform3D::at(vec3(1.2, 0.0, 1.2)),
+        crate::d3::PointLight {
+            intensity: 0.6,
+            range: 10.0,
+            shadows: true,
+            ..Default::default()
+        },
+    ));
+    dark_world(&mut rig);
+    rig.ctx.scene3d.lighting.gi = GlobalIllumination {
+        enabled: true,
+        extent: vec3(8.0, 8.0, 8.0),
+        spacing: 2.0,
+        probes_per_frame: crate::render::GlobalIllumination::MAX_PROBES_PER_FRAME,
+        intensity: 1.0,
+    };
+    rig.ctx.scene3d.camera.position = vec3(-1.5, 0.0, -1.5);
+    rig.ctx.scene3d.camera.look_at(vec3(0.0, 2.5, 0.0));
+    let truth = path_traced(&mut rig, &boxes, grey, 128);
+    let pixels = rig.draw(400);
+    for p in [
+        vec3(0.0, 2.5, 0.0),
+        vec3(0.5, 2.5, -0.5),
+        vec3(1.5, 2.5, 1.0),
+        vec3(1.0, 1.8, 2.0),
+        vec3(2.0, 1.8, 1.0),
+    ] {
+        let (drawn, traced) = drawn_and_traced(&rig, &pixels, &truth, p);
+        let linear = |sum: f32| linear_of((sum / 3.0).round() as u8);
+        let share = linear(drawn) / linear(traced);
+        eprintln!("at {p}: {share:.2} of the path tracer's light");
+        assert!((0.75..=1.15).contains(&share), "at {p}: {share:.2} of the truth");
+    }
+}
+
 /// A 10 cm wall on a plane of probes 2 units apart keeps the bounced light
 /// in the lit room: the dark room's floor stays dark right up to the wall,
 /// under a fiftieth as bright as the lit room's floor a unit from the wall
@@ -1944,7 +2061,7 @@ fn a_thin_wall_on_a_plane_of_coarse_probes_keeps_the_dark_room_dark() {
 /// the path traced one, at worst, as a share of the lit room's floor a
 /// unit west of the wall; and the drawn floor at those points.
 fn over_the_truth(rig: &mut Rig, pixels: &[u8], boxes: &[(Vec3, Vec3)], floor: f32) -> (f32, Vec<f32>) {
-    let truth = path_traced(rig, boxes, 64);
+    let truth = path_traced(rig, boxes, Color::WHITE, 64);
     let (lit, _) = drawn_and_traced(rig, pixels, &truth, vec3(-1.0, floor, 0.0));
     let mut worst = f32::MIN;
     let mut drawn = Vec::new();
@@ -2010,7 +2127,7 @@ fn probes_in_open_air_just_under_a_walls_bottom_edge_are_not_taken_for_buried() 
         return;
     };
     let under = probes_on_plane(&rig, 0.0, (-0.9, 0.1), (-3.0, 3.0));
-    let truth = path_traced(&mut rig, &boxes, 64);
+    let truth = path_traced(&mut rig, &boxes, Color::WHITE, 64);
     let near: Vec<_> = [0.3, 0.6]
         .iter()
         .flat_map(|&d| [-1.5, 0.0, 1.5].map(|z| drawn_and_traced(&rig, &pixels, &truth, vec3(d, -0.9, z))))
@@ -2026,9 +2143,8 @@ fn probes_in_open_air_just_under_a_walls_bottom_edge_are_not_taken_for_buried() 
     );
 }
 
-/// At a doorway, a probe in the wall 0.1 from the door's frame isn't found
-/// (half of its neighbours' cones pass the frame), but it lights the next
-/// room no more than a probe 0.1 outside the frame, in the doorway, does
+/// At a doorway, a probe in the wall 0.1 from the door's frame (where half
+/// of its neighbours' cones pass the frame) lights the next room no more than a probe 0.1 outside the frame, in the doorway, does
 /// (by 2% of the lit floor at most, at any point): what reaches the dark
 /// room past the door is the doorway's own light, which probes 2 units
 /// apart spread a unit or more around the door.
@@ -2098,7 +2214,7 @@ fn lamp_on_in_a_default_grid(step: usize, steps: usize, unboosted: bool) -> Opti
     rig.ctx.scene3d.camera.position = vec3(-3.5, 0.5, -3.5);
     rig.ctx.scene3d.camera.look_at(vec3(0.0, 3.5, 0.0));
     rig.draw(700);
-    rig.ctx.world.get_mut::<crate::d3::PointLight>(lamp).unwrap().intensity = 2.0;
+    rig.ctx.world.get_mut::<crate::d3::PointLight>(lamp).unwrap().intensity = 8.0;
     let points = [vec3(0.0, 3.5, 0.0), vec3(-1.0, 3.5, 1.0), vec3(1.0, 3.5, -1.0)];
     let linear = |c: i32| {
         let c = c as f32 / 255.0;
@@ -2138,8 +2254,8 @@ fn settles_at(curve: &[f32], settled: f32, within: f32) -> usize {
 /// bound and takes at least twice as long: 1200 frames on an Apple GPU,
 /// 800 against 400 on a Radeon RX Vega (Vulkan and Direct3D 12 alike).
 /// The roof's brightness comes in 8-bit steps, and there the control's
-/// curve reached 0.950 of the settled value at 900 frames, exactly on the
-/// 5% line, so "still off at 900" held on one GPU and not the other.
+/// curve once reached 0.950 of the settled value at 900 frames, exactly on
+/// the 5% line, so "still off at 900" held on one GPU and not the other.
 #[test]
 fn probes_whose_light_changes_take_more_turns_so_a_lamp_settles_sooner() {
     let Some(boosted) = lamp_on_in_a_default_grid(100, 15, false) else {

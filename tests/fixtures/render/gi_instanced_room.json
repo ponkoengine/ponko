@@ -12,6 +12,6 @@
   "adapter": "Apple M4 Max",
   "backend": "Metal",
   "driver": "unknown",
-  "checksum": "4a60b86bee7a294a",
-  "reason": "New references: an interior lit by a shadowed spot light and a room of instance batches, each with global illumination; their negative controls are the probes without light shadows and without instance batches (#394)"
+  "checksum": "ebce78043404da7f",
+  "reason": "Bounced light no longer leaks in where the walls meet the floor: the probes take no light from the floor under and past a wall."
 }

@@ -716,6 +716,9 @@ fn fbm2(p: vec2<f32>) -> f32 {
     return sum / 0.96875;
 }
 
+// The alpha of the back of a one-sided surface in a probe's view.
+const GI_BACK_FACE: f32 = 5.0;
+
 // ---- Light in steps (`Lighting::toon`, `MaterialDesc::toon`) ----
 // This material's steps (0: smooth light), softness and rim: its own from
 // its uniform's spare bits, or the world's.

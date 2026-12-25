@@ -761,7 +761,14 @@ fn opaque_color(in: VertexOut, front: bool, dp_x: vec3<f32>, dp_y: vec3<f32>) ->
     // A little over 1 says that no outlines are drawn round it (see
     // outline.wgsl); everything else takes it as covered whole.
     let covered = select(1.0, 1.0625, (material.layer_info.z >> 31u) != 0u);
-    return vec4<f32>(fog(shade(s), s.world), covered);
+    let color = vec4<f32>(fog(shade(s), s.world), covered);
+    // A probe's view of the back of a one-sided surface: dark, and marked,
+    // for the probe to know it is inside something (see gi_update.wgsl).
+    // Every other pass culls it.
+    if !front && (material.layer_info.z & 4u) != 0u && frame.gi[0].x > 0.5 {
+        return vec4<f32>(0.0, 0.0, 0.0, GI_BACK_FACE);
+    }
+    return color;
 }
 
 // Transparent: blended over what's behind it (premultiplied alpha).
