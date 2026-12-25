@@ -1528,7 +1528,7 @@ mod tests {
         #[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug, Component)]
         struct Label(String);
         #[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug, Component)]
-        struct Path(Vec<f32>);
+        struct Trail(Vec<f32>);
         #[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug, Component)]
         #[serde(default)]
         struct Stats {
@@ -1539,11 +1539,11 @@ mod tests {
         ctx.world.reflect::<Marker>();
         ctx.world.reflect::<Open>();
         ctx.world.reflect::<Label>();
-        ctx.world.reflect::<Path>();
+        ctx.world.reflect::<Trail>();
         ctx.world.reflect::<Stats>();
         let mut ed = Editor::default();
         let e = ctx.world.spawn((Transform2D::default(),));
-        for name in ["Hp", "Loot", "Marker", "Open", "Label", "Path", "Stats"] {
+        for name in ["Hp", "Loot", "Marker", "Open", "Label", "Trail", "Stats"] {
             ed.add(&mut ctx, e, name).unwrap();
         }
         assert_eq!(ctx.world.get::<Hp>(e), Some(&Hp(0.0)));
@@ -1551,12 +1551,12 @@ mod tests {
         assert_eq!(ctx.world.get::<Marker>(e), Some(&Marker));
         assert_eq!(ctx.world.get::<Open>(e), Some(&Open(false)));
         assert_eq!(ctx.world.get::<Label>(e), Some(&Label(String::new())));
-        assert_eq!(ctx.world.get::<Path>(e), Some(&Path(Vec::new())));
+        assert_eq!(ctx.world.get::<Trail>(e), Some(&Trail(Vec::new())));
         assert_eq!(ctx.world.get::<Stats>(e), Some(&Stats::default()));
         // One step each.
         assert!(ed.undo(&mut ctx).unwrap());
         assert!(ctx.world.get::<Stats>(e).is_none());
-        assert!(ctx.world.get::<Path>(e).is_some());
+        assert!(ctx.world.get::<Trail>(e).is_some());
     }
 
     #[test]

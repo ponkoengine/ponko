@@ -48,6 +48,11 @@ impl SceneRoot {
         Self { path, entities }
     }
 
+    /// The entities are these now, by their ids in the file.
+    pub(crate) fn set_entities(&mut self, entities: Vec<(u64, Entity)>) {
+        self.entities = entities;
+    }
+
     /// `e` isn't the level's any more.
     pub(crate) fn let_go(&mut self, e: Entity) {
         self.entities.retain(|(_, o)| *o != e);
@@ -142,6 +147,12 @@ impl Ctx {
         crate::blocks::follow(self);
         crate::hierarchy::settle(&mut self.world);
         self.report_missing(&path, level.missing);
+        let ids = self
+            .world
+            .get::<SceneRoot>(root)
+            .map(|r| r.entities.clone())
+            .unwrap_or_default();
+        self.follow_spawned_level(&path, scene, level.names, &ids, root);
         Ok(root)
     }
 

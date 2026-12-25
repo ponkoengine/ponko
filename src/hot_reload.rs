@@ -90,6 +90,9 @@ pub(crate) enum Asset {
     SkyShader(u32),
     /// A file of a level (`Ctx::spawn_level`); the watched name is the level's path.
     Level,
+    /// A level file of the engine's own (`Ctx::load_scene`,
+    /// `Ctx::spawn_scene`, `Ctx::enter_level`); the watched name is its path.
+    SceneFile,
     /// A prefab file (`Ctx::spawn_prefab`, a level's link).
     Prefab,
     /// The texture a tileset's image is packed into, and how.

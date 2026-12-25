@@ -236,6 +236,28 @@ loaded. The changes a level made stay.
 - With [hot reload](drawing.md#hot-reload) on, saving a prefab file updates
   its instances in the running game. A value the game changed on one stays.
 
+## A level that is saved while the game runs
+
+With [hot reload](drawing.md#hot-reload) on, a level file that is saved, in
+the editor or as text, changes in the running game: what was moved, added,
+taken out or given other values since the file was last read. The level doesn't
+start again, and entities stay the same ones. It works for levels opened with
+`load_scene`, `spawn_scene`, `enter_level` and `go_to_level`, and with the
+level's look (light, sky, background) and other resources where the level is the
+whole world.
+
+- **What the game did stays.** A coin that was taken doesn't come back, and the
+  player stays where they are. Where the file changed a value that the game has
+  changed too, the game's stays, and a line in the log says so: a crate that
+  fell isn't moved by moving it in the file. Start the level again for that.
+- A file that doesn't load keeps the old level and prints why.
+- What a level [remembers](tiles.md#levels-that-remember) is what the game did,
+  not what the file changed.
+- While a [lockstep](lockstep.md) session runs, nothing is changed: it would
+  change for one player only.
+- After `load_world`, a level that was opened with `load_scene` is part of the
+  save, and its file isn't followed until it is loaded again.
+
 ## Levels and saves
 
 Both are JSON of a world, for different things:

@@ -286,6 +286,8 @@ pub struct Ctx {
     /// `load_scene`, the editor or the control endpoint), where the editor
     /// saves back to.
     pub(crate) scene_file: Option<String>,
+    /// The level files the world has the entities of, for hot reload.
+    pub(crate) open_levels: Vec<crate::scene::OpenLevel>,
     /// What was there right after that scene was loaded, in order: what else
     /// there is, the game made. For tools, and empty in shipped games.
     pub(crate) loaded: Vec<ponko_ecs::Entity>,
@@ -705,6 +707,7 @@ impl Ctx {
             in_setup: false,
             scene_loads: 0,
             scene_file: None,
+            open_levels: Vec::new(),
             loaded: Vec::new(),
             live: Default::default(),
             scene_resources: serde_json::Map::new(),
@@ -1947,6 +1950,11 @@ impl Ctx {
                 }
                 Asset::Prefab => {
                     let applied = self.reload_prefab(&name);
+                    self.assets.report_reload(name, applied);
+                    continue;
+                }
+                Asset::SceneFile => {
+                    let applied = self.reload_scene(&name, &file);
                     self.assets.report_reload(name, applied);
                     continue;
                 }

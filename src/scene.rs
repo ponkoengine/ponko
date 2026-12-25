@@ -19,6 +19,8 @@ use ponko_ecs::{Component, Entity};
 
 mod beside;
 pub use beside::SceneRoot;
+mod follow;
+pub(crate) use follow::{FileChange, OpenLevel};
 mod level;
 pub(crate) use level::{came_back, changes, leave_out_placed, placed_by_parent};
 mod needs;
@@ -209,7 +211,9 @@ impl Ctx {
     pub fn save_scene(&mut self, path: &str) -> Result<(), crate::error::Error> {
         let level = self.level_json(path)?;
         self.assets.prepared.forget(path);
-        crate::assets::write_asset(path, text::write(&level).as_bytes())
+        crate::assets::write_asset(path, text::write(&level).as_bytes())?;
+        self.followed_level_saved(path, &level);
+        Ok(())
     }
 
     /// Saves entity `e` (its reflected components) as a prefab in
@@ -267,25 +271,8 @@ impl Ctx {
         }
         self.scene_resources = crate::reflect::resources_json(&self.world)?;
         self.report_missing(path, level.missing);
+        self.follow_loaded_level(path, scene, level.names);
         Ok(())
-    }
-
-    /// The level `assets/<path>` as its file has it, in a world beside the
-    /// game's, and the file's text.
-    pub(crate) fn level_beside(&mut self, path: &str) -> Result<(ponko_ecs::World, String), crate::error::Error> {
-        let in_scene = |e: Error| e.context(path).with_path(path);
-        let (_, text) = self.assets.read_text(path)?;
-        let scene: Value = serde_json::from_str(&text)
-            .map_err(|e| crate::error::json_syntax(&text, &e).context(path).with_path(path))?;
-        let level = self.expand_level(&scene).map_err(in_scene)?;
-        let save = crate::reflect::migrate_save(&self.world, &level.world).map_err(|e| in_scene(e.into()))?;
-        self.load_assets_named(&save, Missing::StandsIn).map_err(in_scene)?;
-        let mut world = crate::reflect::scratch(&self.world);
-        world
-            .load(&save)
-            .map_err(|e| in_scene(crate::reflect::locate_load_error(&self.world, &save, e)))?;
-        crate::hierarchy::settle(&mut world);
-        Ok((world, text))
     }
 
     /// Says, once each, that `file` changes parts its prefabs don't have.
@@ -389,6 +376,7 @@ impl Ctx {
         }
         self.commands = self.world.commands();
         self.scene_loads += 1;
+        self.open_levels.clear();
         self.ui.forget_pins();
         // The camera rigs cut to the hero of the new world, who may have the
         // id of the old one.
