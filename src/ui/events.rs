@@ -252,6 +252,7 @@ impl UiEvent {
             | UiEvent::Chosen(n, _)
             | UiEvent::RowsShown(n)
             | UiEvent::AnimationDone(n)
+            | UiEvent::Turned(n)
             | UiEvent::Closed(n)
             | UiEvent::ColorChanged(n)
             | UiEvent::ColorCommitted(n)

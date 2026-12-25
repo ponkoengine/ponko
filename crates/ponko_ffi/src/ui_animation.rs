@@ -125,8 +125,9 @@ pub struct PonkoUiScreenTransition {
     pub scale: f32,
 }
 
-/// What a `PonkoUiTween` changes (Rust `UiProperty`). Opacity, scale and
-/// offset are drawn (input keeps the node's place); background and text
+/// What a `PonkoUiTween` changes (Rust `UiProperty`). Opacity, scale, offset
+/// and stretch are drawn (input keeps the node's place); so is the rotation,
+/// and the node is clicked where it is drawn turned; background and text
 /// color are its paint; width and height its layout.
 /// ```
 /// assert_eq!(ponko_ffi::PonkoUiProperty::PONKO_UI_PROPERTY_HEIGHT as u32, 6);
@@ -150,6 +151,12 @@ pub enum PonkoUiProperty {
     PONKO_UI_PROPERTY_WIDTH,
     /// Its layout height, UI units (`number`).
     PONKO_UI_PROPERTY_HEIGHT,
+    /// How far it is turned, radians, clockwise (`number`): the same as
+    /// `ponko_ctx_ui_set_rotation`, over time.
+    PONKO_UI_PROPERTY_ROTATION,
+    /// Size around its pivot, across and down on their own, on top of the
+    /// scale; (1, 1) at rest (`point`).
+    PONKO_UI_PROPERTY_STRETCH,
 }
 
 /// A value of a property: the property reads `number`, `point` or `color`.
@@ -160,9 +167,9 @@ pub enum PonkoUiProperty {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PonkoUiValue {
-    /// Opacity, scale, width or height.
+    /// Opacity, scale, width, height or rotation.
     pub number: f32,
-    /// An offset.
+    /// An offset or a stretch.
     pub point: PonkoVec2,
     /// A background or text color.
     pub color: PonkoColor,
@@ -216,8 +223,8 @@ pub enum PonkoUiRepeat {
 
 /// How a node is drawn now (Rust `UiDrawn`): its rectangle after its own
 /// and its ancestors' offset and scale, how opaque, how much bigger than its
-/// place, and its fill (between two states' fills while a state transition
-/// runs).
+/// place, its fill (between two states' fills while a state transition
+/// runs) and how far it is turned.
 /// ```
 /// let d = ponko_ffi::PonkoUiDrawn::default();
 /// assert_eq!(d.opacity, 0.0);
@@ -233,6 +240,9 @@ pub struct PonkoUiDrawn {
     pub scale: f32,
     /// Its fill now.
     pub fill: PonkoColor,
+    /// How far it is turned, radians, clockwise; `rect` is the upright box
+    /// around it.
+    pub rotation: f32,
 }
 
 /// Transparent black.
@@ -262,6 +272,7 @@ impl Default for PonkoUiDrawn {
             opacity: 0.0,
             scale: 0.0,
             fill: CLEAR,
+            rotation: 0.0,
         }
     }
 }
@@ -349,6 +360,8 @@ fn tween_from_c(t: &PonkoUiTween) -> Result<(f32, UiTween), Failure> {
         4 => (UiTween::text_color(color(&t.to)), color(&t.from).into()),
         5 => (UiTween::width(t.to.number), t.from.number.into()),
         6 => (UiTween::height(t.to.number), t.from.number.into()),
+        7 => (UiTween::rotation(t.to.number), t.from.number.into()),
+        8 => (UiTween::stretch(point(&t.to)), point(&t.from).into()),
         _ => return Err(invalid("unknown UI property")),
     };
     let tween = tween.seconds(t.seconds).ease(ease_from_c(&t.ease)?);
@@ -697,6 +710,7 @@ fn drawn(ui: &Ui, id: ponko::ui::UiId) -> PonkoUiDrawn {
         opacity: d.opacity,
         scale: d.scale,
         fill: to_c(d.fill),
+        rotation: d.rotation,
     })
 }
 

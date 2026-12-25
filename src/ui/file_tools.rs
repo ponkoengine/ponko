@@ -62,12 +62,12 @@ pub struct UiFileNode {
 /// [`UiFile::to_text`](super::UiFile::to_text) does the same for a file that
 /// a tool holds as a whole.
 /// ```
-/// let before = "{ \"colors\": { \"danger\":  \"#c0392b\" } }\n";
+/// let before = "{ \"text\":  \"Play\", \"width\": 120 }\n";
 /// let mut now: serde_json::Value = serde_json::from_str(before).unwrap();
-/// now["radius"] = 6.into();
+/// now["width"] = 140.into();
 /// assert_eq!(
 ///     ponko::ui::patched_text(before, &now)?,
-///     "{ \"colors\": { \"danger\":  \"#c0392b\" }, \"radius\": 6 }\n",
+///     "{ \"text\":  \"Play\", \"width\": 140 }\n",
 /// );
 /// # Ok::<(), ponko::error::Error>(())
 /// ```
@@ -219,20 +219,15 @@ impl Ui {
     /// let mut ui = Ui::default();
     /// let root = ui.root().id();
     /// let choice = ui.dropdown(root, ["Low", "High"]).id();
-    /// ui.push(root);
+    /// ui.push_modeless(root);
+    /// ui.layout(ponko::prelude::vec2(320.0, 240.0));
     /// ui.open_dropdown(choice);
     /// assert_eq!(ui.parts(choice).len(), 2);
     /// ```
     #[must_use]
     pub fn parts(&self, id: UiId) -> Vec<UiId> {
-        let owned = |child: &UiId| self.extra(*child).is_some_and(|e| e.owner == Some(id));
-        if self.popup_owner() == Some(id) {
-            let root = self
-                .nodes
-                .iter()
-                .flatten()
-                .find(|n| n.widget == super::UiWidget::Menu && owned(&n.id));
-            return root.map_or_else(Vec::new, |n| n.children.clone());
+        if let Some(popup) = self.widgets.popup.filter(|p| p.owner == id) {
+            return self.children(popup.root).to_vec();
         }
         let Some(own) = self.extra(id) else { return Vec::new() };
         let mut parts: Vec<UiId> = own
@@ -256,7 +251,7 @@ impl Ui {
     /// let mut ui = Ui::default();
     /// let root = ui.root().id();
     /// let choice = ui.dropdown(root, ["Low", "High"]).id();
-    /// ui.push(root);
+    /// ui.push_modeless(root);
     /// ui.open_dropdown(choice);
     /// assert_eq!(ui.popup_owner(), Some(choice));
     /// ```

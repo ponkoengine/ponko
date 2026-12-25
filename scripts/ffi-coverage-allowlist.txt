@@ -58,7 +58,6 @@ ponko_ctx_ui_add_file                    # no test yet
 ponko_ctx_ui_clear_toasts                # no test yet
 ponko_ctx_ui_set_max_length              # no test yet
 ponko_ctx_ui_set_placeholder             # no test yet
-ponko_ctx_ui_set_rotation                # no test yet
 ponko_ctx_ui_set_screen_player           # no test yet
 ponko_ctx_ui_set_toasts                  # no test yet
 ponko_ctx_ui_set_value_color             # no test yet

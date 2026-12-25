@@ -4663,6 +4663,54 @@ static void ui_animation_guide(ponko::ctx& ctx) {
     (void)resume;
 }
 
+// ANCHOR: ui_cards
+/// A new card flies from the deck to the hand and turns over.
+static ui::id deal(ui::tree& tree, ui::id deck, ui::id hand, const ponko::sprite_sheet& sheet, std::uint32_t picture) {
+    const ui::id card = tree.add_image(deck, ui::image_of(sheet, 0));
+    tree.set_draggable(card);
+    tree.fly_to(card, hand, 0.4f);
+    tree.flip(card, 0.4f, ui::image_of(sheet, picture));
+    return card;
+}
+
+/// Fans the hand out. With `tree.set_glides(hand, 0.2f)` the cards go to their new places by themselves.
+static void arrange(ui::tree& tree, ui::id hand) {
+    const auto cards = tree.children(hand);
+    const auto places = ui::fan(cards.size(), 0.075f, 1150);
+    for (std::size_t i = 0; i < cards.size(); ++i) {
+        const auto [at, turn] = places[i];
+        tree.set_layout(cards[i], ui::fixed(120, 168).pin(ui::pin::top).offset(at.x, at.y));
+        tree.set_rotation(cards[i], turn);
+    }
+}
+// ANCHOR_END: ui_cards
+
+static void ui_cards_guide(ponko::ctx& ctx) {
+    auto tree = ctx.ui_retained();
+    const auto sheet = ponko::sheet_of(ponko::texture{0, 64, 32}, 16, 16);
+    const ui::id screen = tree.add_panel(ui::none, ui::fill());
+    const ui::id deck = tree.add_panel(screen, ui::fixed(120, 168).pin(ui::pin::left));
+    const ui::id hand = tree.add_panel(screen, ui::fixed(700, 200).pin(ui::pin::bottom));
+    tree.set_glides(hand, 0.2f);
+    tree.push_modeless(screen);
+    auto in = ui::default_input_ex();
+    in.dt = 0.1f;
+    tree.frame({900, 700}, in);
+    const ui::id first = deal(tree, deck, hand, sheet, 3);
+    const ui::id second = deal(tree, deck, hand, sheet, 5);
+    arrange(tree, hand);
+    bool turned = false, there = false;
+    for (int i = 0; i < 6; ++i) {
+        tree.frame({900, 700}, in);
+        for (const auto& e : tree.events()) {
+            turned |= e.kind == ui::event_kind::turned && e.node == first;
+            there |= e.kind == ui::event_kind::animation_done && e.node == second;
+        }
+    }
+    if (!turned || !there || tree.children(hand) != std::vector<ui::id>{first, second}) std::abort();
+    if (tree.rotation(first) != -tree.rotation(second) || tree.drawn(second).rotation <= 0.0f) std::abort();
+}
+
 static void widget_gallery(ponko::ctx& ctx) {
     auto tree = ctx.ui_retained();
     // ANCHOR: widgets_settings
@@ -6414,6 +6462,7 @@ int main() {
     ponko::game("layout passes guide", 800, 600).run_headless(0, layout_passes_guide);
     ponko::game("widget guide", 900, 700).run_headless(0, widget_gallery);
     ponko::game("ui animation guide", 900, 700).run_headless(0, ui_animation_guide);
+    ponko::game("ui cards guide", 900, 700).run_headless(0, ui_cards_guide);
     ponko::game("panel guide", 960, 640).run_headless(0, panel_guide);
     ponko::game("particle guide", 1, 1).run_headless(0, campfire);
     ponko::game("ribbon guide", 1, 1).run_headless(0, ribbons);

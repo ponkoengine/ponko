@@ -6335,15 +6335,19 @@ enum class property : std::uint32_t {
     text_color = PONKO_UI_PROPERTY_TEXT_COLOR,  ///< Its paint's text color.
     width = PONKO_UI_PROPERTY_WIDTH,            ///< Its layout width.
     height = PONKO_UI_PROPERTY_HEIGHT,          ///< Its layout height.
+    rotation = PONKO_UI_PROPERTY_ROTATION,      ///< Around its pivot, radians, clockwise (drawn, and clicked there).
+    stretch = PONKO_UI_PROPERTY_STRETCH,        ///< Across and down on their own, on top of the scale (drawn).
 };
 /// One property going to a value (Rust `UiTween`); `start` places it on a timeline (or delays it).
 using tween = PonkoUiTween;
-/// A tween of `p` to the number `to` (opacity, scale, width, height) over `seconds`.
+/// A tween of `p` to the number `to` (opacity, scale, width, height, rotation) over `seconds`.
 inline tween tween_to(property p, float to, float seconds = 0.25f) { tween t = ponko_ui_tween_defaults(static_cast<std::uint32_t>(p)); t.to.number = to; t.seconds = seconds; return t; }
 /// A tween of the offset to `to` over `seconds`.
 inline tween tween_to(vec2 to, float seconds = 0.25f) { tween t = ponko_ui_tween_defaults(PONKO_UI_PROPERTY_OFFSET); t.to.point = to; t.seconds = seconds; return t; }
 /// A tween of `p` to the color `to` (background, text color) over `seconds`.
 inline tween tween_to(property p, color to, float seconds = 0.25f) { tween t = ponko_ui_tween_defaults(static_cast<std::uint32_t>(p)); t.to.color = to; t.seconds = seconds; return t; }
+/// A tween of `p` to the point `to` (offset, stretch) over `seconds`.
+inline tween tween_to(property p, vec2 to, float seconds = 0.25f) { tween t = ponko_ui_tween_defaults(static_cast<std::uint32_t>(p)); t.to.point = to; t.seconds = seconds; return t; }
 /// How often a timeline plays (Rust `UiRepeat`).
 enum class repeat_mode : std::uint32_t {
     once = PONKO_UI_REPEAT_ONCE,            ///< Once.
@@ -6351,8 +6355,25 @@ enum class repeat_mode : std::uint32_t {
     loop = PONKO_UI_REPEAT_LOOP,            ///< From the start again until stopped.
     ping_pong = PONKO_UI_REPEAT_PING_PONG,  ///< Forward and back until stopped.
 };
-/// How a node is drawn now (Rust `UiDrawn`): rectangle after animation, opacity, scale, fill.
+/// How a node is drawn now (Rust `UiDrawn`): rectangle after animation, opacity, scale, fill, turn.
 using drawn_state = PonkoUiDrawn;
+/// A picture in the UI, or a part of one (Rust `UiImage`): make it with `ui::image_of`.
+using image = PonkoUiImage;
+/// The whole of `t`.
+inline image image_of(ponko::texture t) { return image{t, {}}; }
+/// The part `region` of `t`, in its pixels: a card out of the image that holds all of them.
+inline image image_of(ponko::texture t, ponko::rect region) { return image{t, region}; }
+/// Frame `i` of a sheet (wraps past the end).
+inline image image_of(const sprite_sheet& s, std::uint32_t i) { return ponko_ui_sheet_image(s, i); }
+/// The place of one card of a hand (`ui::fan`): `offset` of its middle from the middle of the hand, `rotation` in radians.
+using fan_place = PonkoUiFanPlace;
+/// Where the `n` cards of a hand go (Rust `ui::fan`): `angle` is between one card and the next, in
+/// radians, `radius` how far away the point is that they are turned around (the larger, the flatter).
+inline std::vector<fan_place> fan(std::size_t n, float angle, float radius) {
+    std::vector<fan_place> places(n);
+    detail::check(ponko_ui_fan(n, angle, radius, places.data()));
+    return places;
+}
 /// "No item": what `tree::selected` gives when nothing is chosen.
 constexpr std::uint64_t no_index = PONKO_UI_NO_INDEX;
 /// Which way split panes divide (`tree::add_split`).
@@ -6374,13 +6395,14 @@ enum class screen_mode : std::uint32_t {
 
 /// What a ui::event is about.
 /// More kinds may be added: give a `switch` on it a `default`.
-enum class event_kind : std::uint32_t { clicked = 0, changed = 1, submitted = 2, screen_popped = 3, chosen = 4, dropped = 5, rows_shown = 6, animation_done = 7, link_clicked = 8 };
+enum class event_kind : std::uint32_t { clicked = 0, changed = 1, submitted = 2, screen_popped = 3, chosen = 4, dropped = 5, rows_shown = 6, animation_done = 7, link_clicked = 8, turned = 9 };
 /// Something that happened: a button was clicked, a value changed, Enter was
 /// pressed in an input (`submitted`), Cancel popped a screen (`node` is its root),
 /// a context-menu entry was chosen (`index`), a dragged node was dropped on
 /// `other`, a list showed other items in its rows, a tween or timeline on
-/// `node` ended (`animation_done`), or a link in the rich text of `node` was
-/// clicked (`link_clicked`; `tree::link(node, index)` is where it goes).
+/// `node` ended (`animation_done`), a link in the rich text of `node` was
+/// clicked (`link_clicked`; `tree::link(node, index)` is where it goes), or a
+/// node that turns over is seen from the side (`turned`; `tree::flip`).
 struct event {
     event_kind kind;
     id node;
@@ -6563,6 +6585,12 @@ public:
         id n = none; const PonkoUiLayout c = l.raw();
         detail::check(ponko_ctx_ui_add_image(raw_, target_, parent, t, &c, &n)); return n;
     }
+    /// An image showing a part of a texture: `ui::image_of(sheet, 7)`.
+    id add_image(id parent, const ui::image& picture, const layout& l = {}) {
+        const id n = add_image(parent, picture.texture, l); set_image(n, picture); return n;
+    }
+    /// Shows another picture on an image, or behind any other node: the front of a card.
+    void set_image(id node, const ui::image& picture) { detail::check(ponko_ctx_ui_set_image(raw_, target_, node, &picture)); }
     /// A clipped area scrolled by wheel, drag and a bar. Give it a bounded size.
     id add_scroll(id parent, const layout& l = {}) {
         id n = none; const PonkoUiLayout c = l.raw();
@@ -6846,8 +6874,16 @@ public:
     void set_placeholder(id node, const char* text) { detail::check(ponko_ctx_ui_set_placeholder(raw_, target_, node, text)); }
     /// The most characters the player can put into a text field; 0 for no limit.
     void set_max_length(id node, std::size_t characters) { detail::check(ponko_ctx_ui_set_max_length(raw_, target_, node, characters)); }
-    /// Draws a node turned about its middle by `angle` radians, clockwise; its children stay as they are.
+    /// Turns a node, and everything in it, around its pivot by `angle` radians, clockwise. It is clicked where
+    /// it is drawn; its place in the layout stays.
     void set_rotation(id node, float angle) { detail::check(ponko_ctx_ui_set_rotation(raw_, target_, node, angle)); }
+    /// How far `node` is turned, in radians.
+    float rotation(id node) const { float a = 0.0f; detail::check(ponko_ctx_ui_rotation(raw_, target_, node, &a)); return a; }
+    /// Sets what `node` is turned and scaled around, from {0, 0} at its top left to {1, 1} at its bottom right:
+    /// its middle by default, {0.5, 1.2} is a card held below its edge.
+    void set_pivot(id node, vec2 pivot) { detail::check(ponko_ctx_ui_set_pivot(raw_, target_, node, pivot)); }
+    /// What `node` is turned and scaled around.
+    vec2 pivot(id node) const { vec2 p{}; detail::check(ponko_ctx_ui_pivot(raw_, target_, node, &p)); return p; }
     /// The tooltip assigned to a node, if present.
     std::optional<std::string> tooltip(id node) const {
         std::size_t len = 0;
@@ -6882,6 +6918,29 @@ public:
     std::optional<id> dragging() const { id n = none; detail::check(ponko_ctx_ui_dragging(raw_, target_, &n)); return maybe(n); }
     /// Moves `node` under `parent` as its last child (a dropped item into its new container).
     void set_parent(id node, id parent) { detail::check(ponko_ctx_ui_set_parent(raw_, target_, node, parent)); }
+    /// The same, but `node` flies there from where it is drawn now in `seconds`, over everything else in its
+    /// screen; an `animation_done` event follows. One that was just made comes from the middle of the parent
+    /// it was made in, one that was dropped from where it was let go.
+    void fly_to(id node, id parent, float seconds) { detail::check(ponko_ctx_ui_fly_to(raw_, target_, node, parent, seconds)); }
+    /// Turns `node` over in `seconds`, as a card. Halfway, when it is seen from the side, a `turned` event
+    /// says to change what it shows; an `animation_done` follows at the end.
+    void flip(id node, float seconds) { detail::check(ponko_ctx_ui_flip(raw_, target_, node, seconds, nullptr)); }
+    /// The same, showing `other_side` from halfway on.
+    void flip(id node, float seconds, const ui::image& other_side) { detail::check(ponko_ctx_ui_flip(raw_, target_, node, seconds, &other_side)); }
+    /// Lets the children of `node` glide to their new places in `seconds` when a layout moves them; 0: they jump.
+    void set_glides(id node, float seconds) { detail::check(ponko_ctx_ui_set_glides(raw_, target_, node, seconds)); }
+    /// How long the children of `node` take to a new place, in seconds.
+    float glides(id node) const { float s = 0.0f; detail::check(ponko_ctx_ui_glides(raw_, target_, node, &s)); return s; }
+    /// The node under the pointer, if any; of a button the button, not the label in it. None with a finger or a controller.
+    std::optional<id> hovered() const { id n = none; detail::check(ponko_ctx_ui_hovered(raw_, target_, &n)); return maybe(n); }
+    /// What is in `node`, in the order it is laid out.
+    std::vector<id> children(id node) const {
+        std::size_t n = 0;
+        detail::check(ponko_ctx_ui_children(raw_, target_, node, nullptr, 0, &n));
+        std::vector<id> all(n);
+        detail::check(ponko_ctx_ui_children(raw_, target_, node, all.data(), all.size(), &n));
+        return all;
+    }
     /// The tree's whole theme, tokens included.
     ui::theme_ex theme_ex() const { ui::theme_ex t = blank_theme_ex(); detail::check(ponko_ctx_ui_theme_ex(raw_, target_, &t)); return t; }
     /// Replaces the whole theme, tokens included.
