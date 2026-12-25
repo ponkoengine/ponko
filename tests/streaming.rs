@@ -460,7 +460,9 @@ fn an_evicted_texture_without_room_is_decoded_once_until_there_is_some() {
         }
         40 => {
             let sprites: Vec<_> = ctx.world.query::<(Entity, &Sprite)>().iter().map(|(e, _)| e).collect();
-            sprites.into_iter().for_each(|e| drop(ctx.world.despawn(e)));
+            for sprite in sprites {
+                ctx.world.despawn(sprite);
+            }
         }
         _ => {}
     });
