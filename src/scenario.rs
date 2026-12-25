@@ -1123,6 +1123,11 @@ impl crate::input::Input {
         });
     }
 
+    /// Steps that the running scenario queued for itself and still needs.
+    pub(crate) fn scenario_steps(&self) -> u64 {
+        self.scenarios.run.as_ref().map_or(0, ScenarioRun::remaining_own)
+    }
+
     /// Cancels the run if `only_owner` is `None` or owns it. Without a run,
     /// releases what a finished tool scenario left held. Returns whether
     /// anything was cancelled or released.

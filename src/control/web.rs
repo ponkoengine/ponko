@@ -172,6 +172,7 @@ fn available(method: &str) -> bool {
             | "sim.pause"
             | "sim.resume"
             | "sim.step"
+            | "sim.cancel_steps"
             | "sim.speed"
             | "screenshot"
     )
