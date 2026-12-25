@@ -445,6 +445,7 @@ pub mod tests {
         let given = Given {
             root: root.as_object().unwrap().clone(),
             parts: [("2".to_string(), claw.as_object().unwrap().clone())].into(),
+            ..Default::default()
         };
         level.doc.give("crab.json", Some(given));
         let mut entity = Entity::new(own);

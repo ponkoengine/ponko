@@ -307,6 +307,8 @@ pub struct Stage {
     parts: HashMap<String, Vec<(std::ops::Range<u32>, String)>>,
     /// The sound that plays, and its file.
     heard: Option<(String, Sound, Playing)>,
+    /// The sounds of an animation that plays.
+    cues: Vec<Cue>,
     around: Option<Around>,
     mood: Mood,
     maps: maps::Maps,
@@ -377,6 +379,7 @@ impl Stage {
             speaks: None,
             parts: HashMap::new(),
             heard: None,
+            cues: Vec::new(),
             around: None,
             mood: Mood::default(),
             maps: maps::Maps::default(),
@@ -1634,6 +1637,54 @@ impl Stage {
         Ok(())
     }
 
+    /// Plays the sound of file `name` beside all that play already, from
+    /// `from` seconds after its start.
+    pub fn play_cue(&mut self, name: &str, volume: f32, from: f32) -> Result<(), String> {
+        self.game.open_audio();
+        let audio = &mut self.game.ctx().audio;
+        let known = self.cues.iter().find(|cue| cue.name == name).map(|cue| cue.sound);
+        let sound = match known {
+            Some(sound) => sound,
+            None => audio.try_load_stream(name).map_err(|e| e.to_string())?,
+        };
+        let playing = audio.play_ex(sound, SoundParams::default().with_volume(volume));
+        if from > 0.0 {
+            audio.seek(playing, from);
+        }
+        self.cues.push(Cue {
+            name: name.to_string(),
+            sound,
+            playing,
+        });
+        Ok(())
+    }
+
+    /// Whether any of them still plays: the mixer goes on with the frames.
+    pub fn plays_cues(&mut self) -> bool {
+        let audio = &mut self.game.ctx().audio;
+        let on = self.cues.iter().any(|cue| audio.is_playing(cue.playing));
+        if on {
+            self.frames = self.frames.max(1);
+        }
+        on
+    }
+
+    /// Stops them all.
+    pub fn stop_cues(&mut self) {
+        let ctx = self.game.ctx();
+        for cue in &self.cues {
+            ctx.audio.stop(cue.playing);
+        }
+        // Read again next time: a file may have changed.
+        let mut gone: Vec<Sound> = Vec::new();
+        for cue in self.cues.drain(..) {
+            if !gone.contains(&cue.sound) {
+                gone.push(cue.sound);
+                ctx.free(cue.sound);
+            }
+        }
+    }
+
     /// How far the sound that plays is, in seconds.
     pub fn heard_at(&mut self) -> Option<f32> {
         let (_, _, playing) = self.heard.as_ref()?;
@@ -1865,6 +1916,13 @@ impl Drop for Stage {
             self.gpu.renderer.write().free_texture(&id);
         }
     }
+}
+
+/// A sound of an animation, as it was begun.
+struct Cue {
+    name: String,
+    sound: Sound,
+    playing: Playing,
 }
 
 /// A second, small picture in the same one.

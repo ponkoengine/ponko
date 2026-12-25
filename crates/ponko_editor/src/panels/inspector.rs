@@ -245,7 +245,11 @@ struct DraggedSection(String);
 
 impl Panel for Inspector {
     fn ui(&mut self, ui: &mut Ui, editor: &mut Editor) {
-        if live::inspect(ui, editor) || crate::menus::inspect(ui, editor) || styles::inspect(ui, editor) {
+        if live::inspect(ui, editor)
+            || crate::menus::inspect(ui, editor)
+            || styles::inspect(ui, editor)
+            || crate::timelines::inspect(ui, editor)
+        {
             return;
         }
         // While another level is in front, that one is shown.
@@ -698,11 +702,13 @@ impl Inspector {
     }
 
     fn env<'e>(&self, doc: &'e Document, editor: &'e mut Editor, kept: &'e mut Kept) -> Env<'e> {
+        let keys = self.shown.of.and_then(|id| crate::timelines::keyed(editor, doc, id));
         let mut env = Env::new(Some(doc), editor.project.as_ref(), &mut editor.thumbnails, kept);
         env.texts = Some(&editor.texts);
         env.size = self.shown.size;
         env.heard.clone_from(&self.shown.heard);
         env.model.clone_from(&self.shown.model);
+        env.keys = keys;
         env
     }
 
@@ -1452,6 +1458,7 @@ fn answer(editor: &mut Editor, level: &mut Level, asks: Vec<Ask>) -> Option<Id> 
             }
             Ask::Translate(component, path, text) => translate(editor, level, component, path, &text),
             // The panel does the first two; only the running game's has the last.
+            Ask::Key(component, path) => editor.timelines.asked = Some((component, path)),
             Ask::Copy | Ask::Give(..) | Ask::Watch(..) => {}
         }
     }

@@ -1374,6 +1374,7 @@ pub fn menu(ui: &mut Ui, editor: &mut Editor, place: Option<stage::Place>) {
             "entity.attach",
             "entity.detach",
             "entity.folder",
+            "timeline.animate",
         ],
         &["view.frame", "entity.only", "entity.hide", "entity.lock"],
         &["entity.disabled", "entity.hidden"],

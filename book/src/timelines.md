@@ -36,7 +36,9 @@ if ctx.input.action_pressed("menu") {
 
 ## A door
 
-The file `doors/open.json`:
+The editor makes these files with keys on a ruler: see
+[Animations and cutscenes](new-editor.md#animations-and-cutscenes). They are plain
+text, too. The file `doors/open.json`:
 
 ```json
 { "format": "ponko-timeline", "seconds": 1.2, "tracks": [

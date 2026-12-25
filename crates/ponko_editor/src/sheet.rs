@@ -58,6 +58,8 @@ pub struct Sheet {
     /// It is to be shown, and to be written, as it is now.
     unshown: bool,
     unsaved: bool,
+    /// Other whenever what is in it is.
+    pub version: u64,
 }
 
 impl Sheet {
@@ -74,6 +76,7 @@ impl Sheet {
             open: None,
             unshown: false,
             unsaved: false,
+            version: 0,
         };
         sheet.take(disk);
         Ok(sheet)
@@ -89,6 +92,7 @@ impl Sheet {
             Err(error) => self.broken = Some(error),
         }
         self.disk = text;
+        self.version += 1;
         self.undone = None;
         self.undo.clear();
         self.redo.clear();
@@ -181,6 +185,7 @@ impl Sheet {
 
     const fn changed(&mut self) {
         (self.unshown, self.unsaved) = (true, true);
+        self.version += 1;
     }
 
     /// Ends the step that changes join.

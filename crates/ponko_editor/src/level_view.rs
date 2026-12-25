@@ -22,7 +22,7 @@ use crate::tools::dots::Dots;
 use crate::tools::gizmo::Ray;
 use crate::tools::{self, Tool, View, nudge, pick, transform};
 use crate::view::{Camera, Kind};
-use crate::{dots, effects, entities, icons, keys, marks, overlay, painter, placing};
+use crate::{dots, effects, entities, icons, keys, marks, overlay, painter, placing, timelines};
 
 thread_local! {
     /// The tools with their state, made when they are first needed. Only
@@ -217,7 +217,16 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
     let camera = level.camera;
     let window_size = Vec2::from(window.unwrap_or([800.0, 600.0]));
     let sees = level.selection.is_empty() && options.camera && !level.doc.is_prefab() && !builds;
-    let inset = sees.then(|| start_camera(level, rect, window_size)).flatten();
+    let shots = editor
+        .timelines
+        .open
+        .as_ref()
+        .filter(|open| timelines::scene::has_shots(&open.json));
+    let inset = if sees || shots.is_some() {
+        start_camera(level, rect, window_size, shots)
+    } else {
+        None
+    };
     // Fire and sparks add their light, which only shows on something dark.
     let night = effects::is_effect(&level.doc);
     let back = if night { theme::Theme::DARK } else { t };
@@ -362,10 +371,29 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
             under_right_click(&mut view)
         }
     };
+    let words = |key: &str| editor.texts.said(key).map(|said| said.to_string());
     let clicked = listed.as_ref().and_then(|_| Some(place_at(&view, view.pointer()?)));
     padlock(&mut view);
     if let (Some((place, _)), Some(picture)) = (inset, picture) {
-        frame_inset(&view, picture, place);
+        let filming = editor
+            .timelines
+            .open
+            .as_ref()
+            .filter(|open| timelines::scene::has_shots(&open.json));
+        frame_inset(&view, picture, place, filming.is_some());
+        if let Some(open) = filming {
+            timelines::scene::draw_captions(view.ui, open, place, words);
+        }
+    }
+    if editor.timelines.open.as_ref().is_some_and(|open| open.recording) {
+        // What is changed in here goes into the animation now.
+        let line = Stroke::new(2.0, t.error);
+        view.painter().rect_stroke(rect, 0.0, line, StrokeKind::Inside);
+    }
+    if let Some(open) = &editor.timelines.open
+        && !timelines::scene::has_shots(&open.json)
+    {
+        timelines::scene::draw_captions(view.ui, open, rect, words);
     }
     placing::ui(&mut view, editor, &name);
     from_outside(&view, editor, &name);
@@ -378,6 +406,8 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
     if with_tool(editor.tool, |tool| tool.wants_copy()).unwrap_or(false) {
         // The drag that goes on with the copies is part of the same step.
         let before = level.selection.ids().to_vec();
+        // The copies are of what the level has, not of what is shown.
+        level.doc.unpose();
         entities::duplicate(level, &editor.catalog);
         level.doc.reopen(transform::DRAG);
         level.copied = Some(before);
@@ -752,7 +782,13 @@ fn grid(view: &View) {
 
 /// The small picture of what the game's camera sees when it starts, where
 /// the level says that: its place, and what the stage draws there.
-fn start_camera(level: &mut Level, rect: Rect, window: Vec2) -> Option<(Rect, Inset)> {
+/// While an animation with shots is open, what the camera sees at its cursor.
+fn start_camera(
+    level: &mut Level,
+    rect: Rect,
+    window: Vec2,
+    filming: Option<&timelines::Open>,
+) -> Option<(Rect, Inset)> {
     let kind = level.camera.kind;
     let follows = if kind == Kind::Solid {
         level.at_hand().stage?.follows()
@@ -760,27 +796,34 @@ fn start_camera(level: &mut Level, rect: Rect, window: Vec2) -> Option<(Rect, In
         None
     };
     let look = level.doc.resources().get("LevelLook");
-    let wide = (rect.width() * 0.26).clamp(150.0, 320.0);
+    let wide = if filming.is_some() {
+        (rect.width() * 0.36).clamp(150.0, 460.0)
+    } else {
+        (rect.width() * 0.26).clamp(150.0, 320.0)
+    };
     let size = egui::vec2(wide, wide * window.y / window.x.max(1.0));
     if rect.width() < 420.0 || size.y > rect.height() * 0.5 {
         return None;
     }
     let corner = rect.right_bottom() - egui::vec2(12.0, 40.0);
     let place = Rect::from_min_max(corner - size, corner);
-    let eye = match kind {
+    let mut eye = match kind {
         Kind::Flat => {
-            let (center, zoom) = dots::start_2d(look?, window)?;
-            let zoom = zoom * wide / window.x.max(1.0);
-            Eye::Flat { center, zoom }
+            let start = look.and_then(|look| dots::start_2d(look, window));
+            (start.is_some() || filming.is_some()).then(|| timelines::scene::own_2d(start, window))
         }
-        Kind::Solid => match follows {
-            Some(eye) => eye,
-            None => {
-                let (position, turn, view) = dots::start_3d(look?)?;
-                Eye::Solid { position, turn, view }
-            }
-        },
+        Kind::Solid => follows.or_else(|| {
+            let (position, turn, view) = dots::start_3d(look?)?;
+            Some(Eye::Solid { position, turn, view })
+        }),
     };
+    if let Some(open) = filming {
+        eye = timelines::scene::camera(open, &level.doc, eye, kind == Kind::Flat);
+    }
+    let mut eye = eye?;
+    if let Eye::Flat { zoom, .. } = &mut eye {
+        *zoom *= wide / window.x.max(1.0);
+    }
     let at = (place.min - rect.min) / rect.size();
     let part = size / rect.size();
     let rect = ponko::camera::Viewport::new(at.x, at.y, part.x, part.y);
@@ -788,7 +831,7 @@ fn start_camera(level: &mut Level, rect: Rect, window: Vec2) -> Option<(Rect, In
 }
 
 /// Shows that part of the picture once more, over the grid and the handles.
-fn frame_inset(view: &View, picture: egui::TextureId, place: Rect) {
+fn frame_inset(view: &View, picture: egui::TextureId, place: Rect, films: bool) {
     let t = view.theme;
     let painter = view.painter();
     let part = |at: Pos2| ((at - view.rect.min) / view.rect.size()).to_pos2();
@@ -796,7 +839,16 @@ fn frame_inset(view: &View, picture: egui::TextureId, place: Rect) {
     painter.image(picture, place, part, Color32::WHITE);
     painter.rect_stroke(place, 0.0, Stroke::new(1.5, t.kind_2d), StrokeKind::Outside);
     let font = theme::regular(size::SMALL);
-    let text = painter.layout_no_wrap("The game starts here".into(), font, t.text);
+    let text = painter.layout_no_wrap(
+        if films {
+            "What the camera shows"
+        } else {
+            "The game starts here"
+        }
+        .into(),
+        font,
+        t.text,
+    );
     let card = Rect::from_min_size(place.min, text.size() + egui::vec2(12.0, 6.0));
     painter.rect_filled(card, 0.0, t.panel.gamma_multiply(0.8));
     painter.galley(place.min + egui::vec2(6.0, 3.0), text, t.text);

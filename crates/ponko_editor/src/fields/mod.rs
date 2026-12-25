@@ -18,6 +18,7 @@ pub mod choice;
 pub mod color;
 mod entity;
 mod groups;
+pub mod keyed;
 mod keys;
 mod layers;
 mod list;
@@ -104,6 +105,19 @@ pub enum Ask {
     /// Give what is other in a component at a path to one of the prefabs in
     /// [`Env::gives`].
     Give(String, String, usize),
+    /// Put a key on the field at a path of a component, or take it away.
+    Key(String, String),
+}
+
+/// How a field is in the animation that is open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Keyed {
+    /// It has a key at the cursor.
+    Here,
+    /// It has keys at other times.
+    Elsewhere,
+    /// It was changed and has no key for that yet.
+    Loose,
 }
 
 /// What a field shows for values that aren't the same.
@@ -160,6 +174,9 @@ pub struct Env<'e> {
     /// Set by a field for the change that is going on to be taken back.
     pub cancel: bool,
     pub asks: Vec<Ask>,
+    /// While an animation is open: what of the entity it moves, by component
+    /// and path.
+    pub keys: Option<BTreeMap<(String, String), Keyed>>,
     /// The left edge of the rows, and where the values begin.
     left: f32,
     column: f32,
@@ -198,6 +215,7 @@ impl<'e> Env<'e> {
             letters: vector::LETTERS,
             cancel: false,
             asks: Vec::new(),
+            keys: None,
             left: 0.0,
             column: 0.0,
         }
@@ -573,7 +591,8 @@ pub fn line(ui: &mut Ui, field: &mut Field, value: &mut Value, open: Option<bool
         }
         help(ui, field, &name);
         ui.add_space(space::S);
-        let rest = ui.available_width().max(40.0);
+        let keyed = field.env.keys.is_some() && open.is_none() && keyed::can(field, value);
+        let rest = (ui.available_width() - if keyed { keyed::ROOM } else { 0.0 }).max(40.0);
         let layout = Layout::left_to_right(Align::Min);
         ui.allocate_ui_with_layout(Vec2::new(rest, space::ROW), layout, |ui| {
             if field.fixed {
@@ -582,6 +601,9 @@ pub fn line(ui: &mut Ui, field: &mut Field, value: &mut Value, open: Option<bool
             field.env.fine = false;
             out.changed = show(ui, field, value);
         });
+        if keyed {
+            keyed::mark(ui, field, across);
+        }
     });
     let fine = std::mem::take(&mut field.env.fine);
     let rect = row.response.rect;

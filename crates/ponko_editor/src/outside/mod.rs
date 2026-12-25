@@ -349,6 +349,8 @@ fn answer(editor: &mut Editor, asked: Asked) {
         assets::ask_for_picture(editor, asked);
         return;
     }
+    // Scripts read and change the level itself.
+    crate::timelines::lift(editor);
     let done = call(editor, asked.method(), asked.params());
     asked.answer(done);
 }

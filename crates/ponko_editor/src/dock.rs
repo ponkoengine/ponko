@@ -189,6 +189,7 @@ pub fn open_asset(editor: &mut Editor, dock: &mut DockState<Tab>, name: &str) {
         AssetKind::Model | AssetKind::Terrain => {
             editor.request(Request::Preview(name.to_string()));
         }
+        AssetKind::Timeline => crate::timelines::open(editor, name),
         AssetKind::Scatter => editor.request(Request::Panel(crate::scatter::SCATTER)),
         _ if is_language(editor, name) => {
             editor.texts.choose(crate::texts::folder_of(name).to_string());
@@ -260,6 +261,9 @@ struct Tabs<'a> {
 impl Tabs<'_> {
     /// `tab` was clicked: undo is for the page in it, or for the level.
     fn undo_is_for(&mut self, tab: &Tab) {
+        if crate::timelines::pressed(self.editor, tab) {
+            return;
+        }
         match tab {
             Tab::Asset(name) => self.editor.sheets.front = Some(name.clone()),
             Tab::Level(_) => self.editor.sheets.front = None,

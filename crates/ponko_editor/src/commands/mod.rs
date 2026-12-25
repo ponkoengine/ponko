@@ -15,7 +15,7 @@ mod view;
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 
 use crate::editor::Editor;
-use crate::{graphs, keys, level_view, menus, rearrange};
+use crate::{graphs, keys, level_view, menus, rearrange, timelines};
 
 /// The menus at the top of the window, in their order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -126,6 +126,7 @@ impl Command {
     /// Whether it can run now: on the menu or graph in front, if there is one.
     pub fn can(&self, editor: &Editor) -> bool {
         let there = menus::can(editor, self.id).or_else(|| graphs::can(editor, self.id));
+        let there = there.or_else(|| timelines::can(editor, self.id));
         there.unwrap_or_else(|| (self.enabled)(editor))
     }
 }

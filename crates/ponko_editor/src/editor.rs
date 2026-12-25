@@ -109,6 +109,8 @@ pub struct Editor {
     pub menus: crate::menus::Menus,
     /// How the open animation graphs are looked at.
     pub graphs: crate::graphs::Graphs,
+    /// The animation that is worked on.
+    pub timelines: crate::timelines::Timelines,
     /// Goes up when an image or a model changed: what shows them is drawn
     /// anew.
     pub drawn: u64,
@@ -229,6 +231,7 @@ impl Editor {
             sheets: Sheets::default(),
             menus: crate::menus::Menus::default(),
             graphs: crate::graphs::Graphs::default(),
+            timelines: crate::timelines::Timelines::default(),
             drawn: 0,
             shaders: (0, String::new()),
             materials: 0,
@@ -300,7 +303,8 @@ impl Editor {
     /// Runs command `id` now, if it can run.
     pub fn run(&mut self, id: &str) {
         if let Some(command) = commands::find(id).filter(|c| c.can(self)) {
-            if !crate::menus::run(self, id) && !crate::graphs::run(self, id) {
+            let others = crate::menus::run(self, id) || crate::graphs::run(self, id);
+            if !others && !crate::timelines::run(self, id) {
                 (command.run)(self);
             }
             self.write_files();
@@ -663,6 +667,7 @@ impl Editor {
         match Project::open(root, &self.ctx) {
             Ok(project) => {
                 self.close_project();
+                self.timelines.forget();
                 self.settings.remember(&project.root, &project.name);
                 self.workspace = Workspace::load(&project.root);
                 self.log.open(&project.root);

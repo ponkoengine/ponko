@@ -47,6 +47,7 @@ fn kind(field: &Field) -> Option<AssetKind> {
             "menu" => AssetKind::Menu,
             "theme" => AssetKind::Theme,
             "graph" => AssetKind::Graph,
+            "timeline" => AssetKind::Timeline,
             "skeleton" => AssetKind::Skeleton,
             "text" => AssetKind::Text,
             "terrain" => AssetKind::Terrain,

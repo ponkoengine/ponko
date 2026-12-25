@@ -119,6 +119,19 @@ inventory::submit! {
 
 inventory::submit! {
     NewFile {
+        name: "Animation",
+        kind: Some(AssetKind::Timeline),
+        icon: icons::FILM_STRIP,
+        order: 24,
+        file: "animation",
+        ending: ".json",
+        opens: true,
+        make: |_, _| vec![("", crate::json::write(&crate::timelines::file::new(1.0)).into_bytes())],
+    }
+}
+
+inventory::submit! {
+    NewFile {
         name: "Menu",
         kind: Some(AssetKind::Menu),
         icon: icons::LAYOUT,

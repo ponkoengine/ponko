@@ -40,6 +40,8 @@ pub enum AssetKind {
     Theme,
     /// Which clip of a character plays when.
     Graph,
+    /// An animation or a cutscene.
+    Timeline,
     /// A 2D character of bones, with its clips and its graph.
     Skeleton,
     Image,
@@ -55,7 +57,7 @@ pub enum AssetKind {
 }
 
 impl AssetKind {
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 24] = [
         Self::Level,
         Self::Prefab,
         Self::Effect,
@@ -69,6 +71,7 @@ impl AssetKind {
         Self::Menu,
         Self::Theme,
         Self::Graph,
+        Self::Timeline,
         Self::Skeleton,
         Self::Image,
         Self::Model,
@@ -96,6 +99,7 @@ impl AssetKind {
             Self::Menu => icons::LAYOUT,
             Self::Theme => icons::PAINT_BRUSH,
             Self::Graph => icons::GRAPH,
+            Self::Timeline => icons::FILM_STRIP,
             Self::Skeleton => icons::PERSON,
             Self::Image => icons::IMAGE,
             Self::Model => icons::CUBE,
@@ -124,6 +128,7 @@ impl AssetKind {
             Self::Menu => "Menu",
             Self::Theme => "Menu Theme",
             Self::Graph => "Animation Graph",
+            Self::Timeline => "Animation",
             Self::Skeleton => "Skeleton",
             Self::Image => "Image",
             Self::Model => "Model",
@@ -161,6 +166,7 @@ impl AssetKind {
             "ponko-ui" => Self::Menu,
             "ponko-ui-theme" => Self::Theme,
             crate::graphs::FORMAT => Self::Graph,
+            crate::timelines::file::FORMAT => Self::Timeline,
             "ponko-skeleton2d" => Self::Skeleton,
             _ => return None,
         })

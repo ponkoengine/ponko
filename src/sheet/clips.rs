@@ -644,7 +644,8 @@ impl SpriteAnimator {
             }
             while !self.at.finished {
                 let time = clip.step(self.at.step).time;
-                let rest = (time - self.at.into).max(0.0);
+                // Below 0 for a place that was set further on: from there.
+                let rest = time - self.at.into;
                 if left < rest {
                     self.at.into += left;
                     break;

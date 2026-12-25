@@ -95,6 +95,7 @@ impl App {
             commands::handle_shortcuts(&ctx, &mut self.editor);
         }
         self.do_requests();
+        crate::timelines::step(&mut self.editor);
 
         if self.editor.game.full.is_some() && self.editor.game.open {
             egui::CentralPanel::no_frame().show(ui, |ui| panels::game::full(ui, &mut self.editor));

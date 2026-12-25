@@ -17,7 +17,7 @@ pub mod said;
 mod sheet;
 mod sound;
 mod sprite_clips;
-mod track;
+pub mod track;
 mod uses_of_clips;
 
 pub use self::image::squares;

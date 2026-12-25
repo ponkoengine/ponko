@@ -161,6 +161,25 @@ impl From<Value> for KeyValue {
     }
 }
 
+impl KeyValue {
+    /// Puts it in the place of `json`, in the form that has there: a whole
+    /// number stays one, and a colour with names keeps them.
+    ///
+    /// ```
+    /// use ponko::timeline::KeyValue;
+    ///
+    /// let mut color = serde_json::json!({ "r": 1.0, "g": 1.0, "b": 1.0, "a": 1.0 });
+    /// KeyValue::from(serde_json::json!([0.5, 0, 0, 1])).put_in(&mut color);
+    /// assert_eq!(color["r"], 0.5);
+    /// ```
+    pub fn put_in(&self, json: &mut Value) {
+        match self {
+            Self::Numbers(numbers) => crate::tween::put_numbers(json, *numbers),
+            Self::Other(other) => json.clone_from(other),
+        }
+    }
+}
+
 impl<T: Into<TweenValue>> From<T> for KeyValue {
     fn from(value: T) -> Self {
         Self::Numbers(value.into())

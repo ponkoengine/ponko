@@ -302,6 +302,7 @@ pub fn as_code(name: &str, kind: AssetKind, solid: bool) -> String {
         AssetKind::Level => format!("ctx.load_scene({name:?})?"),
         AssetKind::Graph => format!("character.with_graph({name:?})"),
         AssetKind::Tilemap => format!("ctx.spawn_level({name:?}, Vec2::ZERO)?"),
+        AssetKind::Timeline => format!("ctx.world.play_timeline(entity, {name:?})"),
         _ => format!("{name:?}"),
     }
 }

@@ -211,6 +211,25 @@ impl Placer {
                     }
                 }
             }
+            Ok(thing) if thing.kind == AssetKind::Timeline => {
+                let on = pick::under(view, pointer).first().copied();
+                *view.hover = on;
+                let text = on.map_or_else(
+                    || "Drag it onto what it is to move".to_string(),
+                    |id| format!("Have {} play {}", view.doc.label(id), title(&held.name)),
+                );
+                note(view, &text, on.is_some());
+                if dropped {
+                    if let Some(id) = on {
+                        crate::timelines::dropped_on(view.doc, id, &held.name);
+                        view.selection.set([id]);
+                        editor.set_active(level);
+                        editor.drawer = false;
+                        editor.request(Request::Open(held.name));
+                    }
+                    return;
+                }
+            }
             Ok(_) => {
                 let on = held.show(view, editor, pointer);
                 *view.hover = held.id;
@@ -321,7 +340,7 @@ impl Placer {
             let value = transform::write_3d(&at);
             let value = transform::different(view.doc, landed.id, "Transform3D", value);
             view.doc.amend(landed.id, |entity| {
-                entity.components.insert("Transform3D".into(), value);
+                entity.components.insert("Transform3D".into(), value.clone());
             });
             false
         });
@@ -338,7 +357,7 @@ impl Placer {
         let mut why = None;
         for name in &arrived.names {
             match thing(view.stage, &view.camera, project, name) {
-                Ok(thing) if !matches!(thing.kind, AssetKind::Level | AssetKind::Material) => {
+                Ok(thing) if !matches!(thing.kind, AssetKind::Level | AssetKind::Material | AssetKind::Timeline) => {
                     things.push((name, thing))
                 }
                 Ok(_) => {}
@@ -797,7 +816,7 @@ fn thing(stage: &mut Stage, camera: &Camera, project: &Project, name: &str) -> R
                 kind,
             });
         }
-        AssetKind::Level => json!({}),
+        AssetKind::Level | AssetKind::Timeline => json!({}),
         AssetKind::Material => {
             let flat = piece.is_none() && crate::studio::is_for_sprites(&project.file(name));
             if flat && solid {
@@ -847,7 +866,9 @@ pub fn entity(stage: &mut Stage, camera: &Camera, project: &Project, name: &str,
     }
     match project.kind(name) {
         AssetKind::Level => return Err(format!("{} is a level: open it instead", title(name))),
-        AssetKind::Material => return Err(format!("Drag {} onto something in the view", title(name))),
+        AssetKind::Material | AssetKind::Timeline => {
+            return Err(format!("Drag {} onto something in the view", title(name)));
+        }
         _ => {}
     }
     let thing = thing(stage, camera, project, name)?;
