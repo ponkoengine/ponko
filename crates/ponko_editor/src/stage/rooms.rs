@@ -29,6 +29,8 @@ pub struct Open {
     rooms: Option<Rooms>,
     /// What they are of.
     stood: Vec<(Id, d3::Transform, Arc<Shape>)>,
+    /// The level has a ground: its houses are looked at from outside.
+    outdoors: bool,
     /// Something changed since then.
     pub stale: bool,
     before: Before,
@@ -45,8 +47,9 @@ impl Stage {
     }
 
     /// Leaves out what `eye` has to look through to see the rooms, but for
-    /// those of `kept`; nothing without an eye. While something `moves`, the
-    /// rooms are where they were.
+    /// those of `kept`; nothing without an eye. On a terrain the houses stay
+    /// closed until something in a room of theirs is among `kept`. While
+    /// something `moves`, the rooms are where they were.
     pub fn see_inside(&mut self, eye: Option<Vec3>, kept: &[Id], moves: bool) {
         let Some(eye) = eye else {
             (self.open.rooms, self.open.stood) = (None, Vec::new());
@@ -59,11 +62,29 @@ impl Stage {
             new = self.find_rooms();
         }
         let Some(rooms) = &self.open.rooms else { return };
+        if self.open.outdoors && !kept.iter().any(|id| self.is_in_a_room(*id, rooms)) {
+            self.leave_out(Before::default(), new);
+            return;
+        }
         let mut before = rooms.before(eye);
         before
             .things
             .retain(|id| !kept.contains(self.owners.get(id).unwrap_or(id)));
         self.leave_out(before, new);
+    }
+
+    fn is_in_a_room(&self, id: Id, rooms: &Rooms) -> bool {
+        let Some(spot) = self.spots.get(&id) else { return false };
+        let middle = spot.body.as_ref().filter(|body| !body.shape.is_ground());
+        let middle = middle.map(|body| body.at.matrix().transform_point3(body.shape.middle()));
+        let is_map = self
+            .applied
+            .get(&id)
+            .is_some_and(|e| e.get(crate::blocks::NAME).is_some());
+        !is_map
+            && middle
+                .or_else(|| Some(spot.solid?.position))
+                .is_some_and(|at| rooms.hold(at))
     }
 
     fn block_map(&self, id: Id) -> Option<BlockMap> {
@@ -91,6 +112,7 @@ impl Stage {
         if same && maps.is_empty() && self.open.rooms.as_ref().is_some_and(Rooms::is_without_blocks) {
             return false;
         }
+        self.open.outdoors = stands.iter().any(|(_, _, shape)| shape.is_ground());
         let bodies = stands.iter().map(|(id, at, shape)| (*id, at, shape));
         self.open.rooms = Some(Rooms::new(bodies, &maps));
         self.open.stood = stands;
