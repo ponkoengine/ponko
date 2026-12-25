@@ -196,6 +196,10 @@ mod layout;
 mod navigation;
 #[cfg(feature = "3d")]
 pub(crate) mod panel3d;
+#[cfg(feature = "3d")]
+mod panel_ui;
+#[cfg(feature = "3d")]
+pub use panel_ui::PanelUi;
 mod pin;
 #[cfg(test)]
 mod pixel_snap_tests;

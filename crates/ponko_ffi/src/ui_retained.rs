@@ -1377,7 +1377,7 @@ pub(crate) fn ui_of(c: &mut ponko::prelude::Ctx, target: u64) -> Result<&mut Ui,
     }
     c.world
         .get_mut::<UiPanel3D>(e)
-        .map(|panel| &mut panel.ui)
+        .map(|panel| &mut *panel.ui)
         .ok_or_else(|| error(PonkoStatus::PONKO_NOT_FOUND, "entity has no UI panel"))
 }
 

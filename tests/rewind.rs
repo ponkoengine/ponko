@@ -394,3 +394,61 @@ fn a_dug_out_tile_and_a_looping_sound_come_back() {
         .run_headless(100);
     assert!(world.get_resource::<Shot>().is_some(), "it came to the end");
 }
+
+/// Its UI stays as it is, like the screen's, though the entity goes back and
+/// even when it was gone.
+#[test]
+fn a_panel_in_the_world_keeps_its_ui() {
+    use ponko::d3::UiPanel;
+    use ponko::ui::{UiId, UiLayout, UiWidget};
+    #[derive(Clone, Copy)]
+    struct Shop(Entity, UiId);
+
+    let panel = |ctx: &mut Ctx, text: &str| {
+        let (mut panel, model) = ctx.gfx.create_ui_panel(60, 40, vec2(1.0, 0.5));
+        let label = panel.ui.add(UiWidget::Button, UiLayout::auto());
+        panel.ui.set_text(label, text);
+        Shop(ctx.world.spawn((Transform::at(Vec3::ZERO), model, panel)), label)
+    };
+    let shows = |world: &World, Shop(entity, label): Shop| {
+        let panel = world.get::<UiPanel>(entity).expect("it is there");
+        panel.ui.text(label).map(str::to_string)
+    };
+    let mut asked = 0;
+    let world = Game::new("t", 1, 1)
+        .setup(move |ctx| {
+            ctx.rewind.keep_seconds(1.0);
+            let shops = [panel(ctx, "Buy"), panel(ctx, "Sell")];
+            ctx.world.insert_resource(shops);
+        })
+        .sim_system(move |ctx: &mut Ctx| {
+            let [buy, sell] = *ctx.world.resource::<[Shop; 2]>();
+            let tick = ctx.time.sim_tick();
+            if asked == 0 {
+                let mut at = ctx.world.get_mut::<Transform>(buy.0).expect("it is there");
+                at.position.x = tick as f32;
+            }
+            match (tick, asked) {
+                (10, 0) => {
+                    let mut panel = ctx.world.get_mut::<UiPanel>(buy.0).expect("it is there");
+                    panel.ui.set_text(buy.1, "Sold out");
+                    ctx.world.despawn(sell.0);
+                }
+                (20, 0) => {
+                    asked = 1;
+                    ctx.rewind.to(5);
+                }
+                // Straight on, before anybody looked at them.
+                (5, 1) => {
+                    asked = 2;
+                    ctx.rewind.to(3);
+                }
+                _ => {}
+            }
+        })
+        .run_headless(40);
+    let [buy, sell] = *world.resource::<[Shop; 2]>();
+    assert_eq!(world.get::<Transform>(buy.0).expect("it is there").position.x, 2.0);
+    assert_eq!(shows(&world, buy).as_deref(), Some("Sold out"));
+    assert_eq!(shows(&world, sell).as_deref(), Some("Sell"));
+}

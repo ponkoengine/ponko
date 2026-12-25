@@ -104,9 +104,10 @@ These stay as they are:
 
 - **Other resources.** Most should: textures and sounds don't change with
   time. A score that you forgot does, so `ctx.rewind.left_out()` lists them;
-  the slider in the inspector shows the list, and the log has it once.
+  the hint of the slider shows the list, and the log has it once.
 - **What frames keep for themselves:** the camera (one that follows somebody
-  goes back with them), the UI, a sound that is playing, and variables of your
+  goes back with them), the UI, that of [panels in the 3D
+  world](ui.md#ui-on-surfaces-in-the-world) too, a sound that is playing, and variables of your
   own closures. A frame system that asks for `Changed<T>` is shown every `T`
   after going back. `Added<T>` is only what is really new, so that nothing is
   greeted twice.
@@ -115,8 +116,7 @@ These stay as they are:
 Every component must be `Clone`, which `#[derive(Component)]` notices. If one
 isn't, nothing is kept, and `ctx.rewind.problem()` and the slider's tooltip
 name it. In C++ that is a component with a destructor. The engine's own
-components can be copied except one: a [UI panel in the 3D
-world](ui.md#ui-on-surfaces-in-the-world). In a [lockstep](lockstep.md),
+components can all be copied. In a [lockstep](lockstep.md),
 [replicated](replication.md) or [rollback](rollback.md) session it is off,
 because the others can't go back.
 

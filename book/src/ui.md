@@ -1640,7 +1640,10 @@ laser pointer in VR; `f32::INFINITY` is any distance. In C++:
 `ctx.set_ui_panel_reach(entity, meters)`.
 
 Events, focus and the screen stack belong to each panel's
-own `Ui`: read them from it.
+own `Ui`: read them from it. Like the screen's UI it stays as it is when the
+game [goes back in time](rewind.md), typed text, scrolling and focus included;
+the entity it sits on goes back, and a panel that was despawned since comes
+back with its widgets. Set what it shows of the game every frame.
 
 When the cursor is locked (a first-person game) or the aim isn't the mouse (a
 controller in VR), give panels a ray yourself with `ctx.ui.set_pointer_ray`,

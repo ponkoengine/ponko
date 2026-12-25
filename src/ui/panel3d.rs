@@ -5,6 +5,7 @@
 
 use glam::{Mat4, Vec2, Vec3};
 
+use super::panel_ui::PanelUi;
 use super::retained::Ui;
 use crate::d3::Transform as Transform3D;
 use crate::gfx::Graphics;
@@ -37,10 +38,11 @@ use ponko_ecs::{Component, Entity};
 ///     ctx.world.spawn((ponko::d3::Transform::at(vec3(0.0, 1.5, -2.0)), model, panel));
 /// });
 /// ```
-#[derive(Component)]
+#[derive(Component, Clone)]
 pub struct UiPanel3D {
-    /// Its widgets, events, focus and screens.
-    pub ui: Ui,
+    /// Its widgets, events, focus and screens. It stays as it is when the
+    /// game [goes back in time](crate::rewind::Rewind), like [`Ctx::ui`].
+    pub ui: PanelUi,
     /// What it's drawn into each frame: a render target
     /// ([`Graphics::create_render_target`](crate::gfx::Graphics::create_render_target)) whose size is the panel's in pixels.
     /// A material shows it through [`RenderTarget::texture`].
@@ -89,7 +91,7 @@ impl UiPanel3D {
     #[must_use]
     pub fn new(target: RenderTarget, size: Vec2) -> Self {
         Self {
-            ui: Ui::default(),
+            ui: PanelUi::default(),
             target,
             size,
             interactive: true,
