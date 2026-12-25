@@ -1,7 +1,7 @@
 # Pathfinding with flow fields
 
 > **Maturity: [tested](maturity.md).** Game: none (the Legions showcase uses
-> it). Tests: `tests/flow.rs`. Platforms: Linux, macOS and Windows, headless
+> it). Tests: `tests/flow.rs`, `tests/nav_links2d.rs`. Platforms: Linux, macOS and Windows, headless
 > (the workspace tests in the list of checks). Graphics: not involved.
 > Missing: a reference game that uses it.
 
@@ -168,6 +168,47 @@ fn send(ctx: &mut Ctx, squad: &[Entity], at: Vec2) -> Option<OrderId> {
 The formations and what else an order does are the same
 [as in 3D](navigation3d.md#sending-a-group). C and C++ have the flow fields but
 not these agents yet.
+
+## Doors, ladders and ferries
+
+A `d2::NavLink` joins two places that one can't walk between: a door into a
+room elsewhere on the map, a ladder, a plank, a ferry. Agents take it where it
+is the shorter way, also several in a row.
+
+```rust
+# use ponko::prelude::*;
+use ponko::d2::NavLink;
+
+# fn enter(ctx: &mut Ctx) {
+// Who walks to one end comes out at the other, both ways.
+let inn = ctx.world.spawn((NavLink::door(vec2(160.0, 8.0), vec2(480.0, 152.0)),));
+// Straight across at the agent's speed; a jump down goes one way.
+ctx.world.spawn((NavLink::over(vec2(300.0, 40.0), vec2(300.0, 120.0)).one_way(),));
+// A ferry takes its time, and counts as that much longer a way.
+ctx.world.spawn((NavLink::over(vec2(20.0, 300.0), vec2(400.0, 300.0)).in_seconds(8.0),));
+
+// Closed for the night: agents take another way, or go as near as they can.
+ctx.world.get_mut::<NavLink>(inn).unwrap().open = false;
+# }
+```
+
+With a `d2::Transform` on its entity the two ends move and turn with it, so a
+prefab of a house brings its door along. An end on a wall means the open cell
+next to it. In the editor: *Add > Door for Agents*, and drag its ends.
+
+While an agent is on a link nobody pushes it, and `agent.crossing()` says which
+link that is and how far it has got, for the climbing animation. If the game
+wants a say, set `by_game`: agents wait at the start, `crossing()` says so, and
+`agent.finish_crossing()` puts them through once your door has swung open.
+
+All rooms are on one grid, side by side with walls between them; `bake_level`
+makes that from a level. A villager who works in the shop until five and sleeps
+over the inn is [a recipe](cookbook/time.md#a-villager-with-a-timetable).
+
+If you steer your own units with a `FlowField` on that grid, ask
+`flow.link_at(position)`: where it says a place, the way goes on there, and
+your game takes the unit over. The direction is zero in such a cell. 3D has the
+same links [for navmeshes](navigation3d.md#jumps-ladders-and-drops).
 
 ## Goals nobody can stand on
 

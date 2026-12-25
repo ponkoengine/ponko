@@ -6,6 +6,7 @@
 
 use ponko::actions::InputEvent;
 use ponko::d2::*;
+use ponko::flow::NavGrid;
 use ponko::prelude::*;
 use ponko::scenario::InputScenario;
 
@@ -210,6 +211,116 @@ fn the_gate_scene_ends_the_same_way_whenever_it_is_skipped() {
     for skip in [2, 60, 200, 250, 400] {
         assert_eq!(play(Some(skip)), played, "skipped in tick {skip}");
     }
+}
+
+// ANCHOR: timetable
+/// Where somebody is from which hour on, and which place that is.
+#[derive(Component)]
+struct Timetable {
+    from: Vec<(f64, &'static str)>,
+    /// When it was looked at last, in hours since the start.
+    seen: Option<f64>,
+}
+
+/// The places of the village by name. All rooms are on one map, side by side.
+struct Places(Vec<(&'static str, Vec2)>);
+
+impl Places {
+    fn at(&self, name: &str) -> Vec2 {
+        let place = self.0.iter().find(|(place, _)| *place == name);
+        place.unwrap_or_else(|| panic!("no place {name:?} in the village")).1
+    }
+}
+
+impl Timetable {
+    /// The last entry before `hour`; before the first one it is still
+    /// yesterday's last.
+    fn place(&self, hour: f64) -> &'static str {
+        let now = self.from.iter().rev().find(|(from, _)| *from <= hour);
+        now.or(self.from.last()).expect("a timetable with an entry").1
+    }
+}
+
+/// A simulation system. The agents find the way and the doors themselves.
+fn live_by_the_clock(ctx: &mut Ctx) {
+    let clock = *ctx.world.resource::<DayClock>();
+    let now = f64::from(clock.day) * 24.0 + clock.hour;
+    let villagers = ctx.world.query::<(&mut Transform, &mut NavAgent, &mut Timetable)>();
+    villagers
+        .with_resources::<&Places>()
+        .for_each(|(t, agent, table), places| {
+            let to = places.at(table.place(clock.hour));
+            agent.destination = Some(to);
+            // New here, or the night was slept through: they are where they
+            // should be by now, and nobody sees them walk there.
+            if table.seen.is_none_or(|seen| now - seen > 0.5) {
+                t.position = to;
+            }
+            table.seen = Some(now);
+        });
+}
+
+fn the_village(ctx: &mut Ctx) {
+    // One grid over the square, the inn and the room above it, with walls
+    // between them: `NavGrid::bake_level` makes one from a level.
+    let mut nav = NavGrid::new(60, 10, 16.0);
+    for y in 0..10 {
+        nav.set_cost(20, y, NavGrid::WALL);
+        nav.set_cost(40, y, NavGrid::WALL);
+    }
+    ctx.world.insert_resource(nav);
+    // The door of the inn, and the stairs up to the room.
+    ctx.world.spawn((NavLink::door(vec2(160.0, 8.0), vec2(480.0, 152.0)),));
+    ctx.world.spawn((NavLink::door(vec2(600.0, 40.0), vec2(700.0, 40.0)),));
+
+    ctx.world.insert_resource(DayClock::default()); // 6:00
+    ctx.world.insert_resource(Places(vec![
+        ("bench", vec2(60.0, 120.0)),
+        ("counter", vec2(500.0, 60.0)),
+        ("bed", vec2(900.0, 120.0)),
+    ]));
+    let ida = Timetable {
+        from: vec![(6.0, "counter"), (14.0, "bench"), (18.0, "counter"), (22.0, "bed")],
+        seen: None,
+    };
+    ctx.world.spawn((Transform::default(), NavAgent::default(), ida));
+}
+// ANCHOR_END: timetable
+
+#[test]
+fn a_villager_lives_by_the_clock_and_goes_through_two_doors() {
+    use std::sync::{Arc, Mutex};
+    let places = Arc::new(Mutex::new(Vec::new()));
+    let out = places.clone();
+    Game::new("village", 640, 480)
+        .setup(the_village)
+        .sim_system(|ctx: &mut Ctx| {
+            let clock = ctx.world.resource_mut::<DayClock>();
+            match ctx.time.sim_tick() {
+                2 => clock.skip_to(14.0 - 0.01),
+                // To the bench at once; from there up to bed, on foot.
+                20 => clock.hour = 21.99,
+                21 => clock.minutes_per_second = 1.0,
+                _ => {}
+            }
+        })
+        .sim_system(live_by_the_clock)
+        .sim_system(move |ctx: &mut Ctx| {
+            let at = ctx
+                .world
+                .query::<(&Transform, &NavAgent)>()
+                .iter()
+                .next()
+                .unwrap()
+                .0
+                .position;
+            out.lock().unwrap().push(at);
+        })
+        .run_headless(1500);
+    let places = places.lock().unwrap();
+    assert_eq!(places[0], vec2(500.0, 60.0), "at the counter when the game starts");
+    let last = *places.last().unwrap();
+    assert!(last.distance(vec2(900.0, 120.0)) < 1.0, "in bed: {last}");
 }
 
 // ANCHOR: day_night
