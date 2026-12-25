@@ -27,6 +27,7 @@ webrtc = [
     "web-sys/RtcPeerConnection",
     "web-sys/RtcConfiguration",
     "web-sys/RtcIceServer",
+    "web-sys/RtcIceTransportPolicy",
     "web-sys/RtcDataChannel",
     "web-sys/RtcDataChannelInit",
     "web-sys/RtcDataChannelEvent",

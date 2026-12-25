@@ -28,6 +28,8 @@ use crate::{Lane, MessageEvent, NetMessages, PeerId};
 const STEP: Duration = Duration::from_millis(10);
 const STUN_SERVER: &str = "198.51.100.1:3478";
 const TURN_SERVER: &str = "198.51.100.2:3478";
+/// A NAT forgets an address nothing was sent from for this long.
+const NAT_IDLE: Duration = Duration::from_secs(45);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum NatKind {
@@ -40,6 +42,8 @@ struct Nat {
     kind: NatKind,
     /// (private source, destination for a symmetric NAT) -> public port.
     out: BTreeMap<(SocketAddr, Option<SocketAddr>), u16>,
+    /// Public port -> when something was last sent from it.
+    used: BTreeMap<u16, Duration>,
     /// Public port -> private address.
     back: BTreeMap<u16, SocketAddr>,
     /// (public port, remote) pairs allowed in: remotes the socket sent to.
@@ -47,8 +51,15 @@ struct Nat {
     next_port: u16,
 }
 
+impl Nat {
+    fn keeps(&self, port: u16, now: Duration) -> bool {
+        self.used.get(&port).is_some_and(|&at| now - at < NAT_IDLE)
+    }
+}
+
 #[derive(Default)]
 struct Network {
+    now: Duration,
     inboxes: BTreeMap<SocketAddr, VecDeque<(SocketAddr, Vec<u8>)>>,
     /// Private IP -> its NAT.
     nats: BTreeMap<IpAddr, Nat>,
@@ -57,8 +68,8 @@ struct Network {
     sent: u64,
     /// Datagrams delivered from one public address to another, by kind.
     delivered: Vec<(SocketAddr, SocketAddr)>,
-    /// Every destination peers sent to, delivered or not.
-    tried: Vec<SocketAddr>,
+    /// Every (sender, destination) of peers and relays, delivered or not.
+    tried: Vec<(SocketAddr, SocketAddr)>,
     stun_requests: u64,
     /// The TURN server at `TURN_SERVER`, if the test runs one.
     turn: Option<TestTurnServer>,
@@ -74,6 +85,7 @@ impl Network {
                 public: public_ip.parse().unwrap(),
                 kind,
                 out: BTreeMap::new(),
+                used: BTreeMap::new(),
                 back: BTreeMap::new(),
                 allowed: BTreeSet::new(),
                 next_port: 40000,
@@ -84,13 +96,14 @@ impl Network {
     /// The address `from`'s datagram to `to` comes from, as the world sees
     /// it, after its NAT (if any) maps it and lets answers from `to` in.
     fn outward(&mut self, from: SocketAddr, to: SocketAddr) -> SocketAddr {
+        let now = self.now;
         let Some(nat) = self.nats.get_mut(&from.ip()) else {
             return from;
         };
         let key = (from, (nat.kind == NatKind::Symmetric).then_some(to));
         let port = match nat.out.get(&key) {
-            Some(&port) => port,
-            None => {
+            Some(&port) if nat.keeps(port, now) => port,
+            _ => {
                 let port = nat.next_port;
                 nat.next_port += 1;
                 nat.out.insert(key, port);
@@ -98,6 +111,7 @@ impl Network {
                 port
             }
         };
+        nat.used.insert(port, now);
         nat.allowed.insert((port, to));
         SocketAddr::new(nat.public, port)
     }
@@ -106,7 +120,8 @@ impl Network {
     fn inward(&self, seen: SocketAddr, to: SocketAddr) -> Option<SocketAddr> {
         if let Some(nat) = self.nats.values().find(|n| n.public == to.ip()) {
             let private = *nat.back.get(&to.port())?;
-            return nat.allowed.contains(&(to.port(), seen)).then_some(private);
+            let open = nat.keeps(to.port(), self.now) && nat.allowed.contains(&(to.port(), seen));
+            return open.then_some(private);
         }
         // A private address behind a NAT can't be reached from outside.
         if self.nats.contains_key(&to.ip()) && !self.nats.contains_key(&seen.ip()) {
@@ -175,7 +190,7 @@ impl Network {
             return;
         }
         self.sent += 1;
-        self.tried.push(to);
+        self.tried.push((from, to));
         if self.drop_every != 0 && self.sent.is_multiple_of(self.drop_every) {
             return;
         }
@@ -266,6 +281,17 @@ impl Session {
         }
     }
 
+    /// One more client joins the host.
+    fn join(&mut self, addr: &str, stun: bool) {
+        let signaling = Signaling::new();
+        let agent = agent(&self.net, addr, stun);
+        self.nets
+            .push(Some(NetMessages::rtc_join_with(signaling.clone(), agent, 1)));
+        self.signaling.push(signaling);
+        self.logs.push(Vec::new());
+        self.turn_errors.push(Vec::new());
+    }
+
     fn carry_signals(&mut self) {
         for i in 0..self.signaling.len() {
             while let Some((to, bytes)) = self.signaling[i].next_outgoing() {
@@ -278,6 +304,7 @@ impl Session {
 
     fn step(&mut self, steps: usize) {
         for _ in 0..steps {
+            self.net.lock().unwrap().now += STEP;
             for i in 0..self.nets.len() {
                 if let Some(net) = &mut self.nets[i] {
                     if let Err(e) = net.poll_elapsed(STEP) {
@@ -475,6 +502,82 @@ fn peers_behind_two_symmetric_nats_connect_through_a_turn_server() {
     );
     assert_eq!(turn.relays().count(), 2, "each peer allocated a relayed address");
     assert!(s.turn_errors.iter().all(Vec::is_empty), "{:?}", s.turn_errors);
+}
+
+#[test]
+fn a_host_that_waited_for_minutes_behind_a_nat_still_takes_a_client() {
+    let net = open_network();
+    {
+        let mut n = net.lock().unwrap();
+        n.nat("10.0.0.2", "198.51.100.20", NatKind::PortRestrictedCone);
+        n.nat("10.1.0.2", "198.51.100.30", NatKind::PortRestrictedCone);
+    }
+    let mut s = Session::new(net.clone(), &["10.0.0.2:5000"], true, 4);
+    s.step(18_000);
+    s.join("10.1.0.2:5000", true);
+    s.connect(1500).expect("connects after three minutes");
+    // The same through a relay, after more than an allocation lasts and
+    // with another nonce by then.
+    let net = open_network();
+    {
+        let mut n = net.lock().unwrap();
+        n.nat("10.0.0.2", "198.51.100.20", NatKind::Symmetric);
+        n.nat("10.1.0.2", "198.51.100.30", NatKind::Symmetric);
+        n.run_turn();
+        n.turn_password = "secret".into();
+    }
+    let mut s = Session::new(net.clone(), &["10.0.0.2:5000"], true, 4);
+    s.step(30_000);
+    net.lock().unwrap().turn.as_mut().unwrap().new_nonce();
+    s.step(36_000);
+    s.join("10.1.0.2:5000", true);
+    s.connect(3000).expect("connects after eleven minutes");
+    assert!(s.turn_errors.iter().all(Vec::is_empty), "{:?}", s.turn_errors);
+}
+
+#[test]
+fn relay_only_peers_never_send_to_each_other_directly_not_even_without_the_relay() {
+    let net = open_network();
+    net.lock().unwrap().run_turn();
+    let turn = [(TURN_SERVER.parse().unwrap(), "alice".to_string(), "secret".to_string())];
+    let relayed = |addr: &str| {
+        let me: SocketAddr = addr.parse().unwrap();
+        net.lock().unwrap().inboxes.insert(me, VecDeque::new());
+        let socket = Box::new(MemSocket { net: net.clone(), me });
+        Agent::with_socket(socket, me, &[]).unwrap().with_turn(&turn, true)
+    };
+    let signaling = [Signaling::new(), Signaling::new()];
+    let mut s = Session {
+        nets: vec![
+            Some(NetMessages::rtc_host_with(
+                signaling[0].clone(),
+                relayed("203.0.113.1:5000"),
+                1,
+            )),
+            Some(NetMessages::rtc_join_with(
+                signaling[1].clone(),
+                relayed("203.0.113.2:5000"),
+                1,
+            )),
+        ],
+        signaling: signaling.to_vec(),
+        logs: vec![Vec::new(), Vec::new()],
+        turn_errors: vec![Vec::new(), Vec::new()],
+        signals: 0,
+        net: net.clone(),
+    };
+    s.connect(3000).expect("connects through the relay");
+    // The server restarts while they play; both hear of it soon after, when
+    // they refresh.
+    s.step(53_500);
+    net.lock().unwrap().turn.as_mut().unwrap().restart();
+    s.step(1000);
+    assert!(s.turn_errors.iter().all(|e| e.len() == 1), "{:?}", s.turn_errors);
+    let relay: IpAddr = "198.51.100.2".parse().unwrap();
+    let direct = |(from, _): &&(SocketAddr, SocketAddr)| from.ip() != relay;
+    assert_eq!(net.lock().unwrap().tried.iter().find(direct), None);
+    let turn = net.lock().unwrap().turn.as_ref().unwrap().relays().count();
+    assert_eq!(turn, 2, "both have a relayed address again");
 }
 
 #[test]
@@ -763,11 +866,11 @@ fn a_browser_style_offer_is_answered_and_its_candidates_are_read_or_skipped() {
     host.advance(STEP * 10);
     let tried = &net.lock().unwrap().tried;
     assert!(
-        tried.iter().any(|to| to.to_string() == "198.51.100.7:61234"),
+        tried.iter().any(|(_, to)| to.to_string() == "198.51.100.7:61234"),
         "checks to the browser's address: {tried:?}"
     );
     assert!(
-        tried.iter().all(|to| !to.ip().is_unspecified()),
+        tried.iter().all(|(_, to)| !to.ip().is_unspecified()),
         "nothing for the .local name"
     );
 }

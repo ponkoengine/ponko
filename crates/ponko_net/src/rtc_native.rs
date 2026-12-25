@@ -16,6 +16,10 @@
 //! configured, each allocates a relayed address there (`turn.rs`), offered
 //! as a relayed candidate, the last pair ICE tries. Its packets go to and
 //! come from the TURN server on the same socket.
+//!
+//! A host may wait a long time for a player, and a NAT forgets an address
+//! nothing is sent from: the STUN servers are asked again every
+//! [`KEEPALIVE`], which keeps the address, and finds a new one.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::io;
@@ -30,7 +34,7 @@ use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc};
 
 use super::rtc::{CHANNEL_LABEL, RtcConfig, Signal};
 use super::stun;
-use super::turn::{TurnClient, TurnEvent};
+use super::turn::{KEEPALIVE, TurnClient, TurnEvent};
 
 /// Datagrams one advance reads at most.
 const READS: usize = 1024;
@@ -77,7 +81,17 @@ struct StunQuery {
     transaction: [u8; 12],
     sent: u32,
     next: Duration,
-    done: bool,
+    /// The address it said we have.
+    mapped: Option<SocketAddr>,
+}
+
+impl StunQuery {
+    /// Asks anew at `at`.
+    fn again(&mut self, at: Duration) {
+        self.transaction = transaction();
+        self.sent = 0;
+        self.next = at;
+    }
 }
 
 struct Peer {
@@ -176,7 +190,7 @@ impl Agent {
                 transaction: transaction(),
                 sent: 0,
                 next: Duration::ZERO,
-                done: false,
+                mapped: None,
             })
             .collect();
         Ok(Self {
@@ -337,11 +351,11 @@ impl Agent {
     fn ask_stun(&mut self) {
         for i in 0..self.stun.len() {
             let q = &mut self.stun[i];
-            if q.done || q.next > self.now {
+            if q.next > self.now {
                 continue;
             }
             if q.sent >= STUN_TRIES {
-                q.done = true;
+                q.again(self.now + KEEPALIVE);
                 continue;
             }
             q.next = self.now + Duration::from_millis(250 << q.sent);
@@ -372,6 +386,10 @@ impl Agent {
                         self.deliver(peer, relayed, &bytes);
                     }
                 }
+                TurnEvent::Lost { relayed, why } => {
+                    self.local.retain(|c| c.addr() != relayed);
+                    self.errors.push_back(format!("TURN server {server}: {why}"));
+                }
                 // Without its relayed address, ICE uses the other pairs;
                 // the game hears why from `poll`.
                 TurnEvent::Failed(why) => self.errors.push_back(format!("TURN server {server}: {why}")),
@@ -387,10 +405,17 @@ impl Agent {
             return;
         }
         if stun::is_stun(packet)
-            && let Some(q) = self.stun.iter_mut().find(|q| q.server == from && !q.done)
+            && let Some(q) = self.stun.iter_mut().find(|q| q.server == from)
             && let Some(mapped) = stun::mapped_address(packet, q.transaction)
         {
-            q.done = true;
+            q.again(self.now + KEEPALIVE);
+            if let Some(old) = q
+                .mapped
+                .replace(mapped)
+                .filter(|&old| old != mapped && old != self.base)
+            {
+                self.local.retain(|c| c.addr() != old);
+            }
             self.reflexive(mapped);
             return;
         }
@@ -462,15 +487,17 @@ impl Agent {
             match peer.rtc.poll_output() {
                 Ok(Output::Timeout(_)) => break,
                 Ok(Output::Transmit(t)) => {
-                    // From a relayed candidate: through its TURN server.
+                    // From a relayed candidate: through its TURN server, and
+                    // nowhere once that address is lost.
                     match self.turn.iter().position(|c| c.relayed() == Some(t.source)) {
                         Some(i) => {
                             self.turn[i].send(t.destination, &t.contents, self.now, &mut self.turn_out);
                             self.flush_turn(i);
                         }
-                        None => {
+                        None if t.source == self.base && !self.relay_only => {
                             let _ = self.socket.send_to(&t.contents, t.destination);
                         }
+                        None => {}
                     }
                 }
                 Ok(Output::Event(event)) => match event {

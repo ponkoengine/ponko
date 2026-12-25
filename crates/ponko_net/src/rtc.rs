@@ -184,11 +184,10 @@ impl RtcConfig {
         self
     }
 
-    /// On the desktop, connects through the TURN servers only, never
-    /// directly: no host or STUN addresses are offered, so the other side
-    /// never learns this machine's address (what a browser's
-    /// `iceTransportPolicy: "relay"` does). Without a TURN server nothing
-    /// connects. Ignored in a browser for now.
+    /// Connects through the TURN servers only, never directly: no host or
+    /// STUN addresses are offered, so the other side never learns this
+    /// machine's address (in a browser, `iceTransportPolicy: "relay"`).
+    /// Without a TURN server nothing connects.
     /// ```
     /// # use ponko_net::ponko;
     /// let config = ponko::net::rtc::RtcConfig::new()
