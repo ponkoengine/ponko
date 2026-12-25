@@ -5,9 +5,63 @@
 //   custom_array0: each layer's color         custom_array1: their normal maps
 //   custom_array2: the weights, layer 0's RGBA for ground layers 0-3, layer
 //                  1's for 4-7, stretched over the weight area
-//   custom[0]: layers, normal strength, has normal maps (1/0)
+//   custom[0]: layers, normal strength, has normal maps (1/0), which layers
+//              are varied (bit i: layer i)
 //   custom[1], custom[2]: 1 / each layer's size in world units
 //   custom[3]: the weight area's corner (x, z), then 1 / its size (x, z)
+
+// Where a layer's picture is read from at one place: from two places of it,
+// `mixed` of the second.
+struct GroundSpot {
+    first: vec2<f32>,
+    second: vec2<f32>,
+    mixed: f32,
+}
+
+// The spot of a picture at `uv` (1 is one repeat). A varied one is moved
+// about from patch to patch, a few repeats wide, so no grid shows from afar;
+// it isn't turned, which normal maps and grain wouldn't stand.
+fn ground_spot(uv: vec2<f32>, varied: bool) -> GroundSpot {
+    if !varied {
+        return GroundSpot(uv, uv, 0.0);
+    }
+    let level = ponko_weather_noise(uv, 1.6) * 9.0;
+    let step = floor(level);
+    let golden = vec2<f32>(0.754877, 0.569840);
+    return GroundSpot(uv + fract(golden * step), uv + fract(golden * (step + 1.0)), level - step);
+}
+
+// The color of layer `i` at `spot`, whose `mixed` becomes how much of the
+// second place shows: a narrow border that follows what is in the picture.
+// Most ground is away from borders and reads one place only.
+fn ground_color(spot: ptr<function, GroundSpot>, i: i32, gx: vec2<f32>, gy: vec2<f32>) -> vec3<f32> {
+    let between = (*spot).mixed;
+    if between <= 0.25 {
+        (*spot).mixed = 0.0;
+        return textureSampleGrad(custom_array0, material_sampler, (*spot).first, i, gx, gy).rgb;
+    }
+    if between >= 0.75 {
+        (*spot).mixed = 1.0;
+        return textureSampleGrad(custom_array0, material_sampler, (*spot).second, i, gx, gy).rgb;
+    }
+    let a = textureSampleGrad(custom_array0, material_sampler, (*spot).first, i, gx, gy).rgb;
+    let b = textureSampleGrad(custom_array0, material_sampler, (*spot).second, i, gx, gy).rgb;
+    let brighter = clamp(dot(b - a, vec3<f32>(0.5)), -0.1, 0.1);
+    (*spot).mixed = smoothstep(0.35, 0.65, between + brighter);
+    return mix(a, b, (*spot).mixed);
+}
+
+// The normal map of layer `i` at a `spot` that `ground_color` has seen.
+fn ground_normal(spot: GroundSpot, i: i32, gx: vec2<f32>, gy: vec2<f32>) -> vec3<f32> {
+    var m = vec3<f32>(0.0);
+    if spot.mixed < 1.0 {
+        m += ponko_normal_from_map(textureSampleGrad(custom_array1, material_sampler, spot.first, i, gx, gy).xyz) * (1.0 - spot.mixed);
+    }
+    if spot.mixed > 0.0 {
+        m += ponko_normal_from_map(textureSampleGrad(custom_array1, material_sampler, spot.second, i, gx, gy).xyz) * spot.mixed;
+    }
+    return m;
+}
 
 fn surface(s: Surface) -> Surface {
     var out = s;
@@ -37,6 +91,7 @@ fn surface(s: Surface) -> Surface {
         total = 1.0;
     }
     let normals = material.custom[0].z > 0.5;
+    let varied = u32(material.custom[0].w);
     // Triplanar: steep ground takes its textures from the sides (along X
     // and along Z) as well as from above, so cliffs don't stretch them.
     // Flat ground skips the side samples; the gradients are taken here,
@@ -57,36 +112,39 @@ fn surface(s: Surface) -> Surface {
             continue;
         }
         let k = scales[i];
+        let vary = ((varied >> u32(i)) & 1u) == 1u;
         // From above: u along +X, the image's up along -Z.
         if tri.y > 0.02 {
-            let uv = world.xz * k;
-            albedo += textureSampleGrad(custom_array0, material_sampler, uv, i, dx.xz * k, dy.xz * k).rgb * (w * tri.y);
+            let gx = dx.xz * k;
+            let gy = dy.xz * k;
+            var spot = ground_spot(world.xz * k, vary);
+            albedo += ground_color(&spot, i, gx, gy) * (w * tri.y);
             if normals {
-                let m = ponko_normal_from_map(textureSampleGrad(custom_array1, material_sampler, uv, i, dx.xz * k, dy.xz * k).xyz);
+                let m = ground_normal(spot, i, gx, gy);
                 tilt += vec3<f32>(m.x, 0.0, -m.y) * (w * tri.y);
                 up += m.z * w * tri.y;
             }
         }
         // From the side facing X: u along Z (mirrored on the -X side), up along +Y.
         if tri.x > 0.02 {
-            let uv = vec2<f32>(world.z * flip.x, -world.y) * k;
+            var spot = ground_spot(vec2<f32>(world.z * flip.x, -world.y) * k, vary);
             let gx = vec2<f32>(dx.z * flip.x, -dx.y) * k;
             let gy = vec2<f32>(dy.z * flip.x, -dy.y) * k;
-            albedo += textureSampleGrad(custom_array0, material_sampler, uv, i, gx, gy).rgb * (w * tri.x);
+            albedo += ground_color(&spot, i, gx, gy) * (w * tri.x);
             if normals {
-                let m = ponko_normal_from_map(textureSampleGrad(custom_array1, material_sampler, uv, i, gx, gy).xyz);
+                let m = ground_normal(spot, i, gx, gy);
                 tilt += vec3<f32>(0.0, m.y, m.x * flip.x) * (w * tri.x);
                 up += m.z * w * tri.x;
             }
         }
         // From the side facing Z: u along X (mirrored on the +Z side), up along +Y.
         if tri.z > 0.02 {
-            let uv = vec2<f32>(-world.x * flip.y, -world.y) * k;
+            var spot = ground_spot(vec2<f32>(-world.x * flip.y, -world.y) * k, vary);
             let gx = vec2<f32>(-dx.x * flip.y, -dx.y) * k;
             let gy = vec2<f32>(-dy.x * flip.y, -dy.y) * k;
-            albedo += textureSampleGrad(custom_array0, material_sampler, uv, i, gx, gy).rgb * (w * tri.z);
+            albedo += ground_color(&spot, i, gx, gy) * (w * tri.z);
             if normals {
-                let m = ponko_normal_from_map(textureSampleGrad(custom_array1, material_sampler, uv, i, gx, gy).xyz);
+                let m = ground_normal(spot, i, gx, gy);
                 tilt += vec3<f32>(-m.x * flip.y, m.y, 0.0) * (w * tri.z);
                 up += m.z * w * tri.z;
             }

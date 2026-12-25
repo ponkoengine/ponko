@@ -20,7 +20,8 @@
 //! 8 work too) of n × n heights, n at least 2, its rows along +Z: black is
 //! `low`, white is `high`. `holes` (optional) is one of the same size,
 //! white where there is no ground. `layers` (up to 8, optional) are the
-//! ground textures, each repeating every `size` world units, and `weights`
+//! ground textures, each repeating every `size` world units (moved about so
+//! nobody sees it, but for a layer with `"pattern": true`), and `weights`
 //! are RGBA PNGs over the whole terrain saying how much of each layer shows
 //! where (red, green, blue and alpha of the first image are layers 0 to 3,
 //! of the second 4 to 7), the outermost pixels on its edges. A layer's
@@ -516,8 +517,10 @@ fn paint(ctx: &mut Ctx, ground: &mut Ground) -> Result<(), Error> {
 /// weights lie on the edges, so two grounds side by side have the same there.
 fn terrain_desc(map: &TerrainMap, pictures: &Pictures, weights: TextureArray, corner: Vec2) -> TerrainMaterialDesc {
     let mut layer_size = [4.0; super::terrain::TERRAIN_LAYERS];
-    for (to, layer) in layer_size.iter_mut().zip(map.layers()) {
-        *to = layer.size;
+    let mut varied = [false; super::terrain::TERRAIN_LAYERS];
+    for (i, layer) in map.layers().iter().enumerate() {
+        layer_size[i] = layer.size;
+        varied[i] = !layer.pattern;
     }
     let side = map.weight_side().max(2) as f32;
     let pixel = map.size() / (side - 1.0);
@@ -529,6 +532,7 @@ fn terrain_desc(map: &TerrainMap, pictures: &Pictures, weights: TextureArray, co
     )
     .with_normals(pictures.normals)
     .with_layer_size(layer_size)
+    .with_varied(varied)
     .with_roughness(map.roughness())
     // A level's rain wets it and snow stays on it, as on what grows there.
     .with_weathering(1.0)

@@ -419,6 +419,11 @@ impl TerrainPanel {
                 };
                 changed |= number(ui, &mut env, &mut new.size, wide, span);
             });
+            let hint =
+                "For paving and planks: its pieces line up. Other pictures are moved about so nobody sees them repeat";
+            row(ui, "Is a pattern", hint, |ui| {
+                changed |= ui.checkbox(&mut new.pattern, "").changed();
+            });
             if i == 0 {
                 sections::hint(ui, "The lowest layer lies wherever no other does.");
                 return;

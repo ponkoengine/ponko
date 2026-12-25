@@ -67,6 +67,10 @@ pub struct TerrainMaterialDesc {
     /// How many world units each layer's texture covers before it repeats.
     /// Default 4.
     pub layer_size: [f32; TERRAIN_LAYERS],
+    /// Which layers' textures are moved about from patch to patch, so that
+    /// from afar nobody sees them repeat: for grass, sand and rock, not for
+    /// paving, whose stones must line up. Default none.
+    pub varied: [bool; TERRAIN_LAYERS],
     /// 0 is mirror-smooth, 1 fully rough. Default 0.9.
     pub roughness: f32,
     /// How much wetness and settled snow show on the ground
@@ -94,6 +98,7 @@ impl TerrainMaterialDesc {
             weights_corner: corner,
             weights_size: size,
             layer_size: [4.0; TERRAIN_LAYERS],
+            varied: [false; TERRAIN_LAYERS],
             roughness: 0.9,
             weathering: 0.0,
         }
@@ -106,6 +111,8 @@ impl TerrainMaterialDesc {
         normal_strength: f32 => with_normal_strength;
         /// Sets [`layer_size`](Self::layer_size), the world units each layer's texture covers.
         layer_size: [f32; TERRAIN_LAYERS] => with_layer_size;
+        /// Sets [`varied`](Self::varied), the layers whose textures don't repeat visibly.
+        varied: [bool; TERRAIN_LAYERS] => with_varied;
         /// Sets [`roughness`](Self::roughness).
         roughness: f32 => with_roughness;
         /// Sets [`weathering`](Self::weathering): how much wetness and snow show.

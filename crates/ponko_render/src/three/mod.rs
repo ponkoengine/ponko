@@ -2640,6 +2640,7 @@ mod c_api_mirror {
             weights_corner: _,
             weights_size: _,
             layer_size: _,
+            varied: _, // Not bound in C yet.
             roughness: _,
             weathering: _, // Not bound in C yet.
         } = TerrainMaterialDesc::new(texture, texture, glam::Vec2::ZERO, glam::Vec2::ONE);
