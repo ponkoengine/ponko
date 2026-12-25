@@ -68,6 +68,12 @@ fn name_of(face: &[Vec3], by: Vec3) -> Vec<[i32; 3]> {
     name
 }
 
+/// Whether `face` stands straight up.
+fn is_upright(face: &Face) -> bool {
+    let normal = (face[1] - face[0]).cross(face[2] - face[0]).normalize_or_zero();
+    normal.y.abs() < 0.01
+}
+
 /// Adds a face of a grey block, with a picture that goes on from one block to
 /// the next.
 fn paint(mesh: &mut MeshData, face: &Face, at: Vec3, corner: Vec3) {
@@ -149,7 +155,7 @@ pub(super) fn build(
     chunk: IVec3,
     size: Vec3,
     pieces: &HashMap<u32, Arc<Piece>>,
-    grey: Material,
+    [upright, sloped]: [Material; 2],
 ) -> Built {
     let mut built = Built::default();
     let Some(there) = cells.chunks.get(&chunk.to_array()) else {
@@ -157,7 +163,10 @@ pub(super) fn build(
     };
     let corner = (chunk * SIDE).as_vec3() * size;
     let mut looks: BTreeMap<u32, MeshData> = BTreeMap::new();
-    let mut materials = vec![grey];
+    let mut materials = vec![upright];
+    if sloped != upright {
+        materials.push(sloped);
+    }
     let mut solid = Solid::default();
     // Whole sides, by their direction and how far along it: they are joined.
     let mut whole: BTreeMap<(usize, i32), HashSet<(i32, i32)>> = BTreeMap::new();
@@ -166,8 +175,10 @@ pub(super) fn build(
         let cell = cell_of(chunk, slot);
         let at = (cell - chunk * SIDE).as_vec3() * size + Vec3::new(size.x, 0.0, size.z) / 2.0;
         let plain = piece.look.is_none() && piece.drawn.is_empty();
+        // Which material a face of a grey block has.
+        let number = |face: &Face| u32::from(piece.slope && sloped != upright && !is_upright(face));
         for face in &piece.drawn {
-            paint(looks.entry(0).or_default(), face, at, corner);
+            paint(looks.entry(number(face)).or_default(), face, at, corner);
         }
         // A side that nobody sees: the next block covers it, or has the same.
         let mut open: Vec<&Face> = piece.inner.iter().collect();
@@ -184,7 +195,7 @@ pub(super) fn build(
                 whole.entry((side, cell.dot(n.abs()))).or_default().insert(place);
                 if plain {
                     for face in faces {
-                        paint(looks.entry(0).or_default(), face, at, corner);
+                        paint(looks.entry(number(face)).or_default(), face, at, corner);
                     }
                 }
                 continue;
@@ -205,7 +216,7 @@ pub(super) fn build(
             let moved: Face = face.iter().map(|p| *p + at).collect();
             solid.add(&moved);
             if plain {
-                paint(looks.entry(0).or_default(), face, at, corner);
+                paint(looks.entry(number(face)).or_default(), face, at, corner);
             }
         }
         if let Some(look) = &piece.look {
@@ -273,5 +284,36 @@ fn join(side: usize, along: i32, mut places: HashSet<(i32, i32)>, chunk: IVec3, 
         let base = n * (along + i32::from(side.is_multiple_of(2))) + u * a + v * b - chunk * SIDE;
         let corners = [IVec3::ZERO, u * wide, u * wide + v * high, v * high];
         solid.add(&corners.map(|c| (base + c).as_vec3() * size));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::pieces::Set;
+    use super::*;
+    use crate::prelude::*;
+
+    #[test]
+    fn a_roof_has_its_material_and_the_wall_under_it_another() {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+            let of = |ctx: &mut Ctx| {
+                ctx.gfx
+                    .create_material(crate::render::MaterialDesc::color(Color::WHITE))
+            };
+            let (walls, slopes) = (of(ctx), of(ctx));
+            let mut cells = Cells::default();
+            cells.fill(IVec3::ZERO, IVec3::ZERO, Some(Block::new("ramp")));
+            let value = cells.raw(IVec3::ZERO);
+            let (mut set, _) = Set::new(ctx, "", Vec3::splat(2.0));
+            let pieces = HashMap::from([(value, set.piece(ctx, "ramp", 0))]);
+            let built = build(&cells, IVec3::ZERO, Vec3::splat(2.0), &pieces, [walls, slopes]);
+            assert_eq!(built.parts.len(), 2);
+            for (range, material) in built.parts {
+                for i in &built.mesh.indices[range.start as usize..range.end as usize] {
+                    let upright = built.mesh.normals[*i as usize].y.abs() < 0.01;
+                    assert_eq!(material == walls, upright, "its sides are walls");
+                }
+            }
+        });
     }
 }

@@ -110,7 +110,9 @@ fn change(editor: &mut Editor, target: &Target, label: &str, merge: bool, with: 
 
 /// The same map with cells of another size.
 fn sized(map: &BlockMap, size: Vec3) -> BlockMap {
-    let mut new = BlockMap::new(size).with_set(map.set_file());
+    let mut new = BlockMap::new(size)
+        .with_set(map.set_file())
+        .with_materials(&map.walls, &map.floor, &map.slopes);
     new.solid = map.solid;
     for (cell, block) in map.cells() {
         new.set(cell, Some(block));

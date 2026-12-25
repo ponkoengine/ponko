@@ -59,6 +59,8 @@ pub(super) struct Piece {
     pub full: [bool; 6],
     /// What a grey one is drawn as, if not as its faces.
     pub drawn: Vec<Face>,
+    /// Whether it is a grey ramp or stairs.
+    pub slope: bool,
     /// What one of a file is drawn as.
     pub look: Option<Arc<Look>>,
 }
@@ -345,13 +347,15 @@ impl Set {
                 .collect()
         };
         let solid = grey_solid(name, of).filter(|_| look.is_none());
-        let piece = match solid {
+        let slope = look.is_none() && matches!(name, "ramp" | "low_ramp" | "high_ramp" | "stairs");
+        let mut piece = match solid {
             Some(solid) => Piece {
                 drawn: turned_all(faces),
                 ..Piece::new(turned_all(solid), size, None)
             },
             None => Piece::new(turned_all(faces), size, look),
         };
+        piece.slope = slope;
         let piece = Arc::new(piece);
         self.pieces.insert(key, piece.clone());
         piece
