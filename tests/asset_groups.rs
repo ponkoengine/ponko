@@ -785,7 +785,7 @@ fn restarting_a_failed_group_reads_again_only_what_failed() {
                 "{name} loaded (or was being read) before the failure: never read again"
             );
         }
-        assert_eq!(reads.len(), 14);
+        assert_eq!(reads.len(), 15, "the files and the import settings, once: {reads:?}");
     });
 }
 

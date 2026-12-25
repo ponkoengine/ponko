@@ -162,14 +162,13 @@ fn texture_arrays_take_compressed_layers() {
             .gfx
             .load_texture_array(&["card.png", "card.ktx2"], TextureKind::Color);
         assert_eq!(mixed.layers(), 2);
-        // Different sizes are refused, as for image files.
+        // A smaller one gets the size of the largest, as for image files.
         ctx.assets
             .add_source(MemorySource::new("small").with("small.png", small_png()));
-        let err = ctx
+        let array = ctx
             .gfx
-            .try_load_texture_array(&["card.ktx2", "small.png"], TextureKind::Color)
-            .unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::Invalid);
+            .load_texture_array(&["card.ktx2", "small.png"], TextureKind::Color);
+        assert_eq!((array.width(), array.height(), array.layers()), (64, 64, 2));
     });
 }
 
