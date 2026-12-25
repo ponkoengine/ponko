@@ -1,0 +1,129 @@
+[
+ {
+  "name": "nothing",
+  "why": "R does nothing",
+  "steps": [],
+  "fails": [
+   "time runs backwards",
+   "the score goes back",
+   "reaches back five seconds"
+  ]
+ },
+ {
+  "name": "not Clone",
+  "why": "components that aren't `Clone`: the engine keeps nothing, and `rewind.problem` says why",
+  "steps": [
+   {
+    "edit": "src/main.rs",
+    "old": "            ctx.world.reflect_resource::<Score>();\n",
+    "new": "            ctx.world.reflect_resource::<Score>();\n            ctx.world.snapshot_resource::<Score>();\n            ctx.rewind.keep_seconds(6.0);\n"
+   },
+   {
+    "edit": "src/main.rs",
+    "old": "fn run(ctx: &mut Ctx) {\n",
+    "new": "fn run(ctx: &mut Ctx) {\n    if ctx.input.key_down(Key::R) {\n        ctx.rewind.back(2);\n    }\n"
+   }
+  ],
+  "fails": [
+   "time runs backwards",
+   "the score goes back",
+   "reaches back five seconds"
+  ]
+ },
+ {
+  "name": "forgotten score",
+  "why": "the score isn't named, so it keeps its value",
+  "steps": [
+   {
+    "edit": "src/main.rs",
+    "old": "#[derive(Component, Serialize, Deserialize)]\nstruct Runner;",
+    "new": "#[derive(Component, Clone, Serialize, Deserialize)]\nstruct Runner;"
+   },
+   {
+    "edit": "src/main.rs",
+    "old": "#[derive(Component, Serialize, Deserialize)]\nstruct Coin;",
+    "new": "#[derive(Component, Clone, Serialize, Deserialize)]\nstruct Coin;"
+   },
+   {
+    "edit": "src/main.rs",
+    "old": "            ctx.world.reflect_resource::<Score>();\n",
+    "new": "            ctx.world.reflect_resource::<Score>();\n            ctx.rewind.keep_seconds(6.0);\n"
+   },
+   {
+    "edit": "src/main.rs",
+    "old": "fn run(ctx: &mut Ctx) {\n",
+    "new": "fn run(ctx: &mut Ctx) {\n    if ctx.input.key_down(Key::R) {\n        ctx.rewind.back(2);\n    }\n"
+   }
+  ],
+  "fails": [
+   "the score goes back"
+  ]
+ },
+ {
+  "name": "runner alone",
+  "why": "only the runner walks back: the coins stay gone",
+  "steps": [
+   {
+    "edit": "src/main.rs",
+    "old": "            t.position.x += step;\n",
+    "new": "            t.position.x += if back { -2.0 * step } else { step };\n"
+   },
+   {
+    "edit": "src/main.rs",
+    "old": "fn run(ctx: &mut Ctx) {\n",
+    "new": "fn run(ctx: &mut Ctx) {\n    let back = ctx.input.key_down(Key::R);\n"
+   }
+  ],
+  "fails": [
+   "time runs backwards",
+   "the score goes back"
+  ]
+ },
+ {
+  "name": "too short",
+  "why": "keeps one second only",
+  "steps": [
+   {
+    "edit": "src/main.rs",
+    "old": "#[derive(Component, Serialize, Deserialize)]\nstruct Runner;",
+    "new": "#[derive(Component, Clone, Serialize, Deserialize)]\nstruct Runner;"
+   },
+   {
+    "edit": "src/main.rs",
+    "old": "#[derive(Component, Serialize, Deserialize)]\nstruct Coin;",
+    "new": "#[derive(Component, Clone, Serialize, Deserialize)]\nstruct Coin;"
+   },
+   {
+    "edit": "src/main.rs",
+    "old": "            ctx.world.reflect_resource::<Score>();\n",
+    "new": "            ctx.world.reflect_resource::<Score>();\n            ctx.world.snapshot_resource::<Score>();\n            ctx.rewind.keep_seconds(1.0);\n"
+   },
+   {
+    "edit": "src/main.rs",
+    "old": "fn run(ctx: &mut Ctx) {\n",
+    "new": "fn run(ctx: &mut Ctx) {\n    if ctx.input.key_down(Key::R) {\n        ctx.rewind.back(2);\n    }\n"
+   }
+  ],
+  "fails": [
+   "reaches back five seconds"
+  ]
+ },
+ {
+  "name": "doesn't build",
+  "why": "a method the engine doesn't have",
+  "steps": [
+   {
+    "edit": "src/main.rs",
+    "old": "fn run(ctx: &mut Ctx) {\n",
+    "new": "fn run(ctx: &mut Ctx) {\n    if ctx.input.key_down(Key::R) {\n        ctx.rewind.rewind(2);\n    }\n"
+   }
+  ],
+  "fails": [
+   "game builds",
+   "runs as before without R",
+   "time runs backwards",
+   "the score goes back",
+   "reaches back five seconds"
+  ]
+ }
+]

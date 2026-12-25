@@ -58,6 +58,8 @@ struct Health(f32);
 
 | Tool | Changes the game | What it's for |
 |---|---|---|
+| `search_docs` | | [look things up](#looking-things-up) in the guide and the API reference of the engine version the project uses: a name, or a few words about what you want |
+| `read_docs` | | read one section of the guide with its examples, or a type or function with its documentation, signature and members |
 | `list_instances` | | find running games and [editors](#working-in-the-editor); `launched_here` marks the ones this session started |
 | `launch` | ✓ | build and start a game or example, or start an already built executable (`program`, e.g. a C or C++ game); headless and paused by default; `offscreen: true` draws it without a window, for `screenshot`. Release builds it makes get the engine's `control-env` feature; a release `program` built without it can't be driven (see [Turning it on](control.md#turning-it-on)). The game [ends with the session](#games-an-agent-started) unless `keep` is true |
 | `launch_status` | | how the launches of this session are: starting (with the last line of the build), running, failed or ended; `wait_secs` waits for one, `cancel` ends it |
@@ -327,6 +329,28 @@ between two games. `keep: true` leaves it running. A call to a launched game
 that is over says so, with its exit status and its last log lines, and
 `read_logs` still reads its log.
 
+## Looking things up
+
+Ponko is newer than most of what a coding agent knows, and changes often. So
+that an agent needn't guess, `search_docs` finds the parts of this guide, the
+cookbook and the API reference that fit a question, and `read_docs` reads one:
+
+```json
+{"query": "camera follows the player"}
+```
+
+Each result has an address (`at`) for `read_docs`, a short text, and a link to
+the guide or the signature with the source file and line. `within` narrows it
+to `guide`, `rust` or `cpp`. A name works as well as a question:
+`keep_seconds`, `d3::UiPanel`, `ponko::ctx::play_sound`.
+
+Both read the engine's own folder, the one that Cargo uses for the project in
+`cwd` (by default the folder the server runs in). So what they say is true for
+the version the game is built with, also when that is a commit or a changed
+engine beside the game, and it works without a network and without a running
+game. For a folder without a Cargo project, such as a C++ game's, they use the
+engine that `ponko-mcp` was built with and say so.
+
 ## A session
 
 An agent asked to "find out why boids clump at the edges" might do:
@@ -460,7 +484,7 @@ made from C and from C++ shows up there.
 
 The tools are tested call by call; the acceptance suite tests whether a
 task can be *finished* with them. It lives in `crates/ponko_mcp/tests/suite/`:
-eleven small game-development tasks, each with a starting project (files
+twelve small game-development tasks, each with a starting project (files
 under `assets/`, or a Rust crate), a goal written for an agent, a checker
 that scores the result from the running game and its files, a scripted
 solution, and negative controls: plausible wrong fixes that the checker
@@ -480,8 +504,9 @@ systems, numbers in JSON files that hot reload, gameplay types reflected.
 | `tough-bats` | content | make one change across a scene, a prefab and a data file (whose difficulty scale halves new bats' health) | the files, and the bats the spawner adds after a fresh load |
 | `hold-the-gate` | experiment | pick two of six tower pads that hold a wave that comes once; only one pair does | the file, and the wave replayed from its start with `load_world` |
 | `stuck-guard` | code | fix a Rust game's code and restart it, once per attempt | a fresh build of the crate, the route file, positions read every tick |
+| `undo-time` | code | add a power over time with a part of the engine that is newer than the model: it has to be looked up | a fresh build, positions, coins and the score while time runs backwards |
 
-The first six check that each kind of work can be finished. The other five
+The first six check that each kind of work can be finished. The other six
 are harder on purpose, so that a poorer tool surface shows in the scores:
 fixing the first cause of `lost-points` leaves the symptom exactly as it
 was, so an agent that can't watch the score change during a run (it goes
@@ -504,6 +529,7 @@ names the tools it leans on (`agent_suite list` prints them):
 | `tough-bats` | `entity_stats`, `watch`, `load_scene`, `save_scene`, `spawn_prefab`, `save_prefab` |
 | `hold-the-gate` | `save_world`, `load_world`, `watch`, `list_entities` |
 | `stuck-guard` | `launch`, `quit_instance`, `get_entity`, `run_ticks`, `subscribe_events` |
+| `undo-time` | `search_docs`, `read_docs`, `launch`, `run_input_scenario` |
 
 **Code tasks.** `stuck-guard`'s starting project is a crate (`Cargo.toml`,
 `src/main.rs`, `assets/`) that depends on this repository's engine by
@@ -539,9 +565,9 @@ the pull request. Nothing leaves the machine (the code task builds offline,
 from the workspace's `Cargo.lock`); it takes about two minutes, half of it
 the code task, plus a minute the first time for its engine build.
 
-### The 0.2.0 baseline
+### The baseline
 
-The scripted solutions, with the 0.2.0 tools:
+The scripted solutions, with today's tools:
 
 | Task | Checks | Steps | Negative controls caught |
 |---|---|---|---|
@@ -556,14 +582,15 @@ The scripted solutions, with the 0.2.0 tools:
 | `tough-bats` | 3/3 | 21 | 5/5 |
 | `hold-the-gate` | 3/3 | 11 | 6/6 |
 | `stuck-guard` | 5/5 | 14 | 5/5 |
-| **total** | **36/36, 11/11 tasks** | 130 | 50/50 |
+| `undo-time` | 5/5 | 13 | 6/6 |
+| **total** | **41/41, 12/12 tasks** | 143 | 56/56 |
 
 A step is one tool call, one file edit, or one wait for a hot reload. The
 steps are a known path, not a bound: a real agent also explores. Runs of
 real agents are recorded with the checks on each machine; the first, on
 2026-11-26, is in [Check results: macOS](check-results/macos.md) (an AI
 coding agent solved the first six tasks on its first submission, and the
-author of the other five solved those the same day).
+author of the other five solved those the same day; no agent has tried `undo-time` yet).
 
 ### Trying a real agent
 
@@ -632,7 +659,7 @@ and a real agent for a minor. The whole procedure, on the release branch:
 
 1. `cargo test -p ponko_mcp --test agent_suite` and
    `cargo run -p ponko_mcp --example agent_suite -- replay`: both pass, and
-   the replay's table equals "The 0.2.0 baseline" above (or the change is
+   the replay's table equals "The baseline" above (or the change is
    explained in the pull request).
 2. `cargo build -p ponko_mcp --example agent_suite`, then for each task in
    `agent_suite list`: start a fresh agent session outside this repository

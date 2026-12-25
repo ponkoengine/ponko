@@ -77,3 +77,7 @@ reads and changes its reflected components and resources, steps ticks,
 injects input and takes screenshots. Install it once with
 `cargo install ponko_mcp`; the guide has a chapter on it:
 <https://ponko.dev/guide/agents.html>.
+
+Its `search_docs` and `read_docs` look things up in the guide and the API of
+the engine version this game uses. Do that before you write engine code: Ponko
+is newer than what you know.

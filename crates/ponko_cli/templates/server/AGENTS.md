@@ -45,3 +45,7 @@ servers: <https://ponko.dev/guide/servers.html>.
 control endpoint (`PONKO_CONTROL=1`), so an agent can step ticks and read
 the reflected `Player`, `Settings` and `Lobby`:
 <https://ponko.dev/guide/agents.html>.
+
+Its `search_docs` and `read_docs` look things up in the guide and the API of
+the engine version this game uses. Do that before you write engine code: Ponko
+is newer than what you know.

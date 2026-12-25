@@ -1,0 +1,99 @@
+{
+ "steps": [
+  {
+   "call": "search_docs",
+   "args": {
+    "query": "run the game backwards in time while a key is held",
+    "cwd": "$dir"
+   }
+  },
+  {
+   "call": "read_docs",
+   "args": {
+    "at": "guide/rewind#in-a-game",
+    "cwd": "$dir"
+   }
+  },
+  {
+   "call": "read_docs",
+   "args": {
+    "at": "Rewind",
+    "cwd": "$dir"
+   }
+  },
+  {
+   "call": "read_docs",
+   "args": {
+    "at": "World::snapshot_resource",
+    "cwd": "$dir"
+   }
+  },
+  {
+   "edit": "src/main.rs",
+   "old": "            ctx.world.reflect_resource::<Score>();\n",
+   "new": "            ctx.world.reflect_resource::<Score>();\n            ctx.world.snapshot_resource::<Score>();\n            ctx.rewind.keep_seconds(6.0);\n"
+  },
+  {
+   "edit": "src/main.rs",
+   "old": "#[derive(Component, Serialize, Deserialize)]\nstruct Runner;",
+   "new": "#[derive(Component, Clone, Serialize, Deserialize)]\nstruct Runner;"
+  },
+  {
+   "edit": "src/main.rs",
+   "old": "#[derive(Component, Serialize, Deserialize)]\nstruct Coin;",
+   "new": "#[derive(Component, Clone, Serialize, Deserialize)]\nstruct Coin;"
+  },
+  {
+   "edit": "src/main.rs",
+   "old": "fn run(ctx: &mut Ctx) {\n",
+   "new": "fn run(ctx: &mut Ctx) {\n    if ctx.input.key_down(Key::R) {\n        ctx.rewind.back(2);\n    }\n"
+  },
+  {
+   "call": "quit_instance"
+  },
+  {
+   "call": "launch",
+   "args": {
+    "cwd": "$dir",
+    "release": false
+   }
+  },
+  {
+   "call": "run_input_scenario",
+   "args": {
+    "scenario": {
+     "version": 1,
+     "duration": 100,
+     "steps": [
+      {
+       "tick": 60,
+       "type": "key",
+       "key": "R",
+       "down": true
+      },
+      {
+       "tick": 80,
+       "type": "key",
+       "key": "R",
+       "down": false
+      }
+     ]
+    }
+   }
+  },
+  {
+   "call": "get_resource",
+   "args": {
+    "resource": "Score"
+   }
+  },
+  {
+   "call": "list_entities",
+   "args": {
+    "with": [
+     "Runner"
+    ]
+   }
+  }
+ ]
+}

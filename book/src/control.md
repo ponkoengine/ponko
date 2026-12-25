@@ -209,7 +209,7 @@ when the game gets to it. `logs.get` is answered at once, also then.
 |---|---|---|
 | `methods` | | every method with a description |
 | `capabilities` | | what this instance can do ([details](#capabilities)) |
-| `info` | | pid, headless, tick, sim time, paused, speed, fps, entity count, render stats (sprites, draw calls, CPU and GPU ms) |
+| `info` | | pid, headless, tick, `ran` (how many ticks ran in all; unlike the tick it never goes down when the game [goes back in time](rewind.md)), sim time, paused, speed, fps, entity count, render stats (sprites, draw calls, CPU and GPU ms) |
 | `world.summary` | | entity count, reflected components and resources, archetypes and sizes |
 | `entities.list` | `with?`, `where?`, `limit?`, `offset?` | entities with reflected components as JSON, names of the others, in [pages](#long-lists); `left_out` ([below](#questions-about-many-entities)) |
 | `entities.stats` | `fields?`, `with?`, `where?` | `{entities, fields: {path: {count, min, max, mean} or {count, values}}}` (see below) |
@@ -233,8 +233,8 @@ when the game gets to it. `logs.get` is answered at once, also then.
 | `live.look` | `rows?` `{first, count, open, search}`, `entity?`, `watch?`, `pick?`, `pick_at?` | what a tool shows of a running game, in one cheap answer ([below](#looking-into-a-running-game)) |
 | `sim.pause` | | `tick`, and `dropped_ticks`: those that `sim.step` queued and that did not run yet are dropped |
 | `sim.resume` | | |
-| `sim.step` | `ticks?` (1) | ticks queued. It answers at once; `info` says at which tick the game is. A window runs a long request in parts and goes on drawing and answering |
-| `sim.cancel_steps` | `until?` (the tick they would have led to) | takes back queued ticks: `dropped_ticks`, `tick` |
+| `sim.step` | `ticks?` (1) | ticks queued. It answers at once; `ran` in `info` says how many are done. A window runs a long request in parts and goes on drawing and answering |
+| `sim.cancel_steps` | `until?` (the `ran` they would have led to) | takes back queued ticks: `dropped_ticks`, `tick`, `ran` |
 | `sim.speed` | `speed` | |
 | `sim.rewind` | `ticks?` or `tick?`, `keep_seconds?`, `memory_mb?` | [goes back in time](rewind.md): `ticks` ticks, or to the state before `tick`; paused, a later tick goes forward again. `keep_seconds` has the game keep that much from now on (0: nothing). Returns `tick` (where the game stands then), `oldest`, `newest`, `problem` (why nothing is kept) and `left_out` (resources that don't go back) |
 | `texts.language` | `language?` | The language the game shows, and those it has. With `language` it shows that one from the next frame on: a code, `en-XA` for the original in longer words or `ar-XB` for it from right to left. |

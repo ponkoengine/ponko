@@ -150,6 +150,8 @@ struct SimClock {
     /// Ticks the timers' clock is behind `tick`: those that ran while
     /// `Ctx::hold_timers` held it.
     held: u64,
+    /// Ticks that ran, also those before the game went back in time.
+    ran: u64,
 }
 
 /// The clocks of a game: `ctx.time`.
@@ -295,6 +297,7 @@ impl Time {
                 tick: 0,
                 step: fixed_dt,
                 held: 0,
+                ran: 0,
             },
             timing: FrameTiming {
                 dt: 0.0,
@@ -421,6 +424,18 @@ impl Time {
 
     pub(crate) fn advance_tick(&mut self) {
         self.sim.tick += 1;
+        self.sim.ran += 1;
+    }
+
+    /// How many ticks ran. Unlike the tick, nothing but a tick changes it: a
+    /// load or going back in time does not.
+    pub(crate) fn ticks_ran(&self) -> u64 {
+        self.sim.ran
+    }
+
+    /// The tick that ran was one a rollback plays again: it does not count.
+    pub(crate) fn ran_again(&mut self) {
+        self.sim.ran -= 1;
     }
 
     /// The tick of a loaded save, a rollback or a joined session: through

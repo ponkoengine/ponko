@@ -36,6 +36,9 @@ injects input and takes screenshots. Install it once with
 `cargo install ponko_mcp`. Read the guide's chapter on working with agents
 before using it: <https://ponko.dev/guide/agents.html>. In short:
 
+- `search_docs` and `read_docs` look things up in the guide and the API of the
+  engine version this game uses. Do that before you write engine code: Ponko
+  is newer than what you know.
 - `launch` (in this folder) builds and starts the game headless and paused;
   `run_ticks`, `get_entity`, `get_resource` and `set_component` inspect and
   change it; `quit_instance` stops it.
