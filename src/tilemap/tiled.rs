@@ -105,13 +105,18 @@ fn objects_json(el: &Element) -> Value {
     Value::Array(el.all("object").map(object_json).collect())
 }
 
+/// The `<image>` of a tileset or of one tile.
+fn image_json(img: &Element, of: &mut Map<String, Value>) {
+    of.insert("image".into(), img.attr("source").unwrap_or("").into());
+    of.insert("imagewidth".into(), img.attr("width").unwrap_or("0").into());
+    of.insert("imageheight".into(), img.attr("height").unwrap_or("0").into());
+}
+
 fn tileset_json(el: &Element) -> Value {
     let mut t = attrs(el);
     t.insert("properties".into(), props_json(el));
     if let Some(img) = el.child("image") {
-        t.insert("image".into(), img.attr("source").unwrap_or("").into());
-        t.insert("imagewidth".into(), img.attr("width").unwrap_or("0").into());
-        t.insert("imageheight".into(), img.attr("height").unwrap_or("0").into());
+        image_json(img, &mut t);
     }
     if let Some(offset) = el.child("tileoffset") {
         t.insert("tileoffset".into(), Value::Object(attrs(offset)));
@@ -128,8 +133,8 @@ fn tileset_json(el: &Element) -> Value {
             if let Some(g) = tile.child("objectgroup") {
                 o.insert("objectgroup".into(), json!({ "objects": objects_json(g) }));
             }
-            if tile.child("image").is_some() {
-                o.insert("image".into(), Value::Bool(true));
+            if let Some(img) = tile.child("image") {
+                image_json(img, &mut o);
             }
             Value::Object(o)
         })
@@ -352,33 +357,78 @@ fn props_of(v: &Value) -> Properties {
     v.get("properties").map(read_props).unwrap_or_default()
 }
 
-/// The map's tilesets in gid order: first gid and the tileset.
+/// The map's tilesets in gid order.
 struct Sets {
-    first: Vec<u32>,
-    sources: Vec<Option<String>>,
+    files: Vec<SetFile>,
     tilesets: Vec<Tileset>,
     /// The part of a tile's picture that is at an object's place, where its
     /// tileset doesn't say.
     loose: Vec2,
 }
 
+/// A tileset as Tiled has it.
+struct SetFile {
+    /// The gid of its first tile.
+    first: u32,
+    source: Option<String>,
+    /// Where it is in [`Sets::tilesets`].
+    index: u16,
+    /// Of a collection of images, whose tiles are a tileset each: which one.
+    images: Option<BTreeMap<u32, u16>>,
+}
+
+impl SetFile {
+    /// The tileset and the tile there of its tile `id`.
+    fn tile(&self, id: u32) -> Option<(u16, u32)> {
+        match &self.images {
+            Some(images) => Some((*images.get(&id)?, 0)),
+            None => Some((self.index, id)),
+        }
+    }
+}
+
 impl Sets {
-    /// The index of the tileset file `name`, read now if only templates use
-    /// it. Its tiles have no gid in the map then.
-    fn of_template(&mut self, name: String, reader: &mut Reader) -> Result<u16, Error> {
-        let known = self.sources.iter().position(|s| s.as_ref() == Some(&name));
+    /// Adds the tileset `t` that the file `base` is, or else has in it.
+    fn add(&mut self, t: &Value, base: &str, is_file: bool, first: u32, reader: &mut Reader) -> Result<(), Error> {
+        let index = self.tilesets.len();
+        let set = read_tileset(t, base, self.loose, reader)?;
+        let images = collection(t, base, &set);
+        let count = index + images.as_ref().map_or(1, Vec::len);
+        check_tilesets(count, base)?;
+        let images = images.map(|images| {
+            images
+                .into_iter()
+                .map(|(id, image)| {
+                    self.tilesets.push(image);
+                    (id, self.tilesets.len() as u16 - 1)
+                })
+                .collect()
+        });
+        if images.is_none() {
+            self.tilesets.push(set);
+        }
+        self.files.push(SetFile {
+            first,
+            source: is_file.then(|| base.to_string()),
+            index: index as u16,
+            images,
+        });
+        Ok(())
+    }
+
+    /// The tile `id` of the tileset file `name`, read now if only templates
+    /// use it. Its tiles have no gid in the map then.
+    fn of_template(&mut self, name: String, id: u32, reader: &mut Reader) -> Result<Option<(u16, u32)>, Error> {
+        let known = self.files.iter().position(|s| s.source.as_ref() == Some(&name));
         let i = match known {
             Some(i) => i,
             None => {
-                check_tilesets(self.tilesets.len() + 1, &name)?;
                 let json = tileset_file(reader, &name)?;
-                self.tilesets.push(read_tileset(&json, &name, self.loose, reader)?);
-                self.first.push(u32::MAX);
-                self.sources.push(Some(name));
-                self.sources.len() - 1
+                self.add(&json, &name, true, u32::MAX, reader)?;
+                self.files.len() - 1
             }
         };
-        Ok(i as u16)
+        Ok(self.files[i].tile(id))
     }
 
     /// `(tileset index, tile id, flips)` of a gid; `None` for an empty one.
@@ -387,8 +437,9 @@ impl Sets {
         if gid == 0 {
             return None;
         }
-        let i = self.first.iter().rposition(|&f| f <= gid)?;
-        Some((i as u16, gid - self.first[i], Self::flips(raw)))
+        let set = self.files.iter().rfind(|s| s.first <= gid)?;
+        let (index, id) = set.tile(gid - set.first)?;
+        Some((index, id, Self::flips(raw)))
     }
 
     /// The flips of a gid.
@@ -533,6 +584,46 @@ fn read_tileset(t: &Value, base: &str, loose: Vec2, reader: &mut Reader) -> Resu
         },
         tiles,
     })
+}
+
+/// The tilesets of a collection of images `t`, which `set` was read from: one
+/// for each tile, of that tile alone. `None` for one image cut into tiles.
+fn collection(t: &Value, base: &str, set: &Tileset) -> Option<Vec<(u32, Tileset)>> {
+    let tiles = t.get("tiles")?.as_array()?;
+    if !set.image.is_empty() || !tiles.iter().any(|tile| !text(tile, "image").is_empty()) {
+        return None;
+    }
+    let with_image = tiles.iter().filter_map(|tile| {
+        let (id, image) = (num(tile, "id")? as u32, text(tile, "image"));
+        if image.is_empty() {
+            return None;
+        }
+        let file = image.rsplit(['/', '\\']).next().unwrap_or(image);
+        let name = file.rsplit_once('.').map_or(file, |(name, _)| name);
+        // Its frames are other images: it shows its own.
+        let info = set.tiles.get(&id).map(|info| TileInfo {
+            animation: Vec::new(),
+            ..info.clone()
+        });
+        let one = Tileset {
+            name: format!("{}/{name}", set.name),
+            image: resolve(base, image),
+            tile_size: UVec2::new(
+                num_or(tile, "imagewidth", 0.0) as u32,
+                num_or(tile, "imageheight", 0.0) as u32,
+            ),
+            columns: 1,
+            count: 1,
+            margin: 0,
+            spacing: 0,
+            tiles: info.map(|info| (0, info)).into_iter().collect(),
+            terrains: Vec::new(),
+            decorations: Vec::new(),
+            ..*set
+        };
+        Some((id, one))
+    });
+    Some(with_image.collect())
 }
 
 /// Base64 to bytes (whitespace skipped).
@@ -1000,8 +1091,8 @@ fn read_object(
         tile = match own_set {
             // A template's gid counts in the template's own tileset.
             Some((first, name)) if raw & GID_MASK >= first && raw & GID_MASK != 0 => {
-                let set = sets.of_template(name, reader)?;
-                Some((set, (raw & GID_MASK) - first, Sets::flips(raw)))
+                let tile = sets.of_template(name, (raw & GID_MASK) - first, reader)?;
+                tile.map(|(set, id)| (set, id, Sets::flips(raw)))
             }
             Some(_) => None,
             None => sets.lookup(raw),
@@ -1081,25 +1172,20 @@ fn read_map(map: &Value, path: &str, reader: &mut Reader) -> Result<Level, Error
     let first = first_box(map, shape, tile);
     let loose = Vec2::new(if shape == TileShape::Isometric { 0.5 } else { 0.0 }, 1.0);
     let mut sets = Sets {
-        first: Vec::new(),
-        sources: Vec::new(),
+        files: Vec::new(),
         tilesets: Vec::new(),
         loose,
     };
     for t in map.get("tilesets").and_then(Value::as_array).into_iter().flatten() {
         let first = num_or(t, "firstgid", 1.0) as u32;
-        let (set, source) = match t.get("source").and_then(Value::as_str) {
+        match t.get("source").and_then(Value::as_str) {
             Some(source) => {
                 let name = resolve(path, source);
                 let json = tileset_file(reader, &name)?;
-                (read_tileset(&json, &name, loose, reader)?, Some(name))
+                sets.add(&json, &name, true, first, reader)?;
             }
-            None => (read_tileset(t, path, loose, reader)?, None),
-        };
-        check_tilesets(sets.tilesets.len() + 1, path)?;
-        sets.tilesets.push(set);
-        sets.first.push(first);
-        sets.sources.push(source);
+            None => sets.add(t, path, false, first, reader)?,
+        }
     }
     let mut r = MapReader {
         path: path.to_string(),
@@ -1202,9 +1288,18 @@ mod tests {
 
     #[test]
     fn gids_carry_their_flips_and_find_their_tileset() {
+        let file = |first, index, images| SetFile {
+            first,
+            source: None,
+            index,
+            images,
+        };
         let sets = Sets {
-            first: vec![1, 11],
-            sources: vec![None, None],
+            files: vec![
+                file(1, 0, None),
+                file(11, 1, None),
+                file(21, 2, Some([(0, 2), (4, 3)].into())),
+            ],
             tilesets: Vec::new(),
             loose: Vec2::Y,
         };
@@ -1214,5 +1309,7 @@ mod tests {
             sets.lookup(12 | FLIP_H | FLIP_D),
             Some((1, 1, TileMap::FLIP_X | TileMap::FLIP_DIAGONAL))
         );
+        assert_eq!(sets.lookup(25), Some((3, 0, 0)), "each image is a tileset");
+        assert_eq!(sets.lookup(23), None, "one that was taken out of the collection");
     }
 }

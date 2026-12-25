@@ -630,6 +630,103 @@ fn a_placed_tile_brings_its_class_and_properties_to_the_object() {
     );
 }
 
+/// Tiled's "Collection of Images": pictures of their own sizes as tiles.
+#[test]
+fn a_collection_of_images_is_a_tileset_for_each() {
+    // 1 was taken out again; the ids of the others stay.
+    let props = r#"<tileset name="props" tilewidth="48" tileheight="64" tilecount="2" columns="0">
+        <grid orientation="orthogonal" width="1" height="1"/>
+        <tile id="0" type="Tree"><image source="art/oak.png" width="48" height="64"/>
+        <objectgroup><object id="1" x="16" y="48" width="16" height="16"/></objectgroup></tile>
+        <tile id="2"><properties><property name="solid" type="bool" value="true"/></properties>
+        <image source="art/stone.png" width="16" height="16"/></tile></tileset>"#;
+    let template = r#"<template><tileset firstgid="1" source="props.tsx"/>
+        <object gid="3" width="32" height="32"/></template>"#;
+    // The same in the map itself, as JSON has it.
+    let json = r#"{ "type": "map", "orientation": "orthogonal", "width": 1, "height": 1, "tilewidth": 16,
+        "tileheight": 16, "tilesets": [{ "firstgid": 1, "name": "own", "tilewidth": 48, "tileheight": 64,
+        "columns": 0, "tilecount": 1, "tiles": [{ "id": 7, "image": "art/oak.png", "imagewidth": 48,
+        "imageheight": 64 }] }],
+        "layers": [{ "type": "tilelayer", "name": "Trees", "width": 1, "height": 1, "data": [8] }] }"#;
+    let flipped = 1u32 | 0x8000_0000;
+    let map = format!(
+        r#"<map orientation="orthogonal" width="3" height="4" tilewidth="16" tileheight="16">
+        <tileset firstgid="1" source="props.tsx"/>
+        <layer name="Trees" width="3" height="4"><data encoding="csv">0,0,0,0,0,0,0,0,0,{flipped},0,3</data></layer>
+        <objectgroup name="Things"><object id="1" gid="1" x="100" y="80" width="96" height="128"/>
+        <object id="2" template="stone.tx" x="0" y="40"/><object id="3" gid="2" x="0" y="0" width="9" height="9"/>
+        </objectgroup></map>"#
+    );
+    let png = |width, height| {
+        let mut png = std::io::Cursor::new(Vec::new());
+        let image = image::RgbaImage::new(width, height);
+        image.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        png.into_inner()
+    };
+    let mut world = Game::new("levels", 1, 1).run_headless_with(0, move |ctx| {
+        ctx.assets.add_source(
+            MemorySource::new("maps")
+                .with("maps/art/oak.png", png(48, 64))
+                .with("maps/art/stone.png", png(16, 16))
+                .with("maps/map.tmx", map.as_str())
+                .with("maps/own.tmj", json)
+                .with("maps/props.tsx", props)
+                .with("maps/stone.tx", template),
+        );
+        let level = ctx.assets.load_level("maps/map.tmx", &LevelOptions::default()).unwrap();
+        let sets: Vec<_> = level
+            .tilesets
+            .iter()
+            .map(|s| (s.name.as_str(), s.image.as_str(), s.tile_size))
+            .collect();
+        assert_eq!(
+            sets,
+            [
+                ("props/oak", "maps/art/oak.png", uvec2(48, 64)),
+                ("props/stone", "maps/art/stone.png", uvec2(16, 16)),
+            ]
+        );
+        assert_eq!(level.tilesets[0].tiles[&0].class, "Tree");
+        assert_eq!(
+            level.solid_rects(&LevelOptions::default()),
+            [Rect::new(32.0, 48.0, 16.0, 16.0)]
+        );
+        let own = ctx.assets.load_level("maps/own.tmj", &LevelOptions::default()).unwrap();
+        assert_eq!(
+            (tiles(&own, "Trees").tiles[0].id, own.tilesets[0].name.as_str()),
+            (0, "own/oak")
+        );
+        ctx.spawn_level("maps/map.tmx", Vec2::ZERO).unwrap();
+    });
+    // A map for each picture, the picture at its own size on the cell.
+    let mut maps: Vec<(Vec2, Option<Rect>)> = Vec::new();
+    world.query::<&TileMap>().for_each(|map| {
+        maps.push((map.sheet.frame_size, map.image_rect));
+        if map.sheet.frame_size.x == 48.0 {
+            assert_eq!((map.get(0, 3), map.flip(0, 3)), (Some(0), TileMap::FLIP_X));
+        }
+    });
+    maps.sort_by(|a, b| a.0.x.total_cmp(&b.0.x));
+    let tall = Rect::new(0.0, -48.0, 48.0, 64.0);
+    assert_eq!(maps, [(vec2(16.0, 16.0), None), (vec2(48.0, 64.0), Some(tall))]);
+    let mut things: Vec<(u64, String, Vec2, Option<Vec2>)> = Vec::new();
+    world
+        .query::<(&LevelObject, &d2::Transform, Option<&Sprite>)>()
+        .for_each(|(o, t, sprite)| {
+            things.push((o.id, o.class.clone(), t.position, sprite.map(|_| t.scale)));
+        });
+    things.sort_by_key(|t| t.0);
+    assert_eq!(
+        things,
+        [
+            (1, "Tree".to_string(), vec2(148.0, 16.0), Some(vec2(2.0, 2.0))),
+            (2, String::new(), vec2(16.0, 24.0), Some(vec2(2.0, 2.0))),
+            // The one that was taken out.
+            (3, String::new(), vec2(4.5, 4.5), None),
+        ]
+    );
+}
+
 #[test]
 fn spawned_ldtk_levels_split_stacked_tiles_into_maps_and_despawn_cleanly() {
     let path = fixture("world.ldtk");

@@ -103,6 +103,9 @@ const MAX_NUMBER: f64 = 1e12;
 pub(crate) const MAX_TILESET_TILES: u32 = 1 << 20;
 
 /// A tileset of a [`Level`]: one image cut into same-size tiles.
+///
+/// Tiled's other kind, a collection of images, is one tileset for each image,
+/// called `<tileset>/<file name without its ending>`, whose only tile is 0.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Tileset {
@@ -421,8 +424,8 @@ impl Layer {
 ///   IntGrid, auto-layer, tile and entity layers; tilesets; flipped tiles;
 ///   entity fields; tile custom data and enum tags; parallax.
 ///
-/// Not read: image-collection tilesets, zstd-compressed tile data and text objects; LDtk's level
-/// background images.
+/// Not read: zstd-compressed tile data, text objects, and the animations and
+/// terrains of collections of images; LDtk's level background images.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Level {
