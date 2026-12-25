@@ -479,9 +479,9 @@ pub struct Random {
 
 impl Random {
     #[doc(hidden)]
-    pub fn new(seed: u64, tick: u64, system: usize) -> Self {
+    pub fn new(seed: u64, tick: u64, system: u64) -> Self {
         Self {
-            base: mix(mix(seed ^ mix(tick)) ^ system as u64),
+            base: mix(mix(seed ^ mix(tick)) ^ system),
         }
     }
 

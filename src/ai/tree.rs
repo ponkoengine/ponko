@@ -252,7 +252,7 @@ pub(crate) struct Linker<'a> {
 
 /// The stream number brains draw random numbers from (with the seed and
 /// the brain's tick), apart from every system's own.
-const AI_STREAM: usize = 0x4149_5f42;
+const AI_STREAM: u64 = 0x4149_5f42;
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
