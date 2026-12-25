@@ -271,6 +271,7 @@ reads:
 | `KHR_materials_emissive_strength` | Glow brighter than the emissive color alone |
 | `KHR_mesh_quantization` | Positions, normals, texture coordinates and morph targets stored as small integers |
 | `EXT_meshopt_compression`, `KHR_meshopt_compression` | Compressed geometry (as gltfpack writes it), with the `gltf-meshopt` feature |
+| `KHR_draco_mesh_compression` | Compressed geometry (as Blender's exporter writes it), with the `gltf-draco` feature |
 | `KHR_materials_transmission` | [Glass and other transmitting materials](#glass-and-diffuse-transmission) with screen-space refraction and reflections |
 | `KHR_materials_dispersion` | Three-channel dispersion in a volume |
 | `KHR_materials_diffuse_transmission` | Backlit foliage, thin ceramics and similar surfaces |
@@ -292,9 +293,8 @@ Triangles, triangle strips and triangle fans are drawn; points and lines
 aren't. How well-known sample files load and look is in
 [Well-known content](known-content.md).
 
-A file that *requires* an extension the loader doesn't read (Draco
-compression, `KHR_draco_mesh_compression`, for one) fails to load with an
-error naming the extension, or the cargo feature to turn on. One it only
+A file that *requires* an extension the loader doesn't read fails to load
+with an error naming the extension, or the cargo feature to turn on. One it only
 *uses* loads without it, and a warning names it and what is lost. A
 meshopt file or a texture with a KTX2 or WebP image still
 loads without its feature when the file carries uncompressed fallback data
@@ -307,6 +307,9 @@ textures ask for different transforms, all of them follow the first
 (base color first) and a warning says so. `gltf-meshopt` builds
 meshoptimizer's C++ decoder, so it needs a C++ compiler, and the web build
 leaves it out: there a meshopt file loads only from its fallback data.
+`gltf-draco` is written in Rust and works on the web as well. Draco rounds
+positions, normals and texture coordinates a little, to the bits chosen in the
+exporter.
 
 Lights and cameras come relative to the model, as the file places them.
 For a glTF preview, `scene3d.light_gltf` places the file's lights, chooses

@@ -40,6 +40,7 @@ pub(super) const FEATURES: &[(&str, bool)] = &[
     ("compressed-textures", cfg!(feature = "compressed-textures")),
     ("basis-universal", cfg!(feature = "basis-universal")),
     ("gltf-meshopt", cfg!(feature = "gltf-meshopt")),
+    ("gltf-draco", cfg!(feature = "gltf-draco")),
     ("mesh-simplify", cfg!(feature = "mesh-simplify")),
     ("wasm-simd", cfg!(feature = "wasm-simd")),
     ("aseprite-source", cfg!(feature = "aseprite-source")),

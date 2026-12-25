@@ -1,5 +1,5 @@
 # What loading each Khronos glTF sample comes to (tests/known_content.rs).
-# Rewritten by PONKO_UPDATE_KNOWN_CONTENT=1 cargo test --features 3d,compressed-textures,gltf-meshopt,image-webp --test known_content
+# Rewritten by PONKO_UPDATE_KNOWN_CONTENT=1 cargo test --features 3d,compressed-textures,gltf-meshopt,gltf-draco,image-webp --test known_content
 # revision e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea
 ABeautifulGame: loaded
 AlphaBlendModeTest: loaded

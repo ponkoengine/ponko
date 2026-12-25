@@ -13,7 +13,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 # No window, audio or gamepad: the loaders only. `3d` brings the glTF
-# loader, `gltf-meshopt` its decoder of compressed geometry, `lobby` the
+# loader, `gltf-meshopt` and `gltf-draco` its decoders of compressed geometry, `lobby` the
 # lobby protocol, `aseprite-source` the Aseprite file reader and
 # `compressed-textures` the KTX2 and DDS readers, `audio` the sound
 # decoders (on Linux it builds the audio output library too: the apt package
@@ -23,6 +23,7 @@ libfuzzer-sys = "0.4"
 ponko = { path = "..", default-features = false, features = [
     "3d",
     "gltf-meshopt",
+    "gltf-draco",
     "lobby",
     "aseprite-source",
     "compressed-textures",

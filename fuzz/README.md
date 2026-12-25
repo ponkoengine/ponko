@@ -17,7 +17,7 @@ in this table; `python3 scripts/check-fuzz-list.py` fails when one is missing.
 |---|---|
 | `scene` | A scene or world save (`ctx.load_scene`, the `World::load` format), then two ticks of the engine's systems |
 | `prefab` | A prefab, one entity or a tree that may include itself (`ctx.spawn_prefab`, `despawn_prefab`) |
-| `gltf` | A `.glb` or `.gltf` model: mesh data, the mesh with its materials and images, skeleton and clips; with `gltf-meshopt`, compressed geometry too |
+| `gltf` | A `.glb` or `.gltf` model: mesh data, the mesh with its materials and images, skeleton and clips; with `gltf-meshopt` and `gltf-draco`, compressed geometry too |
 | `unity_yaml` | A Unity text asset (`UnityFile::parse`, `AnimationClip::parse`) and every reader of its objects: meshes, textures, materials, terrains, the prefab hierarchy |
 | `unity_binary` | A Unity binary serialized file (`UnityFile::parse_binary`, `AnimationClip::parse_binary`) and the same readers |
 | `action_map` | Saved action bindings (`ActionMap::from_json`), installed and queried |

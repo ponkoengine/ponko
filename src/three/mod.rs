@@ -20,6 +20,7 @@ pub(crate) mod readback;
 #[cfg(any(test, feature = "bench-internals"))]
 pub use extraction_bench::{ExtractionBench, ExtractionSample};
 pub(crate) mod gltf;
+mod gltf_draco;
 mod gltf_ext;
 mod gltf_import;
 pub(crate) mod gltf_levels;

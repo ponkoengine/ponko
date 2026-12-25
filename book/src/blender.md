@@ -320,6 +320,8 @@ Blender's own exporter does it too, a few clicks each time:
      characters: the engine moves a corner with at most four joints. A file
      exported with more (or with **Include All Bone Influences**) loads
      with each corner's four strongest, scaled to add up to 1.
+   - **Data → Compression** (Draco) off, or on with the engine's
+     `gltf-draco` cargo feature, which reads such files.
    - Format **glTF Binary (`.glb`)** or **glTF Separate**; both load. Save
      it under the game's `assets/`.
 
