@@ -2,36 +2,51 @@
   "format": "ponko-prefab",
   "version": 2,
   "entities": [
-    { "entity": 0, "components": {
-      "Transform3D": {"position": [0.0, 0.0, 0.0]},
-      "Door": {},
-      "Usable": {"text": "Open", "within": 2.4, "height": 1.9},
-      "Model": {"mesh": "models/wall_doorway.glb"},
-      "RigidBody3D": {"kind": "Fixed"},
-      "Collider3D": {"shape": {"Cuboid": {"size": [1.18, 4, 1]}}, "offset": [-1.41, 2.0, 0]}
-    } },
-    { "entity": 1, "components": {
-      "EntityName": "Leaf",
-      "Transform3D": {},
-      "Attached3D": {"to": 0, "offset": {"position": [-0.82, 0.0, 0.0]}},
-      "Leaf": {},
-      "Model": {"mesh": "models/door_leaf.glb"},
-      "RigidBody3D": {"kind": "Kinematic"},
-      "Collider3D": {"shape": {"Cuboid": {"size": [1.7, 2.7, 0.3]}}, "offset": [0.85, 1.35, 0]}
-    } },
-    { "entity": 2, "components": {
-      "EntityName": "Right side",
-      "Transform3D": {},
-      "Attached3D": {"to": 0, "offset": {"position": [1.5, 0.0, 0.0]}},
-      "RigidBody3D": {"kind": "Fixed"},
-      "Collider3D": {"shape": {"Cuboid": {"size": [1.0, 4, 1]}}, "offset": [0, 2, 0]}
-    } },
-    { "entity": 3, "components": {
-      "EntityName": "Top",
-      "Transform3D": {},
-      "Attached3D": {"to": 0, "offset": {"position": [0.0, 3.4, 0.0]}},
-      "RigidBody3D": {"kind": "Fixed"},
-      "Collider3D": {"shape": {"Cuboid": {"size": [4, 1.2, 1]}}}
-    } }
+    {
+      "entity": 0,
+      "components": {
+        "Collider3D": { "offset": [-1.41, 2.0, 0], "shape": { "Cuboid": { "size": [1.18, 4, 1] } } },
+        "Door": {},
+        "Model": { "mesh": "models/wall_doorway.glb" },
+        "RigidBody3D": { "kind": "Fixed" },
+        "Transform3D": { "position": [0.0, 0.0, 0.0] },
+        "Usable": { "height": 1.9, "text": "Open", "within": 2.4 }
+      }
+    },
+    {
+      "entity": 1,
+      "components": {
+        "Attached3D": { "offset": { "position": [-0.82, 0.0, 0.0] }, "to": 0 },
+        "Collider3D": {
+          "offset": [0.85, 1.35, 0],
+          "shape": { "Cuboid": { "size": [1.7, 2.7, 0.3] } }
+        },
+        "EntityName": "Leaf",
+        "Leaf": {},
+        "Model": { "mesh": "models/door_leaf.glb" },
+        "RigidBody3D": { "kind": "Kinematic" },
+        "Transform3D": {}
+      }
+    },
+    {
+      "entity": 2,
+      "components": {
+        "Attached3D": { "offset": { "position": [1.5, 0.0, 0.0] }, "to": 0 },
+        "Collider3D": { "offset": [0, 2, 0], "shape": { "Cuboid": { "size": [1.0, 4, 1] } } },
+        "EntityName": "Right side",
+        "RigidBody3D": { "kind": "Fixed" },
+        "Transform3D": {}
+      }
+    },
+    {
+      "entity": 3,
+      "components": {
+        "Attached3D": { "offset": { "position": [0.0, 3.4, 0.0] }, "to": 0 },
+        "Collider3D": { "shape": { "Cuboid": { "size": [4, 1.2, 1] } } },
+        "EntityName": "Top",
+        "RigidBody3D": { "kind": "Fixed" },
+        "Transform3D": {}
+      }
+    }
   ]
 }

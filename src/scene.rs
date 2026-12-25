@@ -29,7 +29,7 @@ mod prefab;
 mod text;
 pub(crate) use prefab::{PrefabEntry, PrefabFile, PrefabFiles};
 use prefab::{Spawner, Spawning};
-pub(crate) use text::write as file_text;
+pub use text::write as file_text;
 
 /// Loads one asset a scene names (`Assets::scene_asset_field`).
 type SceneAssetLoader = std::rc::Rc<dyn Fn(&mut Ctx, &str) -> Result<(), crate::error::Error>>;

@@ -1,103 +1,10 @@
-//! Level files as people like to read them in a diff: what fits on a line
-//! stays on a line, and numbers keep the digits they were written with.
+//! Files as people like to read them in a diff: what fits on a line stays on
+//! a line, and numbers keep the digits they were written with.
 
 use serde_json::Value;
 
-/// The longest line a value is kept on.
-const WIDTH: usize = 100;
-
-/// `value` as text, ending in a newline.
-pub fn write(value: &Value) -> String {
-    let mut out = String::new();
-    put(&mut out, value, 0, 0);
-    out.push('\n');
-    out
-}
-
-fn put(out: &mut String, value: &Value, indent: usize, used: usize) {
-    if let Some(line) = one_line(value, WIDTH.saturating_sub(used)) {
-        out.push_str(&line);
-        return;
-    }
-    let pad = "  ".repeat(indent + 1);
-    match value {
-        Value::Array(items) => {
-            out.push('[');
-            for (i, item) in items.iter().enumerate() {
-                out.push_str(if i == 0 { "\n" } else { ",\n" });
-                out.push_str(&pad);
-                put(out, item, indent + 1, pad.len());
-            }
-            out.push('\n');
-            out.push_str(&pad[2..]);
-            out.push(']');
-        }
-        Value::Object(map) => {
-            out.push('{');
-            for (i, (key, item)) in ordered(map).into_iter().enumerate() {
-                out.push_str(if i == 0 { "\n" } else { ",\n" });
-                out.push_str(&pad);
-                let key = Value::from(key.as_str()).to_string();
-                out.push_str(&key);
-                out.push_str(": ");
-                put(out, item, indent + 1, pad.len() + key.len() + 2);
-            }
-            out.push('\n');
-            out.push_str(&pad[2..]);
-            out.push('}');
-        }
-        scalar => out.push_str(&scalar.to_string()),
-    }
-}
-
-/// The keys that say what a value is, before the rest.
-fn ordered(map: &serde_json::Map<String, Value>) -> Vec<(&String, &Value)> {
-    let rank = |key: &str| match key {
-        "format" => 0,
-        "version" => 1,
-        "entity" => 2,
-        "prefab" => 3,
-        "entities" => 5,
-        _ => 4,
-    };
-    let mut items: Vec<_> = map.iter().collect();
-    items.sort_by_key(|(key, _)| rank(key)); // stable: alphabetical within a rank
-    items
-}
-
-/// `value` on one line, if that takes no more than `room` characters.
-fn one_line(value: &Value, room: usize) -> Option<String> {
-    let line = match value {
-        Value::Array(items) if items.is_empty() => "[]".to_string(),
-        Value::Object(map) if map.is_empty() => "{}".to_string(),
-        Value::Array(items) => {
-            let mut line = String::from("[");
-            for (i, item) in items.iter().enumerate() {
-                if i > 0 {
-                    line.push_str(", ");
-                }
-                line.push_str(&one_line(item, room.checked_sub(line.len())?)?);
-            }
-            line.push(']');
-            line
-        }
-        Value::Object(map) => {
-            let mut line = String::from("{ ");
-            for (i, (key, item)) in ordered(map).into_iter().enumerate() {
-                if i > 0 {
-                    line.push_str(", ");
-                }
-                line.push_str(&Value::from(key.as_str()).to_string());
-                line.push_str(": ");
-                line.push_str(&one_line(item, room.checked_sub(line.len())?)?);
-            }
-            line.push_str(" }");
-            line
-        }
-        scalar => scalar.to_string(),
-    };
-    (line.len() <= room).then_some(line)
-}
+/// `value` as text, ending in a newline: as the engine writes its files too.
+pub use ponko::reflect::file_text as write;
 
 /// A number as JSON with the digits an `f32` really has: 0.3, not
 /// 0.30000001192092896.
@@ -126,21 +33,58 @@ pub fn nums(values: &[f32]) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use serde_json::json;
+    use std::path::{Path, PathBuf};
 
+    use super::*;
+
+    /// The files a new game begins with are as the editor writes them, so
+    /// that its first save changes what was changed. `PONKO_UPDATE_KITS=1`
+    /// writes them all again.
     #[test]
-    fn short_values_stay_on_their_line_and_long_ones_break() {
-        let entity = |id: u32| {
-            json!({ "entity": id, "components": {
-                "EntityName": "A name long enough to need a line",
-                "Transform2D": { "position": [1.5, 2.0], "rotation": 0.0, "scale": [1.0, 1.0] } } })
-        };
-        let level = json!({ "entities": [entity(0), entity(1)], "format": "ponko-world", "version": 1 });
-        let text = write(&level);
-        assert!(text.starts_with("{\n  \"format\": \"ponko-world\",\n  \"version\": 1,\n  \"entities\": [\n"));
-        assert!(text.contains(r#""Transform2D": { "position": [1.5, 2.0], "rotation": 0.0, "scale": [1.0, 1.0] }"#));
-        assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), level);
+    fn the_files_of_the_kits_come_back_as_they_are() {
+        fn visit(folder: &Path, files: &mut Vec<PathBuf>) {
+            for entry in std::fs::read_dir(folder).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    visit(&path, files);
+                } else if path.extension().is_some_and(|e| e == "json") {
+                    files.push(path);
+                }
+            }
+        }
+        let mut files = Vec::new();
+        visit(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../ponko_cli/templates"),
+            &mut files,
+        );
+        let update = std::env::var_os("PONKO_UPDATE_KITS").is_some();
+        let (mut levels, mut menus, mut wrong) = (0, 0, Vec::new());
+        for file in files {
+            let text = std::fs::read_to_string(&file).unwrap();
+            let value: Value = serde_json::from_str(&text).unwrap();
+            let format = value["format"].as_str().unwrap_or_default();
+            let saved = match format {
+                "ponko-world" | "ponko-prefab" => {
+                    levels += 1;
+                    crate::document::Document::parse(&text).unwrap().text()
+                }
+                _ if format.starts_with("ponko-ui") => {
+                    menus += 1;
+                    write(&value)
+                }
+                _ => continue,
+            };
+            if saved == text {
+                continue;
+            }
+            if update {
+                std::fs::write(&file, saved).unwrap();
+            } else {
+                wrong.push(file);
+            }
+        }
+        assert!(levels > 50 && menus > 5, "{levels} levels and prefabs, {menus} menus");
+        assert!(wrong.is_empty(), "PONKO_UPDATE_KITS=1 writes these again: {wrong:#?}");
     }
 
     #[test]

@@ -2,39 +2,55 @@
   "format": "ponko-ui",
   "version": 1,
   "examples": {
-    "heart0": "art/heart.png", "heart1": "art/heart.png", "heart2": "art/heart.png", "heart3": "art/heart.png", "heart4": "art/heart_empty.png",
-    "coins": 7, "potions": 2, "goal": "Find the keys: 1 of 3", "boss": true, "boss_health": 0.6
+    "boss": true,
+    "boss_health": 0.6,
+    "coins": 7,
+    "goal": "Find the keys: 1 of 3",
+    "heart0": "art/heart.png",
+    "heart1": "art/heart.png",
+    "heart2": "art/heart.png",
+    "heart3": "art/heart.png",
+    "heart4": "art/heart_empty.png",
+    "potions": 2
   },
   "root": {
-    "kind": "column",
-    "layout": { "padding": 14 },
     "children": [
       {
-        "kind": "row",
-        "layout": { "pin": "top_left", "gap": 2 },
         "children": [
-          { "kind": "image", "texture": "{heart0}", "layout": { "width": 40, "height": 40 } },
-          { "kind": "image", "texture": "{heart1}", "layout": { "width": 40, "height": 40 } },
-          { "kind": "image", "texture": "{heart2}", "layout": { "width": 40, "height": 40 } },
-          { "kind": "image", "texture": "{heart3}", "layout": { "width": 40, "height": 40 } },
-          { "kind": "image", "texture": "{heart4}", "layout": { "width": 40, "height": 40 } }
-        ]
+          { "kind": "image", "layout": { "height": 40, "width": 40 }, "texture": "{heart0}" },
+          { "kind": "image", "layout": { "height": 40, "width": 40 }, "texture": "{heart1}" },
+          { "kind": "image", "layout": { "height": 40, "width": 40 }, "texture": "{heart2}" },
+          { "kind": "image", "layout": { "height": 40, "width": 40 }, "texture": "{heart3}" },
+          { "kind": "image", "layout": { "height": 40, "width": 40 }, "texture": "{heart4}" }
+        ],
+        "kind": "row",
+        "layout": { "gap": 2, "pin": "top_left" }
       },
       {
-        "kind": "row",
-        "layout": { "pin": "top_left", "offset": [16, 64], "gap": 8, "align": "center" },
         "children": [
-          { "kind": "image", "texture": "art/potion.png", "layout": { "width": 36, "height": 36 } },
-          { "kind": "label", "text": "{potions}", "style": "hud" },
-          { "kind": "image", "texture": "art/coin.png", "layout": { "width": 36, "height": 36 } },
-          { "kind": "label", "text": "{coins}", "style": "hud" }
-        ]
+          { "kind": "image", "layout": { "height": 36, "width": 36 }, "texture": "art/potion.png" },
+          { "kind": "label", "style": "hud", "text": "{potions}" },
+          { "kind": "image", "layout": { "height": 36, "width": 36 }, "texture": "art/coin.png" },
+          { "kind": "label", "style": "hud", "text": "{coins}" }
+        ],
+        "kind": "row",
+        "layout": { "align": "center", "gap": 8, "offset": [16, 64], "pin": "top_left" }
       },
       {
-        "kind": "label", "text": "{goal}", "style": "hint",
-        "layout": { "pin": "top", "offset": [0, 16] }
+        "kind": "label",
+        "layout": { "offset": [0, 16], "pin": "top" },
+        "style": "hint",
+        "text": "{goal}"
       },
-      { "kind": "progress", "value": "{boss_health}", "accent": "danger", "shown": "{boss}", "layout": { "pin": "bottom", "offset": [0, -20], "width": 460, "height": 18 } }
-    ]
+      {
+        "accent": "danger",
+        "kind": "progress",
+        "layout": { "height": 18, "offset": [0, -20], "pin": "bottom", "width": 460 },
+        "shown": "{boss}",
+        "value": "{boss_health}"
+      }
+    ],
+    "kind": "column",
+    "layout": { "padding": 14 }
   }
 }

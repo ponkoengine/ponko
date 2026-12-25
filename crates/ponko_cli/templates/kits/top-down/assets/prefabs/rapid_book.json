@@ -2,8 +2,12 @@
   "format": "ponko-prefab",
   "version": 1,
   "components": {
-    "Transform2D": {},
-    "Pickup": {"kind": "RapidBook"},
-    "Sprite": {"texture": "art/book_rapid.png", "region": {"min": [0, 0], "max": [12, 12]}, "z": -0.05}
+    "Pickup": { "kind": "RapidBook" },
+    "Sprite": {
+      "region": { "max": [12, 12], "min": [0, 0] },
+      "texture": "art/book_rapid.png",
+      "z": -0.05
+    },
+    "Transform2D": {}
   }
 }

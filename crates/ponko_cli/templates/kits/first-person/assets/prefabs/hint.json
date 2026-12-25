@@ -2,9 +2,12 @@
   "format": "ponko-prefab",
   "version": 2,
   "entities": [
-    { "entity": 0, "components": {
-      "Transform3D": {"position": [0.0, 0.0, 0.0]},
-      "Hint": {"text": "", "within": 2.0}
-    } }
+    {
+      "entity": 0,
+      "components": {
+        "Hint": { "text": "", "within": 2.0 },
+        "Transform3D": { "position": [0.0, 0.0, 0.0] }
+      }
+    }
   ]
 }

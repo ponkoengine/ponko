@@ -1,36 +1,53 @@
 {
   "format": "ponko-ui",
   "version": 1,
-  "examples": { "text": "The meadow", "when": "5 min ago, played 12 min", "loads": true, "delete": "Delete", "has_picture": false },
+  "examples": {
+    "delete": "Delete",
+    "has_picture": false,
+    "loads": true,
+    "text": "The meadow",
+    "when": "5 min ago, played 12 min"
+  },
   "root": {
-    "kind": "row",
     "background": "#ffffff10",
-    "layout": { "gap": [14, 6], "padding": 8, "align": "center", "wrap": true },
     "children": [
       {
-        "kind": "column",
         "background": "#00000060",
-        "layout": { "width": 128, "height": 72 },
         "children": [
-          { "kind": "image", "texture": "{picture}", "shown": "{has_picture}", "layout": { "width": 128, "height": 72 } }
-        ]
+          {
+            "kind": "image",
+            "layout": { "height": 72, "width": 128 },
+            "shown": "{has_picture}",
+            "texture": "{picture}"
+          }
+        ],
+        "kind": "column",
+        "layout": { "height": 72, "width": 128 }
       },
       {
-        "kind": "column",
-        "layout": { "width": 200, "grow": 1, "gap": 4 },
         "children": [
           { "kind": "label", "text": "{text}", "wrap": true },
-          { "kind": "label", "text": "{when}", "wrap": true, "text_size": 15 }
-        ]
+          { "kind": "label", "text": "{when}", "text_size": 15, "wrap": true }
+        ],
+        "kind": "column",
+        "layout": { "gap": 4, "grow": 1, "width": 200 }
       },
       {
-        "kind": "row",
-        "layout": { "gap": 8 },
         "children": [
-          { "kind": "button", "name": "load", "text": "Load", "action": "load", "enabled": "{loads}" },
-          { "kind": "button", "name": "delete", "text": "{delete}", "action": "delete" }
-        ]
+          {
+            "action": "load",
+            "enabled": "{loads}",
+            "kind": "button",
+            "name": "load",
+            "text": "Load"
+          },
+          { "action": "delete", "kind": "button", "name": "delete", "text": "{delete}" }
+        ],
+        "kind": "row",
+        "layout": { "gap": 8 }
       }
-    ]
+    ],
+    "kind": "row",
+    "layout": { "align": "center", "gap": [14, 6], "padding": 8, "wrap": true }
   }
 }

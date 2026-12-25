@@ -2,9 +2,12 @@
   "format": "ponko-prefab",
   "version": 2,
   "entities": [
-    { "entity": 0, "components": {
-      "Transform3D": {"position": [0.0, 0.0, 0.0], "scale": [7.0, 7.0, 7.0]},
-      "Model": {"mesh": "models/cloud_big.glb"}
-    } }
+    {
+      "entity": 0,
+      "components": {
+        "Model": { "mesh": "models/cloud_big.glb" },
+        "Transform3D": { "position": [0.0, 0.0, 0.0], "scale": [7.0, 7.0, 7.0] }
+      }
+    }
   ]
 }

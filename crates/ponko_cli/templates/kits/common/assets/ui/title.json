@@ -1,30 +1,43 @@
 {
   "format": "ponko-ui",
   "version": 1,
+  "examples": { "can_quit": true, "saved": true },
   "focus": "continue",
-  "examples": { "saved": true, "can_quit": true },
   "root": {
-    "kind": "column",
     "children": [
       {
-        "kind": "label",
-        "text": "{{title}}",
-        "style": "game_title",
-        "text_align": "center",
         "fit": 30,
-        "layout": { "width": "80%", "pin": "top", "offset": [0, 80] }
+        "kind": "label",
+        "layout": { "offset": [0, 80], "pin": "top", "width": "80%" },
+        "style": "game_title",
+        "text": "{{title}}",
+        "text_align": "center"
       },
       {
-        "kind": "column",
-        "layout": { "width": 260, "gap": 10, "pin": "bottom", "offset": [0, -40] },
         "children": [
-          { "kind": "button", "name": "continue", "text": "Continue", "action": "continue", "shown": "{saved}", "style": "primary" },
-          { "kind": "button", "name": "new", "text": "New game", "action": "new" },
-          { "kind": "button", "name": "load", "text": "Load", "action": "load", "shown": "{saved}" },
-          { "kind": "button", "name": "options", "text": "Options", "action": "options" },
-          { "kind": "button", "name": "quit", "text": "Quit", "action": "quit", "shown": "{can_quit}" }
-        ]
+          {
+            "action": "continue",
+            "kind": "button",
+            "name": "continue",
+            "shown": "{saved}",
+            "style": "primary",
+            "text": "Continue"
+          },
+          { "action": "new", "kind": "button", "name": "new", "text": "New game" },
+          { "action": "load", "kind": "button", "name": "load", "shown": "{saved}", "text": "Load" },
+          { "action": "options", "kind": "button", "name": "options", "text": "Options" },
+          {
+            "action": "quit",
+            "kind": "button",
+            "name": "quit",
+            "shown": "{can_quit}",
+            "text": "Quit"
+          }
+        ],
+        "kind": "column",
+        "layout": { "gap": 10, "offset": [0, -40], "pin": "bottom", "width": 260 }
       }
-    ]
+    ],
+    "kind": "column"
   }
 }

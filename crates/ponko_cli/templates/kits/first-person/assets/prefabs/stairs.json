@@ -2,8 +2,28 @@
   "format": "ponko-prefab",
   "version": 2,
   "entities": [
-    {"entity": 0, "components": {"Transform3D": {"position": [0.0, 0.0, 0.0]}}},
-    {"entity": 1, "components": {"EntityName": "Steps", "Transform3D": {}, "Attached3D": {"to": 0, "offset": {"position": [0, 0, 0], "scale": [0.8, 0.5, 1]}}, "Model": {"mesh": "models/stairs.glb"}}},
-    {"entity": 2, "components": {"EntityName": "Slope", "Transform3D": {}, "Attached3D": {"to": 0, "offset": {"position": [0, 1.0, 2.0], "rotation": [-0.22975, 0, 0, 0.97325]}}, "RigidBody3D": {"kind": "Fixed"}, "Collider3D": {"shape": {"Cuboid": {"size": [4, 0.2, 4.472]}}, "offset": [0, -0.1, 0]}}}
+    { "entity": 0, "components": { "Transform3D": { "position": [0.0, 0.0, 0.0] } } },
+    {
+      "entity": 1,
+      "components": {
+        "Attached3D": { "offset": { "position": [0, 0, 0], "scale": [0.8, 0.5, 1] }, "to": 0 },
+        "EntityName": "Steps",
+        "Model": { "mesh": "models/stairs.glb" },
+        "Transform3D": {}
+      }
+    },
+    {
+      "entity": 2,
+      "components": {
+        "Attached3D": {
+          "offset": { "position": [0, 1.0, 2.0], "rotation": [-0.22975, 0, 0, 0.97325] },
+          "to": 0
+        },
+        "Collider3D": { "offset": [0, -0.1, 0], "shape": { "Cuboid": { "size": [4, 0.2, 4.472] } } },
+        "EntityName": "Slope",
+        "RigidBody3D": { "kind": "Fixed" },
+        "Transform3D": {}
+      }
+    }
   ]
 }

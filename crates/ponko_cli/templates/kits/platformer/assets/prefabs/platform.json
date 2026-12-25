@@ -2,11 +2,20 @@
   "format": "ponko-prefab",
   "version": 1,
   "components": {
+    "Collider": {
+      "offset": [0, 0],
+      "one_way": [0, -1],
+      "sensor": false,
+      "shape": { "Rect": { "size": [48, 8] } }
+    },
+    "MovingPlatform": { "points": [[0, 0, 0], [64, 0, 0]], "speed": 40.0 },
+    "RigidBody": { "kind": "Kinematic" },
+    "Sprite": {
+      "region": { "max": [48, 8], "min": [0, 0] },
+      "texture": "art/platform.png",
+      "z": 0.1
+    },
     "Transform2D": {},
-    "Sprite": {"texture": "art/platform.png", "region": {"min": [0, 0], "max": [48, 8]}, "z": 0.1},
-    "RigidBody": {"kind": "Kinematic"},
-    "Velocity": {},
-    "Collider": {"shape": {"Rect": {"size": [48, 8]}}, "sensor": false, "offset": [0, 0], "one_way": [0, -1]},
-    "MovingPlatform": {"points": [[0, 0, 0], [64, 0, 0]], "speed": 40.0}
+    "Velocity": {}
   }
 }

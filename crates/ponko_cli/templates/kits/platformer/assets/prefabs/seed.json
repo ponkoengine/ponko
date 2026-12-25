@@ -2,12 +2,12 @@
   "format": "ponko-prefab",
   "version": 1,
   "components": {
-    "Transform2D": {},
-    "Seed": {},
+    "Collider": { "offset": [0, 0], "sensor": true, "shape": { "Rect": { "size": [6, 6] } } },
     "Hurts": {},
-    "Sprite": {"texture": "art/seed.png", "region": {"min": [0, 0], "max": [8, 8]}, "z": 0.35},
-    "RigidBody": {"kind": "Kinematic"},
-    "Velocity": {},
-    "Collider": {"shape": {"Rect": {"size": [6, 6]}}, "sensor": true, "offset": [0, 0]}
+    "RigidBody": { "kind": "Kinematic" },
+    "Seed": {},
+    "Sprite": { "region": { "max": [8, 8], "min": [0, 0] }, "texture": "art/seed.png", "z": 0.35 },
+    "Transform2D": {},
+    "Velocity": {}
   }
 }

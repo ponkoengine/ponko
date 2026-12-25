@@ -2,13 +2,117 @@
   "format": "ponko-world",
   "version": 1,
   "entities": [
-    { "entity": 0, "components": {"EntityName": "Ground", "Transform2D": {"position": [400, 300], "rotation": 0.0, "scale": [6.25, 4.6875]}, "Sprite": {"texture": "shape:square", "color": {"r": 0.141, "g": 0.204, "b": 0.29, "a": 1.0}, "z": -10.0, "pivot": [0.5, 0.5]}} },
-    { "entity": 1, "components": {"EntityName": "Player", "Transform2D": {"position": [400, 300], "rotation": 0.0, "scale": [0.3125, 0.3125]}, "Sprite": {"texture": "shape:square", "color": {"r": 0.949, "g": 0.549, "b": 0.2, "a": 1.0}, "z": 1.0, "pivot": [0.5, 0.5]}, "Player": null, "SmoothMotion": null} },
-    { "entity": 2, "components": {"EntityName": "Coin 1", "Transform2D": {"position": [160, 150], "rotation": 0.0, "scale": [0.203125, 0.203125]}, "Sprite": {"texture": "shape:circle", "color": {"r": 1.0, "g": 0.824, "b": 0.247, "a": 1.0}, "z": 0.0, "pivot": [0.5, 0.5]}, "Coin": {"value": 1}} },
-    { "entity": 3, "components": {"EntityName": "Coin 2", "Transform2D": {"position": [400, 110], "rotation": 0.0, "scale": [0.203125, 0.203125]}, "Sprite": {"texture": "shape:circle", "color": {"r": 1.0, "g": 0.824, "b": 0.247, "a": 1.0}, "z": 0.0, "pivot": [0.5, 0.5]}, "Coin": {"value": 1}} },
-    { "entity": 4, "components": {"EntityName": "Coin 3", "Transform2D": {"position": [640, 150], "rotation": 0.0, "scale": [0.203125, 0.203125]}, "Sprite": {"texture": "shape:circle", "color": {"r": 1.0, "g": 0.824, "b": 0.247, "a": 1.0}, "z": 0.0, "pivot": [0.5, 0.5]}, "Coin": {"value": 1}} },
-    { "entity": 5, "components": {"EntityName": "Coin 4", "Transform2D": {"position": [160, 450], "rotation": 0.0, "scale": [0.203125, 0.203125]}, "Sprite": {"texture": "shape:circle", "color": {"r": 1.0, "g": 0.824, "b": 0.247, "a": 1.0}, "z": 0.0, "pivot": [0.5, 0.5]}, "Coin": {"value": 1}} },
-    { "entity": 6, "components": {"EntityName": "Coin 5", "Transform2D": {"position": [400, 490], "rotation": 0.0, "scale": [0.203125, 0.203125]}, "Sprite": {"texture": "shape:circle", "color": {"r": 1.0, "g": 0.824, "b": 0.247, "a": 1.0}, "z": 0.0, "pivot": [0.5, 0.5]}, "Coin": {"value": 1}} },
-    { "entity": 7, "components": {"EntityName": "Coin 6", "Transform2D": {"position": [640, 450], "rotation": 0.0, "scale": [0.203125, 0.203125]}, "Sprite": {"texture": "shape:circle", "color": {"r": 1.0, "g": 0.824, "b": 0.247, "a": 1.0}, "z": 0.0, "pivot": [0.5, 0.5]}, "Coin": {"value": 1}} }
+    {
+      "entity": 0,
+      "components": {
+        "EntityName": "Ground",
+        "Sprite": {
+          "color": { "a": 1.0, "b": 0.29, "g": 0.204, "r": 0.141 },
+          "pivot": [0.5, 0.5],
+          "texture": "shape:square",
+          "z": -10.0
+        },
+        "Transform2D": { "position": [400, 300], "rotation": 0.0, "scale": [6.25, 4.6875] }
+      }
+    },
+    {
+      "entity": 1,
+      "components": {
+        "EntityName": "Player",
+        "Player": null,
+        "SmoothMotion": null,
+        "Sprite": {
+          "color": { "a": 1.0, "b": 0.2, "g": 0.549, "r": 0.949 },
+          "pivot": [0.5, 0.5],
+          "texture": "shape:square",
+          "z": 1.0
+        },
+        "Transform2D": { "position": [400, 300], "rotation": 0.0, "scale": [0.3125, 0.3125] }
+      }
+    },
+    {
+      "entity": 2,
+      "components": {
+        "Coin": { "value": 1 },
+        "EntityName": "Coin 1",
+        "Sprite": {
+          "color": { "a": 1.0, "b": 0.247, "g": 0.824, "r": 1.0 },
+          "pivot": [0.5, 0.5],
+          "texture": "shape:circle",
+          "z": 0.0
+        },
+        "Transform2D": { "position": [160, 150], "rotation": 0.0, "scale": [0.203125, 0.203125] }
+      }
+    },
+    {
+      "entity": 3,
+      "components": {
+        "Coin": { "value": 1 },
+        "EntityName": "Coin 2",
+        "Sprite": {
+          "color": { "a": 1.0, "b": 0.247, "g": 0.824, "r": 1.0 },
+          "pivot": [0.5, 0.5],
+          "texture": "shape:circle",
+          "z": 0.0
+        },
+        "Transform2D": { "position": [400, 110], "rotation": 0.0, "scale": [0.203125, 0.203125] }
+      }
+    },
+    {
+      "entity": 4,
+      "components": {
+        "Coin": { "value": 1 },
+        "EntityName": "Coin 3",
+        "Sprite": {
+          "color": { "a": 1.0, "b": 0.247, "g": 0.824, "r": 1.0 },
+          "pivot": [0.5, 0.5],
+          "texture": "shape:circle",
+          "z": 0.0
+        },
+        "Transform2D": { "position": [640, 150], "rotation": 0.0, "scale": [0.203125, 0.203125] }
+      }
+    },
+    {
+      "entity": 5,
+      "components": {
+        "Coin": { "value": 1 },
+        "EntityName": "Coin 4",
+        "Sprite": {
+          "color": { "a": 1.0, "b": 0.247, "g": 0.824, "r": 1.0 },
+          "pivot": [0.5, 0.5],
+          "texture": "shape:circle",
+          "z": 0.0
+        },
+        "Transform2D": { "position": [160, 450], "rotation": 0.0, "scale": [0.203125, 0.203125] }
+      }
+    },
+    {
+      "entity": 6,
+      "components": {
+        "Coin": { "value": 1 },
+        "EntityName": "Coin 5",
+        "Sprite": {
+          "color": { "a": 1.0, "b": 0.247, "g": 0.824, "r": 1.0 },
+          "pivot": [0.5, 0.5],
+          "texture": "shape:circle",
+          "z": 0.0
+        },
+        "Transform2D": { "position": [400, 490], "rotation": 0.0, "scale": [0.203125, 0.203125] }
+      }
+    },
+    {
+      "entity": 7,
+      "components": {
+        "Coin": { "value": 1 },
+        "EntityName": "Coin 6",
+        "Sprite": {
+          "color": { "a": 1.0, "b": 0.247, "g": 0.824, "r": 1.0 },
+          "pivot": [0.5, 0.5],
+          "texture": "shape:circle",
+          "z": 0.0
+        },
+        "Transform2D": { "position": [640, 450], "rotation": 0.0, "scale": [0.203125, 0.203125] }
+      }
+    }
   ]
 }

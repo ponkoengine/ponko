@@ -2,33 +2,60 @@
   "format": "ponko-prefab",
   "version": 2,
   "entities": [
-    { "entity": 0, "components": {
-      "Transform2D": {},
-      "Mushroom": {},
-      "Enemy": {"health": 4, "gems": 2, "pushed": 10.0},
-      "RigidBody": {"kind": "Dynamic", "lock_rotation": true},
-      "Velocity": {},
-      "Collider": {"shape": {"Circle": {"radius": 6}}, "sensor": false, "offset": [0, 3], "friction": 0.0, "layer": "enemy"}
-    } },
-    { "entity": 1, "components": {
-      "Transform2D": {},
-      "EntityName": "Picture",
-      "Attached": {"to": 0, "offset": [0, 8]},
-      "Sprite": {"texture": "art/mushroom.png", "region": {"min": [0, 0], "max": [16, 16]}, "z": 0.0, "pivot": [0.5, 1.0]},
-      "SpriteAnimator": {"file": "art/mushroom.png", "clip": "stand"}
-    } },
-    { "entity": 2, "components": {
-      "Transform2D": {},
-      "EntityName": "Shadow",
-      "Attached": {"to": 0, "offset": [0, 7]},
-      "Sprite": {"texture": "art/shadow.png", "z": -0.1}
-    } },
-    { "entity": 3, "components": {
-      "Transform2D": {"scale": [0.2, 0.2]},
-      "EntityName": "Dot on the map",
-      "Attached": {"to": 0, "offset": [0, 0]},
-      "Sprite": {"texture": "shape:circle", "color": {"r": 1.0, "g": 0.3, "b": 0.25, "a": 1.0}, "z": -0.15},
-      "RenderLayers": 2
-    } }
+    {
+      "entity": 0,
+      "components": {
+        "Collider": {
+          "friction": 0.0,
+          "layer": "enemy",
+          "offset": [0, 3],
+          "sensor": false,
+          "shape": { "Circle": { "radius": 6 } }
+        },
+        "Enemy": { "gems": 2, "health": 4, "pushed": 10.0 },
+        "Mushroom": {},
+        "RigidBody": { "kind": "Dynamic", "lock_rotation": true },
+        "Transform2D": {},
+        "Velocity": {}
+      }
+    },
+    {
+      "entity": 1,
+      "components": {
+        "Attached": { "offset": [0, 8], "to": 0 },
+        "EntityName": "Picture",
+        "Sprite": {
+          "pivot": [0.5, 1.0],
+          "region": { "max": [16, 16], "min": [0, 0] },
+          "texture": "art/mushroom.png",
+          "z": 0.0
+        },
+        "SpriteAnimator": { "clip": "stand", "file": "art/mushroom.png" },
+        "Transform2D": {}
+      }
+    },
+    {
+      "entity": 2,
+      "components": {
+        "Attached": { "offset": [0, 7], "to": 0 },
+        "EntityName": "Shadow",
+        "Sprite": { "texture": "art/shadow.png", "z": -0.1 },
+        "Transform2D": {}
+      }
+    },
+    {
+      "entity": 3,
+      "components": {
+        "Attached": { "offset": [0, 0], "to": 0 },
+        "EntityName": "Dot on the map",
+        "RenderLayers": 2,
+        "Sprite": {
+          "color": { "a": 1.0, "b": 0.25, "g": 0.3, "r": 1.0 },
+          "texture": "shape:circle",
+          "z": -0.15
+        },
+        "Transform2D": { "scale": [0.2, 0.2] }
+      }
+    }
   ]
 }

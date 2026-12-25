@@ -62,6 +62,8 @@ pub(crate) use texts::{FontNames, reflect_text2d};
 #[cfg(feature = "3d")]
 pub(crate) use water::reflect_water;
 
+#[doc(hidden)]
+pub use crate::scene::file_text;
 pub use ponko_macros::Describe;
 pub(crate) use ponko_reflect::*;
 #[doc(hidden)]

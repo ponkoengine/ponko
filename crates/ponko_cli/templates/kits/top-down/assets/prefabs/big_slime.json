@@ -2,33 +2,60 @@
   "format": "ponko-prefab",
   "version": 2,
   "entities": [
-    { "entity": 0, "components": {
-      "Transform2D": {},
-      "BigSlime": {"full": 45},
-      "Enemy": {"health": 45, "gems": 12, "pushed": 0.0},
-      "RigidBody": {"kind": "Dynamic", "lock_rotation": true},
-      "Velocity": {},
-      "Collider": {"shape": {"Circle": {"radius": 17}}, "sensor": false, "offset": [0, 4], "friction": 0.0, "layer": "enemy"}
-    } },
-    { "entity": 1, "components": {
-      "Transform2D": {},
-      "EntityName": "Picture",
-      "Attached": {"to": 0, "offset": [0, 20]},
-      "Sprite": {"texture": "art/big_slime.png", "region": {"min": [0, 0], "max": [48, 40]}, "z": 0.0, "pivot": [0.5, 1.0]},
-      "SpriteAnimator": {"file": "art/big_slime.png", "clip": "sit"}
-    } },
-    { "entity": 2, "components": {
-      "Transform2D": {"scale": [2.8, 2.8]},
-      "EntityName": "Shadow",
-      "Attached": {"to": 0, "offset": [0, 18]},
-      "Sprite": {"texture": "art/shadow.png", "z": -0.1}
-    } },
-    { "entity": 3, "components": {
-      "Transform2D": {"scale": [0.2, 0.2]},
-      "EntityName": "Dot on the map",
-      "Attached": {"to": 0, "offset": [0, 0]},
-      "Sprite": {"texture": "shape:circle", "color": {"r": 1.0, "g": 0.3, "b": 0.25, "a": 1.0}, "z": -0.15},
-      "RenderLayers": 2
-    } }
+    {
+      "entity": 0,
+      "components": {
+        "BigSlime": { "full": 45 },
+        "Collider": {
+          "friction": 0.0,
+          "layer": "enemy",
+          "offset": [0, 4],
+          "sensor": false,
+          "shape": { "Circle": { "radius": 17 } }
+        },
+        "Enemy": { "gems": 12, "health": 45, "pushed": 0.0 },
+        "RigidBody": { "kind": "Dynamic", "lock_rotation": true },
+        "Transform2D": {},
+        "Velocity": {}
+      }
+    },
+    {
+      "entity": 1,
+      "components": {
+        "Attached": { "offset": [0, 20], "to": 0 },
+        "EntityName": "Picture",
+        "Sprite": {
+          "pivot": [0.5, 1.0],
+          "region": { "max": [48, 40], "min": [0, 0] },
+          "texture": "art/big_slime.png",
+          "z": 0.0
+        },
+        "SpriteAnimator": { "clip": "sit", "file": "art/big_slime.png" },
+        "Transform2D": {}
+      }
+    },
+    {
+      "entity": 2,
+      "components": {
+        "Attached": { "offset": [0, 18], "to": 0 },
+        "EntityName": "Shadow",
+        "Sprite": { "texture": "art/shadow.png", "z": -0.1 },
+        "Transform2D": { "scale": [2.8, 2.8] }
+      }
+    },
+    {
+      "entity": 3,
+      "components": {
+        "Attached": { "offset": [0, 0], "to": 0 },
+        "EntityName": "Dot on the map",
+        "RenderLayers": 2,
+        "Sprite": {
+          "color": { "a": 1.0, "b": 0.25, "g": 0.3, "r": 1.0 },
+          "texture": "shape:circle",
+          "z": -0.15
+        },
+        "Transform2D": { "scale": [0.2, 0.2] }
+      }
+    }
   ]
 }

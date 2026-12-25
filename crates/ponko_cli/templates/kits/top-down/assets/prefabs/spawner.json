@@ -1,8 +1,1 @@
-{
-  "format": "ponko-prefab",
-  "version": 1,
-  "components": {
-    "Transform2D": {},
-    "Spawner": {}
-  }
-}
+{ "format": "ponko-prefab", "version": 1, "components": { "Spawner": {}, "Transform2D": {} } }

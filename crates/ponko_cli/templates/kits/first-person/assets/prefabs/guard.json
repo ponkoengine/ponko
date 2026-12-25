@@ -2,19 +2,29 @@
   "format": "ponko-prefab",
   "version": 2,
   "entities": [
-    { "entity": 0, "components": {
-      "Transform3D": {"position": [0.0, 0.0, 0.0]},
-      "Guard": {},
-      "CharacterAnimator": {"file": "models/minion.glb", "play": "idle"},
-      "Model": {"mesh": "models/minion.glb"},
-      "NavAgent3D": {"speed": 1.5, "radius": 0.45, "acceleration": 12.0, "avoidance": true}
-    } },
-    { "entity": 1, "components": {
-      "EntityName": "Lantern",
-      "Transform3D": {},
-      "Attached3D": {"to": 0, "offset": {"position": [0.55, 1.15, 0.35]}},
-      "Fire": {"light": 4.0, "size": 0.4},
-      "PointLight3D": {"color": {"r": 1.0, "g": 0.753, "b": 0.502, "a": 1.0}, "intensity": 4.0, "range": 6.0}
-    } }
+    {
+      "entity": 0,
+      "components": {
+        "CharacterAnimator": { "file": "models/minion.glb", "play": "idle" },
+        "Guard": {},
+        "Model": { "mesh": "models/minion.glb" },
+        "NavAgent3D": { "acceleration": 12.0, "avoidance": true, "radius": 0.45, "speed": 1.5 },
+        "Transform3D": { "position": [0.0, 0.0, 0.0] }
+      }
+    },
+    {
+      "entity": 1,
+      "components": {
+        "Attached3D": { "offset": { "position": [0.55, 1.15, 0.35] }, "to": 0 },
+        "EntityName": "Lantern",
+        "Fire": { "light": 4.0, "size": 0.4 },
+        "PointLight3D": {
+          "color": { "a": 1.0, "b": 0.502, "g": 0.753, "r": 1.0 },
+          "intensity": 4.0,
+          "range": 6.0
+        },
+        "Transform3D": {}
+      }
+    }
   ]
 }

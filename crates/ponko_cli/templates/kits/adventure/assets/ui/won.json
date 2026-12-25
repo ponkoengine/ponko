@@ -1,16 +1,22 @@
 {
   "format": "ponko-ui",
   "version": 1,
-  "focus": "title",
   "examples": { "coins": 42, "time": "6:07" },
+  "focus": "title",
   "root": {
-    "kind": "panel",
-    "layout": { "width": 360 },
     "children": [
       { "kind": "title", "text": "The village sleeps again!" },
       { "kind": "label", "text": "Coins: {coins}" },
       { "kind": "label", "text": "Time: {time}" },
-      { "kind": "button", "name": "title", "text": "Title screen", "action": "title", "style": "primary" }
-    ]
+      {
+        "action": "title",
+        "kind": "button",
+        "name": "title",
+        "style": "primary",
+        "text": "Title screen"
+      }
+    ],
+    "kind": "panel",
+    "layout": { "width": 360 }
   }
 }

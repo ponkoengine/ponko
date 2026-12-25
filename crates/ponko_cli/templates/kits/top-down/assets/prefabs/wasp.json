@@ -2,33 +2,60 @@
   "format": "ponko-prefab",
   "version": 2,
   "entities": [
-    { "entity": 0, "components": {
-      "Transform2D": {},
-      "Wasp": {},
-      "Enemy": {"health": 2, "gems": 1, "pushed": 90.0},
-      "RigidBody": {"kind": "Dynamic", "lock_rotation": true},
-      "Velocity": {},
-      "Collider": {"shape": {"Circle": {"radius": 5}}, "sensor": false, "offset": [0, 0], "friction": 0.0, "layer": "enemy"}
-    } },
-    { "entity": 1, "components": {
-      "Transform2D": {},
-      "EntityName": "Picture",
-      "Attached": {"to": 0, "offset": [0, 8]},
-      "Sprite": {"texture": "art/wasp.png", "region": {"min": [0, 0], "max": [16, 16]}, "z": 0.0, "pivot": [0.5, 1.0]},
-      "SpriteAnimator": {"file": "art/wasp.png", "clip": "fly"}
-    } },
-    { "entity": 2, "components": {
-      "Transform2D": {"scale": [0.7, 0.7]},
-      "EntityName": "Shadow",
-      "Attached": {"to": 0, "offset": [0, 12]},
-      "Sprite": {"texture": "art/shadow.png", "z": -0.1}
-    } },
-    { "entity": 3, "components": {
-      "Transform2D": {"scale": [0.2, 0.2]},
-      "EntityName": "Dot on the map",
-      "Attached": {"to": 0, "offset": [0, 0]},
-      "Sprite": {"texture": "shape:circle", "color": {"r": 1.0, "g": 0.3, "b": 0.25, "a": 1.0}, "z": -0.15},
-      "RenderLayers": 2
-    } }
+    {
+      "entity": 0,
+      "components": {
+        "Collider": {
+          "friction": 0.0,
+          "layer": "enemy",
+          "offset": [0, 0],
+          "sensor": false,
+          "shape": { "Circle": { "radius": 5 } }
+        },
+        "Enemy": { "gems": 1, "health": 2, "pushed": 90.0 },
+        "RigidBody": { "kind": "Dynamic", "lock_rotation": true },
+        "Transform2D": {},
+        "Velocity": {},
+        "Wasp": {}
+      }
+    },
+    {
+      "entity": 1,
+      "components": {
+        "Attached": { "offset": [0, 8], "to": 0 },
+        "EntityName": "Picture",
+        "Sprite": {
+          "pivot": [0.5, 1.0],
+          "region": { "max": [16, 16], "min": [0, 0] },
+          "texture": "art/wasp.png",
+          "z": 0.0
+        },
+        "SpriteAnimator": { "clip": "fly", "file": "art/wasp.png" },
+        "Transform2D": {}
+      }
+    },
+    {
+      "entity": 2,
+      "components": {
+        "Attached": { "offset": [0, 12], "to": 0 },
+        "EntityName": "Shadow",
+        "Sprite": { "texture": "art/shadow.png", "z": -0.1 },
+        "Transform2D": { "scale": [0.7, 0.7] }
+      }
+    },
+    {
+      "entity": 3,
+      "components": {
+        "Attached": { "offset": [0, 0], "to": 0 },
+        "EntityName": "Dot on the map",
+        "RenderLayers": 2,
+        "Sprite": {
+          "color": { "a": 1.0, "b": 0.25, "g": 0.3, "r": 1.0 },
+          "texture": "shape:circle",
+          "z": -0.15
+        },
+        "Transform2D": { "scale": [0.2, 0.2] }
+      }
+    }
   ]
 }

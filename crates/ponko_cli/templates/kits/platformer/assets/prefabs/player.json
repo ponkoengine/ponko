@@ -2,20 +2,36 @@
   "format": "ponko-prefab",
   "version": 2,
   "entities": [
-    { "entity": 0, "components": {
-      "Transform2D": {},
-      "Player": {},
-      "Character2D": {"coyote_time": 0.1, "jump_buffer": 0.12},
-      "RigidBody": {"kind": "Kinematic"},
-      "Collider": {"shape": {"Rect": {"size": [10, 14]}}, "sensor": false, "offset": [0, 1], "layer": "player"},
-      "CameraTarget": null
-    } },
-    { "entity": 1, "components": {
-      "Transform2D": {},
-      "EntityName": "Picture",
-      "Attached": {"to": 0, "offset": [0, 8]},
-      "Sprite": {"texture": "art/hero.png", "region": {"min": [0, 0], "max": [16, 16]}, "z": 0.5, "pivot": [0.5, 1.0]},
-      "SpriteAnimator": {"file": "art/hero.png", "clip": "idle"}
-    } }
+    {
+      "entity": 0,
+      "components": {
+        "CameraTarget": null,
+        "Character2D": { "coyote_time": 0.1, "jump_buffer": 0.12 },
+        "Collider": {
+          "layer": "player",
+          "offset": [0, 1],
+          "sensor": false,
+          "shape": { "Rect": { "size": [10, 14] } }
+        },
+        "Player": {},
+        "RigidBody": { "kind": "Kinematic" },
+        "Transform2D": {}
+      }
+    },
+    {
+      "entity": 1,
+      "components": {
+        "Attached": { "offset": [0, 8], "to": 0 },
+        "EntityName": "Picture",
+        "Sprite": {
+          "pivot": [0.5, 1.0],
+          "region": { "max": [16, 16], "min": [0, 0] },
+          "texture": "art/hero.png",
+          "z": 0.5
+        },
+        "SpriteAnimator": { "clip": "idle", "file": "art/hero.png" },
+        "Transform2D": {}
+      }
+    }
   ]
 }

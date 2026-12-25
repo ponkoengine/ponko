@@ -2,19 +2,29 @@
   "format": "ponko-prefab",
   "version": 2,
   "entities": [
-    { "entity": 0, "components": {
-      "Transform3D": {"position": [0.0, 0.0, 0.0]},
-      "Exit": {"to": ""},
-      "Usable": {"text": "Get out", "within": 3.2, "height": 2.0},
-      "Model": {"mesh": "models/wall_gated.glb"},
-      "RigidBody3D": {"kind": "Fixed"},
-      "Collider3D": {"shape": {"Cuboid": {"size": [4, 4, 1]}}, "offset": [0, 2.0, 0]}
-    } },
-    { "entity": 1, "components": {
-      "EntityName": "Moonlight",
-      "Transform3D": {},
-      "Attached3D": {"to": 0, "offset": {"position": [0.0, 2.2, 1.2]}},
-      "PointLight3D": {"color": {"r": 0.624, "g": 0.753, "b": 1.0, "a": 1.0}, "intensity": 9.0, "range": 8.0}
-    } }
+    {
+      "entity": 0,
+      "components": {
+        "Collider3D": { "offset": [0, 2.0, 0], "shape": { "Cuboid": { "size": [4, 4, 1] } } },
+        "Exit": { "to": "" },
+        "Model": { "mesh": "models/wall_gated.glb" },
+        "RigidBody3D": { "kind": "Fixed" },
+        "Transform3D": { "position": [0.0, 0.0, 0.0] },
+        "Usable": { "height": 2.0, "text": "Get out", "within": 3.2 }
+      }
+    },
+    {
+      "entity": 1,
+      "components": {
+        "Attached3D": { "offset": { "position": [0.0, 2.2, 1.2] }, "to": 0 },
+        "EntityName": "Moonlight",
+        "PointLight3D": {
+          "color": { "a": 1.0, "b": 1.0, "g": 0.753, "r": 0.624 },
+          "intensity": 9.0,
+          "range": 8.0
+        },
+        "Transform3D": {}
+      }
+    }
   ]
 }

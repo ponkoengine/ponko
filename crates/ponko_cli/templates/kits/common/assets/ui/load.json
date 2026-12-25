@@ -2,17 +2,25 @@
   "format": "ponko-ui",
   "version": 1,
   "root": {
-    "kind": "panel",
-    "layout": { "width": "94%", "max_width": 760, "height": "94%", "max_height": 560, "gap": 12 },
     "children": [
       { "kind": "title", "text": "Saved games" },
       {
-        "kind": "scroll",
         "background": "#00000000",
-        "layout": { "height": "fill", "min_height": 0 },
-        "children": [{ "kind": "column", "name": "rows", "layout": { "gap": 10, "padding": [4, 4, 14, 4] } }]
+        "children": [
+          { "kind": "column", "layout": { "gap": 10, "padding": [4, 4, 14, 4] }, "name": "rows" }
+        ],
+        "kind": "scroll",
+        "layout": { "height": "fill", "min_height": 0 }
       },
-      { "kind": "button", "name": "back", "text": "Back", "style": "primary", "closes_screen": true }
-    ]
+      {
+        "closes_screen": true,
+        "kind": "button",
+        "name": "back",
+        "style": "primary",
+        "text": "Back"
+      }
+    ],
+    "kind": "panel",
+    "layout": { "gap": 12, "height": "94%", "max_height": 560, "max_width": 760, "width": "94%" }
   }
 }

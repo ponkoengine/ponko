@@ -2,11 +2,16 @@
   "format": "ponko-prefab",
   "version": 1,
   "components": {
-    "Transform2D": {},
-    "Door": {"to": ""},
-    "Sprite": {"texture": "art/gate.png", "region": {"min": [0, 0], "max": [32, 32]}, "z": -0.2},
-    "RigidBody": {"kind": "Fixed"},
-    "Collider": {"shape": {"Rect": {"size": [12, 24]}}, "sensor": true, "offset": [0, 4]},
-    "PointLight2D": {"color": {"r": 1.0, "g": 0.8, "b": 0.5, "a": 1.0}, "range": 70.0, "intensity": 1.0, "falloff": 2.0}
+    "Collider": { "offset": [0, 4], "sensor": true, "shape": { "Rect": { "size": [12, 24] } } },
+    "Door": { "to": "" },
+    "PointLight2D": {
+      "color": { "a": 1.0, "b": 0.5, "g": 0.8, "r": 1.0 },
+      "falloff": 2.0,
+      "intensity": 1.0,
+      "range": 70.0
+    },
+    "RigidBody": { "kind": "Fixed" },
+    "Sprite": { "region": { "max": [32, 32], "min": [0, 0] }, "texture": "art/gate.png", "z": -0.2 },
+    "Transform2D": {}
   }
 }
