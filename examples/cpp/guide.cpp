@@ -495,6 +495,17 @@ static void start_tweens(ponko::ctx& ctx, ponko::entity coin, ponko::entity plat
 }
 // ANCHOR_END: tweens
 
+// ANCHOR: timelines
+static void use_doors(ponko::ctx& ctx, ponko::entity door, ponko::entity stage) {
+    ctx.world().play_timeline(door, "open");           // one of its Timelines
+    ctx.world().play_timeline(stage, "scenes/intro.json"); // or a file
+
+    if (ctx.action_pressed("menu")) {
+        ctx.world().skip_timeline(stage, "scenes/intro.json"); // as if it had played
+    }
+}
+// ANCHOR_END: timelines
+
 // ANCHOR: sequences
 static void open_gate(ponko::ctx& ctx, ponko::entity hero, ponko::entity gate, bool& locked) {
     using ponko::sequence;
@@ -532,6 +543,32 @@ static void sequences_run_headless() {
         std::fprintf(stderr, "sequence guide\n");
         std::exit(1);
     }
+}
+
+static void timelines_run_headless() {
+    ponko::entity lift{};
+    auto world = ponko::game("Timelines", 1, 1).run_headless(30, [&](ponko::ctx& ctx) {
+        ponko::memory_source files("timelines");
+        const std::string slide = R"({ "format": "ponko-timeline", "seconds": 1, "tracks": [{ "value": "position",
+            "keys": [{ "at": 0, "is": [0, 0], "curve": "linear" }, { "at": 1, "is": [60, 0] }] }] })";
+        files.insert("slide.json", slide.data(), slide.size());
+        ctx.add_asset_source(files);
+        lift = ctx.world().spawn(ponko::transform_at({0, 0}));
+        const auto other = ctx.world().spawn(ponko::transform_at({0, 0}));
+        use_doors(ctx, other, other); // neither is there: the log says so
+        ctx.play_sequence("ride", ponko::sequence().timeline(lift, "slide.json"));
+    });
+    const float half = world.get<ponko::transform2d>(lift).position.x;
+    if (std::fabs(half - 30.0f) > 1e-2f || std::fabs(world.timeline_time(lift, "slide.json") - 0.5f) > 1e-3f) {
+        std::fprintf(stderr, "timeline guide %f\n", half);
+        std::abort();
+    }
+    world.play_timeline_backwards(lift, "slide.json");
+    world.seek_timeline(lift, "slide.json", 0.25f);
+    world.set_timeline_speed(lift, "slide.json", 2.0f);
+    const bool on = world.is_timeline_playing(lift, "slide.json");
+    world.stop_timeline(lift, "slide.json");
+    if (!on || world.is_timeline_playing(lift, "slide.json")) std::abort();
 }
 
 static void tweens_run_headless() {
@@ -6450,6 +6487,7 @@ int main() {
     ponko::game("filter guide", 1, 1).run_headless(0, ecs_filters);
     ponko::game("query cache guide", 1, 1).run_headless(0, ecs_query_cache);
     tweens_run_headless();
+    timelines_run_headless();
     sequences_run_headless();
     plugins_run_headless();
     declared_access_guide();

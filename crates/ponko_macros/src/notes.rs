@@ -10,9 +10,9 @@ use syn::parse::ParseStream;
 use syn::{Attribute, Data, DeriveInput, Expr, Fields, LitStr};
 
 /// The kinds of file a field can name.
-const ASSETS: [&str; 19] = [
+const ASSETS: [&str; 20] = [
     "image", "sprite", "model", "sound", "prefab", "level", "material", "look", "terrain", "scatter", "skeleton",
-    "menu", "theme", "font", "shader", "text", "tilemap", "graph", "light",
+    "menu", "theme", "font", "shader", "text", "tilemap", "graph", "light", "timeline",
 ];
 /// What the editor can draw in the level for a field to be dragged by.
 const HANDLES: [&str; 4] = ["radius", "point", "points", "box"];

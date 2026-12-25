@@ -29,7 +29,7 @@ are written in `STABILITY.md`; here they are again:
   `python3 scripts/maturity.py` fails when a chapter or a top-level module
   has no level, and regenerates the list and the module docs (`--write`).
 
-Chapters: 0 proven, 116 tested, 17 experimental.
+Chapters: 0 proven, 116 tested, 18 experimental.
 
 ## Chapters
 
@@ -56,6 +56,7 @@ Chapters: 0 proven, 116 tested, 17 experimental.
 | [Events: messages between systems](events.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
 | [The simulation clock](sim-clock.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (fixed-step rules) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
 | [Tweens: things on their way](tweens.md) | **tested** | none of the reference games; the 2D template uses it | — |
+| [Timelines: things animated by keys](timelines.md) | **experimental** | none | — |
 | [Sequences: one thing after another](sequences.md) | **tested** | none yet | — |
 | [Paths: things that go along a line](paths.md) | **tested** | none yet | — |
 | [Roads and rails](roads.md) | **tested** | none yet | — |
@@ -254,6 +255,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::text` | **tested** | [Camera, text and UI](camera-ui.md) |
 | `ponko::texture` | **tested** | [Drawing](drawing.md) |
 | `ponko::tilemap` | **tested** | [Sprite sheets, animation, tilemaps](tiles.md) |
+| `ponko::timeline` | **experimental** | [Timelines: things animated by keys](timelines.md) |
 | `ponko::timers` | **tested** | its own rustdoc |
 | `ponko::tween` | **tested** | [Tweens: things on their way](tweens.md) |
 | `ponko::ui` | **tested** | [Retained game UI](ui.md) |

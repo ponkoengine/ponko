@@ -85,6 +85,7 @@ pub use crate::table::Table;
 pub use crate::text::{Font, TextParams, TextShaping};
 pub use crate::texture::{DrawParams, Texture, TextureFilter};
 pub use crate::time::{RealTime, Time, Turns};
+pub use crate::timeline::{CommandsTimelines, PlayWhen, TimelineDone, TimelineEvent, Timelines, WorldTimelines};
 pub use crate::timers::{Cooldown, Lifetime, Recent, Repeat};
 pub use crate::tween::{CommandsTweens, Ease, Tween, TweenDone, WorldTweens};
 pub use crate::wipe::ScreenWipe;

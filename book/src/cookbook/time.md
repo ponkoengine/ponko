@@ -111,7 +111,7 @@ One line starts it, and the engine moves it on. [Tweens](../tweens.md) also turn
 
 ## A cutscene
 
-A [sequence](../sequences.md) is a scene, step by step: the hero walks to the gate, the camera moves over, the gate opens with a sound, a line of text waits for a key. What the camera looks at is an entity of its own, so a tween can lead it. `skip` does the rest of the steps at once, so the gate is open and the controls are back whenever the player presses Escape.
+A [sequence](../sequences.md) is a scene, step by step: the hero walks to the gate, the camera moves over, the gate opens with a sound, a line of text waits for a key. What the camera looks at is an entity of its own, so a tween can lead it. `skip` does the rest of the steps at once, so the gate is open and the controls are back whenever the player presses Escape. With cuts between cameras, captions and things that move at exact moments, make the scene a [timeline](../timelines.md).
 
 ```rust
 {{#include ../../../tests/cookbook_time.rs:cutscene}}

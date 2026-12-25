@@ -120,6 +120,10 @@ enum Step {
         who: Who,
         tween: Tween,
     },
+    Timeline {
+        who: Who,
+        name: String,
+    },
     Walk {
         who: Who,
         to: TweenValue,
@@ -296,6 +300,17 @@ impl Sequence {
     /// [repeats](Tween::repeat) for ever is started and not waited for.
     pub fn tween(self, who: impl Into<Who>, tween: Tween) -> Self {
         self.step(Step::Tween { who: who.into(), tween })
+    }
+
+    /// Plays the [timeline](crate::timeline) `name` on `who`, one of its
+    /// [`Timelines`](crate::timeline::Timelines) or a file, and waits until
+    /// it ends. One that loops is started and not waited for. Skipping the
+    /// sequence [skips](crate::timeline::WorldTimelines::skip_timeline) it.
+    pub fn timeline(self, who: impl Into<Who>, name: impl Into<String>) -> Self {
+        self.step(Step::Timeline {
+            who: who.into(),
+            name: name.into(),
+        })
     }
 
     /// Makes `who` walk to `place` (a [`Vec2`](glam::Vec2) in 2D, a

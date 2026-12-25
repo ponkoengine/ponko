@@ -21,8 +21,9 @@ pub struct Remembered {
     pub of: Entity,
     /// Those who remember, a bit for each team.
     pub teams: u32,
-    /// Where the entity's middle was, from the map's origin, and its radius.
+    /// Where the entity's middle was, from the map's origin.
     pub(super) at: Vec2,
+    /// How far it reached from there.
     pub(super) radius: f32,
 }
 

@@ -170,6 +170,10 @@
 
 #define PONKO_SYSTEM_UPDATE_AUDIO2D 21
 
+#define PONKO_SYSTEM_PLAY_TIMELINES 27
+
+#define PONKO_SYSTEM_PLAY_REAL_TIME_TIMELINES 28
+
 #define PONKO_HANDLE_NONE UINT32_MAX
 
 #define PONKO_HDR_OUTPUT_VERSION 2
@@ -11277,6 +11281,35 @@ enum PonkoStatus ponko_tilemap_get(struct PonkoWorld *world,
 enum PonkoStatus ponko_tilemap_update(struct PonkoWorld *world,
                                       uint64_t entity,
                                       const struct PonkoTileMap *map);
+
+enum PonkoStatus ponko_world_play_timeline(struct PonkoWorld *world,
+                                           uint64_t entity,
+                                           const char *name,
+                                           bool backwards);
+
+enum PonkoStatus ponko_world_stop_timeline(struct PonkoWorld *world,
+                                           uint64_t entity,
+                                           const char *name);
+
+enum PonkoStatus ponko_world_skip_timeline(struct PonkoWorld *world,
+                                           uint64_t entity,
+                                           const char *name);
+
+enum PonkoStatus ponko_world_timeline_time(struct PonkoWorld *world,
+                                           uint64_t entity,
+                                           const char *name,
+                                           bool *out_on,
+                                           float *out_seconds);
+
+enum PonkoStatus ponko_world_seek_timeline(struct PonkoWorld *world,
+                                           uint64_t entity,
+                                           const char *name,
+                                           float seconds);
+
+enum PonkoStatus ponko_world_set_timeline_speed(struct PonkoWorld *world,
+                                                uint64_t entity,
+                                                const char *name,
+                                                float speed);
 
 enum PonkoStatus ponko_world_tween(struct PonkoWorld *world, uint64_t entity, const char *json);
 

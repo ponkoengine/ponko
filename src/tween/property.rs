@@ -26,7 +26,7 @@ pub struct TweenValue {
 }
 
 impl TweenValue {
-    fn of(list: &[f32]) -> Self {
+    pub(crate) fn of(list: &[f32]) -> Self {
         let mut parts = [0.0; 4];
         parts[..list.len()].copy_from_slice(list);
         Self {
@@ -35,8 +35,27 @@ impl TweenValue {
         }
     }
 
-    pub(super) fn parts(&self) -> &[f32] {
+    /// Its one to four numbers; of a rotation `x`, `y`, `z` and `w`.
+    #[must_use]
+    pub fn numbers(&self) -> &[f32] {
         &self.parts[..usize::from(self.len)]
+    }
+
+    /// The same rotation, by the four numbers that are nearer to those of
+    /// `to`: a quaternion and its opposite are one turn.
+    pub(crate) fn nearest(self, to: Self) -> Self {
+        if Vec4::from_array(self.parts).dot(Vec4::from_array(to.parts)) >= 0.0 {
+            return self;
+        }
+        Self {
+            parts: self.parts.map(|v| -v),
+            ..self
+        }
+    }
+
+    /// Four numbers as the rotation they are about.
+    pub(crate) fn as_rotation(self) -> Self {
+        self.quat().into()
     }
 
     /// Part `i` of a goal with this value; one number is for every part.
@@ -44,7 +63,7 @@ impl TweenValue {
         if self.len == 1 {
             return Some(self.parts[0]);
         }
-        self.parts().get(i).copied()
+        self.numbers().get(i).copied()
     }
 
     /// As a turn in 3D: a number is one about the up axis, three are an axis
@@ -56,7 +75,7 @@ impl TweenValue {
         }
     }
 
-    fn quat(&self) -> Quat {
+    pub(crate) fn quat(&self) -> Quat {
         if self.len == 4 {
             let q = Quat::from_array(self.parts);
             return if q.length_squared() > 1e-12 {
@@ -113,7 +132,7 @@ impl From<Quat> for TweenValue {
 
 impl Serialize for TweenValue {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match self.parts() {
+        match self.numbers() {
             [one] => one.serialize(serializer),
             many => many.serialize(serializer),
         }
@@ -169,6 +188,21 @@ pub(super) fn between(step: &Step, start: TweenValue, k: f32) -> TweenValue {
         if let Some(end) = end {
             // Exactly there at the end, whatever the rounding.
             *part = if k == 1.0 { end } else { *part + (end - *part) * k };
+        }
+    }
+    now
+}
+
+/// `k` of the way from `from` to `to`; `turns`: they are rotations, and go
+/// the short way if one has four numbers.
+pub(crate) fn mix(from: TweenValue, to: TweenValue, k: f32, turns: bool) -> TweenValue {
+    if turns && from.len.max(to.len) == 4 {
+        return from.quat().slerp(to.quat(), k).normalize().into();
+    }
+    let mut now = from;
+    for (i, part) in now.parts[..usize::from(from.len)].iter_mut().enumerate() {
+        if let Some(end) = to.part(i) {
+            *part += (end - *part) * k;
         }
     }
     now
@@ -234,7 +268,7 @@ pub(super) fn read(world: &mut World, gfx: &Graphics, e: Entity, change: &Change
 }
 
 /// Makes what `change` is about on `e` `value`. A material waits for `gfx`.
-pub(super) fn write(
+pub(crate) fn write(
     world: &mut World,
     gfx: Option<&mut Graphics>,
     e: Entity,
@@ -266,7 +300,7 @@ pub(super) fn write(
     Ok(())
 }
 
-fn read_transform(world: &World, e: Entity, change: &Change) -> Option<TweenValue> {
+pub(crate) fn read_transform(world: &World, e: Entity, change: &Change) -> Option<TweenValue> {
     #[cfg(feature = "3d")]
     {
         let own = world.get::<crate::d3::Transform>(e);
@@ -331,7 +365,7 @@ fn write_color(world: &mut World, e: Entity, put: impl FnOnce(&mut Color)) {
 }
 
 /// `Component.field.of.it` as the component and a JSON pointer in it.
-fn split(path: &str) -> Result<(&str, String), String> {
+pub(crate) fn split(path: &str) -> Result<(&str, String), String> {
     let (component, field) = path
         .split_once('.')
         .ok_or_else(|| format!("`{path}` isn't a component and its field (`PointLight.intensity`)"))?;
@@ -341,7 +375,7 @@ fn split(path: &str) -> Result<(&str, String), String> {
 /// Component `name` of `e` with its full name: `PointLight` is
 /// `PointLight2D` or `PointLight3D`, as `d2::PointLight` and
 /// `d3::PointLight` are called in files.
-fn component_json<'a>(world: &World, e: Entity, name: &'a str) -> Result<(Cow<'a, str>, Value), String> {
+pub(crate) fn component_json<'a>(world: &World, e: Entity, name: &'a str) -> Result<(Cow<'a, str>, Value), String> {
     match world.get_json(e, name) {
         Ok(json) => Ok((name.into(), json)),
         Err(why) => ["3D", "2D"]
@@ -365,7 +399,7 @@ fn keys(object: &serde_json::Map<String, Value>) -> Option<&'static [&'static st
     .find(|keys| keys.len() == object.len() && keys.iter().all(|k| object.contains_key(*k)))
 }
 
-fn numbers(json: &Value) -> Option<TweenValue> {
+pub(crate) fn numbers(json: &Value) -> Option<TweenValue> {
     let number = crate::reflect::json_f32;
     let list: Vec<f32> = match json {
         Value::Array(list) => list.iter().map(number).collect::<Option<_>>()?,
@@ -378,7 +412,7 @@ fn numbers(json: &Value) -> Option<TweenValue> {
     (1..=4).contains(&list.len()).then(|| TweenValue::of(&list))
 }
 
-fn put_numbers(json: &mut Value, value: TweenValue) {
+pub(crate) fn put_numbers(json: &mut Value, value: TweenValue) {
     let put = |place: &mut Value, v: f32| {
         // A whole number stays one.
         *place = if place.is_i64() || place.is_u64() {
@@ -388,10 +422,13 @@ fn put_numbers(json: &mut Value, value: TweenValue) {
         };
     };
     match json {
-        Value::Array(list) => list.iter_mut().zip(value.parts()).for_each(|(place, &v)| put(place, v)),
+        Value::Array(list) => list
+            .iter_mut()
+            .zip(value.numbers())
+            .for_each(|(place, &v)| put(place, v)),
         Value::Object(o) if keys(o).is_some() => {
             let keys = keys(o).unwrap_or_default();
-            for (key, &v) in keys.iter().zip(value.parts()) {
+            for (key, &v) in keys.iter().zip(value.numbers()) {
                 put(&mut o[*key], v);
             }
         }

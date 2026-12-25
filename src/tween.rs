@@ -64,6 +64,7 @@ pub(crate) use play::{
 };
 pub use ponko_base::ease::{Bezier, Ease};
 pub use property::{TweenValue, Tweened};
+pub(crate) use property::{component_json, mix, numbers, put_numbers, read_transform, split, write};
 
 use crate::ctx::Ctx;
 
@@ -153,7 +154,7 @@ fn quarter() -> f32 {
 /// What a step changes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum Change {
+pub(crate) enum Change {
     /// Nothing: it only takes its time.
     Wait,
     Position,
@@ -175,7 +176,7 @@ enum Change {
 /// Takes the value each time it moves on.
 #[derive(Clone)]
 #[allow(clippy::type_complexity)] // said once, here
-struct Setter(Arc<dyn Fn(&mut Ctx, Entity, TweenValue) + Send + Sync>);
+pub(crate) struct Setter(Arc<dyn Fn(&mut Ctx, Entity, TweenValue) + Send + Sync>);
 
 #[derive(Clone)]
 #[allow(clippy::type_complexity)]

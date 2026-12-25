@@ -95,8 +95,9 @@ fn doors(ctx: &mut Ctx) {
 }
 ```
 
-For scenes of several things one after the other, each on its own entity, start the
-next one there.
+For several things that change together, a door with its lamp and its creak, make a
+[timeline](timelines.md); for steps that wait for each other, a
+[sequence](sequences.md).
 
 ## Easing
 

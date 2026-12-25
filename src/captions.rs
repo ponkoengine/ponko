@@ -57,6 +57,16 @@ pub struct Caption {
     color: Option<Color>,
     from: Option<CaptionPlace>,
     most: Option<f32>,
+    /// Of a timeline: stays for exactly this long, for whom, and whether
+    /// also with captions off.
+    timed: Option<Timed>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Timed {
+    seconds: f32,
+    by: Entity,
+    always: bool,
 }
 
 impl Caption {
@@ -70,6 +80,7 @@ impl Caption {
             color: None,
             from: None,
             most: None,
+            timed: None,
         }
     }
 
@@ -100,6 +111,13 @@ impl Caption {
     #[must_use]
     pub fn seconds(mut self, seconds: f32) -> Self {
         self.most = Some(seconds).filter(|s| s.is_finite());
+        self
+    }
+
+    /// Without a sound: is up for `seconds`, or until the timeline of `by`
+    /// ends; `always`: also with captions off.
+    pub(crate) fn timed(mut self, seconds: f32, always: bool, by: Entity) -> Self {
+        self.timed = Some(Timed { seconds, by, always });
         self
     }
 
@@ -153,7 +171,7 @@ impl From<Entity> for CaptionPlace {
 
 /// A caption that is up.
 struct Line {
-    playing: Playing,
+    playing: Option<Playing>,
     caption: Caption,
     /// How long it is up.
     age: f32,
@@ -196,7 +214,11 @@ impl Ctx {
         if self.sequences.in_skipped {
             return; // nobody heard it
         }
-        let caption = caption.into();
+        self.caption_line(Some(playing), caption.into());
+    }
+
+    /// Shows a line that no sound says.
+    pub(crate) fn caption_line(&mut self, playing: Option<Playing>, caption: Caption) {
         let lines = &mut self.captions.lines;
         let same = |line: &Line| line.caption.text == caption.text && line.caption.speaker == caption.speaker;
         if let Some(line) = lines.iter_mut().find(|line| same(line)) {
@@ -220,6 +242,18 @@ impl Ctx {
     /// the player has them off.
     pub fn captions(&self) -> impl Iterator<Item = &str> {
         self.captions.lines.iter().map(|line| line.caption.text.as_str())
+    }
+
+    /// Takes the lines away that the timelines of `by` said.
+    pub(crate) fn hush(&mut self, by: Entity) {
+        let ui = &mut self.ui;
+        self.captions.lines.retain_mut(|line| {
+            let stays = line.caption.timed.is_none_or(|timed| timed.by != by);
+            if !stays && let Some(node) = line.shown {
+                ui.remove(node);
+            }
+            stays
+        });
     }
 
     /// Takes all captions away: a scene was skipped.
@@ -252,13 +286,18 @@ impl Ctx {
             line.age += dt;
             let over = line.caption.most.is_some_and(|most| line.age >= most);
             let read = line.age >= line.caption.reading_time();
-            let stays = !over && (!read || self.audio.is_playing(line.playing));
+            let stays = match line.caption.timed {
+                Some(timed) => line.age < timed.seconds,
+                None => !over && (!read || line.playing.is_some_and(|sound| self.audio.is_playing(sound))),
+            };
             if !stays && let Some(node) = line.shown {
                 self.ui.remove(node);
             }
             stays
         });
-        if captions.lines.is_empty() || !self.settings.captions() {
+        let on = self.settings.captions();
+        let wanted = |line: &Line| on || line.caption.timed.is_some_and(|timed| timed.always);
+        if !captions.lines.iter().any(wanted) {
             if let Some(place) = captions.place.take() {
                 self.ui.close(place);
             }
@@ -280,7 +319,7 @@ impl Ctx {
             arrow
         });
         let lines = self.ui.find_in(place, "lines").unwrap_or(place);
-        for line in &mut captions.lines {
+        for line in captions.lines.iter_mut().filter(|line| wanted(line)) {
             let node = *line.shown.get_or_insert_with(|| self.ui.add_file(lines, LINE));
             let caption = &line.caption;
             let text = self.told(&caption.text);

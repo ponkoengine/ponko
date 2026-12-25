@@ -26,6 +26,7 @@
 //! | `interpolate_physics` (feature `physics`) | `INTERPOLATE_PHYSICS` | `Game::physics` | `Frame` |
 //! | `interpolate_physics3d` (feature `physics3d`) | `INTERPOLATE_PHYSICS3D` | `Game::physics3d` | `Frame` |
 //! | [`play_sequences`] | `PLAY_SEQUENCES` | always | end of `BeforePhysics` |
+//! | [`play_timelines`] | `PLAY_TIMELINES` | always | end of `BeforePhysics` |
 //! | [`play_tweens`] | `PLAY_TWEENS` | always | end of `BeforePhysics` |
 //! | [`float_bodies`](crate::water::float_bodies) (feature `physics3d`) | `FLOAT_BODIES` | always | end of `BeforePhysics` |
 //! | [`step_nav2d`] | `STEP_NAV2D` | always | end of `AfterPhysics` |
@@ -33,6 +34,7 @@
 //! | [`follow_attachments`] | `FOLLOW_ATTACHMENTS` | always | end of `SimLast` |
 //! | [`step_fog`] | `STEP_FOG` | always | end of `SimLast` |
 //! | [`expire_lifetimes`] | `EXPIRE_LIFETIMES` | always | end of `SimLast` |
+//! | [`play_real_time_timelines`] | `PLAY_REAL_TIME_TIMELINES` | always | end of `Animate` |
 //! | [`play_real_time_tweens`] | `PLAY_REAL_TIME_TWEENS` | always | end of `Animate` |
 //! | `update_animators` | `UPDATE_ANIMATORS` | always (`3d`) | end of `Animate` |
 //! | [`update_skeletons2d`] | `UPDATE_SKELETONS2D` | always | end of `Animate` |
@@ -121,6 +123,22 @@ pub fn expire_lifetimes(ctx: &mut Ctx) {
 /// sequence that walks somebody wins over the player's controls.
 pub fn play_sequences(ctx: &mut Ctx) {
     crate::sequence::advance(ctx);
+}
+
+/// Starts the [timelines](crate::timeline) that something set off and moves
+/// on those that play. The game runs it before the tweens and the physics
+/// step, after the sequences
+/// ([`Systems::PLAY_TIMELINES`](crate::game::Systems::PLAY_TIMELINES)).
+pub fn play_timelines(ctx: &mut Ctx) {
+    crate::timeline::advance_tick(ctx);
+}
+
+/// Moves on the [timelines](crate::timeline) of the entities with a
+/// [`RealTime`](crate::time::RealTime), by the frame's time. The game runs it
+/// at the end of [`Phase::Animate`](crate::game::Phase::Animate)
+/// ([`Systems::PLAY_REAL_TIME_TIMELINES`](crate::game::Systems::PLAY_REAL_TIME_TIMELINES)).
+pub fn play_real_time_timelines(ctx: &mut Ctx) {
+    crate::timeline::advance_frame(ctx);
 }
 
 /// Moves on the [tweens](crate::tween) of a tick. The game runs it before
