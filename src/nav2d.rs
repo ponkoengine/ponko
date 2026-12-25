@@ -793,6 +793,7 @@ fn step_orders(world: &mut World, groups: &mut Groups, dt: f32) {
     }
 }
 
+/// # Orders to units
 impl Ctx {
     /// Sends a group of [`d2::NavAgent`](crate::d2::NavAgent)s to `target`:
     /// each gets a place of its own that it can stand on and reach, and takes

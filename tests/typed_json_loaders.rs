@@ -7,6 +7,7 @@ use ponko::prelude::*;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Default, Serialize, Deserialize, Component)]
+#[component(no_reflect)]
 struct Stats {
     hp: f32,
     armor: f32,

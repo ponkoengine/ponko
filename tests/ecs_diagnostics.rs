@@ -87,7 +87,8 @@ fn the_schedule_lists_systems_in_run_order_with_phases() {
         .add(Phase::AfterPhysics, rare.every(4))
         .system(|_: &mut Ctx| {});
     let d = diagnose(game, 3, |_| {});
-    let sim: Vec<_> = d.systems.iter().filter(|s| s.sim).collect();
+    // The engine's own steps are in the schedule too.
+    let sim: Vec<_> = (d.systems.iter().filter(|s| s.sim && !s.name.starts_with("ponko::"))).collect();
     let phases: Vec<_> = sim.iter().map(|s| s.phase.as_str()).collect();
     assert_eq!(phases, ["Input", "AfterPhysics", "AfterPhysics", "SimLast"]);
     assert!(sim[0].name.ends_with("::early"));

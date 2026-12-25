@@ -65,6 +65,7 @@ impl From<Vec3> for EffectDirection {
     }
 }
 
+/// # Effects
 impl Ctx {
     /// Reads effect file `path` ahead, so that the first
     /// [`play_effect`](Self::play_effect) with it doesn't wait for its images.

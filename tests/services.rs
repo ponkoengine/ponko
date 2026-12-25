@@ -754,15 +754,15 @@ fn visible_ctx_methods() -> Vec<CtxMethod> {
 fn every_ctx_method_is_under_a_heading() {
     let all = visible_ctx_methods();
     assert!(all.len() > 50, "found only {} methods of `Ctx`", all.len());
-    for m in &all {
-        assert!(
-            m.heading.is_some(),
-            "`Ctx::{}` ({}) is under no heading on the `Ctx` page: write `/// # What it is about` over its \
-             `impl Ctx` block. If one service can do it alone, put it there instead (`ctx.gfx`, `ctx.audio`, ...)",
-            m.name,
-            m.file
-        );
-    }
+    let bare: Vec<String> = (all.iter().filter(|m| m.heading.is_none()))
+        .map(|m| format!("`Ctx::{}` ({})", m.name, m.file))
+        .collect();
+    assert!(
+        bare.is_empty(),
+        "under no heading on the `Ctx` page: write `/// # What it is about` over their `impl Ctx` blocks. If one \
+         service can do it alone, put it there instead (`ctx.gfx`, `ctx.audio`, ...):\n{}",
+        bare.join("\n")
+    );
     let methods: Vec<&str> = all.iter().filter(|m| !m.deprecated).map(|m| m.name.as_str()).collect();
     // One spelling per call: the 0.1 shortcuts that only forwarded to one
     // service were deprecated in 0.2.0 and removed in 0.3.0; only calls that

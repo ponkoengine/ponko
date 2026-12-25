@@ -55,7 +55,8 @@ fn input_events_and_action_queries_allocate_nothing_after_installation() {
             // Resolved once (it may allocate), before tracking starts.
             let [jump, throttle, movement] =
                 *ids.get_or_insert_with(|| ctx.input.action_ids(&["jump", "throttle", "move"]));
-            if frames == 0 {
+            // The first tick registers the engine's own components.
+            if frames == 1 {
                 ALLOCS.set(0);
                 TRACK.set(true);
             }
@@ -77,12 +78,12 @@ fn input_events_and_action_queries_allocate_nothing_after_installation() {
                 std::hint::black_box(ctx.input.action_axis2(movement));
             }
             frames += 1;
-            if frames == 3 {
+            if frames == 4 {
                 TRACK.set(false);
                 assert_eq!(ALLOCS.get(), 0);
             }
         })
-        .run_headless_with(3, |ctx| {
+        .run_headless_with(4, |ctx| {
             let mut map = ActionMap::default();
             let pad = GamepadSelector::Any;
             map.set("jump", Action::Button(vec![ButtonBinding::Key(Key::Space)]));

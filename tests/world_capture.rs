@@ -210,7 +210,11 @@ fn a_background_save_taken_while_systems_mutate_loads_as_its_tick() {
     // The systems went on changing the world after the call.
     assert_ne!(world_hash(&end), hash);
     let bytes = std::fs::read(dir.join("saves/slot.save")).expect("the slot");
-    let loaded = SaveFormat::decode(&bytes).unwrap();
+    let mut loaded = SaveFormat::decode(&bytes).unwrap();
+    // A slot also says when in the game it was saved.
+    let beside = loaded.as_object_mut().expect("a save is an object");
+    assert_eq!(beside.remove("sim_tick"), Some(SAVE_AT.into()));
+    assert!(beside.remove("playtime").is_some());
     assert!(loaded == save, "the background save isn't the world at its tick");
     let mut world = World::new();
     reflect(&mut world);

@@ -86,6 +86,9 @@ pub(super) struct Nodes {
     /// The slots lent out since the last layout, which looks only at these
     /// for text that measures differently.
     lent: Vec<usize>,
+    /// Per slot, whether it is among those: kept by slot, not by node, so a
+    /// slot whose nodes come and go without a layout is listed once.
+    is_lent: Vec<bool>,
     sought: [Vec<UiId>; Sought::COUNT],
 }
 
@@ -100,6 +103,7 @@ impl Nodes {
     /// A slot for a new node, empty.
     pub(super) fn add_slot(&mut self) -> usize {
         self.slots.push(None);
+        self.is_lent.push(false);
         self.slots.len() - 1
     }
 
@@ -127,7 +131,7 @@ impl Nodes {
     pub(super) fn get_mut(&mut self, slot: usize) -> Option<&mut Node> {
         let node = self.slots.get_mut(slot)?.as_mut()?;
         self.changes += 1;
-        if !std::mem::replace(&mut node.lent, true) {
+        if !std::mem::replace(&mut self.is_lent[slot], true) {
             self.lent.push(slot);
         }
         Some(node)
@@ -169,9 +173,7 @@ impl Nodes {
     /// Starts to note anew which nodes are lent out.
     pub(super) fn forget_lent(&mut self) {
         for slot in self.lent.drain(..) {
-            if let Some(Some(node)) = self.slots.get_mut(slot) {
-                node.lent = false;
-            }
+            self.is_lent[slot] = false;
         }
     }
 

@@ -203,7 +203,8 @@ fn prefab_2d_transform_placement_sets_rotation_and_scale_as_well_as_position() {
 
 /// The 3D examples are written with `use ponko::d3::*;` and bare names: no
 /// type in their code carries a `3D` suffix (fields like `ctx.scene3d.camera` and
-/// prose like "Ponko: 3D" are not type names).
+/// prose like "Ponko: 3D" are not type names). `Attached3D` is the exception:
+/// it lives next to the 2D one in `ponko::attach`.
 #[test]
 fn the_3d_examples_use_the_d3_module_without_suffixed_names() {
     for (name, source) in [
@@ -218,7 +219,10 @@ fn the_3d_examples_use_the_d3_module_without_suffixed_names() {
             let suffixed = code
                 .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
                 .find(|word| {
-                    word.len() > 2 && word.ends_with("3D") && word.starts_with(|c: char| c.is_ascii_uppercase())
+                    word.len() > 2
+                        && *word != "Attached3D"
+                        && word.ends_with("3D")
+                        && word.starts_with(|c: char| c.is_ascii_uppercase())
                 });
             assert!(suffixed.is_none(), "{name}:{}: {suffixed:?} in `{line}`", number + 1);
         }

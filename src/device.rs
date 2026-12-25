@@ -170,6 +170,7 @@ pub(crate) struct PlayedAs {
     said: HashSet<String>,
 }
 
+/// # The player's device
 impl Ctx {
     /// The device the game is played as ([`Game::device`](crate::game::Game::device),
     /// `PONKO_DEVICE`), if it isn't this one.

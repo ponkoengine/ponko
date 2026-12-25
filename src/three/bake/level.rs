@@ -13,6 +13,7 @@ use crate::three::{Assets3D, LodGroup, Model, Transform3D};
 /// How many probes a level gets at most: 256 rays each take a second or two.
 const PROBES: f32 = 60_000.0;
 
+/// # Baking a level's light
 impl Ctx {
     /// Loads the level `assets/<path>` in the place of this world and bakes
     /// its light: what `ponko bake` and the editor's "Bake the light" do.

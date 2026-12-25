@@ -183,13 +183,16 @@ fn the_physics_and_navigation_steps_a_c_game_adds_are_declared() {
         ponko_access_free(b);
         let text = report(g);
         // The two steps share the Physics phase. Declared, they are paired
-        // (undeclared systems are left out of the report); in their order
-        // nothing of one is visible to the other.
+        // (undeclared systems are left out of the report); all they share is
+        // what is attached to what.
         let steps = text
             .lines()
             .find(|l| l.contains("step_physics +") && l.contains("step_physics3d:"))
             .unwrap_or_else(|| panic!("the steps are paired: {text}"));
-        assert!(steps.contains("no conflict"), "{steps}");
+        assert!(
+            steps.ends_with("conflict on component `ponko::attach::Attached3D`"),
+            "{steps}"
+        );
         // The navigation step is declared too: it and a C system that
         // touches none of its inputs don't conflict.
         let nav = text

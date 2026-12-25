@@ -5,7 +5,7 @@
 //! component ids, and `ponko_query_filtered` runs a query with it.
 //!
 //! The entities visited are the ones the Rust query with the same filter
-//! visits, and the limits are the same: at most 8 different `with` and 8
+//! visits, and the limits are the same: at most 8 different `with` and 12
 //! different `without` components at the top, and an `any` expands to ANDed
 //! clauses (4 at most, with 16 component predicates between them).
 use std::ffi::c_void;

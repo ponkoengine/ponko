@@ -34,6 +34,7 @@ use ponko::d3::{
 #[allow(unused_imports)]
 use ponko::net::parts::Pose;
 use ponko::prelude::*;
+use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::prelude as rp;
 
 struct Counting;
@@ -414,6 +415,19 @@ fn walkers_in_rapier() -> usize {
             feet.x += moved.translation.x;
             feet.y += moved.translation.y;
             feet.z += moved.translation.z;
+            // The engine also asks what the character stands on.
+            if moved.grounded {
+                let there = rp::Pose::from_translation(rp::Vector::new(feet.x, feet.y + center, feet.z));
+                let options = ShapeCastOptions {
+                    max_time_of_impact: 0.04,
+                    target_distance: 0.0,
+                    stop_at_penetration: false,
+                    compute_impact_geometry_on_penetration: true,
+                };
+                let queries = w.query_pipeline_with_filter(filter);
+                let ground = queries.cast_shape(&there, rp::Vector::new(0.0, -1.0, 0.0), &shape, options);
+                std::hint::black_box(ground);
+            }
             w.bodies
                 .get_mut(*body)
                 .unwrap()

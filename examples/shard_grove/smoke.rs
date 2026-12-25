@@ -9,8 +9,6 @@
 //! it saw and exits with 0 only if it got there.
 
 use super::*;
-use ponko::actions::InputEvent;
-use ponko::input::{Gamepad, GamepadAxis};
 use std::path::PathBuf;
 
 /// What happened, written as JSON when the walk-through ends.
@@ -147,8 +145,8 @@ impl Smoke {
 
 /// Taps `key`: `rules` sees the press later in this tick.
 pub fn press(ctx: &mut Ctx, key: Key) {
-    ctx.input.feed(InputEvent::Key(key, true));
-    ctx.input.feed(InputEvent::Key(key, false));
+    ctx.input.feed(actions::InputEvent::Key(key, true));
+    ctx.input.feed(actions::InputEvent::Key(key, false));
 }
 
 /// Holds the left stick this way (x right, y back) until the next call.
@@ -158,7 +156,7 @@ pub fn steer(ctx: &mut Ctx, direction: Vec2) {
         (GamepadAxis::LeftStickX, direction.x),
         (GamepadAxis::LeftStickY, direction.y),
     ] {
-        ctx.input.feed(InputEvent::GamepadAxis(pad, axis, value));
+        ctx.input.feed(actions::InputEvent::GamepadAxis(pad, axis, value));
     }
 }
 

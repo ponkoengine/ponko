@@ -72,7 +72,7 @@ fn the_keys_step_the_cloud_cover_and_quality() {
             covers,
             [scene::COVERS[2], scene::COVERS[3], scene::COVERS[0], scene::COVERS[1]]
         );
-        assert_eq!(kit(ctx).quality, CloudQuality::Medium);
+        assert_eq!(kit(ctx).quality, CloudQuality::Auto, "looks like `Medium`");
         scene::next_quality(ctx);
         assert_eq!(kit(ctx).quality, CloudQuality::High);
         scene::next_quality(ctx);

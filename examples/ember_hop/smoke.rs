@@ -8,7 +8,6 @@
 //! [`Report`] of what it saw and exits with 0 only if it got there.
 
 use super::*;
-use ponko::actions::InputEvent;
 use std::path::PathBuf;
 
 /// What happened, written as JSON when the walk-through ends.
@@ -219,7 +218,7 @@ pub fn press(ctx: &mut Ctx, key: Key) {
 
 /// Holds `key` down, or lets it go.
 pub fn hold(ctx: &mut Ctx, key: Key, down: bool) {
-    ctx.input.feed(InputEvent::Key(key, down));
+    ctx.input.feed(actions::InputEvent::Key(key, down));
 }
 
 // ANCHOR: autopilot

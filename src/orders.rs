@@ -369,6 +369,7 @@ pub(crate) fn next_id(world: &mut World, tick: u64) -> OrderId {
     OrderId(next)
 }
 
+/// # Orders to units
 impl Ctx {
     /// Whether everyone in an order (`ctx.order_move`,
     /// [`ctx.order_move_2d`](Self::order_move_2d)) is at their place, or as

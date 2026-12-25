@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use ponko::access::{Service, SystemAccess};
 use ponko::prelude::*;
-use ponko::schedule::{Alone, Boundary};
+use ponko::schedule::{Alone, Boundary, SchedulePlan};
 use ponko::system_view::SystemView;
 
 /// How a game's systems run.
@@ -93,9 +93,37 @@ fn reads<T: Component>() -> SystemAccess {
     SystemAccess::new().read::<T>()
 }
 
+/// The plan of the systems a test adds, counted from 0: without the steps
+/// the engine adds to every game, which run alone around them.
+fn own_plan(game: &Game) -> SchedulePlan {
+    let mut plan = game.schedule_plan();
+    let own: Vec<bool> = plan.systems.iter().map(|s| !s.name.starts_with("ponko::")).collect();
+    let index = |i: usize| own[..i].iter().filter(|&&own| own).count();
+    let renumber = |boundary: &mut Boundary| {
+        if let Boundary::Conflict { with: i, .. }
+        | Boundary::Order { after: i }
+        | Boundary::KeepsOrder { after: i, .. } = boundary
+        {
+            *i = index(*i);
+        }
+    };
+    plan.stages.retain(|s| own[s.first]);
+    for stage in &mut plan.stages {
+        stage.first = index(stage.first);
+        stage.members.iter_mut().for_each(|i| *i = index(*i));
+        renumber(&mut stage.boundary);
+    }
+    for system in &mut plan.systems {
+        renumber(&mut system.boundary);
+    }
+    let mut kept = own.iter();
+    plan.systems.retain(|_| *kept.next().expect("one per system"));
+    plan
+}
+
 /// The plan's stages in `AfterPhysics`, as system counts.
 fn stage_sizes(game: &Game) -> Vec<usize> {
-    let plan = game.schedule_plan();
+    let plan = own_plan(game);
     plan.stages_in(Phase::AfterPhysics).iter().map(|s| s.len).collect()
 }
 
@@ -107,7 +135,7 @@ fn systems_that_declare_nothing_stay_alone_and_sequential() {
         .sim_system(|_: &mut Ctx| {})
         .add(Phase::AfterPhysics, (|_: &mut Ctx| {}).access(writes::<Pos>()))
         .add(Phase::AfterPhysics, (|_: &mut Ctx| {}).access(writes::<Vel>()));
-    let plan = game.schedule_plan();
+    let plan = own_plan(&game);
     assert_eq!(stage_sizes(&game), [1, 1, 1, 1]);
     assert_eq!(plan.batches().count(), 0);
     let alone: Vec<_> = (plan.systems.iter())
@@ -151,7 +179,7 @@ fn readers_fan_out_behind_their_writer() {
         .add(Phase::AfterPhysics, nothing.access(reads::<Pos>()))
         .add(Phase::AfterPhysics, nothing.access(writes::<Pos>().read::<Vel>()));
     assert_eq!(stage_sizes(&game), [1, 3, 1]);
-    let plan = game.schedule_plan();
+    let plan = own_plan(&game);
     let fan = plan.stages_in(Phase::AfterPhysics)[1];
     assert!(fan.is_batch());
     assert!(matches!(fan.boundary, Boundary::Conflict { .. }));
@@ -168,7 +196,7 @@ fn a_later_system_that_interacts_with_nothing_between_joins_an_earlier_batch() {
         .add(Phase::AfterPhysics, nothing.access(writes::<Health>()))
         .add(Phase::AfterPhysics, nothing.access(reads::<Health>().write::<Score>()));
     assert_eq!(stage_sizes(&game), [2, 2]);
-    let plan = game.schedule_plan();
+    let plan = own_plan(&game);
     let stages = plan.stages_in(Phase::AfterPhysics);
     assert_eq!((stages[0].systems(), stages[1].systems()), (&[0, 2][..], &[1, 3][..]));
     assert!(matches!(plan.systems[3].boundary, Boundary::Conflict { with: 2, .. }));
@@ -214,7 +242,7 @@ fn moved_systems_keep_every_observable_order_in_every_mode() {
                 })
                 .access(SystemAccess::new().read_events::<Hit>().write_resource::<Seen>()),
             );
-        let plan = game.schedule_plan();
+        let plan = own_plan(&game);
         let stages = plan.stages_in(Phase::AfterPhysics);
         assert_eq!(stages.len(), 2, "{plan}");
         assert_eq!(
@@ -248,7 +276,7 @@ fn a_ctx_system_between_view_systems_is_a_barrier() {
         .add(Phase::AfterPhysics, nothing.access(writes::<Health>()))
         .add(Phase::AfterPhysics, nothing.access(writes::<Pos>()));
     assert_eq!(stage_sizes(&game), [2, 1, 2]);
-    let plan = game.schedule_plan();
+    let plan = own_plan(&game);
     let stages = plan.stages_in(Phase::AfterPhysics);
     assert_eq!(stages[1].boundary, Boundary::Alone);
     assert_eq!(stages[2].boundary, Boundary::Alone);
@@ -265,7 +293,7 @@ fn an_explicit_barrier_splits_a_batch_where_it_was_placed() {
         .barrier(Phase::SimLast)
         .add(Phase::AfterPhysics, nothing.access(writes::<Score>()));
     assert_eq!(stage_sizes(&game), [2, 2]);
-    let plan = game.schedule_plan();
+    let plan = own_plan(&game);
     assert_eq!(plan.stages_in(Phase::AfterPhysics)[1].boundary, Boundary::Barrier);
 }
 
@@ -288,7 +316,7 @@ fn explicit_order_keeps_two_systems_in_different_stages() {
     assert_eq!(stage_sizes(&game), [3]);
     let game = game.order(first, third);
     assert_eq!(stage_sizes(&game), [2, 1]);
-    let plan = game.schedule_plan();
+    let plan = own_plan(&game);
     assert_eq!(
         plan.stages_in(Phase::AfterPhysics)[1].boundary,
         Boundary::Order { after: 0 }
@@ -333,7 +361,7 @@ fn phases_never_share_a_batch() {
         .add(Phase::BeforePhysics, nothing.access(writes::<Pos>()))
         .add(Phase::AfterPhysics, nothing.access(writes::<Vel>()))
         .add(Phase::SimLast, nothing.access(writes::<Health>()));
-    let plan = game.schedule_plan();
+    let plan = own_plan(&game);
     assert_eq!(plan.batches().count(), 0);
     for phase in [Phase::BeforePhysics, Phase::AfterPhysics, Phase::SimLast] {
         assert_eq!(plan.stages_in(phase).len(), 1);
@@ -356,7 +384,7 @@ fn view_systems_that_hold_a_service_run_alone() {
             nothing.access(writes::<Health>().read_service(Service::Random)),
         );
     assert_eq!(stage_sizes(&game), [1, 2]);
-    let plan = game.schedule_plan();
+    let plan = own_plan(&game);
     let first = plan.systems.iter().find(|s| s.phase == Phase::AfterPhysics).unwrap();
     assert_eq!(first.alone, Some(Alone::Service(Service::Camera)));
 }
@@ -763,7 +791,7 @@ fn raw_change_ticks_are_the_same_in_every_mode() {
             });
         // The three view systems share a stage: with the scheduler on, the
         // ticks below are those of a real batch.
-        let plan = built.schedule_plan();
+        let plan = own_plan(&built);
         let batch = plan.stages_in(Phase::AfterPhysics);
         assert_eq!((batch.len(), batch[0].len), (1, 3), "{plan}");
         let world = built.run_headless_with(4, |ctx| {
@@ -964,7 +992,9 @@ fn a_profile_lists_the_same_systems_in_every_mode() {
             .profile_headless_with(2, 10, |ctx| {
                 ctx.world.spawn((Pos(0.0), Vel(0.0), Health(0)));
             });
-        let names: Vec<String> = report.systems.iter().map(|s| s.name.to_string()).collect();
+        // The report puts the slowest first.
+        let mut names: Vec<String> = report.systems.iter().map(|s| s.name.to_string()).collect();
+        names.sort_unstable();
         let values = (world.query::<(&Pos, &Vel, &Health)>().iter())
             .map(|(p, v, h)| (p.0, v.0, h.0))
             .next()
@@ -974,10 +1004,9 @@ fn a_profile_lists_the_same_systems_in_every_mode() {
     };
     let off = run(Mode::Off);
     assert_eq!(off.1, 10);
-    // The three systems, then the built-in drawing systems (listed, though
-    // headless runs have no frames to run them in).
-    assert!(off.0.len() >= 3, "{:?}", off.0);
-    assert!(off.0[..3].iter().all(|n| n.contains("a_profile_lists")), "{:?}", off.0);
+    // The three systems, among the engine's own.
+    let own = off.0.iter().filter(|n| n.contains("a_profile_lists")).count();
+    assert_eq!(own, 3, "{:?}", off.0);
     assert_eq!(off.2, (12.0, 24.0, 12));
     assert_eq!(run(Mode::InOrder), off);
     assert_eq!(run(Mode::Threads), off);
@@ -1461,7 +1490,7 @@ mod differential {
                 game.add(spec.phase, move |ctx: &mut Ctx| run_ctx(&ops, salt, ctx))
             };
         }
-        let plan = game.schedule_plan();
+        let plan = own_plan(&game);
         let stage_of: Vec<usize> = (0..plan.systems.len())
             .map(|i| plan.stages.iter().position(|s| s.members.contains(&i)).unwrap())
             .collect();
@@ -1663,7 +1692,7 @@ mod differential {
                 );
             }
             if has_threads()
-                && let Some(batch) = game.schedule_plan().batches().next()
+                && let Some(batch) = own_plan(&game).batches().next()
             {
                 let [a, .., b] = batch.systems() else { unreachable!() };
                 assert!(rendezvous.set((*a, *b, Rendezvous::default())).is_ok());
@@ -1771,9 +1800,9 @@ mod guide {
         // ANCHOR: plan
         let plan = game().schedule_plan();
         let stages = plan.stages_in(Phase::AfterPhysics);
-        // `fall` and `regenerate` together, then `movement`.
-        assert_eq!(stages.len(), 2);
-        assert_eq!(stages[0].len, 2);
+        // `fall` and `regenerate` together, then `movement`; the engine's
+        // own steps come after them.
+        assert_eq!((stages[0].len, stages[1].len), (2, 1));
         assert!(plan.to_string().contains("conflict on component"));
         // ANCHOR_END: plan
         let mut world = game().run_headless_with(60, |ctx| {

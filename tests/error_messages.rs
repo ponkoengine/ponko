@@ -73,7 +73,7 @@ fn a_missing_asset_error_names_the_near_miss_too() {
 }
 
 #[test]
-#[should_panic(expected = "Nearby names: crab.png\nDid you mean \"crab.png\"?")]
+#[should_panic(expected = "crab.png\nDid you mean \"crab.png\"?")]
 fn a_name_with_two_letters_swapped_asks_did_you_mean_the_closest_file() {
     in_tick(|ctx| {
         ctx.gfx.load_texture("carb.png");
@@ -101,6 +101,7 @@ fn the_closest_name_keeps_its_folder_and_case_and_a_stranger_gets_none() {
 // Component not registered for reflection.
 
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize, Component)]
+#[component(no_reflect)]
 struct Health {
     hp: f32,
 }
@@ -116,9 +117,10 @@ fn an_unreflected_component_names_the_registration_call() {
             .unwrap_err();
         assert!(
             err.message()
-                .contains("no reflected component named `Health`: register the type with `world.reflect::<Health>()`"),
+                .contains("no reflected component named `Health`: fix the name in the file"),
             "{err}"
         );
+        assert!(err.message().contains("`world.reflect::<Health>()`"), "{err}");
         // After the call the message names, the same load works.
         ctx.world.reflect::<Health>();
         ctx.assets

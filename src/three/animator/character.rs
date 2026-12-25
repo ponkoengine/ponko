@@ -154,6 +154,7 @@ impl Graphics {
     }
 }
 
+/// # Animation graphs
 impl crate::ctx::Ctx {
     /// Reads the animation graph in `path` again and has every character with
     /// it go on from the state it is in. Hot reload does it for files that

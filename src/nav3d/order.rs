@@ -45,6 +45,7 @@ impl NavAgent3D {
     }
 }
 
+/// # Orders to units
 impl Ctx {
     /// Sends a group of [`NavAgent`](NavAgent3D)s to `target`: each gets a
     /// place of its own, on ground that leads to the target, and takes one it

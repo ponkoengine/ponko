@@ -387,6 +387,7 @@ fn check(kind: ShaderKind, name: &str, source: &str) -> Result<(), Box<ShaderDia
     crate::render::diagnose(name, kind, variant, &composed)
 }
 
+/// # Shaders
 impl crate::ctx::Ctx {
     /// Reads the shader of file `path` again for all that use it: material
     /// and sprite shaders, screen effects and skies. A running game does so

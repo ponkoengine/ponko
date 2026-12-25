@@ -261,6 +261,7 @@ pub(crate) fn start(config: Option<&ProblemReports>, version: Option<&str>, game
     }))
 }
 
+/// # Problem reports
 impl Ctx {
     /// Asks the player what is wrong and makes a [`ProblemReport`], as the
     /// key of [`Game::problem_reports`](crate::game::Game::problem_reports)

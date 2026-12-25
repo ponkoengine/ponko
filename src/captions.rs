@@ -188,6 +188,7 @@ pub(crate) struct Captions {
     arrow: Option<Texture>,
 }
 
+/// # Captions
 impl Ctx {
     /// Shows what `playing` says, at the bottom of the window, until the
     /// sound ends. A short sound's text stays long enough to be read.

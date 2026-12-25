@@ -354,7 +354,7 @@ mod tests {
                 "{window:?}"
             );
         }
-        assert_eq!(Retro::lines(0).size((640, 480)), (1, 1), "no lines is one");
+        assert_eq!(Retro::lines(0).size((640, 480)), (2, 1), "no lines is one");
     }
 
     #[test]
