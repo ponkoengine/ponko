@@ -642,10 +642,10 @@ the context and game state simultaneously.
 
 Tab/Shift-Tab traverses enabled controls. Arrows, d-pad and left stick use spatial navigation;
 Enter, Space or gamepad South activates the focused control. Text inputs reserve
-left/right, Home/End, Backspace/Delete, Shift-selection and Ctrl/Cmd-A for editing;
-Enter submits. Clicking/dragging selects text. Text is UTF-8 with scalar-boundary
-editing; grapheme-cluster editing and the clipboard are not provided. IME
-composition is, see [below](#typing-with-an-input-method-ime).
+left/right, Home/End, Backspace/Delete, Shift-selection and Ctrl/Cmd-A for editing,
+and Ctrl/Cmd-C, X and V to copy, cut and paste; Enter submits. Clicking/dragging selects text. Text is UTF-8 with scalar-boundary
+editing: the arrows and Backspace go by code point, so an emoji made of several
+takes several presses. For IME composition see [below](#typing-with-an-input-method-ime).
 Native committed Unicode is available to both UI and games as `ctx.input.typed_text()`.
 Custom hosts/tests can supply it through `ctx.input.insert_text()`.
 
