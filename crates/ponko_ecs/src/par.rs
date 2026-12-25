@@ -168,6 +168,29 @@ pub fn run<R: Send>(op: impl FnOnce() -> R + Send) -> R {
     op()
 }
 
+/// Whether other programs keep the cores busy, so that a loop of a few
+/// milliseconds is done sooner on one.
+#[inline]
+pub fn strained() -> bool {
+    #[cfg(not(target_family = "wasm"))]
+    return crate::crew::strained();
+    #[cfg(target_family = "wasm")]
+    false
+}
+
+/// Runs `piece(0..pieces)`, each once, on all cores, and returns when they
+/// are done. The calling thread works on them too, and waits only for the
+/// pieces that others have begun.
+pub fn share(pieces: usize, piece: &(dyn Fn(usize) + Sync)) {
+    // In a pool rayon does the same: who starts a loop works on it.
+    #[cfg(not(target_family = "wasm"))]
+    if rayon::current_thread_index().is_none() && crate::crew::run(threads(), pieces, piece) {
+        return;
+    }
+    use rayon::prelude::*;
+    run(|| (0..pieces).into_par_iter().for_each(piece));
+}
+
 #[cfg(all(target_family = "wasm", target_feature = "atomics"))]
 mod web {
     use std::sync::OnceLock;

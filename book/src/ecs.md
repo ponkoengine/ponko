@@ -441,14 +441,13 @@ Ways to run a query:
 
 - `for_each(f)`: the fastest loop; use this by default.
 - `par_for_each(f)`: same, split over all CPU cores. Use it for per-entity
-  work on many entities, more than 512: up to there a loop stays on the
-  calling thread, however heavy it is, and 1,000 entities use two threads.
-  Many small archetypes share the cores too. A loop
-  times its first rows and stays on the calling thread when the whole loop
-  would be quick (under about 50 µs), whatever its size in entities: the
-  work measured decides, so a cheap loop over a big world doesn't wait for
-  other threads, and a heavy one over a few thousand entities still uses
-  every core. Because
+  work. A loop times its first rows and stays on the calling thread when the
+  rest would be quick (under about 50 µs, or 150 µs for up to 512 entities):
+  the work decides, not the number of entities. 500 enemies that think for
+  3.5 µs each are done about five times as fast on 14 cores, and a cheap loop
+  over a big world doesn't wait for other threads. The calling thread works
+  too, and while other programs keep the cores busy, loops of a few
+  milliseconds stay on it. Many small archetypes share the cores too. Because
   that choice depends on measured time, which threads run which entities,
   and in what order, can change from run to run even on small worlds: side
   effects that depend on order (pushing into a shared `Vec`, summing floats

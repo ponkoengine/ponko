@@ -260,8 +260,10 @@ fn cached_parallel_chunks_follow_growth_and_preserve_order() {
 /// than one chunk times its first rows on the calling thread and runs the
 /// rest in parallel unless the whole query would take under 50 µs.
 const MIN_CHUNK: usize = if cfg!(miri) { 64 } else { 512 };
-/// Rows timed first (`PAR_PROBE_FIRST`): slow rows go parallel after these.
-const PROBE_FIRST: usize = 64;
+/// Rows timed first (`PAR_PROBES`): rows of a microsecond and more go
+/// parallel after these.
+#[cfg(not(miri))]
+const PROBE_FIRST: usize = 8;
 
 /// Asserts that a query over `n` rows reaches worker threads: more than four
 /// chunks, so at least three parallel chunks remain after the timed first
@@ -703,23 +705,26 @@ fn a_slow_query_over_tiny_archetypes_runs_on_more_than_one_thread() {
     let rows_here = std::sync::atomic::AtomicUsize::new(0);
     // At least 2 µs per entity (a lower bound: a paused thread only spins
     // longer), so the first timed rows project the query far over the
-    // serial budget. Those rows run here, on the test's own thread, which
-    // is not one of the pool's, and every later row goes to the pool: rows
-    // land on more than one thread however late the workers wake.
+    // serial budget, also while other programs keep the cores busy. Those
+    // rows run here. This thread takes part in the rest too, and its first
+    // row of it waits for a helper, however late that one wakes. (If another
+    // test has the helpers, the rest runs on rayon's threads.)
     w.query::<&Id>().par_for_each(|_| {
         let start = std::time::Instant::now();
         while start.elapsed() < std::time::Duration::from_micros(2) {
             std::hint::spin_loop();
         }
-        if std::thread::current().id() == here {
-            rows_here.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let me = std::thread::current().id();
+        threads.lock().unwrap().insert(me);
+        if me == here && rows_here.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == PROBE_FIRST {
+            while threads.lock().unwrap().len() < 2 && start.elapsed().as_secs() < 10 {
+                std::thread::yield_now();
+            }
         }
-        threads.lock().unwrap().insert(std::thread::current().id());
     });
-    assert_eq!(
-        rows_here.into_inner(),
-        PROBE_FIRST,
-        "only the first timed rows run on the calling thread"
+    assert!(
+        rows_here.into_inner() >= PROBE_FIRST,
+        "the first timed rows run on the calling thread"
     );
     let threads = threads.into_inner().unwrap().len();
     assert!(threads > 1, "{threads} thread ran {n} rows of slow work");

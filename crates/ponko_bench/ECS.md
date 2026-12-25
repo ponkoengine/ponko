@@ -125,17 +125,19 @@ a read-only draw pass over `(Pos, Spr)` without `Tag`.
   every library. System scheduling is in [SCHEDULE.md](SCHEDULE.md).
 - hecs has no parallel iteration, so its `par` row is serial only. bevy's
   pool size is fixed once per process, so it has no scaling curve.
-- Dispatch differs. ponko's `par_for_each` splits rows into chunks of
-  `total / (4 × threads)`, clamped to 512–8192 rows, and runs serially
-  when everything fits one chunk. A loop of more than one chunk times its
-  first rows on the calling thread and stays there if the whole loop would
-  take under about 50 µs (since #181; before, only loops whose archetypes
+- Dispatch differs. When these numbers were taken, ponko's `par_for_each`
+  split rows into chunks of `total / (4 × threads)`, clamped to 512–8192
+  rows, and ran serially when everything fit one chunk. A loop of more than
+  one chunk timed its first rows on the calling thread and stayed there if
+  the whole loop would take under about 50 µs (since #181; before, only loops whose archetypes
   all had at most 512 rows were timed, so the baselines below split even
   the 1k `par` world, one archetype, into two chunks). Every ponko row
   hands the work to rayon from a thread outside the pool: with
   `ThreadPool::install` (`t<k>`) the whole loop is sent to a sleeping pool
   thread and the caller blocks; on the global pool (`par`) rayon injects the
-  parallel part and the caller blocks without running any of it. bevy's
+  parallel part and the caller blocks without running any of it (since
+  #1665 the caller works on the loop too and wakes sleeping threads itself:
+  [PAR_ARCHETYPES.md](PAR_ARCHETYPES.md#a-few-hundred-heavy-rows-1665)). bevy's
   `par_iter_mut` splits by its own batch size and runs tasks on the calling
   thread too while it waits. Small worlds measure mostly this dispatch
   cost.

@@ -154,6 +154,8 @@ mod bundle;
 mod change;
 mod commands;
 mod copy;
+#[cfg(all(feature = "parallel", not(target_family = "wasm")))]
+mod crew;
 mod entity;
 mod hooks;
 #[cfg(feature = "parallel")]
