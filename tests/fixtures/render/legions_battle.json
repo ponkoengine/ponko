@@ -12,6 +12,6 @@
   "adapter": "Apple M4 Max",
   "backend": "Metal",
   "driver": "unknown",
-  "checksum": "a0453cb1eb341acd",
-  "reason": "The UI's default look (round corners, see-through panels, slider and list bars) and the battle's simulation changed; the references had not followed"
+  "checksum": "84a9ee51f1085401",
+  "reason": "The battle's random numbers go by the system's name now (#2243), so the same seed fights another battle"
 }
