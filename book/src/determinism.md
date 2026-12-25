@@ -48,6 +48,13 @@ fn wander(ctx: &mut Ctx) {
   spawn food, which event fires).
 - Both give an `Rng`, which has the calls below.
 
+A system is known by its name here, the path of its function. So systems that
+are added later, a mod's, a bot's or the engine's own with another cargo
+feature, don't change anybody's numbers, and an old recording still plays. A
+rename does. Several systems of one name, such as closures written in the same
+function, are told apart by their order: `.named("rain")` makes one
+independent of the rest.
+
 A loot table, a shuffled deck and a shotgun are a line each:
 
 <div class="lang-pair">
@@ -103,7 +110,8 @@ A weight of 0, below 0 or that is no number never comes, and `weighted` gives
 For setup code and tests, `Rng::new(seed)` makes a generator directly.
 
 C++ has the same generator in the header (`ponko::rng`, `ponko::random`),
-bit for bit: a C++ system gets exactly the numbers its Rust twin would.
+bit for bit: a C++ system gets exactly the numbers of a Rust system with the
+same name.
 
 ## Noise: hills, patches, flicker
 

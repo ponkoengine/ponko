@@ -240,8 +240,8 @@ pub struct Ctx {
     pub(crate) spare_tweening: Vec<ponko_ecs::Entity>,
     /// Seed for `random()`.
     pub(crate) seed: u64,
-    /// Index of the running system, so systems get different random streams.
-    pub(crate) system_index: usize,
+    /// What the running system's random numbers go by (`System::stream`).
+    pub(crate) random_stream: u64,
     /// The device the game is played as (`crate::device`).
     pub(crate) played_as: Option<crate::device::PlayedAs>,
     /// No window or GPU (`Game::run_headless`): textures are size-only handles.
@@ -706,7 +706,7 @@ impl Ctx {
             away: Default::default(),
             spare_tweening: Vec::new(),
             seed: crate::random::DEFAULT_SEED,
-            system_index: 0,
+            random_stream: 0,
             played_as: None,
             headless: false,
             own_frame_rate: false,
@@ -1402,6 +1402,11 @@ impl Ctx {
     /// `.stream(n)` for anything else. A simulation run twice with the same
     /// [seed](crate::game::Game::seed) gives the same results.
     ///
+    /// A system's numbers go by its name, so systems added before it or after
+    /// it don't change them. Systems of one name, such as the closures of one
+    /// function, are told apart by their order:
+    /// [`named`](crate::game::IntoSystem::named) gives each its own.
+    ///
     /// ```
     /// use ponko::prelude::*;
     ///
@@ -1422,7 +1427,7 @@ impl Ctx {
     /// assert_eq!(run(), run()); // same seed, same result
     /// ```
     pub fn random(&self) -> crate::random::Random {
-        crate::random::Random::new(self.seed, self.time.sim_tick(), self.system_index)
+        crate::random::Random::new(self.seed, self.time.sim_tick(), self.random_stream)
     }
 
     /// Whether a simulation system is running now.

@@ -686,6 +686,8 @@ struct System {
     phase: u32,
     /// Unique per system: its read position for events.
     id: u32,
+    /// What its random numbers go by (`Game::name_streams`).
+    stream: u64,
     /// Declared access (`IntoSystem::access`); `None` is exclusive.
     access: Option<crate::access::SystemAccess>,
     /// Stays at the end of its phase: systems added later go before it.
@@ -1007,7 +1009,7 @@ fn run_one(s: &mut System, ctx: &mut Ctx, timing_index: usize) {
     // other threads do meanwhile isn't the system's.
     let allocs_before = ctx.perf.state.on.then(crate::perf::thread_alloc_counts);
     let start = Instant::now();
-    ctx.system_index = timing_index;
+    ctx.random_stream = s.stream;
     crate::slow_frames::in_system(Some((timing_index, s.name)));
     ctx.events.enter(s.id);
     // Change filters in this system report what happened since it last ran.
@@ -1092,6 +1094,7 @@ impl System {
             every,
             phase: 0,
             id,
+            stream: 0,
             access,
             last: false,
             changes_seen: ChangesSeen::default(),
@@ -4378,6 +4381,7 @@ impl Game {
                 every: 1,
                 phase: 0,
                 id,
+                stream: 0,
                 access: None,
                 last: false,
                 changes_seen: Default::default(),
@@ -4430,6 +4434,7 @@ impl Game {
         if let Err(problem) = self.check_order() {
             panic!("{problem}");
         }
+        self.name_streams();
         let plan = settings.on.then(|| self.schedule_plan());
         let lists = [
             &self.sim_systems[..],
@@ -4438,6 +4443,30 @@ impl Game {
             &self.draw_systems[..],
         ];
         self.exec.build(settings, plan.as_ref(), lists);
+    }
+
+    /// Gives every system the stream of random numbers of its name. Its place
+    /// in the list won't do: the engine has more systems of its own with some
+    /// features, and a bot or a debug view adds one, while a recorded game or
+    /// another player's machine has to draw the same numbers. The simulation's
+    /// systems are counted first, so the frame's can't change them either.
+    fn name_streams(&mut self) {
+        let mut same = std::collections::HashMap::<&str, u64>::new();
+        let lists = [
+            &mut self.sim_systems,
+            &mut self.systems,
+            &mut self.late_systems,
+            &mut self.draw_systems,
+        ];
+        for s in lists.into_iter().flatten() {
+            let nth = same.entry(s.name).or_default();
+            // FNV-1a: the same on every platform and in every build.
+            let name = (s.name.bytes()).fold(0xcbf2_9ce4_8422_2325, |h: u64, b| {
+                (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
+            });
+            s.stream = name.wrapping_add(*nth);
+            *nth += 1;
+        }
     }
 
     /// Each system's phase and interval, in timing order, for diagnostics.

@@ -363,7 +363,7 @@ fn run_batch(
         // first batch; the world can only change by being replaced).
         runner.task.commands.bind(&ctx.world);
         // The stream `Ctx::random` gives this system.
-        runner.task.random = Random::new(ctx.seed, tick, base + i);
+        runner.task.random = Random::new(ctx.seed, tick, s.stream);
         // Its own debug drawing buffer, drawing as `ctx.debug` does.
         runner.task.debug.follow(&ctx.debug);
         // Each view compares changes against its own system's last run.

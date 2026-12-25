@@ -197,3 +197,40 @@ fn view_systems_give_the_same_world_with_the_scheduler_off_on_and_as_the_environ
     // once more with `PONKO_PARALLEL_SYSTEMS=always`).
     assert_eq!(run_with(7, 60, Scheduler::Views).to_string(), off);
 }
+
+#[test]
+fn a_systems_random_numbers_stay_when_others_are_added() {
+    #[derive(Default)]
+    struct Drawn(Vec<u64>);
+    fn rain(ctx: &mut Ctx) {
+        let n = ctx.random().stream(0).u64();
+        ctx.world.resource_mut::<Drawn>().0.push(n);
+    }
+    fn wind(ctx: &mut Ctx) {
+        let n = ctx.random().stream(0).u64();
+        ctx.world.resource_mut::<Drawn>().0.push(n);
+    }
+    fn bot(ctx: &mut Ctx) {
+        let _ = ctx.random().stream(0).u64();
+    }
+    let drawn = |game: Game| {
+        let world = game.run_headless_with(3, |ctx| ctx.world.insert_resource(Drawn::default()));
+        world.resource::<Drawn>().0.clone()
+    };
+    let game = || Game::new("rain", 1, 1).seed(4);
+    let alone = drawn(game().sim_system(rain).sim_system(wind));
+    let unique: std::collections::HashSet<_> = alone.iter().collect();
+    assert_eq!(unique.len(), 6, "each system and tick has its own: {alone:?}");
+    let with_more = game()
+        .sim_system(bot)
+        .add(Phase::Input, bot)
+        .sim_system(rain)
+        .sim_system(|ctx: &mut Ctx| bot(ctx))
+        .sim_system(wind)
+        .system(rain);
+    assert_eq!(drawn(with_more), alone);
+    // Twice the same system: the first keeps its numbers, the second has others.
+    let twice = drawn(game().sim_system(rain).sim_system(rain));
+    assert_eq!(twice[0], alone[0]);
+    assert_ne!(twice[1], twice[0]);
+}
