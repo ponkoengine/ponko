@@ -125,6 +125,7 @@ impl Scene {
         fresh.mesh_swaps = self.frame.mesh_swaps.clone();
         fresh.layer_reach = self.frame.layer_reach;
         fresh.unseen = self.frame.unseen.clone();
+        fresh.loose = self.frame.loose;
         let mine = SERIAL.get();
         SERIAL.set(mine.map(|serial| !serial));
         fresh.collect(&mut self.world, &self.assets, &self.skins, &self.camera, &self.lighting);
@@ -859,6 +860,37 @@ fn what_is_around_the_camera_casts_its_shadow_and_is_not_drawn() {
     assert_eq!(scene.check("away again"), seen);
 }
 
+fn a_loose_model_fades_for_the_main_camera_only_and_keeps_its_shadow() {
+    use crate::three::collect::{DrawLoose, LooseModel};
+    let mut scene = Scene::new(400);
+    let seen = scene.check("plain");
+    let casting = shadow_instances(&scene.frame);
+    let piece = LooseModel {
+        key: 7,
+        mesh: mesh(0),
+        transform: Mat4::from_translation(Vec3::new(0.0, 1.0, 0.0)),
+        color: Color::WHITE,
+        fade: crate::render::ModelFade(0.2),
+        cast_shadows: true,
+    };
+    scene.assets.loose.push(piece);
+    assert_eq!(scene.check("not in this view's world"), seen);
+    let fades = |frame: &Frame3D| {
+        let camera = frame.runs.iter().flat_map(|&(_, first, count)| first..first + count);
+        camera.filter(|&i| frame.instances[i as usize].fade() != 0.0).count()
+    };
+    for (view, faded) in [(DrawLoose::Whole, 0), (DrawLoose::Faded, 1)] {
+        scene.frame.loose = view;
+        assert_eq!(scene.check("a loose model"), seen + 1, "{view:?}");
+        assert_eq!(fades(&scene.frame), faded, "{view:?}");
+        let shadows = shadow_instances(&scene.frame);
+        assert!(shadows > casting, "{view:?}: its shadow falls");
+    }
+    scene.assets.loose.clear();
+    assert_eq!(scene.check("back in its batch"), seen);
+    assert_eq!(shadow_instances(&scene.frame), casting);
+}
+
 fn a_held_cascade_lists_its_casters_and_its_generation_follows_them() {
     let mut scene = Scene::new(1500);
     scene.lighting.shadow_refresh = 4;
@@ -1565,6 +1597,7 @@ both_ways!(
     shadow_only_casters_follow_edits_too,
     shadow_only_models_cast_their_shadow_but_no_camera_draws_them,
     what_is_around_the_camera_casts_its_shadow_and_is_not_drawn,
+    a_loose_model_fades_for_the_main_camera_only_and_keeps_its_shadow,
     models_on_layers_the_camera_leaves_out_cast_their_shadow_only,
     a_held_cascade_lists_its_casters_and_its_generation_follows_them,
     models_are_counted_once_each_also_in_cascades_that_are_kept,

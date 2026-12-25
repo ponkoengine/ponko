@@ -102,8 +102,8 @@ pub use gltf_props::{NodeBody, NodeCollider, NodeProperties, gltf_properties_sch
 pub use gltf_scene::{GltfNode, GltfOptions, GltfRoot, GltfScene, GltfSceneNode, SpawnPoint};
 #[cfg(feature = "physics3d")]
 pub(crate) use scatter::near_somebody as solid_scatters;
+pub(crate) use scatter::{LineOfSight, draw_files as draw_scatters, follow_files as follow_scatters};
 pub use scatter::{ScatterFile, ScatterPiece};
-pub(crate) use scatter::{draw_files as draw_scatters, follow_files as follow_scatters};
 pub use scatter_map::{ScatterId, ScatterItem, ScatterMap, ScatterPlaced, ScatterRules};
 pub use terrain_file::TerrainFile;
 pub(crate) use terrain_file::{

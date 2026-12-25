@@ -41,6 +41,9 @@ use crate::hierarchy::{Disabled, Hidden};
 use crate::path::Path;
 use crate::roads::{RoadEarth, RoadNetwork};
 
+mod between;
+pub(crate) use between::LineOfSight;
+
 /// A path this far above or below the ground doesn't clear it: the way of a
 /// camera or a bird.
 const PATH_NEAR: f32 = 3.0;
@@ -116,6 +119,9 @@ pub struct ScatterPiece {
 struct Part {
     batch: InstanceBatch,
     local: Mat4,
+    /// Its nearest level, and its tint.
+    mesh: Mesh,
+    tint: Color,
 }
 
 /// Of which item, which part of it, and the pieces of a square of that.
@@ -165,6 +171,8 @@ struct Live {
     looks: Option<Vec<Look>>,
     cells: BTreeMap<(i32, i32), Vec<Drawn>>,
     hidden: bool,
+    /// Those drawn by themselves, because they are looked through.
+    fading: BTreeMap<ScatterId, between::Fading>,
     #[cfg(feature = "physics3d")]
     solid: solid::Solids,
 }
@@ -182,6 +190,10 @@ pub(crate) struct Scatters {
     /// Those near the ground, as straight pieces.
     ways: Vec<[Vec3; 2]>,
     roads: RoadEarth,
+    /// What the camera wants to see, from its rig each frame.
+    pub(crate) sight: Option<LineOfSight>,
+    /// How many pieces were ever faded.
+    faded: u32,
 }
 
 impl Scatters {
@@ -300,6 +312,7 @@ pub(crate) fn follow_files(ctx: &mut Ctx) {
                         looks: None,
                         cells: BTreeMap::new(),
                         hidden,
+                        fading: BTreeMap::new(),
                         #[cfg(feature = "physics3d")]
                         solid: Default::default(),
                     }),
@@ -657,6 +670,8 @@ fn look_of(ctx: &mut Ctx, name: &str, map: &ScatterMap) -> Result<Look, Error> {
         look.parts.push(Part {
             batch,
             local: at.matrix(),
+            mesh: levels[0].mesh,
+            tint,
         });
     }
     Ok(look)
@@ -697,11 +712,13 @@ fn need_looks(ctx: &mut Ctx, live: &mut Live) {
 
 /// Hands the pieces that changed to the renderer.
 pub(crate) fn draw_files(ctx: &mut Ctx) {
+    ctx.gfx.assets3d.loose.clear();
     if ctx.gfx.files3d.scatters.list.is_empty() || ctx.gfx.renderer.is_none() {
         return;
     }
     let mut all = std::mem::take(&mut ctx.gfx.files3d.scatters);
     for live in &mut all.list {
+        between::follow(ctx, live, all.sight, &mut all.faded);
         if live.undrawn.is_empty() {
             continue;
         }
@@ -714,7 +731,8 @@ pub(crate) fn draw_files(ctx: &mut Ctx) {
             for (i, look) in live.looks.iter().flatten().enumerate() {
                 for (k, part) in look.parts.iter().enumerate() {
                     placed.clear();
-                    let of = pieces.into_iter().flatten().filter(|p| p.item == i);
+                    let of = pieces.into_iter().flatten();
+                    let of = of.filter(|p| p.item == i && !live.fading.contains_key(&p.id));
                     placed.extend(of.map(|p| live.in_world(p).matrix() * part.local));
                     if placed.is_empty() {
                         continue;

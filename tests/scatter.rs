@@ -360,3 +360,74 @@ fn trees_are_solid_near_a_character_only_and_one_that_is_hit_can_be_felled() {
         }
     });
 }
+
+/// How much of a red hero a third-person camera sees past a green ball at
+/// `z`, which leaves `leaves` of itself when it is in the way; and how much
+/// green there is. `None` without a GPU.
+fn hero_seen(name: &str, leaves: f32, z: f32) -> Option<(usize, usize)> {
+    let path = std::env::temp_dir().join(format!("ponko-between-{}-{name}.png", std::process::id()));
+    let to = path.clone();
+    Game::new("between", 128, 128)
+        .hot_reload(false)
+        .draw_offscreen(true)
+        .system(move |ctx: &mut Ctx| {
+            if ctx.time.frame() == 40 {
+                ctx.gfx.save_screenshot(&to);
+            }
+        })
+        .run_headless_with(50, |ctx| {
+            let ball = json!({"format": "ponko-prefab", "version": 1, "components": {
+                "Transform3D": {"scale": [3.0, 3.0, 3.0]},
+                "Model": {"mesh": "shape:sphere", "color": {"r": 0.0, "g": 1.0, "b": 0.0, "a": 1.0}},
+            }});
+            let one = json!({"format": "ponko-scatter", "version": 1, "seed": 1, "scale": [1, 1],
+                "items": [{"piece": "prefabs/ball.json"}],
+                "placed": [{"id": 0, "item": 0, "position": [0.0, 0.0, z]}]});
+            let source = MemorySource::new("mem")
+                .with("prefabs/ball.json", serde_json::to_vec(&ball).unwrap())
+                .with("scatter/one.json", serde_json::to_vec(&one).unwrap());
+            ctx.assets.add_source(source);
+            ctx.scene3d.sky.atmosphere = false;
+            ctx.gfx.clear(Color::BLACK);
+            ctx.world
+                .spawn((Transform::default(), ScatterFile::new("scatter/one.json")));
+            let material = ctx.gfx.create_material(ponko::render::MaterialDesc::default());
+            let cube = ctx.gfx.create_mesh(&ponko::render::MeshData::cube(1.0), material);
+            let red = ponko::render::Model::new(cube).with_color(Color::rgb(1.0, 0.0, 0.0));
+            ctx.world
+                .spawn((Transform::default(), red, ponko::camera::CameraTarget));
+            let mut rig = ponko::d3::ThirdPersonCamera::default();
+            (rig.pitch, rig.height, rig.distance, rig.fade_between) = (0.0, 0.0, 10.0, leaves);
+            ctx.world.insert_resource(rig);
+        });
+    let picture = image::open(&path).ok()?.to_rgb8();
+    std::fs::remove_file(&path).ok();
+    let more = |a: usize, b: usize| picture.pixels().filter(|p| p.0[a] > 60 && p.0[a] / 2 > p.0[b]).count();
+    Some((more(0, 1), more(1, 0)))
+}
+
+#[test]
+fn a_crown_between_the_camera_and_the_hero_is_looked_through() {
+    let shots = [
+        ("whole", 1.0, 4.0),
+        ("faded", 0.2, 4.0),
+        ("gone", 0.0, 4.0),
+        ("behind", 0.2, -4.0),
+    ];
+    let mut seen = Vec::new();
+    for (name, leaves, z) in shots {
+        let Some(shot) = hero_seen(name, leaves, z) else { return };
+        seen.push(shot);
+    }
+    let [whole, faded, gone, behind] = seen[..] else {
+        panic!()
+    };
+    assert_eq!(whole.0, 0, "it hides the hero: {seen:?}");
+    assert!(gone.0 > 100 && gone.1 == 0, "nothing is left of it: {seen:?}");
+    let share = faded.0 as f32 / gone.0 as f32;
+    assert!((0.7..0.9).contains(&share), "a fifth is left: {seen:?}");
+    let left = faded.1 as f32 / whole.1 as f32;
+    assert!((0.1..0.3).contains(&left), "a fifth is left: {seen:?}");
+    // Green there mixes into the hero's edge.
+    assert!(behind.0 > 100 && behind.1 > 280, "behind the hero it stays: {seen:?}");
+}

@@ -909,6 +909,11 @@ pub struct ThirdPersonCamera {
     /// Default 0.9, for a person's head; a big helmet needs more. 0 always
     /// draws it.
     pub hide_within: f32,
+    /// The trees of a [`ScatterFile`](crate::terrain::ScatterFile) stop the
+    /// camera with their trunks only. A crown between it and the target is
+    /// faded to this share of its pixels, while the engine updates the rig.
+    /// Default 0.2; 0 takes it away, 1 leaves it whole.
+    pub fade_between: f32,
     /// State: whether the target is too near to be drawn now.
     #[serde(skip)]
     pub target_hidden: bool,
@@ -960,6 +965,7 @@ impl Default for ThirdPersonCamera {
             recover_smoothing: 0.2,
             over_head: 1.2,
             hide_within: 0.9,
+            fade_between: 0.2,
             target_hidden: false,
             #[cfg(feature = "physics3d")]
             walls: crate::collision::SeenLayers::ALL,
