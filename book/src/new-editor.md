@@ -41,9 +41,10 @@ A click on an axis of the cross in the corner looks along it.
 In 3D the cube beside **Look** opens the rooms: the ceilings and walls between
 you and a room aren't drawn, and a click goes through them. The light stays as
 it is with them. Fly into a room and it closes around you; what is selected is
-always there. A thing is left out whole, so a house that is one model keeps its
-roof. The pictures of levels in **Files** are taken like this too, with more
-light if a level is dark.
+always there. On a terrain houses stay closed, so that you see them as they
+are; select something in a room, or fly in, to see that room. A thing is left
+out whole, so a house that is one model keeps its roof. The pictures of levels
+in **Files** are taken like this too, with more light if a level is dark.
 
 ## Settings and keys
 

@@ -173,6 +173,11 @@ impl Rooms {
         self.walls.is_empty()
     }
 
+    /// Whether `point` is in one of them.
+    pub fn hold(&self, point: Vec3) -> bool {
+        self.solid.is_inside(point, &mut Known::new())
+    }
+
     /// What `eye` has to look through to see the rooms: nothing, once it is
     /// in one.
     pub fn before(&self, eye: Vec3) -> Before {
