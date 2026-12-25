@@ -232,8 +232,6 @@ impl Launches {
         let keep = args["keep"].as_bool().unwrap_or(false);
         let id = random_id();
         cmd.env("PONKO_CONTROL", "1")
-            .env("PONKO_LAUNCH_ID", &id)
-            .env("PONKO_INSTANCES_DIR", &config.instances_dir)
             .env("PONKO_START_PAUSED", if flag("paused") { "1" } else { "0" })
             .env("PONKO_INPUT_INJECTION", "1");
         if keep {
@@ -250,6 +248,36 @@ impl Launches {
         if let Some(env) = args["env"].as_object() {
             apply_env(&mut cmd, env);
         }
+        self.begin(cmd, id, keep, args, config, connections)
+    }
+
+    /// Starts the editor with `cmd`. It is a person's window: it stays.
+    pub(crate) fn start_editor(
+        &self,
+        mut cmd: Command,
+        args: &Value,
+        config: &Config,
+        connections: &Connections,
+    ) -> Result<Arc<Launch>, String> {
+        cmd.env("PONKO_EDITOR_CONTROL", "1");
+        // Those are for a game, and the editor starts games of its own.
+        for name in ["PONKO_CONTROL", "PONKO_END_WITH_STDIN", "HEADLESS"] {
+            cmd.env_remove(name);
+        }
+        self.begin(cmd, random_id(), true, args, config, connections)
+    }
+
+    fn begin(
+        &self,
+        mut cmd: Command,
+        id: String,
+        keep: bool,
+        args: &Value,
+        config: &Config,
+        connections: &Connections,
+    ) -> Result<Arc<Launch>, String> {
+        cmd.env("PONKO_LAUNCH_ID", &id)
+            .env("PONKO_INSTANCES_DIR", &config.instances_dir);
         std::fs::create_dir_all(&config.logs_dir).map_err(|e| format!("can't create the logs dir: {e}"))?;
         let log = config.logs_dir.join(format!("{id}.log"));
         let out = std::fs::File::create(&log).map_err(|e| format!("can't create the log file: {e}"))?;

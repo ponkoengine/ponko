@@ -58,7 +58,7 @@ struct Health(f32);
 
 | Tool | Changes the game | What it's for |
 |---|---|---|
-| `list_instances` | | find running games; `launched_here` marks the ones this session started |
+| `list_instances` | | find running games and [editors](#working-in-the-editor); `launched_here` marks the ones this session started |
 | `launch` | ✓ | build and start a game or example, or start an already built executable (`program`, e.g. a C or C++ game); headless and paused by default; `offscreen: true` draws it without a window, for `screenshot`. Release builds it makes get the engine's `control-env` feature; a release `program` built without it can't be driven (see [Turning it on](control.md#turning-it-on)). The game [ends with the session](#games-an-agent-started) unless `keep` is true |
 | `launch_status` | | how the launches of this session are: starting (with the last line of the build), running, failed or ended; `wait_secs` waits for one, `cancel` ends it |
 | `instance_info` | | tick, sim time, paused, speed, fps, entity count, render CPU/GPU ms |
@@ -110,6 +110,11 @@ struct Health(f32);
 | `undo_edit` / `redo_edit` | ✓ | step through the history of changes, shared with the [inspector](inspector.md) |
 | `save_edited_scene` | ✓ | save the world back to the scene file it came from (or a new one), as a scene or as a prefab |
 | `editor_document` | ✓ | start an empty scene, open a scene or prefab, or reload the file; reports the document and whether it has unsaved changes |
+| `open_editor` | ✓ | start the [editor](#working-in-the-editor) on a project, and wait until it can be talked to |
+| `editor_commands` | | every command in the editor's menus, with its key and whether it can be used right now |
+| `run_editor_command` | ✓ | run one of them, on the selection or on given entities |
+| `editor_batch` | ✓ | many changes of a level as one named undo step: all of them or none |
+| `call_editor_method` | ✓ | any other [method of the editor](new-editor.md#what-can-be-asked-for), such as `editor.select`, `editor.panel` or `editor.file` |
 | `set_camera_3d` | | move, turn, fly or frame the 3D camera, e.g. before `pick_entity` or a screenshot |
 | `quit_instance` | ✓ | |
 
@@ -269,6 +274,23 @@ From C, `ponko_ctx_ecs_diagnostics` writes the same answer as JSON, the
 format `ecs.diagnostics` returns (call it with a null buffer to learn the
 length); C++ `ctx.ecs_diagnostics()` returns it as a `std::string`. Take it
 from inside a system: the systems list is empty during setup.
+
+## Working in the editor
+
+The tools that build a level (`place_asset`, `transform_entities`,
+`set_component`, `undo_edit` and so on) work on a running game and on the
+[editor](new-editor.md). In the editor they change the level's file, in the
+undo history of the person who sits there, who sees each step as it happens.
+
+- `open_editor` starts one on a project. One that is open already is in
+  `list_instances` with the kind `editor` once
+  [its settings allow it](new-editor.md#scripts-and-agents).
+- Without `instance`, a tool goes to whichever of a game and an editor can do
+  what it asks for. If both can, say which one you mean.
+- Put changes that belong together into one `editor_batch`, so that one
+  **Undo** takes them all back.
+- To try the level, run the command **Play**. The game that starts is an
+  instance of its own, with the clock, the input scenarios and the logs.
 
 ## Several agents, several games
 

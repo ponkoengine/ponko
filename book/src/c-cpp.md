@@ -739,6 +739,7 @@ bound nor listed here:
 | `ModSet::code_limits`, `ModCode::take_log` | [Mods](mods.md#in-c-and-c) | C and C++ call code mods (`ponko_ctx_mod_function`, `ponko_ctx_mod_call`, `ctx.call_mod`; the library built with `mods-wasm`) with the default fuel and memory limits, and don't read the mods' log |
 | `Query::with_lookup`, `World::get_many_mut` | [Entities, components, queries](ecs.md#borrowing-several-things-at-once) | Generic borrows; component pointers from `get` don't borrow |
 | `World::query_ref` | [Entities, components, queries](ecs.md#read-only-queries-on-a-shared-world) | C and C++ queries read through component pointers and need no exclusive borrow of the world |
+| `endpoint::Endpoint` | [Tools and agents](control.md) | A game's own endpoint is there (`game.control_endpoint(true)`); one for a tool that is no game is not |
 | `SystemView` | [Declared system access](system-access.md) | C and C++ systems take the whole `ctx`, so they run alone; declare their access by name |
 | `Storage::write_json`, `Storage::read_json` | [Saves and settings](storage.md#save-slots) | Generic over Rust types; C and C++ save a reflected resource as JSON (`storage_write_json<T>`, `storage_read_json<T>`; C `ponko_resource_json`, `ponko_resource_set_json`) |
 | `SaveFormat`, `Ctx::save_world_in_background` | [Saves and settings](storage.md#large-worlds) | Not bound yet: save slots are JSON, written on the game's thread by `ponko_ctx_save_world`; `ponko_ctx_load_world` reads binary slots too |

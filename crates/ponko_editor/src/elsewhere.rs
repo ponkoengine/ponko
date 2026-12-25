@@ -51,7 +51,7 @@ pub struct Elsewhere {
 
 /// Where games write down how they are reached, unless they are told another
 /// place (`ponko::control`).
-fn folder() -> Option<PathBuf> {
+pub fn folder() -> Option<PathBuf> {
     if let Some(folder) = std::env::var_os("PONKO_INSTANCES_DIR") {
         return Some(folder.into());
     }
@@ -84,6 +84,10 @@ fn look(folder: &Path, root: &Path, programs: &[String]) -> Vec<Found> {
     let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let ask = |file: PathBuf| {
         let about: Value = serde_json::from_slice(&std::fs::read(&file).ok()?).ok()?;
+        // Another editor, or this one.
+        if about["kind"] == "editor" {
+            return None;
+        }
         // What a killed game left behind leads nowhere.
         Remote::open(&file)?.call("info", &json!({})).ok()?;
         Some(Found {
@@ -147,6 +151,9 @@ impl Editor {
         };
         self.elsewhere.coming = None;
         self.elsewhere.found = found;
+        // Those that Play started are told to others, not to the editor.
+        let told = &self.outside;
+        self.elsewhere.found.retain(|found| !told.has_told(&found.file));
         if !std::mem::take(&mut self.elsewhere.wanted) {
             return;
         }

@@ -9,7 +9,8 @@
 A running game, windowed, headless or in a browser tab, can open a **control endpoint** that
 tools use to look inside it and drive it: AI agents (through
 [`ponko-mcp`](agents.md)), the inspector, test scripts. Several instances can run
-at once; each gets its own endpoint.
+at once; each gets its own endpoint. The [editor](new-editor.md#scripts-and-agents)
+has one too, to change levels as they are saved.
 
 ## Turning it on
 
@@ -114,6 +115,7 @@ and removes it on exit:
 
 ```json
 {
+  "kind": "game",
   "name": "Ponko: boids",
   "pid": 41213,
   "port": 50113,
@@ -126,8 +128,8 @@ and removes it on exit:
 }
 ```
 
-A file whose `pid` is no longer running is stale (the game crashed); tools
-skip it.
+`kind` is `editor` for a [Ponko editor](new-editor.md#scripts-and-agents). A file
+whose `pid` is no longer running is stale (the game crashed); tools skip it.
 
 ## Security
 
@@ -326,6 +328,11 @@ and `center`, and `rotate` is one angle in degrees.
 Loading a scene or a save (by any means) forgets the history: its entity
 ids no longer mean what they did. The loaded scene becomes the document.
 
+These methods change a game that runs. To work on a project's levels, ask the
+editor instead: it has the same ones
+[with a few differences](new-editor.md#what-can-be-asked-for), more besides,
+and can make many changes as one step.
+
 ## Methods a game adds
 
 A game or one of its plugins adds methods of its own with
@@ -335,6 +342,31 @@ and the request's params and returns the answer. `methods` and
 `capabilities` names the game's plugins. ponko-mcp's `call_game_method`
 tool calls them. Names are `namespace.method`, and the engine's
 namespaces are taken ([Plugins for other crates](plugins.md#control-methods)).
+
+## An endpoint for a tool
+
+A program that is no game, such as a map maker of your own, can have the same
+endpoint: the same protocol, token and registry file, with methods that are
+all its own. It answers when it has time for it:
+
+```rust,no_run
+use ponko::endpoint::{About, Endpoint};
+use serde_json::json;
+
+# fn main() -> std::io::Result<()> {
+let about = About { name: "Map maker".into(), kind: "tool".into(), ..About::default() };
+let endpoint = Endpoint::open(&about, "the map maker", || { /* wake the window */ })?;
+// Once a frame:
+while let Some(asked) = endpoint.next() {
+    let answer = match asked.method() {
+        "info" => Ok(json!({ "maps": 3 })),
+        other => Err(format!("unknown method `{other}`")),
+    };
+    asked.answer(answer);
+}
+# Ok(())
+# }
+```
 
 ## Developer console
 

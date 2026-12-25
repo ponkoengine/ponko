@@ -124,6 +124,8 @@ pub struct Editor {
     pub game: GameView,
     /// Games that run without the editor's doing.
     pub elsewhere: Elsewhere,
+    /// The way in for scripts and agents.
+    pub outside: crate::outside::Outside,
     /// The levels whose light is being baked.
     pub bakes: crate::bake::Bakes,
     pub log: Log,
@@ -235,6 +237,7 @@ impl Editor {
             running: crate::running::Running::default(),
             game: GameView::new(ctx),
             elsewhere: Elsewhere::default(),
+            outside: crate::outside::Outside::default(),
             bakes: crate::bake::Bakes::default(),
             log: Log::default(),
             thumbnails: Thumbnails::default(),
@@ -695,6 +698,7 @@ impl Editor {
         };
         project.solid |= matches!(file.physics.gravity, Some(ponko::project::Gravity::Solid(_)));
         project.sizes = project.in_code.with(&file);
+        self.outside.own.commands = file.commands.unwrap_or_default();
         let list = |of: &Option<Vec<String>>| of.clone().unwrap_or_default();
         self.catalog
             .take_layers(&list(&file.physics.layers), &file.physics.apart.unwrap_or_default());

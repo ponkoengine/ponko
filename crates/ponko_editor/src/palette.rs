@@ -102,6 +102,8 @@ impl Palette {
 #[derive(Clone)]
 enum Do {
     Command(&'static str),
+    /// One of the project's own, by its name.
+    Own(String),
     Open(String),
     /// A file of the game's code, in the program for it.
     Code(String),
@@ -221,6 +223,23 @@ fn rows(ctx: &egui::Context, editor: &Editor, palette: &Palette) -> Vec<Row> {
                 menu,
                 keys,
                 Do::Command(command.id),
+            );
+        }
+        for (name, line) in editor
+            .outside
+            .own
+            .commands
+            .iter()
+            .filter(|_| crate::outside::own::can(editor))
+        {
+            let run = Do::Own(name.clone());
+            add(
+                icons::TERMINAL_WINDOW,
+                None,
+                name.clone(),
+                &line.join(" "),
+                String::new(),
+                run,
             );
         }
         for panel in panels::all().into_iter().filter(|p| p.place != panels::Place::Middle) {
@@ -533,6 +552,7 @@ fn show_row(ui: &mut Ui, row: &Row, on: bool) -> egui::Response {
 fn go(editor: &mut Editor, run: Do, place: Option<Place>, to: Option<&[document::Id]>) {
     match run {
         Do::Command(id) => editor.request(Request::Command(id)),
+        Do::Own(name) => crate::outside::own::run(editor, &name),
         Do::Open(name) => editor.request(Request::Open(name)),
         Do::Code(file) => files::open_outside(editor, &file),
         Do::Panel(id) => editor.request(Request::Panel(id)),

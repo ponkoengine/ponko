@@ -74,7 +74,7 @@ workspace's `Cargo.toml`: Cargo reads profiles only from there.
 ## `ponko editor`
 
 ```sh
-ponko editor [<project>] [--open <file>]
+ponko editor [<project>] [--open <file>] [--run <file> [--save <file>]]
 ```
 
 Opens the editor: its start screen, which lists your projects and makes new
@@ -84,6 +84,8 @@ ones, or a project. In a project's folder it opens that project.
 |---|---|
 | `<project>` | The game's folder |
 | `--open <file>` | A level or another file of its `assets/` to open |
+| `--run <file>` | No window: makes the [changes in this JSON file](new-editor.md#without-a-window) (`-` reads standard input), prints the answers and ends |
+| `--save <file>` | With `--run`: saves the level there if all of them worked |
 
 The editor is a program of its own, `ponko_editor`. `ponko editor` starts the
 one installed beside it, or builds and starts the one of the engine checkout

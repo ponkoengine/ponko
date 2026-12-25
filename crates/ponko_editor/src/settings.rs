@@ -43,6 +43,11 @@ pub struct Settings {
     pub keep_every: u32,
     /// The screens that menus are shown on side by side.
     pub screens: crate::menus::Screens,
+    /// Whether scripts and agents on this computer may use the editor.
+    pub outside: bool,
+    /// Nothing is written down: a script runs, not a person's editor.
+    #[serde(skip)]
+    pub forgets: bool,
 }
 
 /// What the mouse does in the views.
@@ -185,6 +190,9 @@ impl Settings {
     }
 
     pub fn save(&self) {
+        if self.forgets {
+            return;
+        }
         write(folder().map(|f| f.join("settings.json")), self);
     }
 

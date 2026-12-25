@@ -25,11 +25,21 @@ pub enum Menu {
     Entity,
     View,
     Play,
+    /// The project's own commands, if it has some.
+    Project,
     Help,
 }
 
 impl Menu {
-    pub const ALL: [Self; 6] = [Self::File, Self::Edit, Self::Entity, Self::View, Self::Play, Self::Help];
+    pub const ALL: [Self; 7] = [
+        Self::File,
+        Self::Edit,
+        Self::Entity,
+        Self::View,
+        Self::Play,
+        Self::Project,
+        Self::Help,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -38,6 +48,7 @@ impl Menu {
             Self::Entity => "Entity",
             Self::View => "View",
             Self::Play => "Play",
+            Self::Project => "Project",
             Self::Help => "Help",
         }
     }
@@ -161,7 +172,7 @@ const TAKES_ALL: [&str; 7] = [
 ];
 
 /// Whether `command` does something to what is selected in the level.
-fn is_for_level(command: &Command) -> bool {
+pub fn is_for_level(command: &Command) -> bool {
     let menu = command.menu.map(|(menu, _)| menu);
     let undoes = matches!(command.id, "edit.undo" | "edit.redo");
     command.id == "edit.delete_back" || (matches!(menu, Some(Menu::Edit | Menu::Entity)) && !undoes)

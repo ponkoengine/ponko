@@ -97,6 +97,7 @@ The rest of this page is for people who work on it.
 | `ids.rs` | Maps and sets of entities |
 | `theme.rs`, `icons.rs`, `widgets.rs` | Colours, sizes and fonts; icons; buttons, rows, empty states |
 | `shot.rs` | Pictures of the editor without a window |
+| `outside/` | What scripts and agents ask of the editor: `mod.rs` the list of methods, the switch and the chip at the bottom, `params.rs` reads what is given, `entities.rs`, `place.rs` and `assets.rs` are the methods, `batch.rs` does many in one step, `own.rs` the commands of a project, `run.rs` the editor without a window, `game.rs` tells of the games it started |
 
 ## The document is the truth
 
@@ -231,6 +232,33 @@ Two rules for code that draws:
   a channel, look at the channel in `Editor::update`, and call
   `ctx.request_repaint()` from the thread. The window sleeps when nothing
   changes: only ask for another frame while something moves.
+
+### Something scripts and agents can ask for
+
+What a menu does they can run already, by the command's id. A method is for
+what needs values or gives an answer. It registers itself from its file in
+`outside/`:
+
+```rust,ignore
+inventory::submit! {
+    Method::new(
+        "editor.rename",
+        Does::Changes,
+        &["entity", "name"],
+        "Gives an entity another name.",
+        |editor, params| {
+            let id = params::entity(editor, params, "entity")?;
+            let name = params::needed_text(params, "name")?;
+            // ... doc.edit("Rename", ..) as anywhere else
+            Ok(json!({ "entity": id, "name": name }))
+        },
+    )
+}
+```
+
+A name that isn't in the list of parameters is refused with what was probably
+meant. `Does::Changes` puts everything the method does into one step, and into
+that of the batch if there is one; if it returns an error, nothing was changed.
 
 ## The game's own components
 

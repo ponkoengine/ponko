@@ -249,6 +249,11 @@ pub struct ProjectFile {
     /// draws by `z` alone.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub z_layers: Option<std::collections::BTreeMap<String, f32>>,
+    /// Commands of the game's own for the editor's Project menu, by name:
+    /// the program each runs in the project's folder, and what it is given,
+    /// such as `{"Put Lamps beside Doors": ["python3", "tools/lamps.py"]}`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub commands: Option<std::collections::BTreeMap<String, Vec<String>>>,
     /// The game's own settings, which its code asks for with
     /// [`Game::project_settings`](crate::game::Game::project_settings).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -270,7 +275,7 @@ fn unsaid<T: Default + PartialEq>(part: &T) -> bool {
 /// The keys that hold others.
 const PARTS: [&str; 5] = ["window", "physics", "quality", "game", "package"];
 /// The order in the file.
-const ORDER: [&str; 14] = [
+const ORDER: [&str; 15] = [
     "title",
     "id",
     "icon",
@@ -283,6 +288,7 @@ const ORDER: [&str; 14] = [
     "theme",
     "quality",
     "z_layers",
+    "commands",
     "game",
     "package",
 ];
