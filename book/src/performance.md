@@ -1572,6 +1572,57 @@ component set costs. Agents get both from the control endpoint's
 ## Build times and download sizes
 
 How long a game made with `ponko new` takes to build, and how big it is.
+
+### The budgets
+
+What the 2D template may cost at most, and what it did. `python3
+scripts/budgets.py measure` measures all of it on your machine; a change that
+goes over a budget either gets smaller or says why.
+
+<!-- budgets: written by scripts/budgets.py -->
+
+| | Budget | 2026-11-22 `0a012240` | 2026-12-25 `9bbd6c77d` | 2026-12-25 `73915d411` |
+|---|---|---|---|---|
+| First build (debug) | 75 s | 46 s |  | 72 s |
+| Rebuild after a one-line change | 1.50 s | 0.46 s |  | 0.66 s |
+| A changed asset shows in the running game | 0.30 s |  |  | 0.20 s |
+| Web download, `.wasm` | 16.0 MB | 10.2 MB | **16.1 MB** | 15.0 MB |
+| ... as a server sends it (brotli) | 4.2 MB | 2.8 MB | 4.2 MB | 4.0 MB |
+| Desktop program | 23.0 MB | 14.8 MB | **23.3 MB** | 22.2 MB |
+| Crates it depends on | 245 |  |  | 231 |
+
+- 2026-11-22 (`0a012240`): the first measurement, by hand; sizes include the inspector.
+- 2026-12-25 (`9bbd6c77d`): sizes only. 2D physics in the template, and levels that hold much more. Over the budget: measured before there were budgets.
+- 2026-12-25 (`73915d411`): all JSON is read by one deserializer; `proc-macro-crate` and its TOML parser are gone.
+
+<!-- /budgets -->
+
+These are times on the clock on an Apple M4 Max; sizes are what
+`ponko package --profile dist` and `--web --profile dist-web` make, without the
+inspector.
+
+The first build grew with the engine, whose own crate is the last 40 of those
+seconds and has nothing left to run beside it. 12 of them are rustc's
+thin-local LTO. `lto = "off"` under `[profile.dev]` skips it (62 s instead of
+71 to 82 s, 28% less CPU time), and the templates don't, because the game pays
+for it on every run: over 160 of `ponko_bench`'s benchmarks (a release build with
+and without it) the engine without it was 18% slower on average, physics steps over 40%. The first build
+happens once for each engine version ([below](#one-built-engine-for-all-projects)).
+Other values of `codegen-units` and `opt-level` for the engine made no
+difference.
+
+What a game depends on was looked through on 2026-12-25, crate by crate (`cargo
+tree -e normal --no-default-features` in the 2D template). Most of the list
+is a few large parts and what they bring: `wgpu` (26 crates only it needs),
+`winit` (21), `rapier2d` (21), `symphonia` (14), `kira` (12), `tungstenite`
+(11), `gilrs` (6) and `image` (6). That look removed `proc-macro-crate` with its
+TOML parser (5 crates, all to find the name a game gives `ponko` in its
+`Cargo.toml`) and `xkeysym` outside Linux. `backtrace` (5) stays: a crash report
+needs it to turn addresses into function names, which the standard library
+can't do for addresses it did not collect itself.
+
+### In detail
+
 Measured on 2026-11-22 at revision `0a012240` (the `dev` branch) plus the
 template changes below, on the MacBook Pro of this chapter (Apple M4 Max,
 10 performance and 4 efficiency cores, 36 GB, macOS 27.2.1, on power),

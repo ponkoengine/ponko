@@ -24,9 +24,6 @@ proc-macro = true
 proc-macro2 = "1.0.107"
 quote = "1.0.47"
 syn = { version = "2.0.119", default-features = false, features = ["derive", "parsing", "printing", "proc-macro"] }
-# Finds what the user's crate calls `ponko` or `ponko_ecs` (renamed
-# dependencies included), so the generated impl names the right trait.
-proc-macro-crate = "3.5.0"
 
 [dev-dependencies]
 # Under another name, to test that the derive follows a renamed dependency.

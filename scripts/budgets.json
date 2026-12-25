@@ -1,0 +1,86 @@
+{
+  "machine": "MacBook Pro, Apple M4 Max (10 performance and 4 efficiency cores), 36 GB, macOS",
+  "measures": [
+    {
+      "id": "first-build",
+      "name": "First build (debug)",
+      "unit": "s",
+      "budget": 75
+    },
+    {
+      "id": "rebuild",
+      "name": "Rebuild after a one-line change",
+      "unit": "s",
+      "budget": 1.5
+    },
+    {
+      "id": "reload",
+      "name": "A changed asset shows in the running game",
+      "unit": "s",
+      "budget": 0.3
+    },
+    {
+      "id": "web",
+      "name": "Web download, `.wasm`",
+      "unit": "MB",
+      "budget": 16
+    },
+    {
+      "id": "web-brotli",
+      "name": "... as a server sends it (brotli)",
+      "unit": "MB",
+      "budget": 4.2
+    },
+    {
+      "id": "desktop",
+      "name": "Desktop program",
+      "unit": "MB",
+      "budget": 23
+    },
+    {
+      "id": "dependencies",
+      "name": "Crates it depends on",
+      "unit": "",
+      "budget": 245
+    }
+  ],
+  "history": [
+    {
+      "date": "2026-11-22",
+      "revision": "0a012240",
+      "note": "the first measurement, by hand; sizes include the inspector.",
+      "values": {
+        "first-build": 45.8,
+        "rebuild": 0.46,
+        "web": 10.2,
+        "web-brotli": 2.8,
+        "desktop": 14.8
+      }
+    },
+    {
+      "date": "2026-12-25",
+      "revision": "9bbd6c77d",
+      "note": "sizes only. 2D physics in the template, and levels that hold much more.",
+      "values": {
+        "web": 16.1,
+        "web-brotli": 4.2,
+        "desktop": 23.3
+      },
+      "reason": "measured before there were budgets."
+    },
+    {
+      "date": "2026-12-25",
+      "revision": "73915d411",
+      "note": "all JSON is read by one deserializer; `proc-macro-crate` and its TOML parser are gone.",
+      "values": {
+        "first-build": 72,
+        "rebuild": 0.66,
+        "reload": 0.2,
+        "web": 15.0,
+        "web-brotli": 4.0,
+        "desktop": 22.2,
+        "dependencies": 231
+      }
+    }
+  ]
+}

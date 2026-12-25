@@ -78,6 +78,11 @@ jobs:
           python3 scripts/first-run.py selftest
           python3 scripts/release-matrix.py selftest
           python3 scripts/guide-note.py selftest
+      # Build times and download sizes: every recorded number over its budget
+      # has a reason, and the guide's table is what budgets.json says. Measuring
+      # them is a step of a release (RELEASING.md).
+      - name: Size and build time budgets
+        run: python3 scripts/budgets.py
       # What the Blender add-on works out without Blender
       # (`crates/ponko_cli/blender/try_in_blender.py` runs it in a real one).
       - name: Blender add-on

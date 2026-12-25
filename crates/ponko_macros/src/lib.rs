@@ -20,11 +20,13 @@
 #![deny(missing_docs)]
 
 use proc_macro::TokenStream;
-use proc_macro_crate::{FoundCrate, crate_name};
 use proc_macro2::{Span, TokenStream as TokenStream2};
 use quote::quote;
 use syn::{DeriveInput, Ident, parse_macro_input, parse_quote};
 
+use manifest::{Found, crate_name};
+
+mod manifest;
 mod notes;
 mod replicate;
 
@@ -338,20 +340,20 @@ fn until_comma(input: syn::parse::ParseStream) -> syn::Result<TokenStream2> {
 fn paths() -> Paths {
     for krate in ["ponko", "ponko_ecs"] {
         let (name, inside) = match crate_name(krate) {
-            Ok(FoundCrate::Itself) => (krate.to_string(), true),
-            Ok(FoundCrate::Name(name)) => (name, false),
-            Err(_) => continue,
+            Some(Found::Itself) => (krate.to_string(), true),
+            Some(Found::Name(name)) => (name, false),
+            None => continue,
         };
         let name = Ident::new(&name, Span::call_site());
         // The crates below the engine put their types on the list of
         // `ponko_base`, which is the engine's.
         let notes = match crate_name("ponko_base") {
-            Ok(FoundCrate::Itself) => Some(quote!(::ponko_base::notes)),
-            Ok(FoundCrate::Name(name)) => {
+            Some(Found::Itself) => Some(quote!(::ponko_base::notes)),
+            Some(Found::Name(name)) => {
                 let name = Ident::new(&name, Span::call_site());
                 Some(quote!(::#name::notes))
             }
-            Err(_) => None,
+            None => None,
         };
         if krate == "ponko" {
             // The engine reflects its own components itself, with the

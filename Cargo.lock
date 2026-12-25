@@ -4279,7 +4279,6 @@ name = "ponko_macros"
 version = "0.2.0"
 dependencies = [
  "ponko_ecs",
- "proc-macro-crate",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
