@@ -17,6 +17,8 @@ const MAX_REQUEST: usize = 4 * 1024 * 1024;
 const MAX_REPLY: usize = 32 * 1024 * 1024;
 const CLIENT_TIMEOUT: Duration = Duration::from_secs(2);
 const TAB_TIMEOUT: Duration = Duration::from_secs(30);
+/// The bridge does one thing at a time.
+const LONGEST_WAIT: Duration = Duration::from_secs(3600);
 
 pub(super) fn run(instances_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
@@ -170,7 +172,12 @@ fn serve_request(mut stream: TcpStream, token: &str, socket: &mut WebSocket<TcpS
         )
     } else {
         let msg = json!({"id":id,"method":req["method"],"params":req["params"]});
-        match exchange(socket, &msg) {
+        let wait = req["wait_secs"]
+            .as_f64()
+            .and_then(|secs| Duration::try_from_secs_f64(secs).ok())
+            .unwrap_or(TAB_TIMEOUT)
+            .min(LONGEST_WAIT);
+        match exchange(socket, &msg, wait) {
             Ok(reply) if req["method"] == "screenshot" && reply.get("result").is_some() => {
                 let reply = match save_screenshot(&reply["result"]) {
                     Ok(shot) => json!({"id":id,"result":shot}),
@@ -186,13 +193,21 @@ fn serve_request(mut stream: TcpStream, token: &str, socket: &mut WebSocket<TcpS
     connected
 }
 
-fn exchange(socket: &mut WebSocket<TcpStream>, msg: &Value) -> Result<Value, Box<dyn std::error::Error>> {
+fn exchange(
+    socket: &mut WebSocket<TcpStream>,
+    msg: &Value,
+    wait: Duration,
+) -> Result<Value, Box<dyn std::error::Error>> {
     socket.send(Message::Text(msg.to_string().into()))?;
-    let deadline = Instant::now() + TAB_TIMEOUT;
+    let deadline = Instant::now() + wait;
     loop {
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
-            return Err("the browser did not answer in time".into());
+            return Err(
+                "the browser did not answer in time: its tab is hidden or busy in one long frame. It may \
+                 still carry this out, so look before you send it again; reload the tab to connect it again"
+                    .into(),
+            );
         }
         socket.get_ref().set_read_timeout(Some(remaining))?;
         match socket.read()? {

@@ -10,6 +10,9 @@
 //! Protocol: TCP on `127.0.0.1`, one JSON object per line each way.
 //! Request: `{"id": 1, "token": "...", "method": "entity.get", "params": {...}}`.
 //! Reply: `{"id": 1, "result": ...}` or `{"id": 1, "error": "..."}`.
+//! With `"wait_secs"` a request waits that long for a busy game instead of 30
+//! seconds. One that timed out is never carried out, except with
+//! `"even_late": true`.
 //! The token is in the instance's registry file, readable only by its user.
 //!
 //! Requests are applied by the game loop between frames (or between ticks
@@ -19,7 +22,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -57,8 +60,12 @@ pub(crate) const ENV_INSTANCES_DIR: &str = "PONKO_INSTANCES_DIR";
 pub(crate) const ENV_LAUNCH_ID: &str = "PONKO_LAUNCH_ID";
 
 /// How long a connection waits for the game to answer before giving up
-/// (a game stuck in a long frame, or paused in a debugger).
+/// (a game stuck in a long frame, or paused in a debugger), unless the request
+/// says so with `wait_secs`.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The longest a request may wait (a year).
+const LONGEST_WAIT: f64 = 365.0 * 24.0 * 3600.0;
 
 /// How long a game that is exiting waits for the replies it already owes
 /// to be written to their sockets, so the client that asked it to quit
@@ -154,6 +161,33 @@ struct Request {
     method: String,
     params: Value,
     reply: Sender<Result<Value, String>>,
+    turn: Arc<Turn>,
+}
+
+/// Who has a request: the game, which carries it out, or the connection,
+/// which told its client that nothing will come of it. Never both.
+#[derive(Default)]
+struct Turn(AtomicU8);
+
+impl Turn {
+    const TAKEN: u8 = 1;
+    const GIVEN_UP: u8 = 2;
+
+    fn claim(&self, by: u8) -> bool {
+        self.0
+            .compare_exchange(0, by, Ordering::SeqCst, Ordering::SeqCst)
+            .is_ok()
+    }
+
+    /// The game carries it out now; false if nobody waits for it any more.
+    fn take(&self) -> bool {
+        self.claim(Self::TAKEN)
+    }
+
+    /// The game won't carry it out; false if it does already.
+    fn give_up(&self) -> bool {
+        self.claim(Self::GIVEN_UP)
+    }
 }
 
 /// How many requests have been handed to the game whose replies are not on
@@ -556,6 +590,7 @@ fn serve_connection(stream: TcpStream, token: &str, tx: &Sender<Request>, owed: 
             method: "input.scenario.cancel".into(),
             params: json!({ "reason": "the client that started it disconnected", "connection": connection }),
             reply,
+            turn: Arc::default(),
         });
     }
 }
@@ -688,20 +723,58 @@ fn handle_request(msg: &Value, tx: &Sender<Request>, connection: u64) -> Value {
         // Set by the server, never by the client: which connection is asking.
         map.insert("_connection".into(), json!(connection));
     }
+    let turn = Arc::new(Turn::default());
     let req = Request {
         method: method.to_string(),
         params,
         reply: reply_tx,
+        turn: turn.clone(),
     };
     if tx.send(req).is_err() {
         return reply(Err("the game is shutting down".into()));
     }
-    reply(match reply_rx.recv_timeout(REPLY_TIMEOUT) {
+    let wait = match msg.get("wait_secs").and_then(Value::as_f64) {
+        Some(secs) => Duration::from_secs_f64(secs.clamp(0.0, LONGEST_WAIT)),
+        None => REPLY_TIMEOUT,
+    };
+    let even_late = msg.get("even_late").and_then(Value::as_bool) == Some(true);
+    reply(wait_for_reply(method, &reply_rx, &turn, wait, even_late))
+}
+
+/// The game's answer to a request, or what became of it: a client that hears
+/// of a failure can send it again without it being carried out twice.
+fn wait_for_reply(
+    method: &str,
+    replies: &Receiver<Result<Value, String>>,
+    turn: &Turn,
+    wait: Duration,
+    even_late: bool,
+) -> Result<Value, String> {
+    // The game let go of the request without answering: it is exiting.
+    let gone = || Err("the game is shutting down".into());
+    match replies.recv_timeout(wait) {
+        Ok(r) => return r,
+        Err(RecvTimeoutError::Disconnected) => return gone(),
+        Err(RecvTimeoutError::Timeout) => {}
+    }
+    let busy = format!("the game has been busy in one long tick or frame for {wait:.1?}");
+    if even_late {
+        return Err(format!("{busy}; `{method}` is carried out after it"));
+    }
+    if turn.give_up() {
+        return Err(format!(
+            "{busy} and did not get to `{method}`: it was not carried out, and won't be. `read_logs` \
+             (`logs.get`) works meanwhile. Send it again later"
+        ));
+    }
+    // It began in time.
+    match replies.recv_timeout(wait) {
         Ok(r) => r,
-        Err(RecvTimeoutError::Timeout) => Err("the game did not answer in time".into()),
-        // The game let go of the request without answering: it is exiting.
-        Err(RecvTimeoutError::Disconnected) => Err("the game is shutting down".into()),
-    })
+        Err(RecvTimeoutError::Disconnected) => gone(),
+        Err(RecvTimeoutError::Timeout) => Err(format!(
+            "the game is still carrying out `{method}`: don't send it again. `read_logs` (`logs.get`) works meanwhile"
+        )),
+    }
 }
 
 /// The JSON of the components an entity was matched on.
@@ -882,6 +955,9 @@ fn logs_get(params: &Value) -> Result<Value, String> {
 }
 
 fn answer(ctx: &mut Ctx, req: Request) {
+    if !req.turn.take() {
+        return;
+    }
     if req.method == "screenshot" && ctx.draws_frames() {
         // Answered after the next frame is drawn.
         match screenshot_path(&req.params) {
@@ -2630,6 +2706,62 @@ mod tests {
         BufReader::new(client).read_line(&mut reply).unwrap();
         let reply: Value = serde_json::from_str(&reply).unwrap();
         assert_eq!(reply, json!({ "id": 1, "error": "the game is shutting down" }));
+    }
+
+    /// A request that was answered with a timeout is never carried out, one
+    /// that may be late is, and one that the game has begun is answered.
+    #[test]
+    fn a_request_that_timed_out_is_not_carried_out_later() {
+        let control = Control::start_with("busy", true, false).unwrap();
+        let client = TcpStream::connect(control.addr()).unwrap();
+        let mut replies = BufReader::new(client.try_clone().unwrap());
+        let mut ask = |id: i32, more: Value| {
+            let mut line = json!({ "id": id, "token": &*control.token, "wait_secs": 0.05 });
+            let map = line.as_object_mut().unwrap();
+            map.extend(more.as_object().unwrap().clone());
+            writeln!(&client, "{line}").unwrap();
+        };
+        let mut reply = || {
+            let mut line = String::new();
+            replies.read_line(&mut line).unwrap();
+            let reply: Value = serde_json::from_str(&line).unwrap();
+            reply["error"]
+                .as_str()
+                .map(str::to_string)
+                .ok_or(reply["result"].clone())
+        };
+        // The game is in a long tick: it takes no requests.
+        for request in [
+            json!({ "method": "sim.step", "params": { "ticks": 5 } }),
+            json!({ "method": "entity.spawn", "params": { "components": {} } }),
+        ] {
+            ask(1, request);
+            let said = reply().unwrap();
+            assert!(said.contains("busy") && said.contains("not carried out"), "{said}");
+            assert!(said.contains("read_logs"), "{said}");
+        }
+        ask(
+            2,
+            json!({ "method": "sim.step", "params": { "ticks": 2 }, "even_late": true }),
+        );
+        let said = reply().unwrap();
+        assert!(said.contains("carried out after it"), "{said}");
+        // Logs don't wait for the game (this one keeps none).
+        ask(3, json!({ "method": "logs.get", "params": { "since": 0 } }));
+        assert!(!reply().is_ok_and(|said| said.contains("busy")));
+        crate::game::Game::new("busy", 1, 1).run_headless_with(0, |ctx| {
+            let entities = ctx.world.len();
+            control.poll(ctx);
+            assert_eq!(ctx.take_pending_steps(), 2, "only what may be late");
+            assert_eq!(ctx.world.len(), entities, "nothing was spawned");
+            // One that the game began in time is waited for.
+            ask(4, json!({ "method": "sim.status", "wait_secs": 0.4 }));
+            let request = control.requests.recv_timeout(Duration::from_secs(5)).unwrap();
+            assert!(request.turn.take());
+            thread::sleep(Duration::from_millis(500));
+            request.reply.send(Ok(json!("done"))).unwrap();
+            assert_eq!(reply(), Err(json!("done")));
+        });
     }
 
     /// A windowed screenshot is answered after the next frame; a game that

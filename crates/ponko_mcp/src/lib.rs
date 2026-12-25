@@ -85,8 +85,11 @@ const CONTROL_ENV_IGNORED: &str = "ponko: PONKO_CONTROL is ignored";
 
 /// How long to wait for a TCP connection to an instance.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
-/// How long a single endpoint call may take.
-const CALL_TIMEOUT: Duration = Duration::from_secs(60);
+/// How long the game may leave a single call waiting, unless the tool has a
+/// `timeout_secs`.
+const CALL_WAIT: Duration = Duration::from_secs(30);
+/// How long a call that cleans up after a timeout waits to hear that it did.
+const LATE_WAIT: Duration = Duration::from_secs(2);
 
 /// Where games register: `$PONKO_INSTANCES_DIR`, else `~/.ponko/instances`
 /// (`%LOCALAPPDATA%\ponko\instances` on Windows). Matches the engine.
@@ -303,9 +306,36 @@ impl Instance {
     /// Sends one request and waits for its reply, on the connection kept
     /// from the last call when it is still open.
     fn call(&self, method: &str, params: Value) -> Result<Value, String> {
+        self.call_within(method, params, CALL_WAIT)
+    }
+
+    /// [`call`](Self::call), waiting until `deadline` through a long tick or
+    /// frame of the game.
+    fn call_until(&self, method: &str, params: Value, deadline: Instant) -> Result<Value, String> {
+        // One that is carried out at once has the time for it.
+        let left = deadline.saturating_duration_since(Instant::now());
+        self.call_within(method, params, left.max(Duration::from_secs(1)))
+    }
+
+    fn call_within(&self, method: &str, params: Value, wait: Duration) -> Result<Value, String> {
+        self.send(json!({ "method": method, "params": params }), wait)
+    }
+
+    /// Something that must happen, after the long tick that the game is in if
+    /// it is in one: an error says that it is still to come.
+    fn call_even_late(&self, method: &str, params: Value) -> Result<Value, String> {
+        self.send(
+            json!({ "method": method, "params": params, "even_late": true }),
+            LATE_WAIT,
+        )
+    }
+
+    fn send(&self, mut msg: Value, wait: Duration) -> Result<Value, String> {
         static NEXT_ID: AtomicU64 = AtomicU64::new(1);
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let msg = json!({ "id": id, "token": self.info["token"], "method": method, "params": params });
+        msg["id"] = json!(id);
+        msg["token"] = self.info["token"].clone();
+        msg["wait_secs"] = json!(wait.as_secs_f64());
         let request = format!("{msg}\n");
         let unreachable = |e: String| format!("instance `{}` is not reachable: {e}", self.name());
         let key = self.connection_key();
@@ -315,13 +345,15 @@ impl Instance {
             Some(c) => c,
             None => Connection::open(self.addr()).map_err(|e| unreachable(e.to_string()))?,
         };
-        let reply = match connection.exchange(&request, id) {
+        // The game answers a call that it had begun by then a little later.
+        let patience = wait.saturating_mul(2).saturating_add(Duration::from_secs(5));
+        let reply = match connection.exchange(&request, id, patience) {
             // A kept connection the game closed before it read the request
             // (it served only one, say): the request never arrived, so it
             // is sent once more, on a new connection.
             Err(Failure::Closed(_)) if reused => {
                 connection = Connection::open(self.addr()).map_err(|e| unreachable(e.to_string()))?;
-                connection.exchange(&request, id)
+                connection.exchange(&request, id, patience)
             }
             reply => reply,
         };
@@ -394,7 +426,6 @@ struct Connection {
 impl Connection {
     fn open(addr: SocketAddr) -> std::io::Result<Self> {
         let stream = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT)?;
-        stream.set_read_timeout(Some(CALL_TIMEOUT))?;
         // Requests are single writes that need an answer before the next:
         // nothing to gain from holding them back.
         stream.set_nodelay(true)?;
@@ -418,9 +449,12 @@ impl Connection {
         stream.set_nonblocking(false).is_ok() && waiting
     }
 
-    /// Writes `request` (one line) and reads the reply with `id`.
-    fn exchange(&mut self, request: &str, id: u64) -> Result<Value, Failure> {
+    /// Writes `request` (one line) and reads the reply with `id`, which may
+    /// take as long as `patience`.
+    fn exchange(&mut self, request: &str, id: u64, patience: Duration) -> Result<Value, Failure> {
         use std::io::ErrorKind::{BrokenPipe, ConnectionAborted, ConnectionReset, UnexpectedEof};
+        let stream = self.reader.get_ref();
+        stream.set_read_timeout(Some(patience)).map_err(Failure::Closed)?;
         self.writer.write_all(request.as_bytes()).map_err(Failure::Closed)?;
         let mut line = String::new();
         match self.reader.read_line(&mut line) {
@@ -1842,7 +1876,7 @@ impl Server {
         // The game checks the length and the steps before it touches a running
         // scenario, queues the run's own ticks, takes back the ones a failed
         // check leaves unrun, and releases the input when the run ends.
-        let loaded = i.call(
+        let loaded = i.call_until(
             "input.scenario.load",
             json!({
                 "scenario": scenario,
@@ -1850,10 +1884,11 @@ impl Server {
                 "queue_ticks": true,
                 "keep_input_when_done": keep,
             }),
+            deadline,
         )?;
         let duration = loaded["report"]["duration"].as_u64().unwrap_or(0);
         let outcome = (|| loop {
-            let status = i.call("input.scenario.status", json!({}))?;
+            let status = i.call_until("input.scenario.status", json!({}), deadline)?;
             if !matches!(status["status"].as_str(), Some("pending" | "running")) {
                 return Ok(status);
             }
@@ -1869,7 +1904,7 @@ impl Server {
             Ok(report) => Ok(json!({ "passed": report["status"] == "passed", "report": report })),
             Err(e) => {
                 // Don't leave the game holding keys because this call gave up.
-                let _ = i.call(
+                let _ = i.call_even_late(
                     "input.scenario.cancel",
                     json!({ "reason": "the run_input_scenario call failed" }),
                 );
@@ -2166,9 +2201,9 @@ fn paused_tick(i: &Instance) -> Result<u64, String> {
 
 /// Steps a paused game `ticks` ticks from `start` and waits for them; returns its `info`.
 fn step_and_wait(i: &Instance, start: u64, ticks: u64, deadline: Instant) -> Result<Value, String> {
-    i.call("sim.step", json!({ "ticks": ticks }))?;
+    i.call_until("sim.step", json!({ "ticks": ticks }), deadline)?;
     loop {
-        let info = i.call("info", json!({}))?;
+        let info = i.call_until("info", json!({}), deadline)?;
         let now = info["tick"].as_u64().unwrap_or(0);
         if now >= start + ticks {
             return Ok(info);
