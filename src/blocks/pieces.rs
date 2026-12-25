@@ -375,6 +375,9 @@ pub(super) fn grey_material(ctx: &mut Ctx) -> Material {
         }
     }
     let texture = ctx.gfx.create_texture(N as u32, N as u32, &pixels);
-    let look = MaterialDesc::default().with_texture(texture).with_roughness(0.9);
+    let look = MaterialDesc::default()
+        .with_texture(texture)
+        .with_roughness(0.9)
+        .with_weathering(1.0);
     ctx.gfx.create_material(look)
 }

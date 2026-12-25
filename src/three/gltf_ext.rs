@@ -2302,6 +2302,7 @@ mod tests {
         // Without the extensions: no layers, nothing extra to draw.
         let plain = load_str("plain.gltf", &triangle(&mut File::default(), None, json!({}))).unwrap();
         assert!(!plain.materials[0].layers.is_on() && !plain.materials[0].unlit);
+        assert_eq!(plain.materials[0].weathering, 1.0, "rain and snow show on models");
     }
 
     #[test]

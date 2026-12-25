@@ -219,6 +219,9 @@ pub(crate) struct LoadedMaterial {
     pub orm_maps: OrmMaps,
     /// glTF's `alphaCutoff` (0.5 by default).
     pub alpha_cutoff: f32,
+    /// How much rain and snow show on it, 0 or 1: all, but on what moves with
+    /// a skeleton, what is seen through and what has a look of its own.
+    pub weathering: f32,
 }
 
 impl LoadedMaterial {
@@ -245,6 +248,7 @@ impl LoadedMaterial {
             texture_transform_overrides: super::TextureTransformOverrides::default(),
             orm_maps: OrmMaps::Both,
             alpha_cutoff: 0.5,
+            weathering: 1.0,
         }
     }
 }
@@ -1522,6 +1526,8 @@ fn read_materials(
         } else {
             [None; super::MAP_KINDS]
         };
+        let weathers = blend != Blend::Transparent && !unlit && shader.is_none() && gltf.skins().len() == 0;
+        let weathering = f32::from(u8::from(weathers));
         materials.push(LoadedMaterial {
             name: material.name().unwrap_or("").to_string(),
             color: Color::rgba(to_srgb(r), to_srgb(g), to_srgb(b), a),
@@ -1544,6 +1550,7 @@ fn read_materials(
             texture_transform_overrides,
             orm_maps,
             alpha_cutoff: material.alpha_cutoff().unwrap_or(0.5),
+            weathering,
         });
     }
     Ok(FileMaterials {
