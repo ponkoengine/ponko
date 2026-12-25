@@ -30,6 +30,8 @@ const SPECTRUM_WAVES: &str = include_str!("spectrum_waves.wgsl");
 /// rest point in `uv1` for the surface's normal.
 pub(crate) const VERTEX: &str = include_str!("vertex.wgsl");
 const SURFACE: &str = include_str!("surface.wgsl");
+/// The light inside the water, seen from below its surface.
+const LIGHT: &str = include_str!("light.wgsl");
 /// When and where the vertex hook and the surface read the waves (see
 /// [`super::waves_place`]).
 pub(crate) const WAVES_TIME: &str = "
@@ -237,6 +239,7 @@ pub(crate) fn surface(desc: &WaterDesc, planar: bool, ripples: bool) -> String {
     out.push_str(&wave_library(&desc.waves));
     out.push_str(WAVES_TIME);
     out.push_str(VERTEX);
+    out.push_str(LIGHT);
     out.push_str(SURFACE);
     out
 }
@@ -246,6 +249,7 @@ pub(crate) fn underwater(desc: &WaterDesc) -> String {
     let mut out = String::from("// The underwater view made by the water kit.\n");
     out.push_str(&wave_library(&desc.waves));
     out.push_str(UNDERWATER_PLACE);
+    out.push_str(LIGHT);
     out.push_str(UNDERWATER);
     out
 }

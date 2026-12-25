@@ -399,13 +399,17 @@ fn surface(s: Surface) -> Surface {
         }
     } else {
         // Seen from below: the world above through Snell's window, the
-        // water's own colour mirrored outside it.
+        // water's own light mirrored outside it. Toward the window's edge
+        // the mirror takes over (Fresnel at the angle in the air, where the
+        // light leaves flat along the surface).
         let down = -n;
-        let facing = clamp(dot(down, view), 0.0, 1.0);
         let bent = refract(-view, down, 1.33);
-        let window = select(0.0, 1.0 - pow(1.0 - facing, 3.0), dot(bent, bent) > 0.0);
+        let leaving = clamp(dot(bent, n), 0.0, 1.0);
+        let window = select(0.0, 0.98 * (1.0 - pow(1.0 - leaving, 5.0)), dot(bent, bent) > 0.0);
         let above = scene_color(s.screen + down.xz * frame.screen.y * 0.02);
-        color = mix(scatter, above, window);
+        let mirrored = reflect(-view, down);
+        let sinks = normalize(vec3<f32>(mirrored.x, min(mirrored.y, -0.02), mirrored.z));
+        color = mix(water_glow(material.custom[1].rgb, absorb, 0.0, sinks, 1e4), above, window);
     }
 
     out.unlit = true;

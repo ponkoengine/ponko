@@ -40,10 +40,7 @@ fn effect(p: Pixel) -> vec3<f32> {
         span = min(span, max((surface_here - camera.y) / dir.y, 0.0));
     }
     let through = exp(-absorb * span);
-    // Daylight dims with depth on its way down.
-    let depth = max(level - camera.y, 0.0);
-    let light = (frame.sky.rgb + frame.sun_color.rgb * max(frame.sun_dir.y, 0.0) * 0.3) * exp(-absorb * depth);
-    let haze = material.color.rgb * light;
+    let haze = water_glow(material.color.rgb, absorb, level - camera.y, dir, span);
     // The view wobbles a little.
     let wobble = vec2<f32>(sin(p.screen.y * 0.045 + t * 2.1), cos(p.screen.x * 0.05 + t * 1.7)) * frame.screen.y * 0.003;
     var seen = scene_color(p.screen + wobble);
@@ -51,5 +48,5 @@ fn effect(p: Pixel) -> vec3<f32> {
         let under = level - p.world.y;
         seen *= 1.0 + water_caustics(p.world.xz + ground + water_detail_offset(), t) * exp(-under * 0.3) * max(frame.sun_dir.y, 0.0);
     }
-    return seen * through + haze * (1.0 - through);
+    return seen * through + haze;
 }

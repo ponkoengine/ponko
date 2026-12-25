@@ -12,6 +12,6 @@
   "adapter": "Apple M4 Max",
   "backend": "Metal",
   "driver": "unknown",
-  "checksum": "c5431bffbcd4b368",
-  "reason": "hash2 mixes bits instead of multiplying by a large fraction, so the ripples' small waviness lies elsewhere (#1434)"
+  "checksum": "7defd0fefeae436e",
+  "reason": "Water seen from inside is lit by the daylight above it, brighter toward the surface and the sun"
 }
