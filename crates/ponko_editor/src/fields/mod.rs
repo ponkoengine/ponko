@@ -31,6 +31,7 @@ pub mod sums;
 pub mod text;
 mod transform;
 pub mod vector;
+mod water;
 
 pub use asset::title as asset_title;
 pub use choice::{fit, one_of};
