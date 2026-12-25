@@ -542,6 +542,16 @@ impl Lockstep {
         net
     }
 
+    /// What tells this endpoint's connection from others of its address.
+    #[cfg(test)]
+    pub(super) fn session_nonce(&self) -> u64 {
+        match (&self.session, &self.served) {
+            (Some(s), _) => s.nonce,
+            (None, Some(served::Served::Client(c))) => c.nonce,
+            _ => 0,
+        }
+    }
+
     pub(super) fn with(session: Session, player: usize, players: usize) -> Lockstep {
         let mut net = Lockstep::default();
         let mut session = Box::new(session);
@@ -2427,9 +2437,17 @@ impl Session {
             self.reject(from, hello.nonce, 1);
             return;
         }
+        let mut there = self.peers.iter().position(|p| p.addr == from);
+        if let Some(i) = there.filter(|&i| self.started && self.peers[i].nonce != hello.nonce) {
+            // The player's game started over and has nothing yet of what the
+            // old one acknowledged: it joins like anyone else.
+            let reason = format!("player {} started over", self.peers[i].player);
+            self.drop_peer(i, &reason);
+            there = None;
+        }
         self.dropped.retain(|d| d.0 != from);
         let players = *settings.players;
-        let i = match self.peers.iter().position(|p| p.addr == from) {
+        let i = match there {
             Some(i) => i,
             None => {
                 // A rejoin replaces the old connection if the host still has it.
@@ -2458,7 +2476,7 @@ impl Session {
                 self.peers.len() - 1
             }
         };
-        // The same address again may be a new attempt.
+        // Before the start, the same address may be a new attempt.
         self.peers[i].nonce = hello.nonce;
         self.welcome(i, settings);
     }
