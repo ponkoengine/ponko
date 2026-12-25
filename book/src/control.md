@@ -197,6 +197,12 @@ Requests are applied by the game loop between frames (between ticks when
 headless), so they never race the simulation or each other. A paused
 headless game waits for requests and runs only the ticks you step.
 
+A game that is busy in one long tick or frame (a level that loads, a world that
+is made) answers after it. After 30 seconds, or after the `wait_secs` beside
+`method`, the reply is an error instead, and the request is **not** carried out
+later: it is safe to send it again. With `"even_late": true` it is carried out
+when the game gets to it. `logs.get` is answered at once, also then.
+
 | Method | Params | Returns |
 |---|---|---|
 | `methods` | | every method with a description |
