@@ -1739,23 +1739,28 @@ Uncomment the block for your machine.
 ### Download sizes
 
 The 2D template, one clean build each. First what `ponko package` makes of
-it, on 2026-12-25 at revision `9bbd6c77d` on the same machine: the
+it, on 2026-12-25 on the same machine: the
 [inspector](inspector.md#leaving-it-out-of-the-download) is left out unless
 `--features dev` asks for it.
 
 | `ponko package` | without the inspector | with it |
 |---|---|---|
-| `--web --profile dist-web`: `.wasm` | **16.1 MB** (gzip 5.9, brotli 4.2) | 18.5 MB (gzip 6.9, brotli 4.8) |
-| `--web`: `.wasm` | 24.1 MB (gzip 8.1, brotli 5.0) | 27.9 MB (gzip 9.5, brotli 5.7) |
-| `--profile dist`: macOS program | **23.3 MB** (gzip 11.1) | 26.2 MB (gzip 12.5) |
-| `--profile dist`: macOS `.dmg` | 13.1 MB | 14.6 MB |
+| `--web --profile dist-web`: `.wasm` | **15.0 MB** (gzip 5.6, brotli 4.0) | 17.4 MB (gzip 6.5, brotli 4.6) |
+| `--web`: `.wasm` | 22.5 MB (gzip 7.7, brotli 4.8) | 26.0 MB (gzip 9.0, brotli 5.5) |
+| `--profile dist`: macOS program | **22.2 MB** (gzip 10.5) | 25.1 MB (gzip 11.9) |
+| `--profile dist`: macOS `.dmg` | 12.5 MB | 14.1 MB |
 
 The same template was 16.1 MB with `dist` on 2026-12-13
 (`cbcd31ab7`, inspector included). Two things grew it: it now has 2D physics,
 and a level file can hold much more (tile layers, timelines, triggers, paths,
 fog, navigation), so the code that reads all of that is in every game.
 Reading data (serde's deserializers) went from 0.6 to 2.0 MB of the program;
-egui, wgpu and the shader compiler stayed as they were.
+egui, wgpu and the shader compiler stayed as they were. All JSON values are
+now read by one deserializer (`ponko_base::reading`), because the compiler
+makes a type's reading code again for each: that took 1.1 MB off both the
+`dist-web` `.wasm` and the macOS program. In a game, a type that you read from
+a `serde_json::Value` yourself with `serde_json::from_value` gets a second copy
+of that code.
 
 The tables below compare the profiles with each other. They are from
 2026-11-22, with the inspector. The templates have two size

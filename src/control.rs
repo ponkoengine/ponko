@@ -942,7 +942,7 @@ fn for_each_matching(
 ) -> Result<LeftOut, String> {
     let mut with: Vec<String> = match params.get("with") {
         None | Some(Value::Null) => Vec::new(),
-        Some(v) => serde_json::from_value(v.clone()).map_err(|_| "`with` must be a list of component names")?,
+        Some(v) => ponko_base::floats::read(v).map_err(|_| "`with` must be a list of component names")?,
     };
     check_components(world, with.iter().map(String::as_str))?;
     let conditions = query::list(params, "where", Condition::parse)?;
@@ -2029,7 +2029,7 @@ fn ecs_diagnostics_json(ctx: &Ctx, params: &Value) -> Result<Value, String> {
     let limit = usize_param(params, "limit", 100)?.min(page::MOST);
     let with: Option<Vec<String>> = match params.get("with") {
         None | Some(Value::Null) => None,
-        Some(v) => Some(serde_json::from_value(v.clone()).map_err(|_| "`with` must be a list of component names")?),
+        Some(v) => Some(ponko_base::floats::read(v).map_err(|_| "`with` must be a list of component names")?),
     };
     let mut d = ctx.ecs_diagnostics();
     let matching = match &with {
@@ -2454,8 +2454,8 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
         }
         "prefab.spawn" => {
             let path = asset_path_param(params)?;
-            let at: [f32; 2] = serde_json::from_value(param(params, "at")?.clone())
-                .map_err(|e| format!("`at` must be [x, y]: {e}"))?;
+            let at: [f32; 2] =
+                ponko_base::floats::read(param(params, "at")?).map_err(|e| format!("`at` must be [x, y]: {e}"))?;
             let e = ctx.spawn_prefab(path, glam::vec2(at[0], at[1]))?;
             let parts: Vec<u64> = ctx
                 .world
@@ -2698,9 +2698,7 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
         "events.subscribe" => {
             let types: Vec<String> = match params.get("types") {
                 None | Some(Value::Null) => Vec::new(),
-                Some(v) => {
-                    serde_json::from_value(v.clone()).map_err(|_| "`types` must be a list of event type names")?
-                }
+                Some(v) => ponko_base::floats::read(v).map_err(|_| "`types` must be a list of event type names")?,
             };
             let capacity = match params.get("capacity") {
                 None | Some(Value::Null) => 1000,
@@ -2753,7 +2751,7 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
             let vec = |name: &str| -> Result<Option<Vec2>, String> {
                 match params.get(name) {
                     None | Some(Value::Null) => Ok(None),
-                    Some(v) => serde_json::from_value::<[f32; 2]>(v.clone())
+                    Some(v) => ponko_base::floats::read::<[f32; 2]>(v)
                         .map(|[x, y]| Some(Vec2::new(x, y)))
                         .map_err(|_| format!("`{name}` must be [x, y]")),
                 }

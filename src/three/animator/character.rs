@@ -63,7 +63,7 @@ impl Graphics {
     /// `json` is, for the level that has it. What is wrong is said when that
     /// is loaded.
     pub(crate) fn load_character_named(&mut self, json: &serde_json::Value) {
-        if let Ok(a) = serde_json::from_value::<CharacterAnimator>(json.clone()) {
+        if let Ok(a) = ponko_base::floats::read::<CharacterAnimator>(json) {
             let _ = self.character_library(&a.files, &a.events, a.graph.as_ref());
         }
     }

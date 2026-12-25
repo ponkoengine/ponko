@@ -1139,7 +1139,7 @@ fn key_of(json: &Json, path: &str) -> Result<BlackboardKey, Error> {
 }
 
 fn value_of(json: &Json, path: &str) -> Result<Value, Error> {
-    serde_json::from_value::<Value>(json.clone()).map_err(|e| bad(path, e))
+    ponko_base::floats::read::<Value>(json).map_err(|e| bad(path, e))
 }
 
 /// A literal, or a string: the name of another blackboard entry.
@@ -1204,7 +1204,7 @@ fn consideration(obj: &Map<String, Json>, path: &str) -> Result<Consideration, E
     let to = number(obj.get("to"), path, "to")?.unwrap_or(1.0);
     let curve = match obj.get("curve") {
         None => Curve::Linear,
-        Some(c) => serde_json::from_value::<Curve>(c.clone()).map_err(|e| bad(&format!("{path}/curve"), e))?,
+        Some(c) => ponko_base::floats::read::<Curve>(c).map_err(|e| bad(&format!("{path}/curve"), e))?,
     };
     let invert = match obj.get("invert") {
         None => false,

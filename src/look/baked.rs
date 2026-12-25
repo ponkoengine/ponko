@@ -161,7 +161,7 @@ const DEEP: usize = 16;
 pub fn light_mark(level: &Value, read: &dyn Fn(&str) -> Option<String>, size: &dyn Fn(&str) -> Option<u64>) -> u64 {
     let mark = Marker { read, size };
     let mut hash = mark.entities(level, 0);
-    let look = serde_json::from_value::<LevelLook>(level["resources"]["LevelLook"].clone()).unwrap_or_default();
+    let look = ponko_base::floats::read::<LevelLook>(&level["resources"]["LevelLook"]).unwrap_or_default();
     let text = |name: &str| read(name).ok_or_else(|| Error::new(crate::error::ErrorKind::NotFound, name));
     let look = whole(look, &text).look;
     for part in [serde_json::to_value(look.sun), serde_json::to_value(look.sky)] {

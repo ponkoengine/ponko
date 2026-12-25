@@ -384,9 +384,9 @@ pub fn check(name: &str, said: &Value) -> Result<(), String> {
     let ending = name.rsplit_once('.').map_or("", |(_, e)| e).to_ascii_lowercase();
     let wrong = |e: serde_json::Error| e.to_string();
     match ending.as_str() {
-        "glb" | "gltf" => ModelSettings::deserialize(said).map_err(wrong)?.check(),
-        "ogg" | "wav" | "mp3" | "flac" => SoundSettings::deserialize(said).map_err(wrong)?.check(),
-        _ => ImageSettings::deserialize(said).map_err(wrong)?.check(),
+        "glb" | "gltf" => ponko_base::floats::read::<ModelSettings>(said).map_err(wrong)?.check(),
+        "ogg" | "wav" | "mp3" | "flac" => ponko_base::floats::read::<SoundSettings>(said).map_err(wrong)?.check(),
+        _ => ponko_base::floats::read::<ImageSettings>(said).map_err(wrong)?.check(),
     }
 }
 
@@ -470,7 +470,7 @@ impl Imports {
         }
         let all = Value::Object(together(&said)?);
         let read = |value: &Value| -> Result<T, String> {
-            let settings = T::deserialize(value).map_err(|e| e.to_string())?;
+            let settings = ponko_base::floats::read::<T>(value).map_err(|e| e.to_string())?;
             settings.check()?;
             Ok(settings)
         };

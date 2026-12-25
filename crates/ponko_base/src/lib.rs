@@ -39,6 +39,8 @@ pub mod path;
 #[doc(hidden)]
 pub mod plural;
 pub mod random;
+#[doc(hidden)]
+pub mod reading;
 pub mod rect;
 #[doc(hidden)]
 pub mod same_maths;

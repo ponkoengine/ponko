@@ -173,14 +173,14 @@ impl<T: Default + Serialize + DeserializeOwned + Send + Sync + 'static> Own for 
     /// missing or can't be read keeps its default.
     fn read(&mut self, saved: &Value) {
         let Value::Object(saved) = saved else {
-            if let Ok(own) = serde_json::from_value(saved.clone()) {
+            if let Ok(own) = ponko_base::floats::read(saved) {
                 self.0 = own;
             }
             return;
         };
         let Ok(Value::Object(mut fields)) = serde_json::to_value(T::default()) else {
             // No fields to go through (a map in the game's own format).
-            if let Ok(own) = serde_json::from_value(Value::Object(saved.clone())) {
+            if let Ok(own) = ponko_base::floats::read(&Value::Object(saved.clone())) {
                 self.0 = own;
             }
             return;
@@ -191,12 +191,12 @@ impl<T: Default + Serialize + DeserializeOwned + Send + Sync + 'static> Own for 
                 continue;
             }
             let default = fields.insert(name.clone(), value.clone());
-            if let Err(e) = serde_json::from_value::<T>(Value::Object(fields.clone())) {
+            if let Err(e) = ponko_base::floats::read::<T>(&Value::Object(fields.clone())) {
                 say_default(&format!("game.{name}"), &e);
                 fields.insert(name.clone(), default.unwrap_or_default());
             }
         }
-        if let Ok(own) = serde_json::from_value(Value::Object(fields)) {
+        if let Ok(own) = ponko_base::floats::read(&Value::Object(fields)) {
             self.0 = own;
         }
     }
@@ -256,7 +256,7 @@ fn read_file(storage: &Storage, name: &str) -> Map<String, Value> {
 /// Takes field `name` out of `fields`; `None` when it isn't there or can't be read.
 fn field<T: DeserializeOwned>(fields: &mut Map<String, Value>, name: &str) -> Option<T> {
     let value = fields.remove(name).filter(|v| !v.is_null())?;
-    match serde_json::from_value(value) {
+    match ponko_base::floats::read(&value) {
         Ok(value) => Some(value),
         Err(e) => {
             say_default(name, &e);
@@ -855,12 +855,12 @@ fn saved_bindings(fields: &mut Map<String, Value>) -> crate::actions::ActionMap 
     let Some(saved) = fields.remove("bindings") else {
         return map;
     };
-    if let Ok(all) = serde_json::from_value(saved.clone()) {
+    if let Ok(all) = ponko_base::floats::read(&saved) {
         return all;
     }
     let actions = saved.get("bindings").and_then(Value::as_object);
     for (name, action) in actions.into_iter().flatten() {
-        match serde_json::from_value(action.clone()) {
+        match ponko_base::floats::read(action) {
             Ok(action) => map.set(name, action),
             Err(e) => say_default(&format!("bindings.{name}"), &e),
         }

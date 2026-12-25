@@ -36,7 +36,7 @@ pub(super) fn look(ctx: &mut Ctx, params: &Value) -> Result<Value, String> {
         ctx.live.picking = picking;
     }
     if !params["pick_at"].is_null() {
-        let at = serde_json::from_value(params["pick_at"].clone()).map_err(|_| "`pick_at` must be [x, y]")?;
+        let at = ponko_base::floats::read(&params["pick_at"]).map_err(|_| "`pick_at` must be [x, y]")?;
         Live::pick(ctx, Vec2::from_array(at));
     }
     let mut answer = json!({

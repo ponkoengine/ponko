@@ -349,7 +349,7 @@ impl MaterialFile {
     /// From keys that [`keys_of`] checked. `null` is as left out.
     fn from_keys(mut keys: Map<String, Value>) -> Self {
         keys.retain(|_, value| !value.is_null());
-        serde_json::from_value(Value::Object(keys)).unwrap_or_default()
+        ponko_base::floats::read(&Value::Object(keys)).unwrap_or_default()
     }
 }
 
@@ -384,7 +384,7 @@ fn keys_of(text: &str, problems: &mut Vec<String>) -> Result<Map<String, Value>,
             return true;
         }
         let alone = Value::Object(Map::from_iter([(key.clone(), value.clone())]));
-        let Err(e) = serde_json::from_value::<MaterialFile>(alone) else {
+        let Err(e) = ponko_base::floats::read::<MaterialFile>(&alone) else {
             return true;
         };
         problems.push(if known {

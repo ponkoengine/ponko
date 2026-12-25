@@ -128,9 +128,7 @@ impl Ctx {
             return Err(Error::new(ErrorKind::Invalid, why));
         }
         let saved: Option<Saved> = match save.get(MULTIPLAYER) {
-            Some(saved) => {
-                Some(serde_json::from_value(saved.clone()).map_err(|e| Error::from(e).context(MULTIPLAYER))?)
-            }
+            Some(saved) => Some(ponko_base::floats::read(saved).map_err(|e| Error::from(e).context(MULTIPLAYER))?),
             None => None,
         };
         if !self.net.is_server() {

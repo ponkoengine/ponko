@@ -802,7 +802,7 @@ fn parse(path: &str, text: &str, problems: &mut Vec<String>) -> Result<LevelLook
     let mut look = LevelLook::default();
     for (key, value) in keys {
         let one = Value::Object(Map::from_iter([(key.clone(), value)]));
-        match serde_json::from_value::<LevelLook>(one) {
+        match ponko_base::floats::read::<LevelLook>(&one) {
             Ok(part) => {
                 let based_on = look.based_on.take().or_else(|| part.based_on.clone());
                 look = LevelLook {
