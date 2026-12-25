@@ -1411,6 +1411,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
+name = "draco-core"
+version = "2.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6edb8d106f96b3fa749b43a07773a49c0bda93c364754caa54f85bf6f804c508"
+dependencies = [
+ "bytemuck",
+]
+
+[[package]]
 name = "dunce"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4118,6 +4127,7 @@ dependencies = [
  "basis-universal",
  "block2 0.6.2",
  "bytemuck",
+ "draco-core",
  "egui",
  "egui-winit",
  "epaint_default_fonts",

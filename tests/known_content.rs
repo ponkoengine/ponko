@@ -108,11 +108,12 @@ fn load(root: &Path, file: &str) -> Outcome {
 /// The glTF extensions that need a cargo feature, and whether this build
 /// has it (the same table as `support` in `src/three/gltf_ext.rs`). The
 /// outcomes are recorded with every feature on.
-fn feature_extensions() -> [(&'static str, bool); 5] {
+fn feature_extensions() -> [(&'static str, bool); 6] {
     let meshopt = cfg!(all(feature = "gltf-meshopt", not(target_arch = "wasm32")));
     [
         ("EXT_meshopt_compression", meshopt),
         ("KHR_meshopt_compression", meshopt),
+        ("KHR_draco_mesh_compression", cfg!(feature = "gltf-draco")),
         ("KHR_texture_basisu", cfg!(feature = "compressed-textures")),
         ("MSFT_texture_dds", cfg!(feature = "compressed-textures")),
         ("EXT_texture_webp", cfg!(feature = "image-webp")),
@@ -182,7 +183,7 @@ fn write_recorded(revision: &str, outcomes: &BTreeMap<String, String>) {
     let mut text = format!(
         "# What loading each Khronos glTF sample comes to (tests/known_content.rs).\n\
          # Rewritten by PONKO_UPDATE_KNOWN_CONTENT=1 cargo test --features 3d,compressed-textures,\
-         gltf-meshopt,image-webp --test known_content\n\
+         gltf-meshopt,gltf-draco,image-webp --test known_content\n\
          # revision {revision}\n"
     );
     for (name, outcome) in outcomes {
@@ -255,7 +256,7 @@ fn every_sample_loads_or_names_the_extension_it_needs() {
     if std::env::var_os("PONKO_UPDATE_KNOWN_CONTENT").is_some() {
         assert!(
             has_every_feature(),
-            "record the outcomes with every feature on: --features 3d,compressed-textures,gltf-meshopt,image-webp"
+            "record the outcomes with every feature on: --features 3d,compressed-textures,gltf-meshopt,gltf-draco,image-webp"
         );
         for (name, outcome) in &found {
             recorded.insert(name.clone(), outcome.key());

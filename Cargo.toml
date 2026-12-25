@@ -106,6 +106,10 @@ fontdue = "0.9.5"
 # UTF-16 (fontdue decodes it unchecked; `text.rs`, `check_font_name`).
 ttf-parser = { version = "0.25.1", default-features = false }
 epaint_default_fonts = "0.37.0"
+# Draco's decoder for glTF files with compressed geometry (feature
+# `gltf-draco`, `KHR_draco_mesh_compression`): pure Rust without `unsafe`,
+# so it works on the web too, and files can't make it do worse than fail.
+draco-core = { version = "2.7", default-features = false, features = ["decoder", "edgebreaker_valence_decode", "legacy_bitstream_decode"], optional = true }
 # File names with accents are written two ways (`é`, or `e` and a mark), and
 # macOS mixes them: assets are looked up in one (NFC). std has no tables.
 unicode-normalization = "0.1.25"
@@ -556,6 +560,9 @@ basis-universal = ["compressed-textures", "dep:basis-universal"]
 # load. Builds meshoptimizer's C++ decoder; desktop and native only: on the
 # web such a file loads only from its uncompressed fallback, if it has one.
 gltf-meshopt = ["3d", "dep:meshopt"]
+# glTF files with Draco-compressed geometry (`KHR_draco_mesh_compression`,
+# as Blender's exporter writes them), decompressed at load, on the web too.
+gltf-draco = ["3d", "dep:draco-core"]
 # `MeshData::simplified`: cheaper copies of a mesh for its levels of
 # detail, made at run time by meshoptimizer's simplifier (the C++ library
 # `gltf-meshopt` builds). Desktop and native only, like `gltf-meshopt`: on

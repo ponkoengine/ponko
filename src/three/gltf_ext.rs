@@ -5,7 +5,8 @@
 //! buffers: it fails on a required extension this build can't read, warns
 //! about optional ones it ignores, decompresses meshopt buffer views
 //! (`EXT_meshopt_compression`, feature `gltf-meshopt`) into a buffer of
-//! their own and points textures at their KTX2 or WebP images when the
+//! their own (Draco primitives, feature `gltf-draco`, likewise:
+//! [`gltf_draco`](super::gltf_draco)) and points textures at their KTX2 or WebP images when the
 //! build reads those, and folds the nodes `ponko cook` adds for quantized
 //! positions back into their parents ([`fold_quantized_positions`]). The
 //! rest reads extension data while
@@ -68,6 +69,7 @@ fn support(extension: &str) -> Option<Support> {
         | QUANTIZED_POSITIONS
         | MESH_LEVELS => Support::Always,
         "EXT_meshopt_compression" | "KHR_meshopt_compression" => Support::Feature("gltf-meshopt", MESHOPT),
+        super::gltf_draco::EXTENSION => Support::Feature("gltf-draco", cfg!(feature = "gltf-draco")),
         // KTX2 images: block formats upload as they are; Basis Universal
         // UASTC ones also need `basis-universal` (they fail to read without
         // it, and the texture's core image loads instead if it has one).
@@ -87,7 +89,6 @@ fn ignored_because(extension: &str) -> &'static str {
         "KHR_materials_volume_scatter" | "KHR_materials_scatter" => {
             "uses approximate surface lighting for scattering without tracing paths through the medium"
         }
-        "KHR_draco_mesh_compression" => "Draco compressed meshes aren't read",
         _ => "the file loads as if it weren't there",
     }
 }
@@ -293,6 +294,7 @@ impl Start {
             ..
         } = self;
         decompress_views(name, &mut json, &mut buffers)?;
+        super::gltf_draco::decompress(name, &mut json, &mut buffers)?;
         if specular_glossiness_as_metal_rough(&mut json) {
             warnings.push(format!(
                 "{name}: approximates its {SPECULAR_GLOSSINESS} materials: the diffuse color and texture \
@@ -2825,11 +2827,11 @@ mod tests {
         let text = triangle(
             &mut file,
             None,
-            json!({ "extensionsUsed": ["KHR_draco_mesh_compression"], "extensionsRequired": ["KHR_draco_mesh_compression"] }),
+            json!({ "extensionsUsed": ["VENDOR_squeezed"], "extensionsRequired": ["VENDOR_squeezed"] }),
         );
         let error = load_str("squeezed.glb", &text).err().unwrap();
         assert!(
-            error.contains("squeezed.glb") && error.contains("KHR_draco_mesh_compression"),
+            error.contains("squeezed.glb") && error.contains("VENDOR_squeezed"),
             "{error}"
         );
     }

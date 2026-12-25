@@ -53,7 +53,7 @@ here to test the engine and nothing else, and none of them is shipped.
 ## The load sweep
 
 ```sh
-cargo test -p ponko --features 3d,compressed-textures,gltf-meshopt,image-webp --test known_content -- --nocapture
+cargo test -p ponko --features 3d,compressed-textures,gltf-meshopt,gltf-draco,image-webp --test known_content -- --nocapture
 ```
 
 Each sample is loaded through `ctx.gfx.try_load_mesh` in a headless game
@@ -79,7 +79,7 @@ ScatterAnemone uses approximate surface lighting for scattering.
 ## Drawn against the screenshots
 
 ```sh
-cargo test -p ponko --lib --features gpu-tests,compressed-textures,gltf-meshopt,image-webp,image-gif \
+cargo test -p ponko --lib --features gpu-tests,compressed-textures,gltf-meshopt,gltf-draco,image-webp,image-gif \
   known_samples_are_drawn -- --nocapture
 PONKO_KNOWN_ONLY=Duck,Fox cargo test ...   # only these samples
 ```
@@ -317,7 +317,7 @@ Overlap and ΔE are after registration; a dash: not drawn.
 ### Animations through pointers
 
 ```sh
-cargo test -p ponko --lib --features gpu-tests,compressed-textures,gltf-meshopt,image-webp,image-gif \
+cargo test -p ponko --lib --features gpu-tests,compressed-textures,gltf-meshopt,gltf-draco,image-webp,image-gif \
   known_pointer_animations_play -- --nocapture
 ```
 
