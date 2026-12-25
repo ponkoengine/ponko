@@ -114,11 +114,20 @@ pub enum ZoneShape {
         /// Its whole width, height and depth.
         size: Vec3,
     },
+    /// A cylinder around the joint, upright as the character stands at rest: a
+    /// round shield, a barrel on its back.
+    Cylinder {
+        /// From one flat end to the other.
+        height: f32,
+        /// From its middle to the round side.
+        radius: f32,
+    },
 }
 
 impl HitZones {
     /// None yet: add them with [`capsule`](Self::capsule),
-    /// [`sphere`](Self::sphere) and [`cuboid`](Self::cuboid).
+    /// [`sphere`](Self::sphere), [`cuboid`](Self::cuboid) and
+    /// [`cylinder`](Self::cylinder).
     #[must_use]
     pub fn new() -> Self {
         Self::default()
@@ -160,6 +169,19 @@ impl HitZones {
     #[must_use]
     pub fn cuboid(self, name: &str, joint: &str, size: Vec3) -> Self {
         self.with(name, joint, ZoneShape::Cuboid { size })
+    }
+
+    /// With a cylinder `name` around `joint`, `height` tall and upright as
+    /// the character stands at rest.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// let hermit = d3::HitZones::humanoid().cylinder("barrel", "Spine", 0.9, 0.4);
+    /// assert_eq!(hermit.zones[0].shape, d3::ZoneShape::Cylinder { height: 0.9, radius: 0.4 });
+    /// ```
+    #[must_use]
+    pub fn cylinder(self, name: &str, joint: &str, height: f32, radius: f32) -> Self {
+        self.with(name, joint, ZoneShape::Cylinder { height, radius })
     }
 
     /// Moves the zone added last by `offset` from its joint, in the character's
@@ -224,6 +246,8 @@ enum Solid {
     Round(f32),
     /// Half its size.
     Box(Vec3),
+    /// Half its height, and its radius.
+    Cylinder(f32, f32),
 }
 
 impl Part {
@@ -234,6 +258,7 @@ impl Part {
         match self.solid {
             Solid::Round(radius) => (far, radius),
             Solid::Box(half) => (far, half.length()),
+            Solid::Cylinder(half, radius) => (far, half.hypot(radius)),
         }
     }
 }
@@ -260,6 +285,9 @@ impl Fitting<'_> {
         let thick = match solid {
             Solid::Round(radius) => radius,
             Solid::Box(half) => half.min_element(),
+            // A NaN of either is no size.
+            Solid::Cylinder(half, radius) if half.is_finite() => half.min(radius),
+            Solid::Cylinder(..) => 0.0,
         };
         let size_ok = thick > 0.0 && thick.is_finite();
         if rest.determinant() == 0.0 || !size_ok || !from.is_finite() || !to.is_finite() {
@@ -300,6 +328,9 @@ impl Fitting<'_> {
             }
             ZoneShape::Sphere { radius } => self.part(name, joint, from, from, Solid::Round(radius)),
             ZoneShape::Cuboid { size } => self.part(name, joint, from, from, Solid::Box(size * 0.5)),
+            ZoneShape::Cylinder { height, radius } => {
+                self.part(name, joint, from, from, Solid::Cylinder(height * 0.5, radius));
+            }
         }
     }
 
@@ -454,6 +485,7 @@ enum PosedShape {
     Ball(rp::Ball),
     Capsule(rp::Capsule),
     Cuboid(rp::Cuboid),
+    Cylinder(rp::Cylinder),
 }
 
 impl PosedShape {
@@ -462,6 +494,7 @@ impl PosedShape {
             Self::Ball(s) => s,
             Self::Capsule(s) => s,
             Self::Cuboid(s) => s,
+            Self::Cylinder(s) => s,
         }
     }
 }
@@ -519,6 +552,10 @@ impl Character {
                     Solid::Box(half) => (
                         pose_to_rp(from, turn()),
                         PosedShape::Cuboid(rp::Cuboid::new(to_rp(half * scale))),
+                    ),
+                    Solid::Cylinder(half, radius) => (
+                        pose_to_rp(from, turn()),
+                        PosedShape::Cylinder(rp::Cylinder::new(half * scale, radius * scale)),
                     ),
                 };
                 Some(Posed {
@@ -728,6 +765,10 @@ impl Zones {
                     PosedShape::Cuboid(s) => {
                         Outline::Box(at, from_rp(s.half_extents) * 2.0, rot_from_rp(zone.pose.rotation))
                     }
+                    PosedShape::Cylinder(s) => {
+                        let up = rot_from_rp(zone.pose.rotation) * Vec3::Y * s.half_height;
+                        Outline::Cylinder(at - up, at + up, s.radius)
+                    }
                 };
                 draw(&c.bound.names[zone.name as usize], outline);
             }
@@ -741,6 +782,8 @@ pub(crate) enum Outline {
     /// Its ends and its radius.
     Capsule(Vec3, Vec3, f32),
     Box(Vec3, Vec3, Quat),
+    /// The middles of its ends and its radius.
+    Cylinder(Vec3, Vec3, f32),
 }
 
 impl Ctx {

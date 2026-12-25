@@ -85,7 +85,8 @@ space.
   worked into the shape. A mesh collider's mesh is written as a `.glb` and
   named in the scene by file; `ctx.load_scene` makes a triangle mesh of
   it (a convex hull for a convex one), once per mesh and scale, and saving
-  the scene names the file again. Triggers are left out.
+  the scene names the file again. Unity has no cylinder collider and gives its
+  Cylinder a capsule; here it gets a cylinder. Triggers are left out.
 
 Vertex colors are kept only for shaders you name (see below): URP's
 shaders ignore them, so most meshes are drawn as Unity draws them without.

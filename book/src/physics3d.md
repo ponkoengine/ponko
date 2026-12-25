@@ -94,6 +94,7 @@ is what you see:
 | `d3::Collider::sphere(r)` | `ponko::sphere_collider(r)` | |
 | `d3::Collider::cuboid(size)` | `ponko::box_collider(size)` | full width, height, depth |
 | `d3::Collider::capsule(h, r)` | `ponko::capsule_collider3d(h, r)` | upright; `h` tall from end to end |
+| `d3::Collider::cylinder(h, r)` | `ponko::cylinder_collider(h, r)` | upright and flat at both ends: barrels, pillars, coins; turned onto its side, a wheel |
 | `d3::Collider::mesh(m)` | `ponko::mesh_collider(m)` | a heightfield, convex hull or triangle mesh |
 | `d3::Collider::scaled_mesh(m, scale)` | `ponko::scaled_mesh_collider(m, scale)` | that mesh scaled where it is used; a negative component mirrors it |
 | `.density(d)`, `.friction(f)`, `.restitution(r)` | fields of the same name | kg/m³ (default 1000), 0 ice..1 rubber, bounciness |
@@ -103,7 +104,7 @@ is what you see:
 | `.center_of_mass(v)` | `ponko::with_center_of_mass(body, v)` | center of mass in the body's frame (low for cars) |
 
 A model from Blender says its shapes itself ([a table](blender.md#a-table-one-collider-of-several-shapes)). In Rust, use `d3::CollisionMeshData::compound` to build one fixed collider
-from several spheres, boxes or capsules. Give each piece a local offset,
+from several spheres, boxes, capsules or cylinders. Give each piece a local offset,
 rotation and shape. Register the data with `ctx.physics3d.add_mesh` and
 attach it with `d3::Collider::mesh`. The pieces share the collider's
 surface settings and layer, and the entity's scale. Its runtime handle must be recreated when
@@ -270,7 +271,7 @@ its speed (in C++ a plain struct and a query column).
 `d3::Character` are times the scale of its transform, as the picture is: a
 1 m cube with `Collider::cuboid(Vec3::ONE)` and a scale of `(6, 0.5, 2)` is a
 plank that is solid where you see it. What can't be stretched takes the larger
-side: the radius of a sphere, and that of a capsule across it.
+side: the radius of a sphere, and that of a capsule or a cylinder across it.
 `collider.at_scale(scale)` gives the result, for a query with an entity's own
 shape. Speeds, masses you set yourself, a character's `step_height`, joints and
 wheels don't scale.
@@ -667,10 +668,10 @@ Try it: `cargo run --release --example vehicle --features physics3d`.
   is one of a mesh. [What it is made of](#what-things-are-made-of) is
   `ctx.surface(&hit)`.
 - `cast_ray_all(.., &mut out)`: every hit, nearest first.
-- `cast_sphere`, `cast_box` and `cast_capsule`: sweep a shape (a wheel,
-  a crate, a character) and get the first thing it would touch.
-- `overlap_point`, `overlap_sphere`, `overlap_box` and `overlap_capsule`:
-  every entity inside, into `out`.
+- `cast_sphere`, `cast_box`, `cast_capsule` and `cast_cylinder`: sweep a shape
+  (a ball, a crate, a character, a wheel) and get the first thing it would touch.
+- `overlap_point`, `overlap_sphere`, `overlap_box`, `overlap_capsule` and
+  `overlap_cylinder`: every entity inside, into `out`.
 - `closest_point(point, max_distance, filter)`: the nearest collider and
   its nearest point.
 - `penetrations(shape, position, rotation, filter, &mut out)`: how deep a
@@ -817,7 +818,8 @@ ctx.world.insert(boss, HitZones::new()
     .capsule("body", "Spine", 0.4) // along the bone, 0.4 m thick each way
     .sphere("eye", "Head", 0.12)
     .offset(vec3(0.0, 0.1, 0.2)) // the eye: above and in front of the joint
-    .cuboid("shield", "LeftHand", vec3(0.1, 1.2, 0.8)));
+    .cuboid("shield", "LeftHand", vec3(0.1, 1.2, 0.8))
+    .cylinder("barrel", "Chest", 0.9, 0.4)); // 0.9 m tall, 0.4 m thick each way
 # }
 ```
 
@@ -836,8 +838,8 @@ with their names.
 ### Shape casts and the nearest surface
 
 A ray is a point moving along a line; a shape cast moves a whole sphere,
-box or capsule, so a crate or a character finds what it would bump into.
-`cast_box` takes the box's turn as well (`Quat::IDENTITY` for none):
+box, capsule or cylinder, so a crate or a character finds what it would bump
+into. `cast_box` and `cast_cylinder` take the shape's turn as well (`Quat::IDENTITY` for none):
 
 <div class="lang-pair">
 <div>

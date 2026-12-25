@@ -692,6 +692,27 @@ mod tests {
     }
 
     #[test]
+    fn a_cylinder_may_be_wider_than_high() {
+        let value = json!({ "shape": { "Cylinder": { "height": 1.0, "radius": 0.5 } }, "offset": [0.0, 0.0, 0.0] });
+        let forms = table::collider(&value, at(Vec3::ZERO), vec3(1.0, 2.0, 1.0), true).unwrap();
+        let pull = |name: &str, way: Vec3, to: f32| {
+            let (frame, dot) = dot(&forms, name, way);
+            assert!(dot.at.dot(way) > 0.0, "{name}");
+            let pull = Pull {
+                to: way * to,
+                ..Pull::default()
+            };
+            dot.pull(&value, &frame, &pull, "m").0
+        };
+        let wide = pull("Radius", Vec3::X, 4.0);
+        assert_eq!(wide["shape"], json!({ "Cylinder": { "height": 1.0, "radius": 4.0 } }));
+        // The top goes to 2 m, the bottom stays at -1: 3 m, half of it before the scale.
+        let high = pull("Height", Vec3::Y, 2.0);
+        assert_eq!(high["shape"], json!({ "Cylinder": { "height": 1.5, "radius": 0.5 } }));
+        assert_eq!(high["offset"][1], json!(0.25));
+    }
+
+    #[test]
     fn a_typed_number_is_exactly_that_of_the_component() {
         let (value, forms) = collider(json!({ "Circle": { "radius": 5.0 } }), Vec3::splat(3.0));
         let (frame, dot) = dot(&forms, "Radius", Vec3::X);

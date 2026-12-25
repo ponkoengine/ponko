@@ -188,7 +188,9 @@ fn zones_of_your_own_have_a_place_a_shape_and_the_scale_of_the_character() {
                 .sphere("eye", "Head", 0.1)
                 .offset(vec3(0.0, 0.5, 0.0))
                 .cuboid("shield", "Spine", vec3(0.2, 1.0, 0.2))
-                .offset(vec3(0.8, 0.0, 0.0));
+                .offset(vec3(0.8, 0.0, 0.0))
+                .cylinder("barrel", "Spine", 0.6, 0.3)
+                .offset(vec3(-0.9, 0.0, 0.0));
             let large = Transform::default().scaled(2.0);
             ctx.world.spawn((large, bones, zones));
         })
@@ -205,6 +207,11 @@ fn zones_of_your_own_have_a_place_a_shape_and_the_scale_of_the_character() {
             assert_eq!(zone(0.0, 5.15), Some("eye"));
             assert_eq!(zone(1.6, 2.9), Some("shield"));
             assert_eq!(zone(1.85, 2.9), None);
+            // Twice 0.6 tall and 0.3 thick, flat on top.
+            assert_eq!(zone(-1.8, 2.55), Some("barrel"));
+            assert_eq!(zone(-2.35, 2.55), Some("barrel"), "in its corner");
+            assert_eq!(zone(-1.8, 2.65), None);
+            assert_eq!(zone(-2.45, 2.0), None);
         })
         .run_headless(2);
 }

@@ -248,8 +248,8 @@ carries, where particles begin, the path of a platform, the limits of a joint.
 - A click on the line of a polygon or a path adds a point, **Delete** takes
   the clicked one away.
 - **Fit**, at the top of a collider in the inspector, makes it as large as the
-  picture or model. The icons beside it do so as a box, a circle, a capsule
-  or an outline.
+  picture or model. The icons beside it do so as a box, a circle, a capsule,
+  a cylinder (in 3D) or an outline.
 - With nothing selected, the camera the level starts with can be dragged, and
   a small picture shows what it sees. **View > Start the Game from This View**
   puts it where you look from.

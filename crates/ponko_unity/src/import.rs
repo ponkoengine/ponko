@@ -32,6 +32,11 @@ const ANIMATION: i32 = 111;
 /// The GUID Unity's built-in resources (Cube, Sphere, Default-Material) share.
 const BUILTIN: &str = "0000000000000000e000000000000000";
 
+/// Whether `mesh` is Unity's built-in Cylinder.
+fn is_cylinder(mesh: &ObjRef) -> bool {
+    mesh.guid.as_deref() == Some(BUILTIN) && mesh.file_id == crate::builtin::CYLINDER
+}
+
 /// What an import made and what it left out, and why.
 #[derive(Debug, Default, Clone)]
 #[non_exhaustive]
@@ -494,7 +499,9 @@ impl<'p> Importer<'p> {
                     continue;
                 }
                 for c in &o.components {
-                    if let Some(mut collider) = self.collider(c, world[i])? {
+                    let shown = o.component(MESH_FILTER).and_then(|f| f.body["m_Mesh"].obj_ref());
+                    let shows_cylinder = shown.is_some_and(|mesh| is_cylinder(&mesh));
+                    if let Some(mut collider) = self.collider(c, world[i], shows_cylinder)? {
                         collider["EntityName"] = json!(o.name);
                         entities.push(json!({ "entity": entities.len(), "components": collider }));
                     }
@@ -778,7 +785,11 @@ impl<'p> Importer<'p> {
     /// `d3::Transform`, a fixed `RigidBody3D` and the `Collider3D`; `None`
     /// for other components, and for triggers, disabled colliders and
     /// meshes that can't be read (counted in the report).
-    fn collider(&mut self, c: &crate::UnityObject, world: Mat4) -> Result<Option<Json>, Error> {
+    ///
+    /// Unity has no cylinder collider: it gives its Cylinder a capsule, as
+    /// high and as wide. On an object that shows one (`shows_cylinder`) that
+    /// is the cylinder it stands for, and so is a mesh collider of its mesh.
+    fn collider(&mut self, c: &crate::UnityObject, world: Mat4, shows_cylinder: bool) -> Result<Option<Json>, Error> {
         if ![BOX_COLLIDER, SPHERE_COLLIDER, CAPSULE_COLLIDER, MESH_COLLIDER].contains(&c.class_id) {
             return Ok(None);
         }
@@ -821,17 +832,27 @@ impl<'p> Importer<'p> {
                     2 => Quat::from_rotation_x(std::f32::consts::FRAC_PI_2),
                     _ => Quat::IDENTITY,
                 };
-                json!({ "Capsule": { "height": h, "radius": r } })
+                let shape = if shows_cylinder && axis == 1 {
+                    "Cylinder"
+                } else {
+                    "Capsule"
+                };
+                json!({ shape: { "height": h, "radius": r } })
             }
             _ => {
                 let Some(mesh) = b["m_Mesh"].obj_ref().filter(|m| !m.is_none()) else {
                     self.report.skip("a mesh collider without a mesh");
                     return Ok(None);
                 };
-                let Some(name) = self.model(&mesh, &[])? else {
-                    return Ok(None);
-                };
-                json!({ "Mesh": { "file": name, "scale": scale.to_array(), "convex": b["m_Convex"].as_i64() == Some(1) } })
+                if is_cylinder(&mesh) {
+                    let radius = 0.5 * scale.x.max(scale.z);
+                    json!({ "Cylinder": { "height": 2.0 * scale.y, "radius": radius } })
+                } else {
+                    let Some(name) = self.model(&mesh, &[])? else {
+                        return Ok(None);
+                    };
+                    json!({ "Mesh": { "file": name, "scale": scale.to_array(), "convex": b["m_Convex"].as_i64() == Some(1) } })
+                }
             }
         };
         // A capsule turned on its side has its offset in the turned frame.

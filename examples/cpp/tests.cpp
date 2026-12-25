@@ -4058,10 +4058,17 @@ static void headless_wrapper_calls() {
             CHECK(!ctx.cast_sphere3d({0, 0, 0}, 0.5f, {0, 1, 0}, 100));
             auto capsule = ctx.cast_capsule3d({0, 0, 0}, 3, 0.5f, {0, 0, 1}, 100);
             CHECK(capsule && std::fabs(capsule->distance - 3.5f) < 1e-3f);
+            // A coin on its edge, flat towards the wall: half its height away.
+            const float half = std::sqrt(0.5f);
+            auto coin = ctx.cast_cylinder3d({0, 0, 0}, 0.2f, 0.5f, {half, 0, 0, half}, {0, 0, 1}, 100);
+            CHECK(coin && std::fabs(coin->distance - 3.9f) < 1e-3f);
             // Overlaps: a box around the wall finds it and not the ball.
             std::vector<PonkoEntity> found;
             ctx.overlap_box3d({0, 0, 5}, {4, 4, 4}, {0, 0, 0, 1}, found);
             CHECK(found.size() == 1 && ponko_entity_bits(found[0]) == wall);
+            ctx.overlap_cylinder3d({0, 0, 5}, 1, 2, {0, 0, 0, 1}, found);
+            CHECK(found.size() == 1 && ponko_entity_bits(found[0]) == wall);
+            CHECK(ponko::cylinder_collider(1.2f, 0.4f).shape == PONKO_SHAPE3D_CYLINDER);
             // Masses: the ball has one, a plain entity is no body.
             CHECK(ctx.mass3d(ball) && *ctx.mass3d(ball) > 0);
             CHECK(!ctx.mass3d(plain));

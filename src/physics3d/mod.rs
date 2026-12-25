@@ -279,6 +279,16 @@ pub enum Shape3D {
         #[field(range = 0.0..=10.0, unit = "m", handle = "radius")]
         radius: f32,
     },
+    /// An upright cylinder, `height` tall, flat at both ends: a barrel, a
+    /// pillar, a coin. It stands on its ends and rolls on its side.
+    Cylinder {
+        /// From one flat end to the other.
+        #[field(range = 0.0..=10.0, unit = "m")]
+        height: f32,
+        /// From the middle to the round side.
+        #[field(range = 0.0..=10.0, unit = "m", handle = "radius")]
+        radius: f32,
+    },
     /// The shape of a mesh.
     ///
     /// A convex hull, triangle mesh or heightfield made by [`Physics3D`].
@@ -321,6 +331,7 @@ impl Shape3D {
             Self::Capsule { height, radius } => {
                 rp::SharedShape::capsule_y(capsule_half_line(height, radius), radius.max(tiny))
             }
+            Self::Cylinder { height, radius } => rp::SharedShape::cylinder((height * 0.5).max(tiny), radius.max(tiny)),
             Self::Mesh(_) | Self::ScaledMesh { .. } => return None,
         })
     }
@@ -357,7 +368,7 @@ impl Shape3D {
 #[component(requires(RigidBody3D = RigidBody3D::fixed()))]
 #[serde(default)]
 pub struct Collider3D {
-    /// Sphere, box, capsule or a mesh.
+    /// Sphere, box, capsule, cylinder or a mesh.
     pub shape: Shape3D,
     /// Mass per cubic meter (mass = density × volume). Default 1000, water.
     #[field(range = 0.0..=10_000.0, unit = "kg/m³")]
@@ -433,6 +444,18 @@ impl Collider3D {
     pub fn capsule(height: f32, radius: f32) -> Self {
         Self::of(Shape3D::Capsule { height, radius })
     }
+    /// An upright cylinder, `height` tall, flat at both ends. Turn its entity
+    /// to lay it on its side, as a wheel.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// let barrel = ponko::d3::Collider::cylinder(1.2, 0.4);
+    /// assert_eq!(barrel.shape, ponko::d3::Shape::Cylinder { height: 1.2, radius: 0.4 });
+    /// ```
+    #[must_use]
+    pub fn cylinder(height: f32, radius: f32) -> Self {
+        Self::of(Shape3D::Cylinder { height, radius })
+    }
     /// A convex hull, triangle mesh or heightfield made by [`Physics3D`].
     ///
     /// ```
@@ -453,7 +476,7 @@ impl Collider3D {
     /// each collider gets its scaled copy when it enters the physics world,
     /// and colliders at the same scale share that copy too. A mesh loaded
     /// from a file is saved by its file and this scale. In a compound the
-    /// boxes, spheres and capsules follow the same rule as single ones
+    /// boxes, spheres, capsules and cylinders follow the same rule as single ones
     /// ([`at_scale`](Self::at_scale)); a turned box that is stretched becomes
     /// a hull.
     ///
@@ -476,8 +499,8 @@ impl Collider3D {
     /// This collider as large as it is on an entity with this `scale`, which
     /// is what the physics uses. A side of a box or a mesh takes the scale
     /// along it, and so does the offset. What can't be stretched takes the
-    /// larger one: the radius of a sphere. A capsule is as tall as the scale
-    /// along Y and as wide as the larger one along X and Z says. A negative
+    /// larger one: the radius of a sphere. A capsule and a cylinder are as tall
+    /// as the scale along Y and as wide as the larger one along X and Z says. A negative
     /// scale mirrors.
     ///
     /// For a query with an entity's own shape
@@ -503,6 +526,10 @@ impl Collider3D {
             },
             Shape3D::Cuboid { size } => Shape3D::Cuboid { size: size * by },
             Shape3D::Capsule { height, radius } => Shape3D::Capsule {
+                height: height * by.y,
+                radius: radius * by.x.max(by.z),
+            },
+            Shape3D::Cylinder { height, radius } => Shape3D::Cylinder {
                 height: height * by.y,
                 radius: radius * by.x.max(by.z),
             },
@@ -868,8 +895,8 @@ fn groups_to_rp(groups: CollisionGroups) -> rp::InteractionGroups {
 }
 
 /// Calls `edge` with the lines that show one part of a compound: a hull's
-/// and a box's edges, three circles of a sphere, and two circles and four
-/// half ones of a capsule. For [`Physics3D::mesh_edges_near`].
+/// and a box's edges, three circles of a sphere, two circles and four
+/// half ones of a capsule, and the two ends of a cylinder. For [`Physics3D::mesh_edges_near`].
 fn part_edges(shape: &rp::SharedShape, mut edge: impl FnMut(rp::Vector, rp::Vector)) {
     use std::f32::consts::{FRAC_PI_2, PI, TAU};
     let mut arc = |center: Vec3, x: Vec3, y: Vec3, angle: f32| {
@@ -896,6 +923,13 @@ fn part_edges(shape: &rp::SharedShape, mut edge: impl FnMut(rp::Vector, rp::Vect
         for k in 0..4 {
             let side = Quat::from_rotation_y(FRAC_PI_2 * k as f32) * Vec3::X * r;
             edge(capsule.segment.a + to_rp(side), capsule.segment.b + to_rp(side));
+        }
+    } else if let Some(cylinder) = shape.as_cylinder() {
+        let (up, r) = (Vec3::Y * cylinder.half_height, cylinder.radius);
+        arc(up, Vec3::X * r, Vec3::Z * r, TAU);
+        arc(-up, Vec3::X * r, Vec3::Z * r, TAU);
+        for side in [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z] {
+            edge(to_rp(side * r - up), to_rp(side * r + up));
         }
     } else if let Some(cuboid) = shape.as_cuboid() {
         let half = from_rp(cuboid.half_extents);

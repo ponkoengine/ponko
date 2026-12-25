@@ -27,6 +27,8 @@ struct Scene {
 struct Answers {
     flat: Option<PonkoHit3D>,
     turned: Option<PonkoHit3D>,
+    drum: Option<PonkoHit3D>,
+    drum_in: Vec<u64>,
     terrain_only: Option<PonkoHit3D>,
     excluded: Option<PonkoHit3D>,
     nan_turn: bool,
@@ -131,6 +133,14 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
             z: s,
             w: std::f32::consts::FRAC_PI_8.cos(),
         };
+        // A quarter turn about Z: along X.
+        let half = std::f32::consts::FRAC_1_SQRT_2;
+        let side = PonkoQuat {
+            x: 0.0,
+            y: 0.0,
+            z: half,
+            w: half,
+        };
         let terrain_only = PonkoQueryFilterEx {
             groups: PonkoCollisionGroups {
                 memberships: u32::MAX,
@@ -146,6 +156,7 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
         let mut a = Answers {
             flat: one(|f, h| ponko_ctx_cast_box3d_ex(ctx, origin, cube, q, right, 100.0, &solid, f, h)),
             turned: one(|f, h| ponko_ctx_cast_box3d_ex(ctx, origin, cube, turned, right, 100.0, &solid, f, h)),
+            drum: one(|f, h| ponko_ctx_cast_cylinder3d_ex(ctx, origin, 4.0, 0.5, side, right, 100.0, &solid, f, h)),
             terrain_only: one(|f, h| ponko_ctx_cast_box3d_ex(ctx, origin, cube, q, right, 100.0, &terrain_only, f, h)),
             excluded: one(|f, h| ponko_ctx_cast_box3d_ex(ctx, origin, cube, q, right, 100.0, &not_wall, f, h)),
             nan_turn: one(|f, h| ponko_ctx_cast_box3d_ex(ctx, origin, cube, nan_turn, right, 100.0, &solid, f, h))
@@ -176,6 +187,13 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
             PONKO_OK
         );
         a.at_point_sensors = buf[..n].iter().map(|e| bits(*e)).collect();
+        // Lying along X its end is in the wall, standing it is beside it.
+        for (turn, seen) in [(side, 1), (q, 0)] {
+            let (at, o) = (v3(7.5, 0.0, 0.0), buf.as_mut_ptr());
+            let status = ponko_ctx_overlap_cylinder3d_ex(ctx, at, 4.0, 0.5, turn, &solid, o, 4, &mut n);
+            assert_eq!((status, n), (PONKO_OK, seen));
+            a.drum_in.extend(buf[..n].iter().map(|e| bits(*e)));
+        }
         // Radius 1 centered 0.6 left of the wall's face: 0.4 in.
         a.pushes = pushes(|o, c, n| {
             ponko_ctx_penetrations3d_ex(ctx, ponko_collider3d_sphere(1.0), v3(8.4, 0.0, 0.0), q, &solid, o, c, n)
@@ -251,6 +269,9 @@ fn c_3d_queries_follow_the_rust_rules() {
         (turned.distance - (9.0 - 2f32.sqrt())).abs() < 1e-3,
         "turned 45°: {turned:?}"
     );
+    let drum = a.drum.expect("hits the wall");
+    assert!(close(drum.distance, 7.0), "with its flat end: {drum:?}");
+    assert_eq!(a.drum_in, [scene.wall]);
     assert_eq!(bits(a.terrain_only.unwrap().entity), scene.terrain);
     assert_eq!(bits(a.excluded.unwrap().entity), scene.terrain);
     assert!(!a.nan_turn && !a.zero_direction, "find nothing");
@@ -421,6 +442,8 @@ unsafe extern "C" fn build_target(ctx: *mut PonkoCtx, user: *mut c_void) {
             offset: v3(0.0, 1.0, 0.0),
         };
         let set = |e, zones, n| ponko_ctx_set_hit_zones(ctx, e, true, zones, n);
+        eye.shape = PonkoZoneShape::PONKO_ZONE_CYLINDER as u32;
+        eye.size.y = 0.2;
         assert_eq!(set(target.entity, &eye, 1), PONKO_OK);
         assert_eq!(set(12345, &eye, 1), PONKO_INVALID_ARGUMENT, "nobody");
         assert_eq!(set(target.entity, std::ptr::null(), 1), PONKO_INVALID_ARGUMENT);

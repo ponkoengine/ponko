@@ -443,6 +443,7 @@ pub(in crate::reflect) mod tests {
                 Collider3D::sphere(1.0),
                 Collider3D::cuboid(glam::Vec3::ONE),
                 Collider3D::capsule(2.0, 0.5),
+                Collider3D::cylinder(2.0, 0.5),
             ] {
                 check!(Collider3D, collider);
             }

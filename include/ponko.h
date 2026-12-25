@@ -800,6 +800,7 @@ typedef enum PonkoZoneShape {
   PONKO_ZONE_CAPSULE = 0,
   PONKO_ZONE_SPHERE = 1,
   PONKO_ZONE_CUBOID = 2,
+  PONKO_ZONE_CYLINDER = 3,
 } PonkoZoneShape;
 
 typedef enum PonkoDrivenWheels {
@@ -1277,6 +1278,7 @@ typedef enum PonkoShape3DKind {
   PONKO_SHAPE3D_CAPSULE,
   PONKO_SHAPE3D_MESH,
   PONKO_SHAPE3D_SCALED_MESH,
+  PONKO_SHAPE3D_CYLINDER,
 } PonkoShape3DKind;
 
 typedef enum PonkoParticleShape3D {
@@ -8819,6 +8821,8 @@ struct PonkoCollider3D ponko_collider3d_box(struct PonkoVec3 size);
 
 struct PonkoCollider3D ponko_collider3d_capsule(float height, float radius);
 
+struct PonkoCollider3D ponko_collider3d_cylinder(float height, float radius);
+
 struct PonkoCollider3D ponko_collider3d_mesh(struct PonkoCollisionMesh mesh);
 
 struct PonkoCollider3D ponko_collider3d_scaled_mesh(struct PonkoCollisionMesh mesh,
@@ -12965,6 +12969,17 @@ enum PonkoStatus ponko_ctx_cast_box3d_ex(struct PonkoCtx *ctx,
                                          bool *out_found,
                                          struct PonkoHit3D *out_hit);
 
+enum PonkoStatus ponko_ctx_cast_cylinder3d_ex(struct PonkoCtx *ctx,
+                                              struct PonkoVec3 origin,
+                                              float height,
+                                              float radius,
+                                              struct PonkoQuat rotation,
+                                              struct PonkoVec3 direction,
+                                              float max_distance,
+                                              const struct PonkoQueryFilterEx *filter,
+                                              bool *out_found,
+                                              struct PonkoHit3D *out_hit);
+
 enum PonkoStatus ponko_ctx_overlap_point3d_ex(struct PonkoCtx *ctx,
                                               struct PonkoVec3 point,
                                               const struct PonkoQueryFilterEx *filter,
@@ -12997,6 +13012,16 @@ enum PonkoStatus ponko_ctx_overlap_capsule3d_ex(struct PonkoCtx *ctx,
                                                 struct PonkoEntity *out_entities,
                                                 size_t capacity,
                                                 size_t *out_count);
+
+enum PonkoStatus ponko_ctx_overlap_cylinder3d_ex(struct PonkoCtx *ctx,
+                                                 struct PonkoVec3 center,
+                                                 float height,
+                                                 float radius,
+                                                 struct PonkoQuat rotation,
+                                                 const struct PonkoQueryFilterEx *filter,
+                                                 struct PonkoEntity *out_entities,
+                                                 size_t capacity,
+                                                 size_t *out_count);
 
 enum PonkoStatus ponko_ctx_closest_point3d_ex(struct PonkoCtx *ctx,
                                               struct PonkoVec3 point,

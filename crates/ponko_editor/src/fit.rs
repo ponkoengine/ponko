@@ -19,6 +19,8 @@ pub enum As {
     Box,
     Ball,
     Capsule,
+    /// Only for what is solid.
+    Cylinder,
     Outline,
 }
 
@@ -129,6 +131,17 @@ pub fn around(points: &[Vec3], scale: Vec3, how: As, solid: bool) -> Option<(Val
             json!({ "Capsule": { "height": high, "radius": wide } })
         })
     };
+    let cylinder = || {
+        let (high, wide) = (num(neat(size.y / by.y)), num(neat(round / across)));
+        (solid && size.y > 0.0).then(|| json!({ "Cylinder": { "height": high, "radius": wide } }))
+    };
+    // Whether it is round about its upright middle, as a barrel is: a box
+    // has corners further out than its sides.
+    let is_round = || {
+        let off = |p: &Vec3| (*p - middle).with_y(0.0).length();
+        let most = points.iter().map(off).fold(0.0, f32::max);
+        most <= round * 1.05 && size.y > 0.0 && size.x.min(size.z) > size.x.max(size.z) * 0.9
+    };
     // How far the corners stick out of the capsule.
     let sticks_out = || {
         let up = (size.y / 2.0 - round).max(0.0);
@@ -156,6 +169,7 @@ pub fn around(points: &[Vec3], scale: Vec3, how: As, solid: bool) -> Option<(Val
         As::Box => cuboid(),
         As::Ball => ball(),
         As::Capsule => capsule(),
+        As::Cylinder => cylinder(),
         As::Outline => outline(),
         As::Best => {
             use std::f32::consts::PI;
@@ -165,7 +179,8 @@ pub fn around(points: &[Vec3], scale: Vec3, how: As, solid: bool) -> Option<(Val
                 if radius.powi(3) * PI * 4.0 / 3.0 < volume * 0.7 {
                     ball()
                 } else {
-                    capsule().filter(|_| fits).or_else(cuboid)
+                    let or = capsule().filter(|_| fits);
+                    or.or_else(|| cylinder().filter(|_| is_round())).or_else(cuboid)
                 }
             } else {
                 let room = [
@@ -297,6 +312,23 @@ mod tests {
         let ramp = [(0.0, 0.0), (40.0, 0.0), (0.0, 20.0)];
         let (shape, _) = best(&ramp, Vec3::ONE);
         assert_eq!(shape["Polygon"]["count"], 3);
+    }
+
+    #[test]
+    fn a_barrel_gets_a_cylinder_and_a_pillar_with_corners_a_box() {
+        let stack = |sides: usize, turn: f32| -> Vec<Vec3> {
+            let angle = |i: usize| (i as f32 / sides as f32) * std::f32::consts::TAU + turn;
+            let ring = |y: f32| (0..sides).map(move |i| vec3(angle(i).cos() * 0.5, y, angle(i).sin() * 0.5));
+            ring(0.0).chain(ring(3.0)).collect()
+        };
+        let best = |points: &[Vec3]| around(points, vec3(1.0, 2.0, 1.0), As::Best, true).unwrap();
+        let (shape, offset) = best(&stack(24, 0.0));
+        assert_eq!(shape, json!({ "Cylinder": { "height": 1.5, "radius": 0.5 } }));
+        assert_eq!(offset.y, 0.75);
+        let (shape, _) = best(&stack(4, std::f32::consts::FRAC_PI_4));
+        assert!(shape.get("Cuboid").is_some(), "{shape}");
+        let flat = points(&[(0.0, 0.0), (9.0, 1.0)]);
+        assert!(around(&flat, Vec3::ONE, As::Cylinder, false).is_none(), "not in 2D");
     }
 
     #[test]

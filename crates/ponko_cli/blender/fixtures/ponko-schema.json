@@ -2510,7 +2510,7 @@
     },
     "collider": {
       "description": "a collider made from the node's mesh, or from the shapes of its children",
-      "enum": ["box", "sphere", "capsule", "hull", "trimesh", "children"]
+      "enum": ["box", "sphere", "capsule", "cylinder", "hull", "trimesh", "children"]
     },
     "collision_layer": {
       "description": "what the collider is, by the name of its collision layer",

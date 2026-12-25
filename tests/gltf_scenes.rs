@@ -257,7 +257,7 @@ fn unknown_names_are_errors_that_suggest_the_right_one_and_spawn_nothing() {
         (json!({ "ponko:Helth": { "hp": 1 } }), "did you mean \"ponko:Health\""),
         (
             json!({ "ponko:collider": "cube" }),
-            "it takes one of box, sphere, capsule, hull, trimesh",
+            "it takes one of box, sphere, capsule, cylinder, hull, trimesh",
         ),
     ];
     for (extras, expected) in cases {
@@ -533,7 +533,7 @@ fn the_properties_schema_lists_the_convention_and_reflected_components() {
         let props = &schema["properties"];
         assert_eq!(
             props["ponko:collider"]["enum"],
-            json!(["box", "sphere", "capsule", "hull", "trimesh", "children"])
+            json!(["box", "sphere", "capsule", "cylinder", "hull", "trimesh", "children"])
         );
         assert!(props["ponko:Health"].is_object());
         assert!(props["ponko:Transform3D"].is_object());
@@ -1496,6 +1496,27 @@ fn heights(ctx: &Ctx, at: &[(f32, f32)]) -> Vec<Option<f32>> {
             Some((hit.point.y * 100.0).round() / 100.0)
         })
         .collect()
+}
+
+#[cfg(feature = "physics3d")]
+#[test]
+fn a_cylinder_is_fitted_to_the_scaled_mesh_and_read_from_scene_json() {
+    use ponko::d3::{Collider, Shape};
+    let nodes = json!([{ "name": "Barrel", "mesh": 0, "scale": [1.0, 0.5, 3.0],
+        "extras": { "ponko:collider": "cylinder" } }]);
+    let barrel = gltf_of_box(nodes, json!([]), vec3(-0.5, 0.0, -0.5), vec3(0.5, 2.0, 0.5));
+    let file = TempAsset::with_contents("barrel.gltf", &barrel);
+    let mut world = game().physics3d(Vec3::ZERO).run_headless_with(2, |ctx| {
+        ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
+    });
+    let e = node(&mut world, "Barrel");
+    let on_it = world.get::<Collider>(e).unwrap().at_scale(vec3(1.0, 0.5, 3.0));
+    let (height, radius) = (1.0, 1.5);
+    assert_eq!(on_it.shape, Shape::Cylinder { height, radius });
+    assert_eq!(on_it.offset, vec3(0.0, 0.5, 0.0));
+    let said = json!({ "Cylinder": { "height": 1.0, "radius": 1.5 } });
+    assert_eq!(serde_json::to_value(on_it.shape).unwrap(), said);
+    assert_eq!(serde_json::from_value::<Shape>(said).unwrap(), on_it.shape);
 }
 
 #[cfg(feature = "physics3d")]

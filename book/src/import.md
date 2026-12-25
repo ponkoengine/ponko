@@ -77,7 +77,7 @@ start of the trimmed part.
 |---|---|
 | `scale` | How large one unit of the file is: `0.01` for a file in centimeters |
 | `up` | The axis that is up in the file: `"y"`, `"z"`, `"x"`, `"-y"`, `"-z"` or `"-x"` |
-| `collider` | `"box"`, `"capsule"`, `"trunk"`, `"hull"` or `"mesh"`: every entity that shows the model and has no collider gets this one. `"trunk"` is a capsule as wide as the model is at the ground, for a tree. `"mesh"` is for what stands still |
+| `collider` | `"box"`, `"capsule"`, `"cylinder"`, `"trunk"`, `"hull"` or `"mesh"`: every entity that shows the model and has no collider gets this one. `"trunk"` is a capsule as wide as the model is at the ground, for a tree. `"mesh"` is for what stands still |
 | `clips` | What is said of its clips, below |
 
 One long clip can be cut into several, a clip can stop at its end, and things

@@ -21,6 +21,9 @@ pub enum PonkoZoneShape {
     /// A box of `size` around the joint, its sides along the character's own
     /// directions as it stands at rest.
     PONKO_ZONE_CUBOID = 2,
+    /// A cylinder around the joint, `size.y` tall with `radius`, upright as
+    /// the character stands at rest.
+    PONKO_ZONE_CYLINDER = 3,
 }
 
 /// One zone a character can be hit in, hanging from a joint of its skeleton
@@ -35,9 +38,10 @@ pub struct PonkoHitZone {
     pub joint: *const c_char,
     /// A `PonkoZoneShape`.
     pub shape: u32,
-    /// Of a capsule and a sphere.
+    /// Of a capsule, a sphere and a cylinder.
     pub radius: f32,
-    /// Of a cuboid: its whole width, height and depth.
+    /// Of a cuboid: its whole width, height and depth. Of a cylinder: `y` is
+    /// its height.
     pub size: PonkoVec3,
     /// Where it is from the joint, in the directions of the character
     /// standing at rest (Y is up). It turns with the joint.
@@ -123,6 +127,10 @@ mod imp {
                     0 => ZoneShape::Capsule { radius: z.radius },
                     1 => ZoneShape::Sphere { radius: z.radius },
                     2 => ZoneShape::Cuboid { size: vec(z.size) },
+                    3 => ZoneShape::Cylinder {
+                        height: z.size.y,
+                        radius: z.radius,
+                    },
                     _ => return Err(invalid("a hit zone's shape is not a PonkoZoneShape")),
                 };
                 own.push(HitZone {

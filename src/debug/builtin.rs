@@ -207,6 +207,10 @@ fn colliders(ctx: &mut Ctx) {
                     let up = t.rotation * Vec3::new(0.0, capsule_half_line(height, radius), 0.0);
                     debug.capsule(center - up, center + up, radius, color);
                 }
+                Shape3D::Cylinder { height, radius } => {
+                    let up = t.rotation * Vec3::new(0.0, height * 0.5, 0.0);
+                    debug.drum(center - up, center + up, radius, color);
+                }
                 Shape3D::Mesh(mesh) => {
                     mesh_edges(debug, physics, (center, t.rotation, Vec3::ONE), mesh, eye, color);
                 }
@@ -241,6 +245,10 @@ fn colliders(ctx: &mut Ctx) {
                 Outline::Box(at, size, turn) => {
                     debug.obb(at, size, turn, HIT_ZONE);
                     at
+                }
+                Outline::Cylinder(a, b, radius) => {
+                    debug.drum(a, b, radius, HIT_ZONE);
+                    (a + b) * 0.5
                 }
             };
             debug.text(at, name, HIT_ZONE);
@@ -433,6 +441,20 @@ impl DebugDraw {
                 color.to_rgba8(),
                 true,
             );
+        }
+    }
+
+    /// A cylinder whose flat ends have their middles at `a` and `b`
+    /// (built-in views).
+    #[cfg(feature = "physics3d")]
+    fn drum(&mut self, a: Vec3, b: Vec3, radius: f32, color: Color) {
+        let p = (b - a).try_normalize().unwrap_or(Vec3::Y).any_orthonormal_vector();
+        let q = (b - a).try_normalize().unwrap_or(Vec3::Y).cross(p);
+        for end in [a, b] {
+            self.capsule_ring(end, (p, q), radius, color);
+        }
+        for side in [p, q, -p, -q] {
+            self.line(a + side * radius, b + side * radius, color);
         }
     }
 

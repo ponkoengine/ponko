@@ -248,11 +248,14 @@ pub fn collider(value: &Value, frame: Frame, scale: Vec3, solid: bool) -> Option
                 sized(value, &at("size"), Some("/offset"), middle, scale, solid),
             )
         }
-        "Capsule" => {
+        "Capsule" | "Cylinder" => {
+            let flat = shape == "Cylinder";
             let (high, wide) = (number(value, &at("height"))?, number(value, &at("radius"))?);
             let across = if solid { by.x.max(by.z) } else { by.x };
             let round = wide * across;
-            let half = (high * by.y / 2.0).max(round);
+            // A capsule is at least as high as its round ends.
+            let least = if flat { thin(solid) } else { round };
+            let half = (high * by.y / 2.0).max(least);
             let per = by.y.max(1e-6) / 2.0;
             let end = |sign: f32| Dot {
                 at: middle + Vec3::Y * sign * half,
@@ -263,22 +266,25 @@ pub fn collider(value: &Value, frame: Frame, scale: Vec3, solid: bool) -> Option
                 does: Does::Side {
                     field: at("height"),
                     per,
-                    least: round / per,
+                    least: least / per,
                     others: Vec::new(),
                     offset: Some(("/offset/1".into(), signed(scale.y))),
                     axis: 1,
                     sign,
                 },
             };
-            let limits = [thin(solid) / across.max(1e-6), half / across.max(1e-6)];
+            let most = if flat { f32::MAX } else { half / across.max(1e-6) };
+            let limits = [thin(solid) / across.max(1e-6), most];
             let per = [across, 0.0, across];
             let sideways = radius(&at("radius"), "Radius", middle, per, wide, limits, solid);
             let sideways = sideways.into_iter().filter(|dot| dot.way != Way::Along(Vec3::Y));
             let sideways = sideways.filter(|dot| dot.way != Way::Along(Vec3::NEG_Y));
-            (
-                capsule(middle, half, round, solid),
-                [end(1.0), end(-1.0)].into_iter().chain(sideways).collect(),
-            )
+            let lines = if flat {
+                cylinder(middle, half, round)
+            } else {
+                capsule(middle, half, round, solid)
+            };
+            (lines, [end(1.0), end(-1.0)].into_iter().chain(sideways).collect())
         }
         "Polygon" => {
             let field = at("points");
@@ -308,6 +314,15 @@ pub fn collider(value: &Value, frame: Frame, scale: Vec3, solid: bool) -> Option
         dots,
         ring,
     }])
+}
+
+fn cylinder(middle: Vec3, half: f32, round: f32) -> Vec<Line> {
+    let up = Vec3::Y * half;
+    let [x, z] = [Vec3::X * round, Vec3::Z * round];
+    let mut lines = vec![circle(middle + up, x, z), circle(middle - up, x, z)];
+    let side = |side: Vec3| open(vec![middle + side - up, middle + side + up], false);
+    lines.extend([x, -x, z, -z].map(side));
+    lines
 }
 
 fn capsule(middle: Vec3, half: f32, round: f32, solid: bool) -> Vec<Line> {

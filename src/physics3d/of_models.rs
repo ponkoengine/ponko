@@ -132,7 +132,7 @@ impl Ctx {
         let mesh = match shape {
             Shape::Hull => self.try_load_collision_mesh_with(path, options.with_convex(true)),
             Shape::Mesh => self.try_load_collision_mesh_with(path, options),
-            Shape::Box | Shape::Capsule | Shape::Trunk => {
+            Shape::Box | Shape::Capsule | Shape::Cylinder | Shape::Trunk => {
                 let (data, ..) = self.gfx.read_solid_data(path).ok()?;
                 let low = data.positions.iter().copied().reduce(Vec3::min)?;
                 let high = data.positions.iter().copied().reduce(Vec3::max)?;
@@ -140,10 +140,11 @@ impl Ctx {
                 if shape == Shape::Trunk {
                     return Some(trunk(&data.positions, low, size.y));
                 }
-                let collider = if shape == Shape::Box {
-                    Collider3D::cuboid(size)
-                } else {
-                    Collider3D::capsule(size.y, size.x.max(size.z) * 0.5)
+                let radius = size.x.max(size.z) * 0.5;
+                let collider = match shape {
+                    Shape::Box => Collider3D::cuboid(size),
+                    Shape::Cylinder => Collider3D::cylinder(size.y, radius),
+                    _ => Collider3D::capsule(size.y, radius),
                 };
                 return Some(collider.offset((low + high) * 0.5));
             }

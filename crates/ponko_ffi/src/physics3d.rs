@@ -30,6 +30,8 @@ pub enum PonkoShape3DKind {
     /// (a negative component mirrors a hull or triangle mesh): uses `mesh`,
     /// and `size` as its scale along X, Y and Z.
     PONKO_SHAPE3D_SCALED_MESH,
+    /// An upright cylinder, `height` tall, flat at both ends, with `radius`.
+    PONKO_SHAPE3D_CYLINDER,
 }
 
 /// A convex hull, triangle mesh or heightfield for colliders
@@ -100,7 +102,7 @@ pub struct PonkoRigidBody3D {
 
 /// The built-in `Collider3D` component: a body's shape in meters, centered
 /// on the entity plus `offset`, its surface and its groups. Start from
-/// `ponko_collider3d_sphere`, `_box`, `_capsule`, `_mesh` or
+/// `ponko_collider3d_sphere`, `_box`, `_capsule`, `_cylinder`, `_mesh` or
 /// `_scaled_mesh`. Checked on spawn/set: sizes must be positive, density,
 /// friction and restitution not negative. Not a query column.
 /// ```
@@ -112,9 +114,9 @@ pub struct PonkoRigidBody3D {
 pub struct PonkoCollider3D {
     /// A `PonkoShape3DKind`.
     pub shape: u32,
-    /// Sphere and capsule radius.
+    /// Sphere, capsule and cylinder radius.
     pub radius: f32,
-    /// Capsule height, from end to end.
+    /// Capsule and cylinder height, from end to end.
     pub height: f32,
     /// Box width, height and depth; the scale of a scaled mesh.
     pub size: PonkoVec3,
@@ -332,6 +334,19 @@ pub extern "C" fn ponko_collider3d_capsule(height: f32, radius: f32) -> PonkoCol
         height,
         radius,
         ..collider3d(PonkoShape3DKind::PONKO_SHAPE3D_CAPSULE)
+    }
+}
+
+/// An upright cylinder collider, `height` tall, flat at both ends.
+/// ```
+/// assert_eq!(ponko_ffi::ponko_collider3d_cylinder(1.2, 0.4).radius, 0.4);
+/// ```
+#[unsafe(no_mangle)]
+pub extern "C" fn ponko_collider3d_cylinder(height: f32, radius: f32) -> PonkoCollider3D {
+    PonkoCollider3D {
+        height,
+        radius,
+        ..collider3d(PonkoShape3DKind::PONKO_SHAPE3D_CYLINDER)
     }
 }
 
@@ -701,6 +716,66 @@ pub(crate) unsafe fn cast_capsule3d(
     }
 }
 
+/// `ponko_ctx_cast_cylinder3d_ex`, its descriptor read.
+/// # Safety
+/// As `ponko_ctx_cast_cylinder3d_ex`.
+#[allow(clippy::too_many_arguments)] // the C call's own
+pub(crate) unsafe fn cast_cylinder3d(
+    ctx: *mut crate::PonkoCtx,
+    origin: PonkoVec3,
+    height: f32,
+    radius: f32,
+    rotation: PonkoQuat,
+    direction: PonkoVec3,
+    max_distance: f32,
+    filter: QueryFilterArgs,
+    out_found: *mut bool,
+    out_hit: *mut PonkoHit3D,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        imp::cast(
+            ctx,
+            imp::Cast::Cylinder(height, radius, rotation),
+            origin,
+            direction,
+            max_distance,
+            filter,
+            out_found,
+            out_hit,
+        )
+    }
+}
+
+/// `ponko_ctx_overlap_cylinder3d_ex`, its descriptor read.
+/// # Safety
+/// As `ponko_ctx_overlap_cylinder3d_ex`.
+#[allow(clippy::too_many_arguments)] // the C call's own
+pub(crate) unsafe fn overlap_cylinder3d(
+    ctx: *mut crate::PonkoCtx,
+    center: PonkoVec3,
+    height: f32,
+    radius: f32,
+    rotation: PonkoQuat,
+    filter: QueryFilterArgs,
+    out_entities: *mut PonkoEntity,
+    capacity: usize,
+    out_count: *mut usize,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        imp::overlap(
+            ctx,
+            imp::Overlap::Cylinder(height, radius, rotation),
+            center,
+            filter,
+            out_entities,
+            capacity,
+            out_count,
+        )
+    }
+}
+
 /// `ponko_ctx_overlap_sphere3d_ex`, its descriptor read.
 /// # Safety
 /// As `ponko_ctx_overlap_sphere3d_ex`.
@@ -951,6 +1026,7 @@ mod imp {
                 2 => Collider3D::capsule(non_negative(c.height, SIZE)?, positive(c.radius, SIZE)?),
                 3 => Collider3D::mesh(mesh_from_c(c.mesh)),
                 4 => Collider3D::scaled_mesh(mesh_from_c(c.mesh), finite(c.size, "mesh scale must be finite")?),
+                5 => Collider3D::cylinder(positive(c.height, SIZE)?, positive(c.radius, SIZE)?),
                 _ => return Err(invalid("unknown collider shape")),
             };
             const AMOUNT: &str = "density, friction and restitution must not be negative";
@@ -967,6 +1043,7 @@ mod imp {
                 Shape3D::Sphere { radius } => ponko_collider3d_sphere(radius),
                 Shape3D::Cuboid { size } => ponko_collider3d_box(to_c(size)),
                 Shape3D::Capsule { height, radius } => ponko_collider3d_capsule(height, radius),
+                Shape3D::Cylinder { height, radius } => ponko_collider3d_cylinder(height, radius),
                 Shape3D::Mesh(m) => ponko_collider3d_mesh(mesh_to_c(m)),
                 Shape3D::ScaledMesh { mesh, scale } => ponko_collider3d_scaled_mesh(mesh_to_c(mesh), to_c(scale)),
                 _ => unreachable!("a new Shape3D needs a PonkoShape3DKind"),
@@ -1231,6 +1308,7 @@ mod imp {
         Ray,
         Sphere(f32),
         Capsule(f32, f32),
+        Cylinder(f32, f32, PonkoQuat),
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1257,6 +1335,10 @@ mod imp {
                         Cast::Ray => p.cast_ray(origin, direction, max_distance, filter),
                         Cast::Sphere(r) => p.cast_sphere(origin, r, direction, max_distance, filter),
                         Cast::Capsule(h, r) => p.cast_capsule(origin, h, r, direction, max_distance, filter),
+                        Cast::Cylinder(h, r, q) => {
+                            let q = Quat::from_xyzw(q.x, q.y, q.z, q.w);
+                            p.cast_cylinder(origin, h, r, q, direction, max_distance, filter)
+                        }
                     })
                 })?
             };
@@ -1311,6 +1393,7 @@ mod imp {
         Sphere(f32),
         Box(PonkoVec3, PonkoQuat),
         Capsule(f32, f32),
+        Cylinder(f32, f32, PonkoQuat),
     }
 
     pub(super) unsafe fn overlap(
@@ -1335,6 +1418,10 @@ mod imp {
                                 p.overlap_box(center, to_c(size), q, filter, found)
                             }
                             Overlap::Capsule(h, r) => p.overlap_capsule(center, h, r, filter, found),
+                            Overlap::Cylinder(h, r, q) => {
+                                let q = Quat::from_xyzw(q.x, q.y, q.z, q.w);
+                                p.overlap_cylinder(center, h, r, q, filter, found)
+                            }
                         }
                         Ok(())
                     })?;
@@ -1404,12 +1491,14 @@ mod imp {
         Ray,
         Sphere(f32),
         Capsule(f32, f32),
+        Cylinder(f32, f32, PonkoQuat),
     }
     #[allow(dead_code)]
     pub(super) enum Overlap {
         Sphere(f32),
         Box(PonkoVec3, PonkoQuat),
         Capsule(f32, f32),
+        Cylinder(f32, f32, PonkoQuat),
     }
     pub(super) unsafe fn component(_: *mut PonkoWorld, _: *mut u32, _: u8) -> PonkoStatus {
         boundary(off)

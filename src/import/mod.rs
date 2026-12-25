@@ -188,6 +188,7 @@ pub(crate) enum Up {
 pub(crate) enum Shape {
     Box,
     Capsule,
+    Cylinder,
     /// A capsule as wide as it is at the ground: a tree, to go under its
     /// leaves.
     Trunk,
