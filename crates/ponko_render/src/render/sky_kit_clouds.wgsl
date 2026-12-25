@@ -16,7 +16,8 @@
 //    three keep their reprojected history; where there is none (the first
 //    frame, a pixel that turned onto the screen) the trace is upsampled.
 // 3. `fs_cloud_composite`: over the sky's pixels of the lit frame, behind
-//    everything, through the height fog.
+//    everything, through the height fog. With the camera above the clouds'
+//    base, `fs_cloud_layer` instead: over everything they lie in front of.
 
 struct CloudPass {
     // Last frame's view-projection without jitter: where a direction was.
@@ -347,4 +348,61 @@ fn fs_cloud_composite(in: FullScreen) -> @location(0) vec4<f32> {
     let fog_light = fog_along(vec3<f32>(0.0), far, false);
     let seen = fog_along(vec3<f32>(1.0), far, false) - fog_light;
     return vec4<f32>(clouds.rgb * seen + (1.0 - clouds.a) * fog_light, clouds.a);
+}
+
+// The clouds from above their base, in this many sheets: each holds the same
+// share of what a pixel's ray meets in the layer and lies at its own depth, so
+// a mountain that reaches into the clouds fades into them.
+// `CLOUD_SHEETS` in clouds.rs.
+const CLOUD_SHEETS: u32 = 4u;
+
+struct CloudSheet {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+    // Which sheet, 0 the farthest.
+    @location(1) @interpolate(flat) sheet: u32,
+};
+
+@vertex
+fn vs_cloud_layer(@builtin(vertex_index) i: u32, @builtin(instance_index) sheet: u32) -> CloudSheet {
+    // One triangle over the whole screen, as `vs_far`.
+    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    return CloudSheet(vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0), uv, sheet);
+}
+
+struct CloudLayerPixel {
+    @location(0) color: vec4<f32>,
+    @builtin(frag_depth) depth: f32,
+};
+
+@fragment
+fn fs_cloud_layer(in: CloudSheet) -> CloudLayerPixel {
+    let clouds = textureSampleLevel(cloud_image, cloud_sampler, in.uv, 0.0);
+    let dir = far_dir(in.uv);
+    let span = kit_slab(frame.camera.xyz, dir, kit_layer(frame.sky_kit), CLOUD_FAR);
+    if span.x >= span.y || clouds.a > 0.999 {
+        discard;
+    }
+    // What one sheet lets through and adds: all of them, one over the
+    // other, come to the pixel's clouds.
+    let through = pow(max(clouds.a, 1e-4), 1.0 / f32(CLOUD_SHEETS));
+    let light = clouds.rgb * (1.0 - through) / (1.0 - clouds.a);
+    // Each pixel has its sheets a little nearer or farther (interleaved
+    // gradient noise, a new one each frame for temporal antialiasing to
+    // average), so they cut no lines into a mountain.
+    let turn = select(0.0, cloud_pass.params.z * 0.618034, any(frame.jitter.xy != vec2<f32>(0.0)));
+    let noise = fract(52.9829189 * fract(dot(floor(in.clip.xy), vec2<f32>(0.06711056, 0.00583715))) + turn);
+    // Closer together near the camera: along a flat ray, kilometers inside
+    // the layer, the near clouds hide the far ones.
+    let share = 1.0 - (f32(in.sheet) + noise) / f32(CLOUD_SHEETS);
+    let at = mix(span.x, span.y, share * share);
+    let world = frame.camera.xyz + dir * at;
+    let fog_light = fog_along(vec3<f32>(0.0), world, false);
+    let seen = fog_along(vec3<f32>(1.0), world, false) - fog_light;
+    let clip = frame.view_proj * vec4<f32>(world, 1.0);
+    var out: CloudLayerPixel;
+    out.color = vec4<f32>(light * seen + (1.0 - through) * fog_light, through);
+    // The depth test keeps the sheet to where nothing is before it.
+    out.depth = clamp(clip.z / max(clip.w, 1e-6), 0.0, 1.0);
+    return out;
 }

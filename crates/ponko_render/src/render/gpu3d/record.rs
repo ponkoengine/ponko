@@ -1163,13 +1163,15 @@ impl Renderer3D {
                         pass.set_bind_group(0, &self.frame_bind_group, &[]);
                         pass.draw(0..3, 0..1);
                         // The sky kit's clouds over the sky.
-                        if let Some(clouds) = self.clouds.as_deref().filter(|_| self.kit_passes().1) {
+                        // From above they come later, over what they hide.
+                        let behind = self.kit_passes().1 && self.clouds_below.is_none();
+                        if let Some(clouds) = self.clouds.as_deref().filter(|_| behind) {
                             clouds.composite(&mut pass);
                         }
                         pass.set_bind_group(2, opaque_scene, &[]);
                     }
                     if !split {
-                        self.draw_see_through(&mut pass, textures);
+                        self.draw_see_through(&mut pass, textures, opaque_scene);
                         self.draw_debug_lines(&mut pass);
                     }
                     // Last: the held items, over everything (see `view_model.rs`).
@@ -1245,8 +1247,9 @@ impl Renderer3D {
                         multiview_mask: None,
                     });
                     pass.set_bind_group(0, &self.frame_bind_group, &[]);
-                    pass.set_bind_group(2, refraction.map_or(&targets.scene, |r| &r.scene), &[]);
-                    self.draw_see_through(&mut pass, textures);
+                    let scene = refraction.map_or(&targets.scene, |r| &r.scene);
+                    pass.set_bind_group(2, scene, &[]);
+                    self.draw_see_through(&mut pass, textures, scene);
                     self.draw_debug_lines(&mut pass);
                     // Held see-through items that use the stencil draw in a
                     // pass of their own, which can write it.
@@ -2079,7 +2082,7 @@ impl Renderer3D {
     /// frame bound at group 0 and the scene at group 2): `see_through`
     /// in order (see `draw_order.rs`), then the 3D text. What one entry
     /// leaves bound, the next one does not set again.
-    fn draw_see_through(&self, pass: &mut wgpu::RenderPass<'_>, textures: &dyn TextureTable) {
+    fn draw_see_through(&self, pass: &mut wgpu::RenderPass<'_>, textures: &dyn TextureTable, scene: &wgpu::BindGroup) {
         use super::draw_order::SeeThrough;
         let (runs, white) = (&self.lists.blended_runs, self.resources.white);
         let (mut n, mut effects) = (StateChanges::default(), StateChanges::default());
@@ -2147,6 +2150,20 @@ impl Renderer3D {
                     frame = false;
                     models.after_effects();
                     batches.after_effects();
+                }
+                SeeThrough::Clouds => {
+                    let Some(clouds) = self.clouds.as_deref().filter(|_| self.kit_passes().1) else {
+                        continue;
+                    };
+                    rebind_frame(pass, &mut n, &mut frame);
+                    clouds.composite_above(pass);
+                    // Their pipeline has no scene group.
+                    pass.set_bind_group(2, scene, &[]);
+                    n.pipelines += 1;
+                    n.bind_groups += 2;
+                    bound = Default::default();
+                    models = ModelBinds::new();
+                    batches = super::instances::BatchBinds::default();
                 }
             }
         }
@@ -2216,7 +2233,7 @@ impl Renderer3D {
                     }
                     n += self.draw_crowds_counted(pass, Kind::InFront, 0);
                 }
-                SeeThrough::Strips(..) | SeeThrough::Particles(..) => {}
+                SeeThrough::Strips(..) | SeeThrough::Particles(..) | SeeThrough::Clouds => {}
             }
         }
         n

@@ -529,6 +529,58 @@ fn the_fog_hides_the_clouds_behind_it() {
 }
 
 #[test]
+fn clouds_seen_from_above_hide_what_is_below_them_and_nothing_above() {
+    // Straight down from 4 km up, under a closed cloud layer (1.5 to 3 km)
+    // or a clear sky: a see-through pane under it on the left, one over it
+    // on the right, and a solid block over it at the top.
+    let shot = |coverage: f32| -> Option<[[f32; 3]; 4]> {
+        let mut stage = stage((96, 96), None)?;
+        set_time(&mut stage, 12.0, SkyKit::default().with_coverage(coverage));
+        let glass = stage.mesh(
+            &MeshData::cube(1.0),
+            literal!(MaterialDesc {
+                color: Color::rgba(1.0, 0.0, 0.0, 0.7),
+                blend: crate::render::Blend::Transparent,
+                ..Default::default()
+            }),
+        );
+        let solid = stage.cube(Color::rgb(0.8, 0.0, 0.0));
+        stage.block(glass, vec3(-1400.0, 500.0, -300.0), vec3(-800.0, 501.0, 300.0));
+        stage.block(glass, vec3(200.0, 3400.0, -60.0), vec3(320.0, 3401.0, 60.0));
+        stage.block(solid, vec3(-60.0, 3400.0, -320.0), vec3(60.0, 3401.0, -200.0));
+        look(&mut stage, vec3(0.0, 4000.0, 0.0), -Vec3::Z, -89.9);
+        let image = stage.settled(8);
+        let places = [
+            vec3(0.0, 0.0, 0.0),
+            vec3(-1100.0, 501.0, 0.0),
+            vec3(260.0, 3401.0, 0.0),
+            vec3(0.0, 3401.0, -260.0),
+        ];
+        let colors = places.map(|p| stage.color_at(&image, p));
+        stage.finish();
+        Some(colors)
+    };
+    let (Some(closed), Some(clear)) = (shot(1.0), shot(0.0)) else {
+        return;
+    };
+    eprintln!("from above (ground, pane under, pane over, block over): closed {closed:.0?}, clear {clear:.0?}");
+    let red = |c: [f32; 3]| c[0] - c[1];
+    // Negative control: without clouds the ground is green, the panes red.
+    assert!(red(clear[0]) < -10.0, "the green ground: {:?}", clear[0]);
+    assert!(red(clear[1]) > 30.0, "the pane near the ground: {:?}", clear[1]);
+    // The clouds are grey, and nothing under them shows.
+    for (what, c) in [("ground", closed[0]), ("the pane under them", closed[1])] {
+        assert!(
+            red(c).abs() < 12.0 && luma(c) > 100.0,
+            "{what} is under the clouds: {c:?}"
+        );
+    }
+    for (what, c) in [("pane", closed[2]), ("block", closed[3])] {
+        assert!(red(c) > 40.0, "the {what} is over the clouds: {c:?}");
+    }
+}
+
+#[test]
 fn webgl2_class_gpus_get_the_flat_cloud_layer() {
     let Some(mut stage) = stage((96, 64), Some(GpuTier::WebGl2)) else {
         return;
