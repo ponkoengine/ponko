@@ -248,6 +248,15 @@ impl Sort {
         (times / digit).round() * digit
     }
 
+    /// What bodies touch of a model of it, as its settings say it.
+    fn solid(self) -> Option<&'static str> {
+        match self {
+            Self::Trees => Some("trunk"),
+            Self::Rocks => Some("hull"),
+            Self::Plants => None,
+        }
+    }
+
     fn stem(self) -> &'static str {
         match self {
             Self::Trees => "forest",
@@ -273,6 +282,9 @@ pub fn begin(editor: &mut Editor, sort: Sort, rules: ScatterRules, pieces: &[Str
         let grown = sort.grown(tall);
         map.rules.scale = map.rules.scale.map(|scale| scale * grown);
     }
+    if let Some(solid) = sort.solid() {
+        make_solid(editor, pieces, solid);
+    }
     let project = editor.project.as_mut().ok_or("There is no project open")?;
     let name = project.free_name("scatter", sort.stem(), ".json");
     for (file, bytes) in map.files(&name) {
@@ -291,6 +303,23 @@ pub fn begin(editor: &mut Editor, sort: Sort, rules: ScatterRules, pieces: &[Str
     editor.put_level(level);
     editor.tool = SCATTER;
     made.unwrap_or(Ok(()))
+}
+
+/// Has the models among `pieces` be solid, but for those of which something is
+/// said already.
+fn make_solid(editor: &mut Editor, pieces: &[String], solid: &str) {
+    use crate::asset_settings::{self, In};
+    let Some(project) = &editor.project else { return };
+    let path: &[&str] = &["collider"];
+    let is_open = |name: &&String| {
+        let said = asset_settings::said(project, &editor.asset_settings, In::Use, name);
+        !name.ends_with(".json") && said.is_ok_and(|said| asset_settings::at(&said.all, path).is_none())
+    };
+    let models: Vec<String> = pieces.iter().filter(is_open).cloned().collect();
+    if !models.is_empty() {
+        let label = "Make the Models Solid".to_string();
+        asset_settings::change(editor, In::Use, &models, label, &|_| vec![(path, Some(solid.into()))]);
+    }
 }
 
 /// Brings the panel up when painting starts and the inspector when it ends.

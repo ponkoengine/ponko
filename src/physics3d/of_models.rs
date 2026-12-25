@@ -111,6 +111,18 @@ pub(crate) fn wanted(ctx: &mut Ctx) -> Vec<(crate::d3::Transform, Collider3D)> {
     wanted
 }
 
+/// A capsule around the lowest twentieth of what is `tall` from `low` up, as
+/// high as all of it.
+fn trunk(points: &[Vec3], low: Vec3, tall: f32) -> Collider3D {
+    let foot = points.iter().copied().filter(|p| p.y <= low.y + tall * 0.05);
+    let (from, to) = foot.fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(from, to), p| {
+        (from.min(p), to.max(p))
+    });
+    let (middle, wide) = ((from + to) * 0.5, to - from);
+    let radius = (wide.x.max(wide.z) * 0.5).max(tall * 0.01);
+    Collider3D::capsule(tall.max(radius * 2.0), radius).offset(middle.with_y(low.y + tall * 0.5))
+}
+
 impl Ctx {
     /// The collider the settings of the model `path` give it, if any. What
     /// is wrong with the file was said as it was loaded.
@@ -120,11 +132,14 @@ impl Ctx {
         let mesh = match shape {
             Shape::Hull => self.try_load_collision_mesh_with(path, options.with_convex(true)),
             Shape::Mesh => self.try_load_collision_mesh_with(path, options),
-            Shape::Box | Shape::Capsule => {
+            Shape::Box | Shape::Capsule | Shape::Trunk => {
                 let (data, ..) = self.gfx.read_solid_data(path).ok()?;
                 let low = data.positions.iter().copied().reduce(Vec3::min)?;
                 let high = data.positions.iter().copied().reduce(Vec3::max)?;
                 let size = high - low;
+                if shape == Shape::Trunk {
+                    return Some(trunk(&data.positions, low, size.y));
+                }
                 let collider = if shape == Shape::Box {
                     Collider3D::cuboid(size)
                 } else {
@@ -140,5 +155,24 @@ impl Ctx {
                 None
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_trunk_is_as_wide_as_the_tree_is_at_the_ground() {
+        // A trunk of 0.5 m beside the middle, and leaves of 3 m over it.
+        let square = |y: f32, half: f32| {
+            [(-half, -half), (half, -half), (half, half), (-half, half)].map(|(x, z)| Vec3::new(x + 1.0, y, z))
+        };
+        let points = [square(0.0, 0.25), square(1.0, 0.25), square(1.0, 1.5), square(5.0, 0.0)].concat();
+        let collider = trunk(&points, Vec3::new(-0.5, 0.0, -1.5), 5.0);
+        assert_eq!(
+            collider,
+            Collider3D::capsule(5.0, 0.25).offset(Vec3::new(1.0, 2.5, 0.0))
+        );
     }
 }
