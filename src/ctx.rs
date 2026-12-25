@@ -561,6 +561,7 @@ impl Ctx {
         crate::reflect::WorldReflect::reflect::<crate::tilemap::FromLevel>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::interact::Usable>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::interact::Uses>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::bag::Bag>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::audio::SoundRoom>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::pointer::Clickable>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::pointer::Draggable>(&mut world);

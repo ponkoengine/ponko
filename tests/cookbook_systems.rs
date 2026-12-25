@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ponko::actions::InputEvent;
+use ponko::bag::Stack;
 use ponko::d2::*;
 use ponko::prelude::*;
 use ponko::ui::ScreenMode;
@@ -32,135 +33,105 @@ impl Drop for TempDir {
 struct Hero;
 
 // ANCHOR: bag
-/// `items.json`: what there is in the game, by its name in the code.
-#[derive(Deserialize)]
-struct Items(BTreeMap<String, Item>);
+fn carry(ctx: &mut Ctx) {
+    ctx.assets.load_resource::<Items>(&mut ctx.world, "village/items.json");
+    ctx.world.insert_resource(Bag::new(12)); // the player's
 
-#[derive(Deserialize)]
-struct Item {
-    name: String,
-    picture: String,
-    stack: u32, // how many go into one slot
-}
-
-/// By its name: a save outlives a changed `items.json`.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-struct Stack {
-    id: String,
-    count: u32,
-}
-
-#[derive(Serialize, Deserialize)]
-struct Bag {
-    slots: Vec<Option<Stack>>,
-}
-
-impl Bag {
-    fn count(&self, id: &str) -> u32 {
-        let stacks = self.slots.iter().flatten();
-        stacks.filter(|s| s.id == id).map(|s| s.count).sum()
-    }
-
-    /// Puts as many as fit into one slot. Returns how many didn't.
-    fn put(&mut self, items: &Items, slot: usize, id: &str, count: u32) -> u32 {
-        let most = items.0.get(id).map_or(u32::MAX, |item| item.stack);
-        let empty = || Stack {
-            id: id.to_string(),
-            count: 0,
-        };
-        let there = self.slots[slot].get_or_insert_with(empty);
-        let room = most.saturating_sub(there.count);
-        let some = if there.id == id { count.min(room) } else { 0 };
-        there.count += some;
-        self.slots[slot].take_if(|s| s.count == 0);
-        count - some
-    }
-
-    /// Fills up begun stacks, then empty slots. Returns what didn't fit.
-    fn add(&mut self, items: &Items, id: &str, mut count: u32) -> u32 {
-        for begun in [true, false] {
-            for slot in 0..self.slots.len() {
-                if self.slots[slot].is_some() == begun {
-                    count = self.put(items, slot, id, count);
-                }
-            }
-        }
-        count
-    }
-
-    /// Takes `count` out, or nothing if there are fewer.
-    fn take(&mut self, id: &str, mut count: u32) -> bool {
-        if self.count(id) < count {
-            return false;
-        }
-        for slot in self.slots.iter_mut().rev() {
-            if let Some(s) = slot.as_mut().filter(|s| s.id == id) {
-                let some = count.min(s.count);
-                s.count -= some;
-                count -= some;
-            }
-            slot.take_if(|s| s.count == 0);
-        }
-        true
-    }
-
-    /// Joins the same item as far as there is room, and swaps others.
-    fn move_or_swap(&mut self, items: &Items, from: usize, to: usize) {
-        let Some(moved) = self.slots[from].take_if(|_| from != to) else {
-            return;
-        };
-        if self.slots[to].as_ref().is_some_and(|there| there.id != moved.id) {
-            self.slots[from] = self.slots[to].replace(moved);
-            return;
-        }
-        let count = self.put(items, to, &moved.id, moved.count);
-        self.slots[from] = (count > 0).then_some(Stack { count, ..moved });
-    }
-
-    /// Half of a stack goes into an empty slot, if there is one.
-    fn split(&mut self, from: usize) {
-        let empty = self.slots.iter().position(Option::is_none);
-        if let (Some(to), Some(s)) = (empty, &mut self.slots[from])
-            && s.count > 1
-        {
-            let count = s.count / 2;
-            s.count -= count;
-            let half = Stack { count, ..s.clone() };
-            self.slots[to] = Some(half);
-        }
-    }
+    // A chest is a `Bag` too, as a component.
+    let items = ctx.world.resource::<Items>();
+    let mut chest = Bag::new(4);
+    assert_eq!(chest.add(items, "coin", 20), 0, "all of them fit");
+    ctx.world
+        .spawn((chest, Usable::new("Open"), Transform::at(vec2(-200.0, 0.0))));
 }
 // ANCHOR_END: bag
 
 // ANCHOR: bag_screen
+/// The screen of `file` if it is open.
+fn open_screen(ui: &Ui, file: &str) -> Option<UiId> {
+    ui.file_screen(file).filter(|&screen| ui.is_shown(screen))
+}
+
 /// B opens the bag. A system of the frame, so that it also runs in a pause.
 fn bag_screen(ctx: &mut Ctx) {
     const FILE: &str = "village/bag.json";
-    let ui = &mut ctx.ui;
-    let Some(screen) = ui.file_screen(FILE).filter(|&s| ui.is_shown(s)) else {
+    let Some(screen) = open_screen(&ctx.ui, FILE) else {
         if ctx.input.key_pressed(Key::B) {
-            ui.open(FILE, ScreenMode::Modal);
+            ctx.ui.open(FILE, ScreenMode::Modal);
         }
         return;
     };
     ctx.world.resource_scope::<Bag, _>(|world, bag| {
         let items = world.resource::<Items>();
-        if let Some((from, to)) = ui.dropped_row(screen, "slots", "slots") {
-            bag.move_or_swap(items, from, to);
+        ctx.ui.bags(screen, &mut [("slots", bag)], items);
+    });
+}
+
+/// The chest that is open.
+struct OpenChest(Entity);
+
+/// The chest's screen shows both, and stacks go from one to the other.
+fn chest_screen(ctx: &mut Ctx) {
+    const FILE: &str = "village/chest.json";
+    for used in ctx.events.read::<Used>() {
+        if ctx.world.has::<Bag>(used.thing) {
+            ctx.world.insert_resource(OpenChest(used.thing));
+            ctx.ui.open(FILE, ScreenMode::Modal);
         }
-        if let Some(slot) = ui.action_row(screen, "slots/split") {
-            bag.split(slot);
-        }
-        ui.fill(screen, "slots", &bag.slots, |slot, row| {
-            let item = slot.as_ref().and_then(|s| items.0.get(&s.id));
-            let count = slot.as_ref().map_or(0, |s| s.count);
-            row.set("full", count > 0).set("many", count > 1).set("count", count);
-            row.set("name", item.map_or("?", |item| &item.name)); // the game has it no more
-            row.set("picture", item.map_or("", |item| &item.picture));
+    }
+    let Some(screen) = open_screen(&ctx.ui, FILE) else {
+        return;
+    };
+    let chest = ctx.world.resource::<OpenChest>().0;
+    ctx.world.resource_scope::<Items, _>(|world, items| {
+        world.resource_scope::<Bag, _>(|world, bag| {
+            let Some(chest) = world.get_mut::<Bag>(chest) else {
+                return;
+            };
+            ctx.ui.bags(screen, &mut [("chest", chest), ("slots", bag)], items);
         });
     });
 }
 // ANCHOR_END: bag_screen
+
+// ANCHOR: shop
+/// What the shop has, always.
+const GOODS: [&str; 2] = ["jelly", "key"];
+
+fn shop_screen(ctx: &mut Ctx) {
+    const FILE: &str = "village/shop.json";
+    let ui = &mut ctx.ui;
+    let Some(screen) = open_screen(ui, FILE) else { return };
+    ctx.world.resource_scope::<Bag, _>(|world, bag| {
+        let items = world.resource::<Items>();
+        let price = |id: &str| items.value::<u32>(id, "price");
+        // Pays, if there is enough and what was bought fits.
+        if let Some(good) = ui.action_row(screen, "goods/buy") {
+            let id = GOODS[good];
+            if bag.room_for(items, id) > 0 && bag.take("coin", price(id).unwrap_or(0)) {
+                let _nothing_left = bag.add(items, id, 1);
+            }
+        }
+        // A pressed slot sells one, for half of its price.
+        if let Some(slot) = ui.action_row(screen, "slots/send")
+            && let Some(id) = bag.get(slot).map(|stack| stack.id.clone())
+            && let Some(price) = price(&id)
+            && bag.room_for(items, "coin") >= price / 2
+            && bag.take(&id, 1)
+        {
+            let _nothing_left = bag.add(items, "coin", price / 2);
+        }
+        let coins = bag.count("coin");
+        ui.set(screen, "coins", coins);
+        ui.fill(screen, "goods", GOODS, |id, row| {
+            let (item, price) = (&items.get(id).expect("in items.json"), price(id).unwrap_or(0));
+            row.set("name", &item.name).set("picture", &item.picture);
+            row.set("price", price).set("can_buy", coins >= price);
+        });
+        ui.bags(screen, &mut [("slots", bag)], items);
+    });
+}
+// ANCHOR_END: shop
 
 // ANCHOR: loot
 /// Something that lies on the floor.
@@ -360,17 +331,18 @@ fn village(game: Game) -> Game {
         .sim_system(use_things)
         .sim_system(follow_quests) // after what it looks at
         .system(bag_screen)
+        .system(chest_screen)
+        .system(shop_screen)
         .system(quest_line)
 }
 
 fn start(ctx: &mut Ctx) {
-    ctx.assets.load_resource::<Items>(&mut ctx.world, "village/items.json");
+    carry(ctx);
     ctx.assets
         .load_resource::<Quests>(&mut ctx.world, "village/quests.json");
     if let Err(why) = check_flags(ctx.world.resource::<Quests>()) {
         eprintln!("quests.json: {why}");
     }
-    ctx.world.insert_resource(Bag { slots: vec![None; 12] });
     ctx.world.insert_resource(QuestLog::default());
     ctx.world.insert_resource(Flags::default());
     ctx.world.insert_resource(Speech::default());
@@ -381,57 +353,12 @@ fn start(ctx: &mut Ctx) {
 }
 // ANCHOR_END: village
 
-fn items() -> Items {
-    serde_json::from_str(include_str!("../assets/village/items.json")).expect("items.json")
-}
-
 fn quests() -> Quests {
     serde_json::from_str(include_str!("../assets/village/quests.json")).expect("quests.json")
 }
 
 fn stack(id: &str, count: u32) -> Option<Stack> {
-    Some(Stack { id: id.into(), count })
-}
-
-#[test]
-fn a_bag_fills_begun_stacks_first_and_says_what_did_not_fit() {
-    let items = items();
-    let mut bag = Bag {
-        slots: vec![None, stack("jelly", 3), None],
-    };
-    assert_eq!(bag.add(&items, "jelly", 4), 0);
-    assert_eq!(bag.slots, [stack("jelly", 2), stack("jelly", 5), None]);
-    assert_eq!(bag.add(&items, "key", 2), 1, "one to a slot, and one slot was left");
-    assert_eq!(bag.add(&items, "jelly", 9), 6);
-    assert_eq!(bag.count("jelly"), 10);
-
-    assert!(!bag.take("jelly", 11) && bag.count("jelly") == 10, "all or nothing");
-    assert!(bag.take("jelly", 6));
-    assert_eq!(bag.slots, [stack("jelly", 4), None, stack("key", 1)]);
-    bag.split(0);
-    assert_eq!(bag.slots, [stack("jelly", 2), stack("jelly", 2), stack("key", 1)]);
-    bag.split(0);
-    assert_eq!(bag.count("jelly"), 4, "no room to split");
-    bag.move_or_swap(&items, 0, 1);
-    assert_eq!(bag.slots, [None, stack("jelly", 4), stack("key", 1)], "joined");
-    bag.split(2);
-    assert_eq!(bag.slots[0], None, "half of one is none");
-    bag.move_or_swap(&items, 1, 2);
-    bag.move_or_swap(&items, 1, 0);
-    assert_eq!(
-        bag.slots,
-        [stack("key", 1), None, stack("jelly", 4)],
-        "swapped, and moved"
-    );
-    bag.move_or_swap(&items, 0, 0);
-    // More than a full stack stays behind.
-    bag.slots[1] = stack("jelly", 3);
-    bag.move_or_swap(&items, 1, 2);
-    assert_eq!(bag.slots, [stack("key", 1), stack("jelly", 2), stack("jelly", 5)]);
-    // An item that the game has no more is kept.
-    bag.slots[1] = stack("lamp", 7);
-    bag.move_or_swap(&items, 1, 0);
-    assert_eq!(bag.slots, [stack("lamp", 7), stack("key", 1), stack("jelly", 5)]);
+    Some(Stack::new(id, count))
 }
 
 #[test]
@@ -527,6 +454,52 @@ fn the_bag_opens_moves_and_splits_and_a_full_one_leaves_loot_on_the_floor() {
     assert_eq!(bag.slots[1], stack("jelly", 2), "split");
     assert_eq!(bag.slots[7], stack("jelly", 3));
     assert_eq!(bag.slots[2], stack("lamp", 1), "what was there came back");
+}
+
+#[test]
+fn coins_come_out_of_a_chest_and_buy_and_sell_in_the_shop() {
+    let dir = TempDir::new("shop");
+    let world = game(&dir)
+        .sim_system(|ctx: &mut Ctx| {
+            let tick = ctx.time.sim_tick();
+            let key = |ctx: &mut Ctx, key, from| {
+                if tick == from || tick == from + 2 {
+                    ctx.input.feed(InputEvent::Key(key, tick == from));
+                }
+            };
+            let bag = |ctx: &Ctx| {
+                let bag = ctx.world.resource::<Bag>();
+                (bag.count("coin"), bag.count("jelly"))
+            };
+            match tick {
+                1 => {
+                    let mut heroes = ctx.world.query::<(&Hero, &mut Transform)>();
+                    heroes.for_each(|(_, t)| t.position.x = -200.0);
+                }
+                50 => {
+                    assert_eq!(bag(ctx), (20, 0), "sent over");
+                    ctx.ui.pop_screen();
+                    ctx.ui.open("village/shop.json", ScreenMode::Modal);
+                }
+                80 => assert_eq!(bag(ctx), (16, 1), "bought"),
+                90 | 92 => {
+                    // The slot after the one with the coins.
+                    let list = ctx.ui.find("slots").expect("the bag");
+                    let (row, _) = ctx.ui.list_rows(list).find(|r| r.1 == 1).expect("a slot");
+                    let at = ctx.ui.rect(row).expect("drawn").center();
+                    ctx.input.feed(InputEvent::MouseMove(at));
+                    ctx.input.feed(InputEvent::Mouse(MouseButton::Left, tick == 90));
+                }
+                _ => {}
+            }
+            key(ctx, Key::E, 10); // opens the chest
+            key(ctx, Key::Enter, 25); // twice on its first slot
+            key(ctx, Key::Enter, 35);
+            key(ctx, Key::Enter, 65); // on the first "Buy"
+        })
+        .run_headless(110);
+    let bag = world.resource::<Bag>();
+    assert_eq!((bag.count("coin"), bag.count("jelly")), (18, 0), "and sold for half");
 }
 
 #[test]

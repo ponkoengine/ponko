@@ -17,6 +17,8 @@ struct Column {
     cells: Vec<Option<UiVar<'static>>>,
     /// The last row that set it, plus one.
     set: usize,
+    /// It is there for a file that wants it: no word if none does.
+    offered: bool,
 }
 
 /// A list in the rows: what every item's own one holds.
@@ -108,6 +110,7 @@ impl UiRow<'_> {
                     name: name.to_string(),
                     cells: Vec::new(),
                     set: 0,
+                    offered: false,
                 });
                 list.columns.last_mut().expect("invariant: one was just pushed")
             }
@@ -120,6 +123,15 @@ impl UiRow<'_> {
         if cell.as_ref() != Some(&value) {
             *cell = Some(value.kept());
             *self.changed = true;
+        }
+        self
+    }
+
+    /// [`set`](Self::set) for what the row's file may well not show.
+    pub(crate) fn offer<'v>(&mut self, name: &str, value: impl Into<UiVar<'v>>) -> &mut Self {
+        self.set(name, value);
+        if let Some(column) = self.list.columns.iter_mut().find(|c| c.name == name) {
+            column.offered = true;
         }
         self
     }
@@ -638,6 +650,9 @@ impl Ui {
             }
             let root = host.root;
             for column in &filled.items.columns {
+                if column.offered && !self.file_shows(root, &column.name) {
+                    continue;
+                }
                 match column.cells.get(item).and_then(Option::as_ref) {
                     Some(value) => self.set(root, &column.name, value.lent()),
                     None => self.unset(root, &column.name),

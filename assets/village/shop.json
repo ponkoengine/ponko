@@ -1,0 +1,17 @@
+{
+  "format": "ponko-ui",
+  "version": 1,
+  "examples": { "coins": 12 },
+  "focus": "goods",
+  "root": {
+    "kind": "panel",
+    "layout": { "width": 460, "gap": 8 },
+    "children": [
+      { "kind": "title", "text": "Shop" },
+      { "kind": "list", "name": "goods", "row": "./goods.json", "layout": { "height": 104 } },
+      { "kind": "label", "text": "Your bag, {coins} coins. Press something to sell one." },
+      { "kind": "list", "name": "slots", "row": "./slot.json", "columns": 4, "layout": { "height": 264 } },
+      { "kind": "button", "text": "Close", "closes_screen": true }
+    ]
+  }
+}

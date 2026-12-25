@@ -150,6 +150,7 @@ pub const ALL: &[About] = &[
     about("Text3D", "Look", Solid, "Text in the world: a sign, a name over a door", &[]),
     about("Brain", "Behaviour", Any, "Acts by itself, as a behaviour tree says", &["Blackboard"]),
     about("Blackboard", "Behaviour", Any, "What the entity knows, for its behaviour tree", &[]),
+    about("Bag", "Behaviour", Any, "Holds things in slots: a chest, what a player carries", &[]),
     about("Usable", "Behaviour", Any, "Can be used by whoever is near: a door, a chest, a lever", &[]),
     about("Uses", "Behaviour", Any, "Finds what is near and can be used, for a player", &[]),
     about("Clickable", "Behaviour", Any, "Can be pointed at and clicked, with the mouse or a finger", &[]),

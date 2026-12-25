@@ -5,7 +5,7 @@
 
 Small recipes for the things most games do. Each one is a few lines to copy, and each is compiled and run by a test (headless, for a few ticks, with an assertion that it did its job), so none of them can go out of date without a test failing. The text on these pages is included from those tests, not retyped.
 
-Every recipe is shown in Rust and C++ side by side, except "Invincibility frames after a hit", "Forgiving jumps" and "A villager with a timetable", which are Rust only for now. The C++ halves are in `examples/cpp/cookbook.cpp`, and the native check builds and runs them.
+Every recipe is shown in Rust and C++ side by side, except "Invincibility frames after a hit", "Forgiving jumps", "A villager with a timetable" and "A shop", which are Rust only for now. The C++ halves are in `examples/cpp/cookbook.cpp`, and the native check builds and runs them.
 
 A recipe is a system or two and the components they use. Add the system with `.sim_system(...)` (or `.system(...)` for work that belongs to the frame, like cameras and UI) and the components to your own entities. Names such as `Player` are made up for the recipe: use yours.
 
@@ -103,6 +103,7 @@ A recipe is a system or two and the components they use. Add the system with `.s
 
 - [A bag with slots](systems.md#a-bag-with-slots)
 - [The bag on the screen](systems.md#the-bag-on-the-screen)
+- [A shop](systems.md#a-shop)
 - [Loot that doesn't fit](systems.md#loot-that-doesnt-fit)
 - [Flags for the whole game](systems.md#flags-for-the-whole-game)
 - [A quest log](systems.md#a-quest-log)

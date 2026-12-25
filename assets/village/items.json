@@ -1,5 +1,5 @@
 {
-  "key": { "name": "Rusty key", "picture": "village/key.png", "stack": 1 },
-  "jelly": { "name": "Slime jelly", "picture": "village/jelly.png", "stack": 5 },
+  "key": { "name": "Rusty key", "picture": "village/key.png", "stack": 1, "price": 30 },
+  "jelly": { "name": "Slime jelly", "picture": "village/jelly.png", "stack": 5, "price": 4 },
   "coin": { "name": "Coin", "picture": "coin_dash/coin.png", "stack": 50 }
 }
