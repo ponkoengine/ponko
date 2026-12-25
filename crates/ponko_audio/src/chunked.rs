@@ -454,7 +454,7 @@ impl ChunkedSound {
             && let Some(d) = self.decoding.as_mut()
             && d.time_base.is_some()
             && let Some(time) = Time::try_from_secs_f64(early)
-            && crate::crash::caught(|| {
+            && ponko_base::panics::caught(|| {
                 d.reader
                     .seek(
                         SeekMode::Accurate,
@@ -506,7 +506,7 @@ impl ChunkedSound {
                 continue;
             }
             // A panic inside a decoder ends the sound instead of the game.
-            match crate::crash::caught(|| self.read_packet(&mut reopened)) {
+            match ponko_base::panics::caught(|| self.read_packet(&mut reopened)) {
                 Ok(Some(())) => {}
                 Ok(None) => return None,
                 Err(_) => {
@@ -727,7 +727,7 @@ impl Sound for ChunkedSound {
 /// little of it, seeking a few times. Whatever the file says, it must be
 /// an error or play without crashing.
 #[cfg(fuzzing)]
-pub(crate) fn fuzz_stream(bytes: &[u8]) {
+pub fn fuzz_stream(bytes: &[u8]) {
     let bytes: Arc<[u8]> = bytes.into();
     let _ = header(&bytes);
     for (looping, from) in [(false, 0.0), (true, 0.5)] {
@@ -851,7 +851,7 @@ mod tests {
     #[cfg(feature = "video")]
     #[test]
     fn a_looping_soundtrack_whose_packets_hold_no_frames_ends_instead_of_looping_forever() {
-        let bytes: Arc<[u8]> = include_bytes!("../../tests/fixtures/video/no-frames-soundtrack.webm")
+        let bytes: Arc<[u8]> = include_bytes!("../../../tests/fixtures/video/no-frames-soundtrack.webm")
             .as_slice()
             .into();
         let started = std::time::Instant::now();

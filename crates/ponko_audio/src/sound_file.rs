@@ -73,16 +73,18 @@ pub(crate) fn check_length(frames: Option<u64>) -> Result<(), String> {
 /// one). The panic message still goes to the log. A build that aborts on
 /// panic can't catch it.
 pub(crate) fn guarded<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
-    crate::crash::caught(f)
+    ponko_base::panics::caught(f)
         .unwrap_or_else(|_| Err("the file crashed the sound decoder (it is damaged or hostile)".into()))
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+pub(crate) mod tests {
     use super::*;
-    use crate::assets::group::sliced::SoundSlices;
-    use crate::audio::stream_decoder::StreamDecoder;
-    use crate::audio::{backend, chunked, decode_sound};
+    use crate::backend::decode_detached as decode_sound;
+    use crate::slices::SoundSlices;
+    use crate::stream_decoder::StreamDecoder;
+    use crate::test_files::seal;
+    use crate::{backend, chunked};
     use std::cell::Cell;
     use std::sync::Arc;
 
@@ -97,7 +99,7 @@ pub(super) mod tests {
 
     thread_local! {
         /// A lower `MAX_FRAMES` for the test of this thread.
-        pub(super) static LIMIT: Cell<Option<u64>> = const { Cell::new(None) };
+        pub(crate) static LIMIT: Cell<Option<u64>> = const { Cell::new(None) };
     }
 
     /// A RIFF/WAVE file: a `fmt ` chunk of format `tag`, `channels`, `rate`
@@ -198,30 +200,10 @@ pub(super) mod tests {
         out
     }
 
-    /// Writes the checksum of the Ogg page starting at `at` into it.
-    pub(crate) fn seal(file: &mut [u8], at: usize) {
-        let segments = usize::from(file[at + 26]);
-        let lacing = &file[at + 27..at + 27 + segments];
-        let size = 27 + segments + lacing.iter().map(|&n| usize::from(n)).sum::<usize>();
-        file[at + 22..at + 26].fill(0);
-        let mut crc = 0u32;
-        for &byte in &file[at..(at + size).min(file.len())] {
-            crc ^= u32::from(byte) << 24;
-            for _ in 0..8 {
-                crc = if crc & 0x8000_0000 != 0 {
-                    (crc << 1) ^ 0x04C1_1DB7
-                } else {
-                    crc << 1
-                };
-            }
-        }
-        file[at + 22..at + 26].copy_from_slice(&crc.to_le_bytes());
-    }
-
     /// The Ogg Vorbis file in the examples with its first header's channels
     /// and sample rate replaced, and its last page saying it ends at `end`.
     fn vorbis(channels: u8, rate: u32, end: Option<u64>) -> Vec<u8> {
-        let mut out = include_bytes!("../../assets/ember_hop/music/cave.ogg").to_vec();
+        let mut out = include_bytes!("../../../assets/ember_hop/music/cave.ogg").to_vec();
         out[39] = channels;
         out[40..44].copy_from_slice(&rate.to_le_bytes());
         seal(&mut out, 0);

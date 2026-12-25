@@ -1,10 +1,10 @@
 //! Effects on a whole bus ([`BusEffect`]) and sidechain ducking
-//! ([`Ducking`]): what [`Audio::set_bus_effects`](super::Audio::set_bus_effects)
-//! and [`Audio::set_bus_ducking`](super::Audio::set_bus_ducking) take, and
+//! ([`Ducking`]): what `Audio::set_bus_effects`
+//! and `Audio::set_bus_ducking` take, and
 //! what a mixer file's `effects` and `ducking` lists hold.
 
 use super::AudioBus;
-use super::mixer::finite;
+use super::bus::finite;
 use serde::{Deserialize, Serialize};
 
 /// One effect in a bus's chain. A bus runs its chain in order on the mix of
@@ -179,8 +179,8 @@ impl Default for DelayEffect {
 }
 
 /// A pitch shift on a bus: everything on it sounds higher or lower at the
-/// same speed. With a sound's speed ([`Audio::set_speed`](super::Audio::set_speed),
-/// [`Audio::set_music_speed`](super::Audio::set_music_speed)) it changes the
+/// same speed. With a sound's speed (`Audio::set_speed`,
+/// `Audio::set_music_speed`) it changes the
 /// tempo without the pitch: see [`undo_speed`](Self::undo_speed). It
 /// reads the sound through two overlapping 40 ms windows, so large shifts
 /// sound grainy; within an octave either way it suits music and voices.
@@ -284,7 +284,7 @@ impl Ducking {
         }
     }
 
-    pub(super) fn validated(self) -> Self {
+    pub(crate) fn validated(self) -> Self {
         Self {
             key: self.key,
             gain: finite(self.gain, 0.3).clamp(0.0, 1.0),
@@ -298,7 +298,7 @@ impl Ducking {
 impl BusEffect {
     /// The same effect with every parameter in range (nonfinite values
     /// become the defaults).
-    pub(super) fn validated(self) -> Self {
+    pub(crate) fn validated(self) -> Self {
         match self {
             Self::Filter(f) => {
                 let d = FilterEffect::default();
@@ -346,7 +346,7 @@ impl BusEffect {
 
     /// What a bus has to be rebuilt for when it changes: the kind, and a
     /// delay's time (Kira fixes it at build). Everything else is set live.
-    pub(super) fn shape(&self) -> (u8, u32) {
+    pub(crate) fn shape(&self) -> (u8, u32) {
         match self {
             Self::Filter(_) => (0, 0),
             Self::Reverb(_) => (1, 0),
@@ -359,7 +359,7 @@ impl BusEffect {
     /// `self` moved `t` (0–1) of the way to `to`. Frequencies move evenly in
     /// pitch, everything else linearly; the filter mode and the delay time
     /// switch at once. Different kinds don't blend: `self` is kept.
-    pub(super) fn lerp(&self, to: &Self, t: f32) -> Self {
+    pub(crate) fn lerp(&self, to: &Self, t: f32) -> Self {
         let t = t.clamp(0.0, 1.0);
         let mix = |a: f32, b: f32| lerp(a, b, t);
         let pitch = |a: f32, b: f32| match t {
@@ -407,13 +407,15 @@ impl BusEffect {
     }
 
     /// Whether `other` is the same kind of effect.
-    pub(super) fn same_kind(&self, other: &Self) -> bool {
+    #[doc(hidden)]
+    #[must_use]
+    pub fn same_kind(&self, other: &Self) -> bool {
         std::mem::discriminant(self) == std::mem::discriminant(other)
     }
 }
 
 /// `a` moved `t` of the way to `b`, exactly `a` at 0 and `b` at 1.
-pub(super) fn lerp(a: f32, b: f32, t: f32) -> f32 {
+pub(crate) fn lerp(a: f32, b: f32, t: f32) -> f32 {
     if t <= 0.0 {
         a
     } else if t >= 1.0 {

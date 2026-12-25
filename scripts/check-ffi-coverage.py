@@ -154,7 +154,7 @@ def snake(name):
 
 
 def rust_sources():
-    folders = ('src', 'crates/ponko_base/src', 'crates/ponko_anim/src', 'crates/ponko_net/src', 'crates/ponko_reflect/src', 'crates/ponko_render/src', 'crates/ponko_ecs/src')
+    folders = ('src', 'crates/ponko_base/src', 'crates/ponko_audio/src', 'crates/ponko_anim/src', 'crates/ponko_net/src', 'crates/ponko_reflect/src', 'crates/ponko_render/src', 'crates/ponko_ecs/src')
     files = [f for folder in folders for f in (ROOT / folder).rglob('*.rs')]
     return '\n'.join(f.read_text(encoding='utf-8') for f in files)
 

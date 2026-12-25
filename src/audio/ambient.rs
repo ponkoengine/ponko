@@ -21,10 +21,10 @@
 //! keeps every emitter where it was, with nothing to move.
 use super::rooms::{Between, Placed, SoundHeard, Turn, muffle};
 use super::spatial::{AudioListener3D, Motion, blend, doppler, gain, pan};
-use super::spatial2d::mix;
 use super::walls::Muffle;
 use super::{Audio, AudioSettings3D, Playing, Sound};
 use glam::{DVec3, Vec3};
+use ponko_audio::mix;
 use std::collections::HashMap;
 
 /// The grid's cells: 256 m squares on the ground plane.

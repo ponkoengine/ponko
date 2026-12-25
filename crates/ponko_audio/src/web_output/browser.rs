@@ -24,14 +24,14 @@ thread_local! {
 /// Ends the page's sound, for a game that quit or failed. The mix schedules
 /// itself, so it would play on. Safe from a panic hook: it touches nothing
 /// the panic may have left borrowed.
-pub(in crate::audio) fn silence() {
+pub(crate) fn silence() {
     let context = CONTEXT.try_with(|context| context.try_borrow_mut().ok()?.take());
     if let Ok(Some(context)) = context {
         let _ = context.close();
     }
 }
 
-pub(in crate::audio) fn warn_unavailable(reason: &str) {
+pub(crate) fn warn_unavailable(reason: &str) {
     if !LOGGED_FAILURE.swap(true, Ordering::Relaxed) {
         web_sys::console::warn_1(&JsValue::from_str(&format!(
             "ponko: Browser audio is unavailable: {reason}"
@@ -43,7 +43,7 @@ fn web_error(operation: &'static str) -> impl FnOnce(JsValue) -> String {
     move |error| format!("{operation}: {error:?}")
 }
 
-pub(in crate::audio) struct BrowserOutput {
+pub struct BrowserOutput {
     context: AudioContext,
     channels: u16,
     stream: Option<Rc<Stream>>,
@@ -51,10 +51,10 @@ pub(in crate::audio) struct BrowserOutput {
 }
 
 #[derive(Clone, Default)]
-pub(in crate::audio) struct BrowserStatus(Rc<RefCell<Weak<Stream>>>);
+pub struct BrowserStatus(Rc<RefCell<Weak<Stream>>>);
 
 impl BrowserStatus {
-    pub(in crate::audio) fn ready(&self) -> bool {
+    pub(crate) fn ready(&self) -> bool {
         self.0
             .borrow()
             .upgrade()
@@ -62,7 +62,7 @@ impl BrowserStatus {
     }
 
     /// Stops the page's sound where it is, until [`resume`](Self::resume).
-    pub(in crate::audio) fn pause(&self) {
+    pub(crate) fn pause(&self) {
         if let Some(stream) = self.0.borrow().upgrade()
             && let Ok(paused) = stream.context.suspend()
         {
@@ -75,7 +75,7 @@ impl BrowserStatus {
     /// Lets the sound go on: after [`pause`](Self::pause), or after the
     /// browser itself paused it (a call or a locked screen on a phone).
     /// Does nothing while it plays.
-    pub(in crate::audio) fn resume(&self) {
+    pub(crate) fn resume(&self) {
         if let Some(stream) = self.0.borrow().upgrade()
             && !stream.running()
             && let Err(error) = stream.resume()

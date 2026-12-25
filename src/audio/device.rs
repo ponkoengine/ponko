@@ -13,48 +13,6 @@
 use super::Audio;
 use crate::error::{Error, ErrorKind};
 
-/// An output device sound can play on.
-///
-/// ```
-/// # use ponko::prelude::*;
-/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
-///     ctx.audio.open_offline(48_000);
-///     let devices = ctx.audio.output_devices();
-///     assert!(devices[0].default);
-/// });
-/// ```
-#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
-pub struct AudioDevice {
-    /// What the system calls it, stable across runs where the system can
-    /// manage it: save this in the settings.
-    pub id: String,
-    /// Its name, to show the player.
-    pub name: String,
-    /// Whether it is the system's default output.
-    pub default: bool,
-}
-
-/// Something that happened to the output this frame. As JSON (the C
-/// API's form): `{"lost": "name"}` or `{"switched": "name"}`.
-///
-/// ```
-/// use ponko::audio::AudioDeviceEvent;
-/// let e = AudioDeviceEvent::Switched("Speakers".into());
-/// assert!(matches!(e, AudioDeviceEvent::Switched(name) if name == "Speakers"));
-/// ```
-#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-#[non_exhaustive]
-pub enum AudioDeviceEvent {
-    /// The device playing (named) went away; a `Switched` follows once
-    /// sound plays again.
-    Lost(String),
-    /// Sound plays on this device (named) now: the system's default after
-    /// a loss, the chosen device when it came back, or a new choice.
-    Switched(String),
-}
-
 impl Audio {
     /// The output devices sound can play on now. Empty in a headless run
     /// (which never touches the system's devices) and without the `audio`

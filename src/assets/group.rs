@@ -762,7 +762,7 @@ struct Sliced {
 enum SliceWork {
     Texture(Box<sliced::PngSlices>),
     #[cfg(feature = "audio")]
-    Sound(sliced::SoundSlices),
+    Sound(ponko_audio::slices::SoundSlices),
     Value(Box<dyn AnySlices>),
 }
 
@@ -1722,7 +1722,7 @@ impl Ctx {
             #[cfg(feature = "audio")]
             Kind::Sound if sliced => {
                 let (origin, bytes) = read()?;
-                let sound = sliced::SoundSlices::new(bytes)
+                let sound = ponko_audio::slices::SoundSlices::new(bytes)
                     .map_err(|e| Error::decode(&path, format!("{}: {e}", origin.describe(&path))))?;
                 Step::Sliced(Box::new(Sliced {
                     work: SliceWork::Sound(sound),

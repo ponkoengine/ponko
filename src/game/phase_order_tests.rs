@@ -131,7 +131,7 @@ mod positional_audio {
         // installed: audio still runs after it.
         let mut game = bare(Game::new("t", 1, 1))
             .system(|ctx: &mut Ctx| {
-                let silent = ctx.audio.backend.spatial.voice_positions().len();
+                let silent = ctx.audio.spatial.voice_positions().len();
                 note(ctx, format!("frame voices={silent}"));
             })
             .add(Phase::Late, move |ctx: &mut Ctx| {
@@ -151,7 +151,7 @@ mod positional_audio {
             "no system sees a voice before the audio step"
         );
         assert_eq!(
-            ctx.audio.backend.spatial.voice_positions(),
+            ctx.audio.spatial.voice_positions(),
             [Vec3::X * 9.0],
             "the emitter started once the frame's systems were done, at its final place"
         );
@@ -169,7 +169,7 @@ mod positional_audio {
         ));
         let mut game = bare(Game::new("t", 1, 1)).remove(Systems::UPDATE_AUDIO3D);
         frame(&mut game, &mut ctx, 0);
-        assert!(ctx.audio.backend.spatial.voice_positions().is_empty(), "removed");
+        assert!(ctx.audio.spatial.voice_positions().is_empty(), "removed");
         assert!(!ctx.world.get::<AudioSource3D>(moved).unwrap().started());
 
         let mut game = game
@@ -182,7 +182,7 @@ mod positional_audio {
         frame(&mut game, &mut ctx, 0);
         assert_eq!(take(&mut ctx), ["draw started=true"], "audio ran in Late");
         assert_eq!(
-            ctx.audio.backend.spatial.voice_positions(),
+            ctx.audio.spatial.voice_positions(),
             [Vec3::ZERO],
             "placed before the draw system moved it"
         );
@@ -197,7 +197,7 @@ mod positional_audio {
         let mut world = Game::new("t", 1, 1)
             .sim_system(move |ctx: &mut Ctx| {
                 let started = ctx.world.query::<&AudioSource3D>().iter().any(AudioSource3D::started);
-                let voices = ctx.audio.backend.spatial.voice_positions().len();
+                let voices = ctx.audio.spatial.voice_positions().len();
                 s.borrow_mut().push((started, voices));
             })
             .run_headless_with(3, |ctx| {
@@ -222,7 +222,7 @@ mod positional_audio {
             ));
         });
         frame(&mut game, &mut ctx, 0);
-        assert_eq!(ctx.audio.backend.spatial.voice_positions().len(), 1);
+        assert_eq!(ctx.audio.spatial.voice_positions().len(), 1);
         assert!(ctx.world.query::<&AudioSource3D>().iter().all(|s| s.started()));
     }
 

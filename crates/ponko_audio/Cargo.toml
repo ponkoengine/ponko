@@ -1,0 +1,52 @@
+[package]
+name = "ponko_audio"
+version = "0.2.0"
+description = "The sound player of the Ponko engine: voices, buses, effects, music and decoders. Use it through `ponko`."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/ponko_audio/"
+
+[lib]
+# The examples in the docs are for games: `scripts/check-render-docs.py` runs them.
+doctest = false
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
+
+[dependencies]
+ponko_base = { path = "../ponko_base", version = "0.2.0" }
+serde = { version = "1.0.230", features = ["derive"] }
+kira = { version = "0.12.6", default-features = false, features = ["ogg", "vorbis", "wav", "pcm", "mp3", "flac", "adpcm", "aiff"], optional = true }
+# Kira's decoders (its formats turn them on), used directly to stream on the
+# web, where Kira's decoder thread can't run: already built for Kira.
+symphonia = { version = "0.6.1", default-features = false, optional = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Kira's own output; a web page has `src/web_output.rs`.
+kira = { version = "0.12.6", default-features = false, features = ["cpal"], optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2.130"
+wasm-bindgen-futures = "0.4.80"
+js-sys = "0.3.107"
+web-sys = { version = "0.3.107", features = ["Window", "Document", "Event", "EventTarget"] }
+
+[features]
+# Sound with kira. Off: every call stays and is silent.
+audio = [
+    "dep:kira",
+    "dep:symphonia",
+    "web-sys/AudioContext",
+    "web-sys/AudioContextState",
+    "web-sys/AudioDestinationNode",
+    "web-sys/AudioBuffer",
+    "web-sys/AudioBufferSourceNode",
+]
+# A video's soundtrack: WebM is Matroska.
+video = ["symphonia?/mkv"]
+# Outputs into memory and devices that aren't there, for the engine's tests.
+test-support = []

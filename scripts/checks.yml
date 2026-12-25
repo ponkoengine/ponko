@@ -924,6 +924,7 @@ jobs:
         run: |
           cargo test -p ponko --no-fail-fast --features video --test video
           cargo test -p ponko --no-fail-fast --features video --lib video
+          cargo test -p ponko_audio --no-fail-fast --features audio,video
           cargo test -p ponko_ffi --no-fail-fast --features video --test video
       # The lobby client with nothing else in the build, then WebRTC
       # endpoints: the protocols' own tests, the lobby server's (its relay
@@ -1067,7 +1068,7 @@ jobs:
       - name: Docs with every public feature
         run: |
           cargo doc -p ponko --no-deps --features physics,physics3d,physics-determinism,steam,3d,navmesh,accessibility,control-env,profiling,video,lobby,webrtc,mods-wasm,mesh-simplify,embed
-          cargo doc -p ponko_ecs -p ponko_anim -p ponko_net -p ponko_reflect -p ponko_render -p ponko_ffi --no-deps --all-features
+          cargo doc -p ponko_ecs -p ponko_audio -p ponko_anim -p ponko_net -p ponko_reflect -p ponko_render -p ponko_ffi --no-deps --all-features
       # Every published crate as docs.rs builds it: the features of its
       # [package.metadata.docs.rs] table, warnings denied, one crate at a
       # time, so a broken intra-doc link in any of them fails here and not
@@ -1719,7 +1720,7 @@ jobs:
       # GStreamer's PulseAudio device provider fails to connect) as soon as
       # a page asks an AudioContext for its output channels, which the
       # engine does when it opens its audio at a game's first click
-      # (src/audio/web_output/browser.rs). A PulseAudio server with a null sink is the
+      # (crates/ponko_audio/src/web_output/browser.rs). A PulseAudio server with a null sink is the
       # runner's sound card, so the fixtures' music plays in WebKit too.
       - name: A sound server for WebKit (PulseAudio with a null sink)
         local-skip: Configure a PulseAudio null sink on the dedicated test host.

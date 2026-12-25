@@ -13,7 +13,7 @@ use super::{Audio, PlaybackState, SoundState, Tween, wrap};
 /// The default number of voices heard at once.
 pub(crate) const DEFAULT_VOICE_LIMIT: u32 = 64;
 /// The most voices heard at once that a game can ask for.
-pub(crate) const MAX_VOICE_LIMIT: u32 = 256;
+pub const MAX_VOICE_LIMIT: u32 = 256;
 /// Below this a voice can't be heard (-80 dB) and goes virtual.
 const SILENT: f32 = 1e-4;
 /// How long a voice fades in when it is heard again from the middle of
@@ -30,7 +30,7 @@ const HOLD: f32 = 1.25;
 
 /// A value moved linearly toward a target, a frame at a time.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Fade {
+pub struct Fade {
     pub value: f32,
     target: f32,
     /// Change per second.
@@ -143,7 +143,7 @@ impl Audio {
     /// A voice just asked for: heard at once if there is room for it, or
     /// if it outranks the weakest voice heard (which goes virtual).
     /// Otherwise it starts virtual and the next frame's ranking decides.
-    pub(super) fn admit(&mut self, id: u64) {
+    pub(crate) fn admit(&mut self, id: u64) {
         let Some(new) = self.candidate(id) else {
             return;
         };
@@ -226,7 +226,7 @@ impl Audio {
             if v.over() {
                 let error = v.real.as_mut().and_then(|real| real.handle.take_error());
                 if let Some(error) = &error {
-                    crate::audio::warn(&format!("a streamed sound stopped: {error}"));
+                    crate::warn(&format!("a streamed sound stopped: {error}"));
                 }
                 ended.push((id, v.stopping || error.is_some()));
                 continue;
@@ -300,7 +300,7 @@ impl Audio {
     }
 
     /// Ranks every voice and moves them between real and virtual.
-    pub(super) fn rank(&mut self) {
+    pub(crate) fn rank(&mut self) {
         let mut scratch = std::mem::take(&mut self.limits.scratch);
         scratch.clear();
         let mut exempt_virtual = false;

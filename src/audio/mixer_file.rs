@@ -191,7 +191,7 @@ impl Audio {
             buses.set_ducking(b, &ducking)?;
             let state = &mut buses.entries[b.0];
             if let Some(volume) = def.volume {
-                state.volume = super::mixer::finite(volume, 1.0).max(0.0);
+                state.volume = ponko_audio::bus::finite(volume, 1.0).max(0.0);
             }
             if let Some(muted) = def.muted {
                 state.muted = muted;

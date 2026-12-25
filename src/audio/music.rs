@@ -11,25 +11,8 @@
 //! thread; the game side follows the same grid by the frame clock, which
 //! is what [`Audio::music_beat`] reads (and all a headless run has).
 
-use super::{Audio, AudioBus, Playing, Sound, SoundStarted};
-
-/// When a music change happens.
-///
-/// ```
-/// use ponko::audio::Quantize;
-/// assert_eq!(Quantize::default(), Quantize::Now);
-/// ```
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum Quantize {
-    /// At once.
-    #[default]
-    Now,
-    /// On the next beat.
-    Beat,
-    /// On the next bar line.
-    Bar,
-}
+use super::{Audio, AudioBus, Playing, Quantize, Sound, SoundStarted};
+use ponko_audio::music::boundary;
 
 /// A piece of music: layers (stems) of the same length that start
 /// together and stay in sync, each at its own volume, with an optional
@@ -134,24 +117,6 @@ impl Song {
 
 fn finite(v: f32, fallback: f32) -> f32 {
     if v.is_finite() { v } else { fallback }
-}
-
-/// The first beat at or after `beat` that `at` waits for (`beat` itself for
-/// [`Quantize::Now`] or without a tempo).
-pub(crate) fn boundary(beat: f64, at: Quantize, beats_per_bar: u32, bpm: f32) -> f64 {
-    if bpm <= 0.0 {
-        return beat;
-    }
-    // A hair of slack, so a change asked for right on a beat takes it.
-    let eps = 1e-6;
-    match at {
-        Quantize::Now => beat,
-        Quantize::Beat => (beat - eps).ceil().max(0.0),
-        Quantize::Bar => {
-            let bar = f64::from(beats_per_bar.max(1));
-            ((beat - eps) / bar).ceil().max(0.0) * bar
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -458,14 +423,8 @@ impl Audio {
         if self.replaying {
             return;
         }
-        self.started.push(SoundStarted {
-            playing,
-            sound,
-            bus,
-            volume,
-            speed,
-            looping,
-        });
+        self.started
+            .push(SoundStarted::new(playing, sound, bus, volume, speed, looping));
     }
 }
 

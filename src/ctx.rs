@@ -2108,7 +2108,7 @@ impl Ctx {
     #[cfg(feature = "3d")]
     #[inline]
     pub(crate) fn sync_audio_camera(&mut self) {
-        self.audio.backend.spatial.camera = crate::d3::AudioListener {
+        self.audio.spatial.camera = crate::d3::AudioListener {
             position: self.scene3d.camera.position,
             rotation: self.scene3d.camera.rotation,
         };

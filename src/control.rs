@@ -2745,7 +2745,7 @@ mod tests {
         let control = Control::start_with("busy", true, false).unwrap();
         let client = TcpStream::connect(control.addr()).unwrap();
         let mut replies = BufReader::new(client.try_clone().unwrap());
-        let mut ask = |id: i32, more: Value| {
+        let ask = |id: i32, more: Value| {
             let mut line = json!({ "id": id, "token": &*control.token, "wait_secs": 0.05 });
             let map = line.as_object_mut().unwrap();
             map.extend(more.as_object().unwrap().clone());

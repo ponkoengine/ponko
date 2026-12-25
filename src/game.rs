@@ -5116,7 +5116,7 @@ impl Game {
     /// the components that reflect themselves: nearly all of a game's.
     fn write_components(self, out: &std::path::Path) -> Result<(), crate::error::Error> {
         let mut written = Ok(());
-        let run = crate::crash::caught(|| self.try_run_headless_with(0, |ctx| written = ctx.write_schema(out)));
+        let run = ponko_base::panics::caught(|| self.try_run_headless_with(0, |ctx| written = ctx.write_schema(out)));
         if !matches!(run, Ok(Ok(_))) {
             ponko_base::say!(
                 Warn,

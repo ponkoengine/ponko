@@ -10,13 +10,13 @@
 //! device the player chose when it comes back.
 //!
 //! [`Outputs`] is what the engine asks the system: the real one through
-//! cpal, an in-memory one for [`Audio::open_offline`](crate::audio::Audio::open_offline),
+//! cpal, an in-memory one for `Audio::open_offline`,
 //! and in tests a fake whose devices come and go.
 
-use super::super::dsp::buffer::Output;
-use super::super::tracks::{BusTracks, Manager};
 use super::Audio;
-use crate::audio::{AudioDevice, AudioDeviceEvent};
+use crate::dsp::buffer::Output;
+use crate::tracks::{BusTracks, Manager};
+use crate::{AudioDevice, AudioDeviceEvent};
 
 /// How often the engine looks for a lost device to come back, in seconds.
 const RETRY_SECONDS: f32 = 2.0;
@@ -28,7 +28,7 @@ const MAX_RETRY_SECONDS: f32 = 16.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // The browser reports nothing of its device.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-pub(in crate::audio) enum DeviceIssue {
+pub enum DeviceIssue {
     /// The device went away: the output has to be opened again.
     Lost,
     /// The system moved the stream to its new default device.
@@ -37,14 +37,14 @@ pub(in crate::audio) enum DeviceIssue {
 
 /// An opened output: the mixer, the device it plays on, and for an
 /// in-memory output the side the test reads.
-pub(in crate::audio) struct Opened {
+pub struct Opened {
     pub manager: Manager,
     pub device: Option<AudioDevice>,
     pub buffer: Option<Output>,
 }
 
 /// What the engine asks the system about output devices.
-pub(in crate::audio) trait Outputs {
+pub trait Outputs {
     /// The devices sound can go to now.
     fn list(&mut self) -> Vec<AudioDevice>;
     /// Opens the device whose id or name is `device` (the default for
@@ -60,7 +60,7 @@ fn names(device: &AudioDevice, wanted: &str) -> bool {
 }
 
 /// The system's devices, or the browser's one output.
-pub(in crate::audio) struct SystemOutputs;
+pub(crate) struct SystemOutputs;
 
 /// `PONKO_MUTE=1` (any value but empty or `0`): the device output plays
 /// silence, for automated runs on a machine or phone someone is using.
@@ -173,7 +173,7 @@ impl Outputs for SystemOutputs {
         vec![browser()]
     }
     fn open(&mut self, _device: Option<&str>) -> Option<Opened> {
-        use super::super::web_output::{BrowserOutput, BrowserStatus, warn_unavailable};
+        use crate::web_output::{BrowserOutput, BrowserStatus, warn_unavailable};
         let status = BrowserStatus::default();
         let settings = kira::AudioManagerSettings {
             backend_settings: status.clone(),
@@ -206,7 +206,7 @@ fn browser() -> AudioDevice {
 }
 
 /// An in-memory output that nothing hears: the mix is rendered on demand.
-pub(in crate::audio) struct OfflineOutputs {
+pub(crate) struct OfflineOutputs {
     pub sample_rate: u32,
 }
 impl Outputs for OfflineOutputs {
@@ -234,7 +234,7 @@ fn offline() -> AudioDevice {
 }
 
 /// Which device was asked for, which one plays, and what happened.
-pub(in crate::audio) struct OutputState {
+pub(crate) struct OutputState {
     outputs: Box<dyn Outputs>,
     /// The device asked for by id or name; `None`: the system's default.
     pub chosen: Option<String>,
@@ -251,7 +251,7 @@ pub(in crate::audio) struct OutputState {
     pub events: Vec<AudioDeviceEvent>,
     /// The offline output's side to render from.
     pub offline: Option<Output>,
-    /// Closed by [`Audio::hold_output`]: the app is away or a call has the
+    /// Closed by `Audio::hold_output`: the app is away or a call has the
     /// audio. With whether it was open then.
     held: Option<bool>,
 }
@@ -310,7 +310,7 @@ impl Audio {
     /// Opens the output again, on the chosen device or the default: every
     /// voice goes virtual first, so it carries on from where it was.
     /// Whether a device opened.
-    pub(super) fn reopen(&mut self) -> bool {
+    pub(crate) fn reopen(&mut self) -> bool {
         self.close_output();
         self.open_output()
     }
@@ -340,7 +340,7 @@ impl Audio {
     /// Opens the output on the chosen device or the default, every voice
     /// and the music going on from where they are. Whether a device opened;
     /// if not, the engine keeps trying.
-    pub(super) fn open_output(&mut self) -> bool {
+    pub(crate) fn open_output(&mut self) -> bool {
         let music_at = self.music_position();
         let opened = self.output.open_chosen();
         let ok = opened.is_some();
@@ -386,14 +386,14 @@ impl Audio {
     }
 
     /// Whether [`hold_output`](Self::hold_output) closed the output.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn output_held(&self) -> bool {
         self.output.held.is_some()
     }
 
     /// The frame's look at the output: what happened to the stream, and
     /// whether a lost device came back.
-    pub(super) fn poll_output(&mut self, dt: f32) {
+    pub(crate) fn poll_output(&mut self, dt: f32) {
         // Last frame's news is old now.
         self.output.events.clear();
         if self.output.held.is_some() {
@@ -499,14 +499,14 @@ impl Audio {
     }
 
     /// For tests: as on the web before the player's first gesture.
-    #[cfg(test)]
-    pub(in crate::audio) fn lock(&mut self) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn lock(&mut self) {
         self.gate.lock();
     }
 
     /// For tests: the backend on a set of fake devices.
-    #[cfg(test)]
-    pub(in crate::audio) fn with_outputs(outputs: Box<dyn Outputs>) -> Self {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_outputs(outputs: Box<dyn Outputs>) -> Self {
         Self {
             output: OutputState::with(outputs),
             ..Default::default()
@@ -515,13 +515,13 @@ impl Audio {
 }
 
 /// Devices that come and go as a test says, each playing into a buffer.
-#[cfg(test)]
-pub(in crate::audio) mod fake {
+#[cfg(all(any(test, feature = "test-support"), not(target_arch = "wasm32")))]
+pub mod fake {
     use super::*;
     use std::sync::{Arc, Mutex};
 
     #[derive(Default)]
-    pub(in crate::audio) struct Devices {
+    pub struct Devices {
         pub list: Vec<AudioDevice>,
         /// Things to happen to the stream, oldest first.
         pub issues: std::collections::VecDeque<DeviceIssue>,
@@ -531,7 +531,7 @@ pub(in crate::audio) mod fake {
         pub muted: bool,
     }
     #[derive(Clone, Default)]
-    pub(in crate::audio) struct FakeOutputs(pub Arc<Mutex<Devices>>);
+    pub struct FakeOutputs(pub Arc<Mutex<Devices>>);
     impl FakeOutputs {
         pub fn device(id: &str, default: bool) -> AudioDevice {
             AudioDevice {
@@ -552,7 +552,7 @@ pub(in crate::audio) mod fake {
                 None => devices.list.iter().find(|d| d.default)?.clone(),
             };
             let (manager, buffer) = Manager::buffer_with(48_000, main_track(devices.muted))?;
-            let reader = super::super::super::dsp::buffer::Output {
+            let reader = crate::dsp::buffer::Output {
                 renderer: buffer.renderer.clone(),
                 sample_rate: buffer.sample_rate,
             };

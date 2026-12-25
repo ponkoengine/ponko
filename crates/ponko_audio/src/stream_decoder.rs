@@ -37,7 +37,7 @@ pub(crate) struct StreamDecoder {
     frames: usize,
     /// Tests: the next `decode` panics inside the guard, as a reader bug would.
     #[cfg(test)]
-    pub(super) panic_next_decode: bool,
+    pub(crate) panic_next_decode: bool,
 }
 
 struct Open {
@@ -105,7 +105,7 @@ impl StreamDecoder {
             std::thread::sleep(std::time::Duration::from_millis(1));
             return Err(CRASHED.into());
         };
-        match crate::crash::caught(|| f(open)) {
+        match ponko_base::panics::caught(|| f(open)) {
             Ok(result) => result,
             Err(_) => {
                 self.open = None;
@@ -195,7 +195,7 @@ impl Decoder for StreamDecoder {
 /// back to the start, into the middle and past the end), with no audio
 /// device. Whatever the file says, every call must return.
 #[cfg(fuzzing)]
-pub(crate) fn fuzz_stream(bytes: &[u8]) {
+pub fn fuzz_stream(bytes: &[u8]) {
     let bytes: Arc<[u8]> = bytes.into();
     let Ok(mut decoder) = StreamDecoder::from_bytes(&bytes) else {
         return;
@@ -220,49 +220,9 @@ pub(crate) fn fuzz_stream(bytes: &[u8]) {
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+mod tests {
     use super::*;
-
-    /// A mono 16-bit PCM WAV of `samples` at `rate` Hz.
-    pub(in crate::audio) fn wav(rate: u32, samples: &[i16]) -> Arc<[u8]> {
-        let data = (samples.len() * 2) as u32;
-        let mut out = Vec::from(&b"RIFF"[..]);
-        out.extend_from_slice(&(36 + data).to_le_bytes());
-        out.extend_from_slice(b"WAVEfmt ");
-        out.extend_from_slice(&16u32.to_le_bytes());
-        out.extend_from_slice(&1u16.to_le_bytes());
-        out.extend_from_slice(&1u16.to_le_bytes());
-        out.extend_from_slice(&rate.to_le_bytes());
-        out.extend_from_slice(&(rate * 2).to_le_bytes());
-        out.extend_from_slice(&2u16.to_le_bytes());
-        out.extend_from_slice(&16u16.to_le_bytes());
-        out.extend_from_slice(b"data");
-        out.extend_from_slice(&data.to_le_bytes());
-        for s in samples {
-            out.extend_from_slice(&s.to_le_bytes());
-        }
-        out.into()
-    }
-
-    /// The known hostile header: 60 000 channels of 16 bits overflow the
-    /// block size the RIFF reader works out (a panic in builds with
-    /// overflow checks).
-    pub(in crate::audio) fn hostile_wav() -> Vec<u8> {
-        let mut out = Vec::from(&b"RIFF"[..]);
-        out.extend_from_slice(&u32::MAX.to_le_bytes());
-        out.extend_from_slice(b"WAVEfmt ");
-        out.extend_from_slice(&16u32.to_le_bytes());
-        out.extend_from_slice(&1u16.to_le_bytes());
-        out.extend_from_slice(&60_000u16.to_le_bytes());
-        out.extend_from_slice(&8000u32.to_le_bytes());
-        out.extend_from_slice(&8000u32.wrapping_mul(120_000).to_le_bytes());
-        out.extend_from_slice(&60_000u16.wrapping_mul(2).to_le_bytes());
-        out.extend_from_slice(&16u16.to_le_bytes());
-        out.extend_from_slice(b"data");
-        out.extend_from_slice(&240u32.to_le_bytes());
-        out.extend_from_slice(&[0; 240]);
-        out
-    }
+    use crate::test_files::{hostile_wav, wav};
 
     fn ramp(n: usize) -> Vec<i16> {
         (0..n).map(|i| (i as i16).wrapping_mul(64)).collect()
@@ -283,7 +243,7 @@ pub(super) mod tests {
     #[test]
     fn the_stream_decoder_gives_the_samples_a_whole_decode_gives() {
         let bytes = wav(8000, &ramp(3000));
-        let whole = crate::audio::decode_sound(bytes.to_vec()).unwrap();
+        let whole = crate::backend::decode_detached(bytes.to_vec()).unwrap();
         let mut decoder = StreamDecoder::from_bytes(&bytes).unwrap();
         assert_eq!((decoder.sample_rate(), decoder.num_frames()), (8000, 3000));
         assert_eq!(decoder.seek(0).unwrap(), 0);
@@ -295,7 +255,7 @@ pub(super) mod tests {
     #[test]
     fn the_stream_decoder_seeks_back_and_forth() {
         let bytes = wav(8000, &ramp(3000));
-        let whole = crate::audio::decode_sound(bytes.to_vec()).unwrap();
+        let whole = crate::backend::decode_detached(bytes.to_vec()).unwrap();
         let mut decoder = StreamDecoder::from_bytes(&bytes).unwrap();
         drain(&mut decoder);
         let at = decoder.seek(1500).unwrap();

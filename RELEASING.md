@@ -359,7 +359,7 @@ silently lose a check.
 ## One-time setup (a maintainer, in settings)
 
 1. **crates.io ownership**: every maintainer who publishes is an owner of
-   each of the fifteen crates `ponko`, `ponko_anim`, `ponko_aseprite`, `ponko_base`, `ponko_cli`,
+   each of the sixteen crates `ponko`, `ponko_anim`, `ponko_aseprite`, `ponko_audio`, `ponko_base`, `ponko_cli`,
    `ponko_ecs`, `ponko_ffi`, `ponko_image_diff`, `ponko_lobby`,
    `ponko_macros`, `ponko_mcp`, `ponko_net`, `ponko_reflect`, `ponko_render`, `ponko_unity` (and every crate added to the
    release later; `cargo owner --add <user> <crate>`). A crate's first

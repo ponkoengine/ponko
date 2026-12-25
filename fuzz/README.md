@@ -58,7 +58,7 @@ The `sound` target reaches the sound decoders through `ponko::__fuzz` too
 (a whole decode, the slice-by-slice decode asset groups use, a stream opened
 from memory, the decoder a desktop stream plays through and the web's
 packet-at-a-time stream). None of them opens an audio device: the desktop's
-streaming decoder is the engine's own (`src/audio/stream_decoder.rs`),
+streaming decoder is the engine's own (`crates/ponko_audio/src/stream_decoder.rs`),
 which Kira's decoder thread runs, so the target calls it directly. The
 `webm_audio` target does the same for a video's soundtrack, which the
 `video` feature reads from the WebM file with the Matroska reader; it runs
@@ -70,7 +70,7 @@ whole fixtures too.
 
 The first two-minute run of `webm_audio` found a hang in the engine: a
 looping soundtrack whose packets decode to no frames went back to its start
-forever. It is fixed in `src/audio/chunked.rs`, and the input is the
+forever. It is fixed in `crates/ponko_audio/src/chunked.rs`, and the input is the
 regression test's `tests/fixtures/video/no-frames-soundtrack.webm`. The
 second run found a panic in the Matroska reader (`matroska-demuxer`: a
 block group's size overflows its position arithmetic), which the engine now

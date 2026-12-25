@@ -1,11 +1,11 @@
 //! Positional playback without custom DSP: Kira applies the gain, pan and rate.
 use super::rooms::{Between, Placed, SoundHeard, muffle};
-use super::spatial2d::mix;
 use super::walls::Muffle;
 use super::{Audio, AudioBus, AudioEffects, Playing, Sound, SoundParams};
 use crate::ctx::Ctx;
 use crate::d3::Transform as Transform3D;
 use glam::{Quat, Vec3};
+use ponko_audio::mix;
 use ponko_ecs::{Component, Entity};
 
 /// Distance gain curve. Keyed curves use normalized distance and linear gain;
@@ -402,7 +402,7 @@ impl Audio {
             params.speed.max(0.01),
             blend(&settings),
         );
-        self.backend.spatial.voices.push(Voice {
+        self.spatial.voices.push(Voice {
             id,
             entity: None,
             position,
@@ -431,7 +431,7 @@ impl Audio {
     /// # }
     /// ```
     pub fn set_spatial_blend(&mut self, playing: Playing, spatial_blend: f32) {
-        if let Some(voice) = self.backend.spatial.voices.iter_mut().find(|v| v.id == playing) {
+        if let Some(voice) = self.spatial.voices.iter_mut().find(|v| v.id == playing) {
             voice.settings.spatial_blend = spatial_blend;
         }
     }
@@ -445,7 +445,7 @@ impl Audio {
     /// # }
     /// ```
     pub fn set_listener(&mut self, listener: Option<AudioListener3D>) {
-        self.backend.spatial.custom = listener;
+        self.spatial.custom = listener;
     }
 
     /// Where the ears are: the listener set with
@@ -459,7 +459,7 @@ impl Audio {
     /// # }
     /// ```
     pub fn listener(&self) -> AudioListener3D {
-        self.backend.spatial.custom.unwrap_or(self.backend.spatial.camera)
+        self.spatial.custom.unwrap_or(self.spatial.camera)
     }
 
     /// Moves every positional voice and the listener by `-delta`, for
@@ -467,7 +467,7 @@ impl Audio {
     /// playing at a place keeps playing there, and nothing seems to move
     /// (no doppler jump).
     pub(crate) fn shift_origin(&mut self, delta: Vec3) {
-        let spatial = &mut self.backend.spatial;
+        let spatial = &mut self.spatial;
         for voice in &mut spatial.voices {
             voice.position -= delta;
         }
@@ -484,7 +484,7 @@ pub(crate) fn update_audio3d(ctx: &mut Ctx) {
     ctx.sync_audio_camera();
     let listener = ctx.audio.listener();
     let (dt, step) = (ctx.time.dt(), ctx.time.fixed_dt());
-    let spatial = &mut ctx.audio.backend.spatial;
+    let spatial = &mut ctx.audio.spatial;
     let moved = spatial
         .listener
         .map_or(Vec3::ZERO, |old| listener.position - old.position);
@@ -527,7 +527,7 @@ pub(crate) fn update_audio3d(ctx: &mut Ctx) {
                 ctx.audio.backend.set_priority(id.0, source.priority);
             }
             source.playing = Some(id);
-            ctx.audio.backend.spatial.voices.push(Voice {
+            ctx.audio.spatial.voices.push(Voice {
                 id,
                 entity: Some(entity),
                 position: transform.position,
@@ -545,8 +545,8 @@ pub(crate) fn update_audio3d(ctx: &mut Ctx) {
     ctx.audio
         .update_ambient(ears, listener, velocity, (turn, step), &mut between);
     let mut i = 0;
-    while i < ctx.audio.backend.spatial.voices.len() {
-        let voice = &mut ctx.audio.backend.spatial.voices[i];
+    while i < ctx.audio.spatial.voices.len() {
+        let voice = &mut ctx.audio.spatial.voices[i];
         let mut position = voice.position;
         let mut changed_effects = None;
         let mut changed_priority = None;
@@ -569,7 +569,7 @@ pub(crate) fn update_audio3d(ctx: &mut Ctx) {
                         let id = voice.id;
                         ctx.audio.backend.hold(id.0, false);
                     }
-                    let voice = &mut ctx.audio.backend.spatial.voices[i];
+                    let voice = &mut ctx.audio.spatial.voices[i];
                     let looping = voice.settings.sound.looping;
                     if source.settings.effects != voice.settings.effects {
                         changed_effects = Some(source.settings.effects);
@@ -584,12 +584,12 @@ pub(crate) fn update_audio3d(ctx: &mut Ctx) {
                 _ => {
                     let id = voice.id;
                     ctx.audio.backend.stop(id.0);
-                    ctx.audio.backend.spatial.voices.swap_remove(i);
+                    ctx.audio.spatial.voices.swap_remove(i);
                     continue;
                 }
             }
         }
-        let voice = &mut ctx.audio.backend.spatial.voices[i];
+        let voice = &mut ctx.audio.spatial.voices[i];
         let emitter_velocity = voice.motion.advance(position - voice.position, dt, step);
         let offset = position - listener.position;
         let settings = voice.settings;
@@ -629,7 +629,7 @@ pub(crate) fn update_audio3d(ctx: &mut Ctx) {
         ctx.audio.backend.surround(id.0, through.low_pass_hz, echo);
         ctx.audio.backend.begin(id.0);
         if finished {
-            ctx.audio.backend.spatial.voices.swap_remove(i);
+            ctx.audio.spatial.voices.swap_remove(i);
         } else {
             i += 1;
         }
@@ -764,7 +764,7 @@ mod tests {
         let source = AudioSource3D::new(hum, settings);
         let drone = ctx.world.spawn((Transform3D::at(Vec3::Z), source));
         let speeds = |ctx: &Ctx| {
-            let spatial = &ctx.audio.backend.spatial;
+            let spatial = &ctx.audio.spatial;
             (spatial.motion.velocity, spatial.voices[0].motion.velocity)
         };
         // The camera is cut, and the drone teleported, back and forth.
@@ -828,13 +828,13 @@ mod tests {
                     AudioSource3D::new(sound, AudioSettings3D::default()),
                 ));
                 update_audio3d(ctx);
-                assert_eq!(ctx.audio.backend.spatial.voices.len(), 1);
+                assert_eq!(ctx.audio.spatial.voices.len(), 1);
                 ctx.world.get_mut::<Transform3D>(entity).unwrap().position = Vec3::X * 5.0;
                 update_audio3d(ctx);
-                assert_eq!(ctx.audio.backend.spatial.voices[0].position, Vec3::X * 5.0);
+                assert_eq!(ctx.audio.spatial.voices[0].position, Vec3::X * 5.0);
                 ctx.world.despawn(entity);
                 update_audio3d(ctx);
-                assert!(ctx.audio.backend.spatial.voices.is_empty());
+                assert!(ctx.audio.spatial.voices.is_empty());
             });
     }
     #[cfg(feature = "audio")]
@@ -963,7 +963,7 @@ mod tests {
             let [left, right] = heard(ctx, 0.2);
             assert!(left > 0.3 && right < 0.05, "turned round: {left} {right}");
             heard(ctx, 0.3);
-            assert!(ctx.audio.backend.spatial.voices.is_empty(), "let go once it ended");
+            assert!(ctx.audio.spatial.voices.is_empty(), "let go once it ended");
         });
     }
     #[test]
@@ -981,14 +981,11 @@ mod tests {
             let save = ctx.world.save().unwrap();
             ctx.world.insert(e, AudioSource3D::new(sound, looping));
             update_audio3d(ctx);
-            assert_eq!(ctx.audio.backend.spatial.voices.len(), 1);
+            assert_eq!(ctx.audio.spatial.voices.len(), 1);
             ctx.world.load(&save).unwrap();
             assert!(ctx.world.is_alive(e), "same id, new entity");
             update_audio3d(ctx);
-            assert!(
-                ctx.audio.backend.spatial.voices.is_empty(),
-                "the old entity's voice stops"
-            );
+            assert!(ctx.audio.spatial.voices.is_empty(), "the old entity's voice stops");
         });
     }
 }

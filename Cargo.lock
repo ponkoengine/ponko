@@ -4041,7 +4041,6 @@ dependencies = [
  "inventory",
  "jni",
  "js-sys",
- "kira",
  "ktx2",
  "libc",
  "libm",
@@ -4067,6 +4066,7 @@ dependencies = [
  "pollster",
  "ponko_anim",
  "ponko_aseprite",
+ "ponko_audio",
  "ponko_base",
  "ponko_ecs",
  "ponko_image_diff",
@@ -4092,7 +4092,6 @@ dependencies = [
  "siphasher",
  "smallvec",
  "subsecond",
- "symphonia",
  "taffy",
  "texture2ddecoder",
  "ttf-parser",
@@ -4133,6 +4132,20 @@ dependencies = [
  "aseprite-loader",
  "flate2",
  "serde_json",
+]
+
+[[package]]
+name = "ponko_audio"
+version = "0.2.0"
+dependencies = [
+ "js-sys",
+ "kira",
+ "ponko_base",
+ "serde",
+ "symphonia",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
 ]
 
 [[package]]

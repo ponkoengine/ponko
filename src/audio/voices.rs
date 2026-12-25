@@ -23,11 +23,7 @@
 //! don't take turns. Music ([`Audio::play_music`]) and stingers are never
 //! virtual and don't count.
 
-use super::{Audio, AudioBus, Playing, Sound};
-
-/// The priority a sound plays at unless [`Audio::set_priority`] says
-/// otherwise: the middle of 0–255.
-pub const DEFAULT_PRIORITY: u8 = 128;
+use super::{Audio, AudioBus, Playing, Sound, SoundState};
 
 /// How many sounds are heard and how many are virtual (music not counted),
 /// from [`Audio::voice_count`].
@@ -46,80 +42,6 @@ pub struct VoiceCount {
     pub real: u32,
     /// Followed but not mixed: over the limits, or inaudible.
     pub virtualized: u32,
-}
-
-/// What became of a sound that was started, from [`Audio::state`].
-///
-/// ```
-/// use ponko::prelude::*;
-/// use ponko::audio::SoundState;
-/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
-///     let line = ctx.audio.create(8000, &[0.0; 800]);
-///     let playing = ctx.audio.play(line);
-///     assert_eq!(ctx.audio.state(playing), SoundState::Playing);
-///     ctx.audio.stop(playing);
-///     assert_eq!(ctx.audio.state(playing), SoundState::Ended);
-/// });
-/// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum SoundState {
-    /// Playing (also while it fades out, or is held by a paused bus). A
-    /// headless run plays every sound like this, in silence.
-    Playing,
-    /// Followed but not heard: over the [voice limits](Audio::set_voice_limit),
-    /// too quiet or far away to hear, or there is no output device. It ends
-    /// when it would have.
-    Virtual,
-    /// Waiting for the player's first click or key press in a browser.
-    Waiting,
-    /// Over: played to its end or stopped.
-    Ended,
-}
-
-/// An event ([`ctx.events`](crate::events::Events)): a sound is over. Each
-/// is sent once, at the start of the next frame (the next tick in a headless
-/// run), for every sound that was started: also for virtual ones, and in
-/// headless runs, which play each sound for its length without a sound.
-///
-/// Sounds run by the frame's clock, not the simulation's: in a game with
-/// rollback, don't let the simulation depend on it.
-///
-/// ```
-/// use ponko::prelude::*;
-/// use ponko::audio::SoundEnded;
-///
-/// struct Dialogue { lines: Vec<Sound>, speaking: Option<Playing> }
-///
-/// fn next_line(ctx: &mut Ctx) {
-///     let over = ctx.events.read::<SoundEnded>().iter().map(|e| e.playing).collect::<Vec<_>>();
-///     let dialogue = ctx.world.resource_mut::<Dialogue>();
-///     if dialogue.speaking.is_some_and(|line| over.contains(&line)) {
-///         dialogue.speaking = (!dialogue.lines.is_empty()).then(|| ctx.audio.play(dialogue.lines.remove(0)));
-///     }
-/// }
-///
-/// let world = Game::new("t", 1, 1)
-///     .sim_system(next_line)
-///     .run_headless_with(60, |ctx| {
-///         let mut lines: Vec<Sound> = (0..3).map(|_| ctx.audio.create(1000, &[0.0; 200])).collect();
-///         let speaking = Some(ctx.audio.play(lines.remove(0)));
-///         ctx.world.insert_resource(Dialogue { lines, speaking });
-///     });
-/// let dialogue = world.resource::<Dialogue>();
-/// assert!(dialogue.lines.is_empty() && dialogue.speaking.is_none(), "all three lines were said");
-/// ```
-#[derive(Clone, Copy, Debug, PartialEq)]
-#[non_exhaustive]
-pub struct SoundEnded {
-    /// Its handle, as the play call returned it.
-    pub playing: Playing,
-    /// The sound it played.
-    pub sound: Sound,
-    /// `false` if it played to its end; `true` if it was cut off: stopped,
-    /// faded out, its sound freed, its entity gone, its stream broken, or
-    /// asked for before a browser allowed sound.
-    pub stopped: bool,
 }
 
 fn finite(v: f32, fallback: f32) -> f32 {
@@ -216,7 +138,7 @@ impl Audio {
     /// ```
     pub fn fade_out(&mut self, playing: Playing, seconds: f32) {
         #[cfg(feature = "3d")]
-        self.backend.spatial.remove(playing);
+        self.spatial.remove(playing);
         self.placed2d.remove(playing);
         self.backend.fade_out(playing.0, finite(seconds, 0.0).max(0.0));
     }
