@@ -77,6 +77,91 @@ pub extern "C" fn ponko_nav_new(width: u32, height: u32, cell_size: f32) -> *mut
     }
 }
 
+/// The 2D grid of the level that is in the world (Rust `NavGrid::bake_level`):
+/// its cells cover `area`, and one is a wall where somebody `radius` wide each
+/// way would touch a solid collider that stands still, the walls of a tile map
+/// among them. Sensors, one-way platforms and moving bodies are left out. Call
+/// it after the level was loaded, and again when a door opened.
+/// `PONKO_INVALID_ARGUMENT` for an empty area, more than 2^28 cells, a cell
+/// size that isn't positive or a negative radius, and in a library built
+/// without 2D physics.
+///
+/// Ownership: `out_nav` receives a grid that is the caller's; free it with
+/// ponko_nav_free.
+/// ```
+/// let mut nav = std::ptr::null_mut();
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_bake_nav_grid(std::ptr::null_mut(), Default::default(), 8.0, 5.0, &mut nav) } as u32, 1);
+/// ```
+/// # Safety
+/// Live ctx outside query callbacks; `out_nav` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_bake_nav_grid(
+    ctx: *mut crate::PonkoCtx,
+    area: PonkoRect,
+    cell_size: f32,
+    radius: f32,
+    out_nav: *mut *mut PonkoNavGrid,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        if out_nav.is_null() {
+            return Err(invalid("output is null"));
+        }
+        if !(cell_size > 0.0 && cell_size.is_finite()) {
+            return Err(invalid("cell size must be positive"));
+        }
+        if !(radius >= 0.0 && radius.is_finite()) {
+            return Err(invalid("radius must be 0 or more"));
+        }
+        let (min, max): (Vec2, Vec2) = (to_c(area.min), to_c(area.max));
+        let cells = ((max - min) / cell_size).ceil();
+        if !(min.is_finite()
+            && cells.cmpge(Vec2::ONE).all()
+            && f64::from(cells.x) * f64::from(cells.y) <= (1u32 << 28) as f64)
+        {
+            return Err(invalid("a nav grid needs 1 to 2^28 cells"));
+        }
+        #[cfg(feature = "physics")]
+        {
+            let area = ponko::prelude::Rect { min, max };
+            let grid = crate::ctx::ctx_access(ctx, |c| Ok(NavGrid::bake_level(c, area, cell_size, radius)))?;
+            out(out_nav, Box::into_raw(Box::new(PonkoNavGrid(grid))))
+        }
+        #[cfg(not(feature = "physics"))]
+        {
+            let _ = ctx;
+            Err(invalid("this library was built without 2D physics"))
+        }
+    })
+}
+
+/// Reads how many cells the grid has across and down.
+/// ```
+/// use ponko_ffi::*;
+/// let nav = ponko_nav_new(4, 2, 1.0);
+/// let (mut w, mut h) = (0, 0);
+/// unsafe {
+///     assert_eq!(ponko_nav_size(nav, &mut w, &mut h), PonkoStatus::PONKO_OK);
+///     ponko_nav_free(nav);
+/// }
+/// assert_eq!((w, h), (4, 2));
+/// ```
+/// # Safety
+/// `nav` must be null or live; the outputs writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_nav_size(
+    nav: *const PonkoNavGrid,
+    out_width: *mut u32,
+    out_height: *mut u32,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let size = nav.as_ref().ok_or_else(|| invalid("nav grid is null"))?.0.size();
+        out(out_width, size.x)?;
+        out(out_height, size.y)
+    })
+}
+
 /// Frees a nav grid. Null is ignored.
 /// ```
 /// unsafe { ponko_ffi::ponko_nav_free(std::ptr::null_mut()); }

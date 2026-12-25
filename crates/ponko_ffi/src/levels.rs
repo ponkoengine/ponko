@@ -601,6 +601,53 @@ pub unsafe extern "C" fn ponko_ctx_enter_level3d(
     }
 }
 
+/// Goes to a level file of the editor for good (Rust `Ctx::go_to_level`): the
+/// world becomes `path` as `ponko_ctx_load_scene` makes it, with its look and
+/// its camera, and it is as it was when the player left it. Every level that
+/// is open is left first, so it remembers what happened in it; what the game
+/// spawned is gone, unless it belongs to a level (`ponko_world_set_level`).
+/// Resources stay. For a new game, call `ponko_ctx_forget_levels` first.
+///
+/// Of the options it reads `forgets` and `only_gone`; null for none. If the
+/// file can't be loaded, the world and the memory stay as they are.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_go_to_level(std::ptr::null_mut(), c"levels/a.json".as_ptr(), std::ptr::null()) } as u32, 1);
+/// ```
+/// # Safety
+/// Live ctx outside query callbacks; `path` NUL-terminated; `options` null or
+/// as for `ponko_ctx_enter_level`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_go_to_level(
+    ctx: *mut PonkoCtx,
+    path: *const c_char,
+    options: *const PonkoLevelOptionsEx,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let path = text(path)?;
+        let level = options_ex(path, options)?;
+        ctx_access_calling_back(ctx, |c| c.go_to_level(path, level).map_err(engine_error))
+    })
+}
+
+/// For a new game (Rust `Ctx::forget_levels`): takes every level that was
+/// entered out of the world and forgets what the levels remember.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_forget_levels(std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// Live ctx outside query callbacks.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_forget_levels(ctx: *mut PonkoCtx) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access_calling_back(ctx, |c| {
+            c.forget_levels();
+            Ok(())
+        })
+    })
+}
+
 /// Takes a level that was entered with `ponko_ctx_enter_level` out of the
 /// world and remembers how it is. `PONKO_NOT_FOUND` if `root` isn't such a
 /// level's root. `ponko_ctx_despawn_level` takes one away and forgets what
@@ -699,7 +746,8 @@ pub unsafe extern "C" fn ponko_ctx_remembers_level(
 }
 
 /// The level `name` starts over the next time it is entered; null for every
-/// level, for a new game. A level nobody left is no error.
+/// level. Levels that are open stay so (`ponko_ctx_forget_levels` takes them
+/// away too). A level nobody left is no error.
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_forget_level(std::ptr::null_mut(), std::ptr::null()) } as u32, 1);
 /// ```

@@ -4468,6 +4468,12 @@ public:
 /// Walking costs for flow fields: 1 is normal ground, up to 255 slower,
 /// nav_grid::wall can't be entered.
 class nav_grid {
+    nav_grid(PonkoNavGrid* raw, float cell_size, vec2 origin)
+        : raw_(raw), width_(0), height_(0), cell_size_(cell_size), origin_(origin) {
+        std::size_t len = 0;
+        ponko_nav_size(raw_, &width_, &height_);
+        ponko_nav_costs(raw_, &costs_, &len);
+    }
     PonkoNavGrid* raw_;
     std::uint8_t* costs_ = nullptr;
     std::uint32_t width_, height_;
@@ -4485,11 +4491,32 @@ public:
         std::size_t len = 0;
         detail::check(ponko_nav_costs(raw_, &costs_, &len));
     }
+    /// The grid of the level that is in the world (Rust `NavGrid::bake_level`): its cells cover `area`, and one is
+    /// a wall where somebody `radius` wide each way would touch a solid collider that stands still, the walls of a
+    /// tile map among them. Sensors, one-way platforms and moving bodies are left out. Call it after the level was
+    /// loaded, and again when a door opened. Throws for an empty area or a cell size that isn't positive.
+    static nav_grid bake_level(ctx& c, rect area, float cell_size, float radius);
     ~nav_grid() { ponko_nav_free(raw_); }
     /// Not copyable: the grid owns its costs.
     ///@{
     nav_grid(const nav_grid&) = delete;
     nav_grid& operator=(const nav_grid&) = delete;
+    ///@}
+    /// Takes over the grid of `other`, which is empty afterwards: only destroy it or give it another.
+    ///@{
+    nav_grid(nav_grid&& other) noexcept
+        : raw_(std::exchange(other.raw_, nullptr)), costs_(std::exchange(other.costs_, nullptr)),
+          width_(std::exchange(other.width_, 0)), height_(std::exchange(other.height_, 0)),
+          cell_size_(other.cell_size_), origin_(other.origin_) {}
+    nav_grid& operator=(nav_grid&& other) noexcept {
+        std::swap(raw_, other.raw_);
+        std::swap(costs_, other.costs_);
+        std::swap(width_, other.width_);
+        std::swap(height_, other.height_);
+        std::swap(cell_size_, other.cell_size_);
+        std::swap(origin_, other.origin_);
+        return *this;
+    }
     ///@}
     /// The C grid, for ctx::flow_field and the C API. Owned by this object.
     const PonkoNavGrid* raw() const noexcept { return raw_; }
@@ -15776,6 +15803,12 @@ public:
     template<class S> game& state_screen_file(S s, std::string path, ui::screen_mode mode) {
         return state_screen(s, mode, [path = std::move(path)](ctx& c) { return c.ui_retained().load(path); });
     }
+    /// A HUD from a UI file that is up as long as `s` is on the state stack, also under a pause menu pushed over it
+    /// (Rust `Game::state_hud`). It takes no input; `ui::tree::file_screen` gives it to the system that puts its
+    /// values in. Call state() first.
+    template<class S> game& state_hud(S s, const char* path) {
+        return check(ponko_game_state_hud(raw_, static_cast<std::uint32_t>(s), path));
+    }
     /// add(), for a system that runs only while the state is `s` (not
     /// while another state is pushed over it).
     template<class S, class F>
@@ -16323,6 +16356,20 @@ inline entity enter_level3d(ctx& c, const char* path, transform3d at, const leve
         return ponko_ctx_enter_level3d(c.raw(), name, path, at, o, root);
     });
 }
+/// Goes to a level file of the editor for good (Rust `Ctx::go_to_level`): the world becomes `path`, with its look and
+/// its camera, as it was when the player left it. Every open level is left first and remembers what happened in it;
+/// what the game spawned is gone unless it belongs to a level, and resources stay. For a new game, call forget_levels
+/// first. Throws if the file can't be loaded, and everything stays as it is then.
+inline void go_to_level(ctx& c, const char* path, const level_options& options = {}) {
+    detail::with_level_options(options, false, {}, [&](const PonkoLevelOptionsEx* o, entity*) {
+        return ponko_ctx_go_to_level(c.raw(), path, o);
+    });
+}
+inline nav_grid nav_grid::bake_level(ctx& c, rect area, float cell_size, float radius) {
+    PonkoNavGrid* raw = nullptr;
+    detail::check(ponko_ctx_bake_nav_grid(c.raw(), area, cell_size, radius, &raw));
+    return nav_grid(raw, cell_size, area.min);
+}
 /// Takes an entered level out of the world and remembers how it is; false if `root` isn't one. despawn_level takes
 /// it away and forgets what happened since it was entered.
 inline bool leave_level(ctx& c, entity root) {
@@ -16351,8 +16398,8 @@ inline bool remembers_level(ctx& c, const char* name) {
 }
 /// The level `name` starts over the next time it is entered.
 inline void forget_level(ctx& c, const char* name) { detail::check(ponko_ctx_forget_level(c.raw(), name)); }
-/// Every level starts over: for a new game.
-inline void forget_levels(ctx& c) { detail::check(ponko_ctx_forget_level(c.raw(), nullptr)); }
+/// For a new game (Rust `Ctx::forget_levels`): takes every entered level out of the world, and all start over.
+inline void forget_levels(ctx& c) { detail::check(ponko_ctx_forget_levels(c.raw())); }
 /// Every entity a level spawned (layers, objects, colliders), root excluded.
 inline std::vector<entity> level_entities(ctx& c, entity root) {
     PonkoWorld* w = ponko_ctx_world(c.raw());

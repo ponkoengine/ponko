@@ -1,4 +1,5 @@
 //! Nav grids and flow fields through the C API.
+mod common;
 use ponko_ffi::*;
 use std::mem::MaybeUninit;
 use std::ptr::{null, null_mut};
@@ -44,8 +45,8 @@ fn fields_lead_around_walls_written_through_the_cost_pointer() {
         assert!(ponko_flow_direction(flow, v(15.0, 7.0)).x > 0.0, "toward the gap");
         assert_eq!(
             ponko_flow_direction(flow, v(1.0, 11.0)),
-            PonkoVec2::default(),
-            "on the wall"
+            v(0.0, 1.0),
+            "whoever was pushed on the wall gets off it"
         );
         let mut d = 0.0;
         assert_eq!(ponko_flow_distance(flow, goal, &mut d), PONKO_OK);
@@ -135,5 +136,62 @@ fn bad_arguments_are_rejected() {
         assert_eq!(ponko_flow_distance(null(), v(0.0, 0.0), &mut d), PONKO_INVALID_ARGUMENT);
         ponko_flow_free(flow);
         ponko_nav_free(nav);
+    }
+}
+
+#[test]
+#[cfg(feature = "physics")]
+fn the_grid_of_a_level_has_its_walls() {
+    common::run_ctx(|ctx| unsafe {
+        let w = ponko_ctx_world(ctx);
+        let (mut place, mut body, mut shape) = (0, 0, 0);
+        assert_eq!(ponko_transform_component(w, &mut place), PONKO_OK);
+        assert_eq!(ponko_rigid_body_component(w, &mut body), PONKO_OK);
+        assert_eq!(ponko_collider_component(w, &mut shape), PONKO_OK);
+        let at = PonkoTransform2D {
+            position: v(100.0, 60.0),
+            ..Default::default()
+        };
+        let fixed = ponko_rigid_body(PonkoBodyKind::PONKO_BODY_FIXED as u32);
+        let wall = ponko_collider_rect(v(16.0, 120.0));
+        let parts = [value(place, &at), value(body, &fixed), value(shape, &wall)];
+        assert_eq!(ponko_spawn(w, parts.as_ptr(), 3, &mut 0), PONKO_OK);
+        let area = PonkoRect {
+            min: v(0.0, 0.0),
+            max: v(200.0, 164.0),
+        };
+        let mut nav = null_mut();
+        assert_eq!(ponko_ctx_bake_nav_grid(ctx, area, 8.0, 5.0, &mut nav), PONKO_OK);
+        let (mut width, mut height) = (0, 0);
+        assert_eq!(ponko_nav_size(nav, &mut width, &mut height), PONKO_OK);
+        assert_eq!((width, height), (25, 21));
+        let (mut costs, mut len) = (null_mut(), 0);
+        assert_eq!(ponko_nav_costs(nav, &mut costs, &mut len), PONKO_OK);
+        let cost = |x: usize, y: usize| *costs.add(y * 25 + x);
+        assert_eq!((cost(12, 7), cost(6, 7), cost(12, 19)), (PONKO_NAV_WALL, 1, 1));
+        ponko_nav_free(nav);
+
+        for (area, cell, radius) in [
+            (PonkoRect::default(), 8.0, 5.0),
+            (area, 0.0, 5.0),
+            (area, 1e-6, 5.0),
+            (area, 8.0, -1.0),
+        ] {
+            let mut none = null_mut();
+            assert_eq!(
+                ponko_ctx_bake_nav_grid(ctx, area, cell, radius, &mut none),
+                PONKO_INVALID_ARGUMENT
+            );
+            assert!(none.is_null());
+        }
+    });
+}
+
+#[cfg(feature = "physics")]
+fn value<T>(component: u32, v: &T) -> PonkoValue {
+    PonkoValue {
+        component,
+        data: (v as *const T).cast(),
+        size: size_of::<T>(),
     }
 }

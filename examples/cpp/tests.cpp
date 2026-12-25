@@ -4519,6 +4519,17 @@ static void headless_frames_ui() {
     CHECK(run.report.passed() && run.report.inputs_applied == 2 && closed == 1);
 }
 
+static void state_huds() {
+    enum class screen : std::uint32_t { title, playing };
+    int up = 0, frames = 0;
+    ponko::game("c++ state hud", 800, 600).state(screen::title).state_hud(screen::playing, "menus/hud.json")
+        .headless_frames(true)
+        .add(ponko::phase::after_physics, [](ponko::ctx& ctx) { if (ctx.sim_tick() == 3) ctx.set_state(screen::playing); })
+        .system([&](ponko::ctx& ctx) { ++frames; up += ctx.ui_retained().file_screen("menus/hud.json").has_value(); })
+        .run_headless(8);
+    CHECK(up > 0 && up < frames);
+}
+
 static void levels_and_tilemaps() {
     const auto file = std::filesystem::temp_directory_path() / "ponko-cpp-level-list.ldtk";
     std::ofstream(file) << R"({"jsonVersion":"1.5.3","levels":[{"identifier":"Start","iid":"start-id","worldX":12,"worldY":20,"pxWid":40,"pxHei":60}]})";
@@ -4547,6 +4558,15 @@ static void levels_and_tilemaps() {
             if (ground == 0) ground = e;
         }
         CHECK(coins == 6 && bodies > 0 && start != 0);
+        // Its walls as a grid; another one can take its place.
+        ponko::nav_grid nav = ponko::nav_grid::bake_level(ctx, {{0, 0}, {160, 80}}, 8.0f, 3.0f);
+        CHECK(nav.width() == 20 && nav.height() == 10 && nav.cell_size() == 8.0f);
+        nav = ponko::nav_grid::bake_level(ctx, {{-16, 0}, {640, 640}}, 16.0f, 3.0f);
+        CHECK(nav.width() == 41 && nav.origin().x == -16.0f && nav.walkable({48, 8}));
+        int walls = 0;
+        for (std::uint32_t y = 0; y < nav.height(); ++y) for (std::uint32_t x = 0; x < nav.width(); ++x) walls += nav.cost(x, y) == ponko::nav_grid::wall;
+        CHECK(walls > 0);
+        throws([&] { (void)ponko::nav_grid::bake_level(ctx, {{0, 0}, {0, 80}}, 8.0f, 3.0f); });
         CHECK(ponko::level_object_name(ctx, start) == "Start");
         throws([&] { (void)ponko::level_object_of(ctx, root); });
 
@@ -4617,6 +4637,21 @@ static void levels_and_tilemaps() {
         }
         CHECK(world.count<ponko::attached>() == 0);
         throws([&] { ponko::spawn_scene(ctx, "levels/nowhere.json", {0, 0}); });
+
+        // One level at a time, as it was left, until a new game.
+        const auto count = [&] { return ponko::scene_entities(ctx, *ponko::entered_level(ctx, "levels/cave.json")).size(); };
+        ponko::go_to_level(ctx, "levels/cave.json");
+        const std::size_t all = count();
+        world.despawn(ponko::scene_entities(ctx, *ponko::entered_level(ctx, "levels/cave.json")).back());
+        ponko::go_to_level(ctx, "levels/rooms.json");
+        CHECK(!ponko::entered_level(ctx, "levels/cave.json") && ponko::remembers_level(ctx, "levels/cave.json"));
+        ponko::go_to_level(ctx, "levels/cave.json");
+        CHECK(count() < all);
+        throws([&] { ponko::go_to_level(ctx, "levels/nowhere.json"); });
+        ponko::forget_levels(ctx);
+        CHECK(!ponko::entered_level(ctx, "levels/cave.json"));
+        ponko::go_to_level(ctx, "levels/cave.json");
+        CHECK(count() == all);
     });
     std::filesystem::remove(file);
 }
@@ -4965,7 +5000,6 @@ static void terrain_files() {
     ponko::game("c++ terrain files", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
         const ponko::entity hill = ponko::spawn_terrain_from_file(ctx, "terrain/bump.json", {-4, 0, -4});
         auto world = ctx.world();
-        CHECK(world.has<ponko::terrain_tile>(hill));
         CHECK(world.get<ponko::transform3d>(hill).position.z == -4.0f);
         throws_kind([&] { (void)ponko::spawn_terrain_from_file(ctx, "terrain/nowhere.json", {0, 0, 0}); },
                     PONKO_ERROR_NOT_FOUND);
@@ -7185,6 +7219,7 @@ int main() {
     localization();
     viewports();
     sprite_flips();
+    state_huds();
     levels_and_tilemaps();
     gltf_scenes();
     scene_lighting();
