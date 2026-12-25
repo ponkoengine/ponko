@@ -43,8 +43,8 @@ change on the same machine. If the build or the window fails, see
 
 | Template | Engine features | What's in it |
 |---|---|---|
-| `--2d` (the default) | the defaults: window, sound, gamepads, inspector, and `physics` | a level with a square to move and six coins to collect, and a score |
-| `--3d` | the defaults plus `3d` and `physics3d` | a level with a spinning cube, a pillar and a ball on a ground, in sunlight |
+| `--2d` (the default) | window, sound, gamepads, clips, `physics`, and the inspector while you develop | a level with a square to move and six coins to collect, and a score |
+| `--3d` | the same with `3d` and `physics3d` | a level with a spinning cube, a pillar and a ball on a ground, in sunlight |
 | `--headless` | none (`default-features = false`): no window, GPU or sound | a thousand walkers bouncing around a square, and a summary |
 
 A whole small game to change into your own, with a title, saving and levels, is

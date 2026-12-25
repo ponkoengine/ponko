@@ -3,10 +3,17 @@ name = "{{project-name}}"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+# What only you need while you make the game: the inspector, which the
+# backquote key opens. `ponko package` leaves out the feature `dev`, so
+# players don't download it (`--features dev` keeps it).
+default = ["dev"]
+dev = ["ponko/inspector"]
+
 [dependencies]
-# The engine with its default features (a window, sound, gamepads and the
-# inspector) plus 2D physics. https://ponko.dev/guide/
-ponko = { version = "0.2", features = ["physics"] }
+# The engine with a window, sound, gamepads, JPEG pictures and clips of play,
+# plus 2D physics. https://ponko.dev/guide/
+ponko = { version = "0.2", default-features = false, features = ["window", "audio", "gamepad", "image-jpeg", "clips", "physics"] }
 serde = { version = "1", features = ["derive"] }
 
 # Fast debug builds: your code with light optimization, the engine and the
