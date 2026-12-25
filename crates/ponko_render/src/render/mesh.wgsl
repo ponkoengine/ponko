@@ -488,6 +488,40 @@ fn sky_radiance(dir: vec3<f32>) -> vec3<f32> {
     return sample_sky(sky_texture, sky_sampler, sky_uv(dir));
 }
 
+// Where the sky kit's air alone (its sky without clouds, moon and stars) is
+// in the IBL atlas (`sky_texture`): 256 x 128 texels laid out as the sky
+// texture, beside the cloud shadow map. `fs_kit_air` (sky_kit_air.wgsl)
+// draws it (into the sky texture, copied here) whenever the sky texture is
+// drawn. The kit's background reads it instead of marching the atmosphere at
+// every pixel, and so does the fog.
+const KIT_AIR_ORIGIN: vec2<f32> = vec2<f32>(128.0, 1408.0);
+const KIT_AIR_SIZE: vec2<f32> = vec2<f32>(256.0, 128.0);
+
+// The air's light in direction `dir`, from that lookup (as `sample_sky`,
+// across the seam where the directions wrap around).
+fn kit_air_lookup(dir: vec3<f32>) -> vec3<f32> {
+    let uv = sky_uv(dir);
+    let atlas = vec2<f32>(textureDimensions(sky_texture));
+    let pixel = vec2<f32>(fract(uv.x) * KIT_AIR_SIZE.x, clamp(uv.y * KIT_AIR_SIZE.y, 0.5, KIT_AIR_SIZE.y - 0.5));
+    if pixel.x < 0.5 || pixel.x > KIT_AIR_SIZE.x - 0.5 {
+        let first = textureSampleLevel(sky_texture, sky_sampler, (KIT_AIR_ORIGIN + vec2<f32>(0.5, pixel.y)) / atlas, 0.0).rgb;
+        let last = textureSampleLevel(sky_texture, sky_sampler, (KIT_AIR_ORIGIN + vec2<f32>(KIT_AIR_SIZE.x - 0.5, pixel.y)) / atlas, 0.0).rgb;
+        return mix(last, first, fract(pixel.x + 0.5));
+    }
+    return textureSampleLevel(sky_texture, sky_sampler, (KIT_AIR_ORIGIN + pixel) / atlas, 0.0).rgb;
+}
+
+// The color the fog takes in direction `dir`: the sky's behind it. The sky
+// kit's clouds stay out of it: they are farther than anything in the fog,
+// and one cloud's shape would show on whatever stands in front of it.
+fn fog_sky(dir: vec3<f32>) -> vec3<f32> {
+    let toward = normalize(vec3<f32>(dir.x, max(dir.y, 0.03), dir.z));
+    if frame.sky_kit[5].y > 0.0 {
+        return kit_air_lookup(toward);
+    }
+    return sky_radiance(toward);
+}
+
 // How much height fog a ray of length `span` from the camera goes through
 // (its optical depth), `rise` being how many falloffs it climbs: the density
 // thins out by e every falloff above the fog height, so this is the density
@@ -528,7 +562,7 @@ fn fog_along(color: vec3<f32>, world: vec3<f32>, distance: bool) -> vec3<f32> {
     let dir = ray / max(span, 1e-6);
     var fog_color = frame.fog_color.rgb;
     if frame.atmosphere.x > 0.0 {
-        fog_color = sky_radiance(normalize(vec3<f32>(dir.x, max(dir.y, 0.03), dir.z)));
+        fog_color = fog_sky(dir);
     }
     let mu = dot(dir, frame.sun_dir.xyz);
     // Light scattered forward out of the sun (Henyey-Greenstein, 1 at focus 0).
