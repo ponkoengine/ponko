@@ -1798,12 +1798,20 @@ impl Ctx {
                     "its mesh has no volume for a convex hull",
                 ));
             }
-            let key = ShapeKey::new(nodes[source].same_mesh_as.unwrap_or(source), kind, scale, &level);
+            // A level's slant is in its mesh, on top of where its entity is.
+            let slanted = source != i && mesh.skew != Mat4::IDENTITY;
+            let mut key = ShapeKey::new(nodes[source].same_mesh_as.unwrap_or(source), kind, scale, &level);
+            let level = if slanted {
+                key.scale = scale.to_array().map(f32::to_bits);
+                node.world.matrix().inverse() * plan.nodes[source].world.matrix()
+            } else {
+                level_matrix(&level)
+            };
             let shape = match made.get(&key).or_else(|| fresh.get(&key)) {
                 Some(&shape) => shape,
                 None => {
                     let fit_scale = if fits_unscaled(kind) { Vec3::ONE } else { scale };
-                    let to_node = Mat4::from_scale(fit_scale) * level_matrix(&level);
+                    let to_node = Mat4::from_scale(fit_scale) * level;
                     match self.fit_collider(kind, mesh, materials, to_node) {
                         Ok(shape) if fits_unscaled(kind) => *fresh.entry(key).or_insert(shape),
                         Ok(shape) => *fresh.entry(key).or_insert(without_scale(shape, scale)),
@@ -1842,6 +1850,7 @@ impl Ctx {
                 kind,
                 at,
                 mesh: &mesh.data,
+                skew: mesh.skew,
                 surfaces: gltf_parts::surfaces(&mesh.parts, materials),
             });
         }

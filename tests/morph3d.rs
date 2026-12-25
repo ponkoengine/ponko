@@ -2,6 +2,8 @@
 //! shown by weight.
 #![cfg(feature = "3d")]
 
+mod common;
+
 #[allow(unused_imports)]
 #[cfg(feature = "3d")]
 use ponko::anim::{
@@ -238,4 +240,49 @@ fn invalid_frame_mappings_are_rejected_and_replacing_tracks_updates_duration() {
     let shortened = clip.clone().with_morph_tracks(vec![]);
     assert_eq!(shortened.duration(), 0.);
     assert_eq!(clip.duration(), 2.);
+}
+
+#[test]
+fn a_posed_mesh_has_the_shape_keys_its_clip_plays() {
+    // One corner lifted by a shape key that is half on as the file stands
+    // and fully on after a second.
+    let floats = [
+        [0.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0].as_slice(),
+        &[0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0],
+        &[0.0, 1.0],
+        &[0.5, 1.0],
+    ];
+    let bytes: Vec<u8> = floats.concat().iter().flat_map(|v| v.to_le_bytes()).collect();
+    let file = serde_json::json!({
+        "asset": { "version": "2.0" }, "scene": 0, "scenes": [{ "nodes": [0] }],
+        "nodes": [{ "mesh": 0, "translation": [0, 10, 0] }],
+        "meshes": [{ "weights": [0.5], "extras": { "targetNames": ["lift"] },
+            "primitives": [{ "attributes": { "POSITION": 0 }, "targets": [{ "POSITION": 1 }] }] }],
+        "animations": [{ "name": "up", "samplers": [{ "input": 2, "output": 3 }],
+            "channels": [{ "sampler": 0, "target": { "node": 0, "path": "weights" } }] }],
+        "buffers": [{ "byteLength": 88, "uri":
+            format!("data:application/octet-stream;base64,{}", common::base64(&bytes)) }],
+        "bufferViews": [{ "buffer": 0, "byteLength": 88 }],
+        "accessors": [
+            { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 0, 1] },
+            { "bufferView": 0, "byteOffset": 36, "componentType": 5126, "count": 3, "type": "VEC3",
+              "min": [0, 0, 0], "max": [0, 2, 0] },
+            { "bufferView": 0, "byteOffset": 72, "componentType": 5126, "count": 2, "type": "SCALAR",
+              "min": [0], "max": [1] },
+            { "bufferView": 0, "byteOffset": 80, "componentType": 5126, "count": 2, "type": "SCALAR" }]
+    });
+    Game::new("morph", 1, 1).run_headless_with(0, move |ctx| {
+        ctx.assets
+            .add_source(ponko::assets::MemorySource::new("face").with("face.gltf", file.to_string()));
+        let mut skeleton = ctx.gfx.load_skeleton("face.gltf");
+        let clip = ctx.gfx.load_clips("face.gltf").remove(0);
+        let lifted = |ctx: &Ctx, s: &Skeleton| {
+            let posed = ctx.gfx.try_load_posed_mesh_data("face.gltf", s).unwrap();
+            assert!(posed.morph_targets.is_empty(), "they are in the corners now");
+            posed.positions[1]
+        };
+        assert_eq!(lifted(ctx, &skeleton), vec3(1.0, 11.0, 0.0));
+        clip.sample(1.0, &mut skeleton);
+        assert_eq!(lifted(ctx, &skeleton), vec3(1.0, 12.0, 0.0));
+    });
 }

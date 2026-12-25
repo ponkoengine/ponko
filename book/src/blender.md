@@ -510,8 +510,11 @@ custom properties, mesh sizes and lights, and its spawn points. The schema
 - Spawns of one file share its meshes and collision shapes, but each
   spawn makes its own entities: for thousands of copies of one object,
   [GPU-driven instances](3d-crowds.md#gpu-driven-instances) draw them cheaper.
-- A Transform keeps one scale per axis: a non-uniformly scaled parent with
-  a rotated child is placed approximately.
+- A Transform keeps one scale per axis, and no slant. An object turned
+  inside a parent scaled more along one axis than another looks as it does in
+  Blender (the slant is put into a mesh of its own), but its axes, and what a
+  clip that turns it shows, are approximate. Applying the parent's scale in
+  Blender (Ctrl+A) avoids that.
 - Animated shape keys, animated materials and objects a clip shows and hides
   aren't played in a scene (the line about what isn't used names them); a
   model loaded with `load_mesh` plays them

@@ -693,9 +693,10 @@ impl Graphics {
     }
 
     /// [`try_load_mesh_data`](Self::try_load_mesh_data) of a skinned model
-    /// with its corners and normals where `skeleton`'s pose puts them, in
-    /// the entity's own space: to find what a click hits on a figure as it
-    /// stands, or to draw around it. The result has no joints. `skeleton`
+    /// with its corners and normals where `skeleton`'s pose and the shape
+    /// keys it plays put them, in the entity's own space: to find what a
+    /// click hits on a figure as it stands, or to draw around it. The result
+    /// has no joints and no morph targets. `skeleton`
     /// is one made from the same file; a model without a skin is returned
     /// as it is.
     ///
@@ -718,7 +719,7 @@ impl Graphics {
         let (loaded, _) = self.read_gltf(path)?;
         let mut data = loaded.data;
         if let Some(skin) = &loaded.skin {
-            pose(&mut data, skin, skeleton);
+            pose(&mut data, skin, loaded.morph_defaults, skeleton);
         }
         Ok(data)
     }
@@ -736,7 +737,12 @@ impl Graphics {
         let surfaces = super::gltf_parts::surfaces(&loaded.parts, &gltf::material_names(&loaded.materials));
         let mut data = loaded.data;
         if let Some(skin) = &loaded.skin {
-            pose(&mut data, skin, &Skeleton::from_shared(skin.joints.clone()));
+            pose(
+                &mut data,
+                skin,
+                loaded.morph_defaults,
+                &Skeleton::from_shared(skin.joints.clone()),
+            );
         }
         Ok((data, surfaces, origin, loaded.files))
     }
@@ -2948,13 +2954,26 @@ impl Graphics {
 
 /// Puts the corners and normals of a skinned model where `skeleton`'s pose
 /// has them, in the entity's own space.
-fn pose(data: &mut MeshData, skin: &gltf::LoadedSkin, skeleton: &Skeleton) {
+fn pose(data: &mut MeshData, skin: &gltf::LoadedSkin, morphs: Vec<f32>, skeleton: &Skeleton) {
     let there = skeleton.joints().len();
     let slot = |(joint, bind): (&u16, &glam::Mat4)| match usize::from(*joint) {
         joint if joint < there => skeleton.joint_matrix(joint) * *bind,
         _ => glam::Mat4::IDENTITY, // no such joint: as modelled
     };
     let slots: Vec<glam::Mat4> = skin.slots.iter().zip(&skin.inverse_binds).map(slot).collect();
+    // The shape keys first, as they are drawn.
+    let names: Vec<String> = data.morph_targets.iter().map(|t| t.name.clone()).collect();
+    let mut shapes = super::MorphWeights(morphs);
+    skeleton.write_morph_weights(&names, &mut shapes);
+    for (i, target) in std::mem::take(&mut data.morph_targets).iter().enumerate() {
+        let by = shapes.get(i);
+        for (at, offset) in data.positions.iter_mut().zip(&target.positions) {
+            *at += *offset * by;
+        }
+        for (normal, offset) in data.normals.iter_mut().zip(&target.normals) {
+            *normal += *offset * by;
+        }
+    }
     for (i, (joints, weights)) in data.joints.iter().zip(&data.weights).enumerate() {
         let by = super::skin::blend(&slots, *joints, super::skin::normalized(*weights));
         if let Some(at) = data.positions.get_mut(i) {
