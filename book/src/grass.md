@@ -17,15 +17,16 @@ until only the color of the ground is left, so nobody sees where it ends:
 # use ponko::terrain::{Grass, PushesGrass, TerrainFile};
 # fn f(ctx: &mut Ctx, player: Entity) -> Result<(), ponko::error::Error> {
 let ground = TerrainFile::spawn(ctx, "terrain/meadow.json", vec3(-64.0, 0.0, -64.0))?;
-ctx.world.insert(ground, Grass::default().on_layer("grass"));
+ctx.world.insert(ground, Grass::default());
 ctx.world.insert(player, PushesGrass::default());
 # Ok(()) }
 ```
 
-`on_layer("grass")` lets it grow only where the terrain shows its layer with
-the picture `grass.png`. A path painted on the terrain with another layer stays
-free, also when the game or the [editor](new-editor.md) paints it later. Without
-a layer grass grows everywhere that isn't too steep.
+It grows where the terrain shows its layer with "grass" in its picture's name,
+`grass.png` say. A beach, or a path painted on the terrain with another layer,
+stays free, also when the game or the [editor](new-editor.md) paints it later.
+`on_layer("meadow")` picks another layer. On a terrain without such a layer, and
+with `on_layer("*")`, grass grows everywhere that isn't too steep.
 
 It also stays away from what lies on the ground and is solid: the floor of a
 house, a bridge's boards, a rock. Anything with a collider that stands still
@@ -37,7 +38,7 @@ to the terrain with **Add component**:
 ```json
 { "Transform3D": { "position": [-64, 0, -64] },
   "TerrainFile": { "path": "terrain/meadow.json" },
-  "Grass": { "layer": "grass", "height": 0.4 } }
+  "Grass": { "height": 0.4 } }
 ```
 
 On an entity that isn't a terrain it covers a flat `patch` round it: a lawn on

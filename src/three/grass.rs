@@ -30,9 +30,9 @@ use crate::three::MaterialInputs;
 /// nobody sees where they stop.
 ///
 /// On an entity with a [`TerrainFile`](crate::terrain::TerrainFile), or on a
-/// child of one, it grows on the terrain: everywhere, or where the ground is
-/// painted with one of its [layers](Self::layer), so a path painted on the
-/// terrain stays free. Several children with different grass make a richer
+/// child of one, it grows on the terrain where the ground is painted with
+/// grass, or with [another layer](Self::layer), so a beach or a path stays
+/// free. Several children with different grass make a richer
 /// meadow. On any other entity it covers a flat [`patch`](Self::patch)
 /// around it.
 ///
@@ -66,8 +66,9 @@ use crate::three::MaterialInputs;
 #[non_exhaustive]
 pub struct Grass {
     /// Where it grows: the layer of the terrain with this picture
-    /// (`"grass"` for `grass.png`) or this number, from 0. Empty is
-    /// everywhere.
+    /// (`"meadow"` for `meadow.png`) or this number, from 0. Empty is the
+    /// layer with "grass" in its name, or everywhere if there is none; `*`
+    /// is everywhere.
     pub layer: String,
     /// How wide a blade is at its root.
     #[field(range = 0.005..=0.3, unit = "m")]
@@ -745,11 +746,18 @@ mod things {
     impl Things {
         /// Whether one lies at `at` on the ground of `on`, within grass of `height`.
         pub fn cover(&self, ctx: &Ctx, on: Entity, at: Vec3, height: f32) -> bool {
+            // A floor that is even with a terrain, or a little in it, still
+            // is one. Elsewhere it may be what the grass grows on.
+            let level: f32 = if ctx.world.has::<super::super::TerrainFile>(on) {
+                -0.1
+            } else {
+                0.02
+            };
             let near = |(min, max): &(Vec3, Vec3)| {
                 let beside = at.x < min.x || at.x > max.x || at.z < min.z || at.z > max.z;
-                !beside && max.y >= at.y && min.y <= at.y + height
+                !beside && max.y >= at.y + level.min(0.0) && min.y <= at.y + height
             };
-            self.boxes.iter().any(near) && ctx.physics3d.is_covered(on, at, height)
+            self.boxes.iter().any(near) && ctx.physics3d.is_covered(on, at, height, level)
         }
     }
 
@@ -1278,10 +1286,11 @@ enum On {
     Nowhere,
 }
 
-/// The layer that `name` (a picture without its ending, or a number) means.
+/// The layer that `name` (a picture without its ending, or a number) means;
+/// without a name the one with grass in its own.
 fn layer_of(map: &TerrainMap, name: &str) -> On {
     let name = name.trim();
-    if name.is_empty() {
+    if name == "*" {
         return On::Everywhere;
     }
     let stem = |path: &str| {
@@ -1289,6 +1298,10 @@ fn layer_of(map: &TerrainMap, name: &str) -> On {
         file.split('.').next().unwrap_or(file).to_lowercase()
     };
     let layers = map.layers();
+    if name.is_empty() {
+        let grass = layers.iter().position(|l| stem(&l.texture).contains("grass"));
+        return grass.map_or(On::Everywhere, On::Layer);
+    }
     let by_name = layers
         .iter()
         .position(|l| l.texture == name || stem(&l.texture) == stem(name));
