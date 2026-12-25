@@ -7,11 +7,8 @@ use std::collections::VecDeque;
 use std::net::{Ipv6Addr, SocketAddr, SocketAddrV6};
 use std::sync::{Arc, Mutex};
 
-use steamworks::networking_messages::NetworkingMessages;
-use steamworks::networking_types::{NetworkingIdentity, SendFlags};
-use steamworks::{LobbyId, LobbyType, SteamId};
-
 use super::lockstep::{Role, Session, Transport};
+use super::steam_messages::{Crew, SteamApi, SteamLobby, SteamLobbyVisibility, accept_sessions, real};
 use super::{Lockstep, SteamClient, SteamLobbyId, SteamUserId};
 
 /// Steam ids travel inside the session as addresses in a private IPv6 range,
@@ -50,94 +47,77 @@ pub(super) fn steam_id(a: SocketAddr) -> Option<SteamUserId> {
     ))
 }
 
-/// What Steam's callbacks tell us, from whichever thread runs them.
-#[derive(Default)]
-struct Lobby {
-    id: Option<LobbyId>,
-    error: Option<String>,
-}
+/// Lockstep's channel of Steam Networking Messages.
+const CHANNEL: u32 = 0;
+/// A lockstep datagram at most, as over UDP.
+const PACKET_LIMIT: usize = 1500;
 
 struct Steam {
-    client: SteamClient,
-    messages: NetworkingMessages,
+    lobby: SteamLobby,
+    crew: Crew,
     me: SocketAddr,
-    lobby: Arc<Mutex<Lobby>>,
-    /// The lobby owner, once joined (clients only).
-    owner: Option<SteamId>,
-    hosting: bool,
-    inbox: VecDeque<(SocketAddr, Vec<u8>)>,
-    reported: bool,
+    inbox: VecDeque<(SteamUserId, Vec<u8>)>,
+    /// Whether Steam was asked for news since the last time `recv` ran dry.
+    polled: bool,
+    error: Option<String>,
+    told: bool,
 }
 
 impl Steam {
-    fn new(client: &SteamClient, hosting: bool) -> Steam {
-        let messages = client.inner.networking_messages();
-        // Anyone may start a session; the lockstep handshake (seed, player
-        // count) decides who gets in.
-        messages.session_request_callback(|request| {
-            request.accept();
-        });
+    /// Makes a lobby for `players`, or joins one.
+    fn new(api: Arc<dyn SteamApi>, join: Option<SteamLobbyId>, players: u32) -> Steam {
         Steam {
-            client: client.clone(),
-            messages,
-            me: addr(client.user()),
-            lobby: Arc::default(),
-            owner: None,
-            hosting,
+            me: addr(api.me()),
+            lobby: SteamLobby::start(api, join, SteamLobbyVisibility::FriendsOnly, players),
+            crew: Crew::new(join.is_none()),
             inbox: VecDeque::new(),
-            reported: false,
+            polled: false,
+            error: None,
+            told: false,
         }
     }
 
-    fn lobby(&self) -> Option<LobbyId> {
-        self.lobby.lock().expect("lobby").id
+    /// Runs Steam's callbacks, and takes what arrived.
+    fn poll(&mut self) {
+        if let Err(e) = self.lobby.poll()
+            && !self.told
+        {
+            self.told = true;
+            self.error = Some(if self.crew.hosting() {
+                format!("could not create a Steam lobby: {}", e.message())
+            } else {
+                "could not join the Steam lobby (full, closed or not a friend's)".into()
+            });
+        }
+        self.crew.look(&self.lobby);
+        self.inbox.extend(self.lobby.api().receive());
     }
 }
 
 impl Transport for Steam {
     fn send(&mut self, to: SocketAddr, data: &[u8]) {
-        let target = if to == HOST {
-            self.owner
-        } else {
-            steam_id(to).map(SteamUserId::to_unstable)
-        };
-        let Some(id) = target else { return }; // not joined yet; the hello is resent
-        let flags = SendFlags::UNRELIABLE_NO_NAGLE | SendFlags::AUTO_RESTART_BROKEN_SESSION;
+        // Not joined yet, or gone: the hello is resent.
+        let Some(peer) = self.crew.member(to) else { return };
         // Lost packets are resent anyway.
-        let _ = self
-            .messages
-            .send_message_to_user(NetworkingIdentity::new_steam_id(id), flags, data, 0);
+        let _ = self.lobby.api().send(peer, data);
     }
 
     fn recv(&mut self, buf: &mut [u8]) -> Option<(SocketAddr, usize)> {
-        if self.inbox.is_empty() {
-            self.client.run_callbacks();
-            if !self.hosting
-                && self.owner.is_none()
-                && let Some(lobby) = self.lobby()
-            {
-                let owner = self.client.inner.matchmaking().lobby_owner(lobby);
-                if owner.raw() != 0 {
-                    self.owner = Some(owner);
-                }
-            }
-            for m in self.messages.receive_messages_on_channel(0, 64) {
-                let Some(from) = m.identity_peer().steam_id() else {
-                    continue;
-                };
-                // The session knows the host only as HOST.
-                let from = if Some(from) == self.owner {
-                    HOST
-                } else {
-                    addr(SteamUserId::from_unstable(from))
-                };
-                self.inbox.push_back((from, m.data().to_vec()));
-            }
+        if !self.polled {
+            self.polled = true;
+            self.poll();
         }
-        let (from, data) = self.inbox.pop_front()?;
-        let n = data.len().min(buf.len());
-        buf[..n].copy_from_slice(&data[..n]);
-        Some((from, n))
+        while let Some((peer, data)) = self.inbox.pop_front() {
+            // The lobby decides who is in the session.
+            let Some(from) = self.crew.sender(peer) else { continue };
+            if data.len() > buf.len().min(PACKET_LIMIT) {
+                continue;
+            }
+            buf[..data.len()].copy_from_slice(&data);
+            return Some((from, data.len()));
+        }
+        self.polled = false;
+        None
     }
 
     fn local_addr(&self) -> SocketAddr {
@@ -145,24 +125,15 @@ impl Transport for Steam {
     }
 
     fn error(&mut self) -> Option<String> {
-        if self.reported {
-            return None;
-        }
-        let e = self.lobby.lock().expect("lobby").error.take();
-        self.reported = e.is_some();
-        e
+        self.error.take()
     }
 
-    fn steam(&self) -> Option<(&SteamClient, Option<SteamLobbyId>)> {
-        Some((&self.client, self.lobby().map(SteamLobbyId::from_unstable)))
+    fn departed(&mut self) -> Option<(SocketAddr, &'static str)> {
+        self.crew.next_departed()
     }
-}
 
-impl Drop for Steam {
-    fn drop(&mut self) {
-        if let Some(lobby) = self.lobby() {
-            self.client.inner.matchmaking().leave_lobby(lobby);
-        }
+    fn steam_lobby(&self) -> Option<&SteamLobby> {
+        Some(&self.lobby)
     }
 }
 
@@ -191,18 +162,8 @@ impl Lockstep {
             (2..=super::MAX_PLAYERS).contains(&players),
             "Steam: expected 2 to 8 players; pass a player count in that range"
         );
-        let steam = Steam::new(client, true);
-        let lobby = steam.lobby.clone();
-        client
-            .inner
-            .matchmaking()
-            .create_lobby(LobbyType::FriendsOnly, players as u32, move |result| {
-                let mut l = lobby.lock().expect("lobby");
-                match result {
-                    Ok(id) => l.id = Some(id),
-                    Err(e) => l.error = Some(format!("could not create a Steam lobby: {e}")),
-                }
-            });
+        accept_sessions(client);
+        let steam = Steam::new(real(client, CHANNEL), None, players as u32);
         Lockstep::with(Session::new(Box::new(steam), Role::Host), 0, players)
     }
 
@@ -222,18 +183,8 @@ impl Lockstep {
     /// ```
     #[must_use]
     pub fn steam_join(client: &SteamClient, lobby: SteamLobbyId) -> Lockstep {
-        let steam = Steam::new(client, false);
-        let joined = steam.lobby.clone();
-        client
-            .inner
-            .matchmaking()
-            .join_lobby(lobby.to_unstable(), move |result| {
-                let mut l = joined.lock().expect("lobby");
-                match result {
-                    Ok(id) => l.id = Some(id),
-                    Err(()) => l.error = Some("could not join the Steam lobby (full, closed or not a friend's)".into()),
-                }
-            });
+        accept_sessions(client);
+        let steam = Steam::new(real(client, CHANNEL), Some(lobby), 0);
         Lockstep::with(Session::new(Box::new(steam), Role::Client(HOST)), 0, 0)
     }
 
@@ -241,14 +192,15 @@ impl Lockstep {
     /// for other sessions).
     #[must_use]
     pub fn steam_lobby(&self) -> Option<SteamLobbyId> {
-        self.session.as_ref()?.transport.steam()?.1
+        self.session.as_ref()?.transport.steam_lobby()?.id()
     }
 
     /// Opens the Steam overlay's dialog to invite friends to this
     /// session's lobby. Does nothing until the lobby exists, or without Steam.
     pub fn steam_invite(&self) {
-        if let Some((client, Some(lobby))) = self.session.as_ref().and_then(|s| s.transport.steam()) {
-            client.inner.friends().activate_invite_dialog(lobby.to_unstable());
+        if let Some(lobby) = self.session.as_ref().and_then(|s| s.transport.steam_lobby()) {
+            // An error only says that the lobby doesn't exist yet.
+            let _ = lobby.invite();
         }
     }
 }
@@ -310,6 +262,7 @@ pub fn steam_wait_for_invite(client: &SteamClient, timeout: std::time::Duration)
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::LockstepState;
 
     #[test]
     fn steam_ids_round_trip_through_addresses() {
@@ -329,5 +282,130 @@ mod tests {
         assert_eq!(lobby_in_args(args(&["game", "+connect_lobby"])), None);
         assert_eq!(lobby_in_args(args(&["game", "+connect_lobby", "not-a-lobby"])), None);
         assert_eq!(lobby_in_args(args(&["game", "--headless"])), None);
+    }
+
+    use crate::steam_messages::testing::{State, api};
+
+    type World = Arc<Mutex<State>>;
+
+    /// What a transport reads in one poll.
+    fn read(t: &mut Steam) -> Vec<(SocketAddr, Vec<u8>)> {
+        let mut buf = [0; 1500];
+        std::iter::from_fn(|| t.recv(&mut buf).map(|(from, n)| (from, buf[..n].to_vec()))).collect()
+    }
+    /// Player 1 hosts; the others join its lobby. Everyone polled once.
+    fn session(players: u64) -> (Vec<Steam>, World) {
+        let world = World::default();
+        let mut all = vec![Steam::new(api(&world, 1), None, players as u32)];
+        for me in 2..=players {
+            all.push(Steam::new(api(&world, me), Some(SteamLobbyId::from_raw(1)), 0));
+        }
+        for t in &mut all {
+            assert_eq!(read(t), []);
+            assert_eq!(t.error(), None);
+        }
+        (all, world)
+    }
+    fn player(id: u64) -> SocketAddr {
+        addr(SteamUserId::from_raw(id))
+    }
+
+    #[test]
+    fn packets_travel_between_the_host_and_the_lobbys_players() {
+        let (mut all, _world) = session(3);
+        all[1].send(HOST, b"hello");
+        assert_eq!(read(&mut all[0]), [(player(2), b"hello".to_vec())]);
+        all[0].send(player(2), b"welcome");
+        assert_eq!(read(&mut all[1]), [(HOST, b"welcome".to_vec())]);
+        assert_eq!(read(&mut all[2]), []);
+        assert_eq!(
+            all[0].steam_lobby().and_then(SteamLobby::id),
+            Some(SteamLobbyId::from_raw(1))
+        );
+    }
+
+    #[test]
+    fn only_the_lobbys_players_reach_a_session() {
+        let (mut all, world) = session(3);
+        // Someone who is not in the lobby, and a player who isn't the host.
+        api(&world, 99).send(SteamUserId::from_raw(1), b"hello").unwrap();
+        api(&world, 3).send(SteamUserId::from_raw(2), b"not the host").unwrap();
+        assert_eq!(read(&mut all[0]), []);
+        assert_eq!(read(&mut all[1]), []);
+        all[0].send(player(99), b"welcome");
+        assert_eq!(api(&world, 99).receive(), []);
+    }
+
+    #[test]
+    fn a_player_who_leaves_the_lobby_is_told_at_once() {
+        let (mut all, _world) = session(3);
+        all.pop();
+        read(&mut all[0]);
+        read(&mut all[1]);
+        assert_eq!(all[0].departed(), Some((player(3), "left the Steam lobby")));
+        assert_eq!(all[0].departed(), None);
+        assert_eq!(all[1].departed(), None, "not the host");
+    }
+
+    #[test]
+    fn a_new_owner_of_the_lobby_is_not_the_sessions_host() {
+        let (mut all, world) = session(3);
+        all.remove(0);
+        assert_eq!(world.lock().unwrap().rooms[&1].owner, 2, "Steam picks another player");
+        for t in &mut all {
+            t.send(HOST, b"input");
+            read(t);
+            assert_eq!(t.departed(), Some((HOST, "the host left the Steam lobby")));
+        }
+        assert_eq!(read(&mut all[0]), [], "nobody takes player 2 for the host");
+    }
+
+    #[test]
+    fn an_empty_member_list_is_not_everybody_leaving() {
+        let (mut all, world) = session(2);
+        let members = std::mem::take(&mut world.lock().unwrap().rooms.get_mut(&1).unwrap().members);
+        read(&mut all[0]);
+        assert_eq!(all[0].departed(), None);
+        world.lock().unwrap().rooms.get_mut(&1).unwrap().members = members;
+        all[1].send(HOST, b"still here");
+        assert_eq!(read(&mut all[0]), [(player(2), b"still here".to_vec())]);
+    }
+
+    #[test]
+    fn a_lobby_that_cant_be_joined_is_one_error() {
+        let world = World::default();
+        let mut t = Steam::new(api(&world, 2), Some(SteamLobbyId::from_raw(1)), 0);
+        read(&mut t);
+        let e = t.error().unwrap();
+        assert!(e.contains("could not join the Steam lobby"), "{e}");
+        read(&mut t);
+        assert_eq!(t.error(), None);
+    }
+
+    #[test]
+    fn a_whole_session_starts_and_ends_when_its_host_leaves_the_lobby() {
+        let (mut all, world) = session(2);
+        let client = Session::new(Box::new(all.pop().unwrap()), Role::Client(HOST));
+        let mut client = Lockstep::with(client, 0, 0);
+        let host = Session::new(Box::new(all.pop().unwrap()), Role::Host);
+        let mut host = Lockstep::with(host, 0, 2);
+        let start = ponko_base::clock::Instant::now();
+        for ms in 0..5000 {
+            let now = start + std::time::Duration::from_millis(ms);
+            host.ready_at(0, now);
+            client.ready_at(0, now);
+            if client.state() == LockstepState::Running && host.state() == LockstepState::Running {
+                break;
+            }
+        }
+        assert_eq!(
+            (host.state(), client.state()),
+            (LockstepState::Running, LockstepState::Running)
+        );
+        // The host's game crashed: Steam takes it out of the lobby.
+        world.lock().unwrap().rooms.get_mut(&1).unwrap().members.remove(0);
+        client.ready_at(0, start + std::time::Duration::from_secs(5));
+        assert_eq!(client.state(), LockstepState::Lost);
+        assert_eq!(client.error(), Some("the host left the Steam lobby"));
     }
 }

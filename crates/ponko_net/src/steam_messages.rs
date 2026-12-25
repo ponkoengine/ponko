@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use steamworks::LobbyType;
 use steamworks::networking_types::{NetworkingIdentity, SendFlags};
@@ -35,11 +36,11 @@ fn protocol(carrier: &str) -> &'static str {
 /// the Messages carrier's channel.
 const SOCKETS_PORT: i32 = 12702;
 #[derive(Default)]
-struct LobbyResult {
+pub(super) struct LobbyResult {
     result: Option<Result<SteamLobbyId, String>>,
     cancelled: bool,
 }
-type Pending = Arc<Mutex<LobbyResult>>;
+pub(super) type Pending = Arc<Mutex<LobbyResult>>;
 
 fn complete(pending: &Pending, value: Result<SteamLobbyId, String>, leave: impl FnOnce(SteamLobbyId)) {
     let mut pending = pending.lock().expect("lobby result");
@@ -69,7 +70,8 @@ pub enum SteamLobbyVisibility {
 
 // No SDK initialization happens here: the application supplies a SteamClient.
 // The same boundary covers lobby callbacks and packet I/O in fake tests.
-trait SteamApi: Send + Sync {
+pub(super) trait SteamApi: Send + Sync {
+    fn me(&self) -> SteamUserId;
     fn pump(&self);
     fn create(&self, visibility: SteamLobbyVisibility, max: u32, result: Pending);
     fn join(&self, lobby: SteamLobbyId, result: Pending);
@@ -83,10 +85,17 @@ trait SteamApi: Send + Sync {
     fn send(&self, peer: SteamUserId, bytes: &[u8]) -> io::Result<()>;
     fn receive(&self) -> Vec<(SteamUserId, Vec<u8>)>;
 }
-struct Real(SteamClient);
+struct Real {
+    client: SteamClient,
+    /// The channel of Steam Networking Messages its packets use.
+    channel: u32,
+}
 impl SteamApi for Real {
+    fn me(&self) -> SteamUserId {
+        self.client.user()
+    }
     fn pump(&self) {
-        self.0.run_callbacks();
+        self.client.run_callbacks();
     }
     fn create(&self, visibility: SteamLobbyVisibility, max: u32, result: Pending) {
         let kind = match visibility {
@@ -94,8 +103,8 @@ impl SteamApi for Real {
             SteamLobbyVisibility::Public => LobbyType::Public,
             SteamLobbyVisibility::Private => LobbyType::Private,
         };
-        let client = self.0.inner.clone();
-        self.0.inner.matchmaking().create_lobby(kind, max, move |r| {
+        let client = self.client.inner.clone();
+        self.client.inner.matchmaking().create_lobby(kind, max, move |r| {
             complete(
                 &result,
                 r.map(SteamLobbyId::from_unstable).map_err(|e| e.to_string()),
@@ -104,24 +113,27 @@ impl SteamApi for Real {
         });
     }
     fn join(&self, lobby: SteamLobbyId, result: Pending) {
-        let client = self.0.inner.clone();
-        self.0.inner.matchmaking().join_lobby(lobby.to_unstable(), move |r| {
-            complete(
-                &result,
-                r.map(SteamLobbyId::from_unstable)
-                    .map_err(|()| "Steam lobby join failed".into()),
-                |id| client.matchmaking().leave_lobby(id.to_unstable()),
-            );
-        });
+        let client = self.client.inner.clone();
+        self.client
+            .inner
+            .matchmaking()
+            .join_lobby(lobby.to_unstable(), move |r| {
+                complete(
+                    &result,
+                    r.map(SteamLobbyId::from_unstable)
+                        .map_err(|()| "Steam lobby join failed".into()),
+                    |id| client.matchmaking().leave_lobby(id.to_unstable()),
+                );
+            });
     }
     fn leave(&self, lobby: SteamLobbyId) {
-        self.0.inner.matchmaking().leave_lobby(lobby.to_unstable());
+        self.client.inner.matchmaking().leave_lobby(lobby.to_unstable());
     }
     fn owner(&self, lobby: SteamLobbyId) -> SteamUserId {
-        SteamUserId::from_unstable(self.0.inner.matchmaking().lobby_owner(lobby.to_unstable()))
+        SteamUserId::from_unstable(self.client.inner.matchmaking().lobby_owner(lobby.to_unstable()))
     }
     fn members(&self, lobby: SteamLobbyId) -> Vec<SteamUserId> {
-        self.0
+        self.client
             .inner
             .matchmaking()
             .lobby_members(lobby.to_unstable())
@@ -130,37 +142,37 @@ impl SteamApi for Real {
             .collect()
     }
     fn metadata(&self, lobby: SteamLobbyId, key: &str) -> Option<String> {
-        self.0.inner.matchmaking().lobby_data(lobby.to_unstable(), key)
+        self.client.inner.matchmaking().lobby_data(lobby.to_unstable(), key)
     }
     fn set_metadata(&self, lobby: SteamLobbyId, key: &str, value: &str) -> bool {
-        self.0
+        self.client
             .inner
             .matchmaking()
             .set_lobby_data(lobby.to_unstable(), key, value)
     }
     fn invite(&self, lobby: SteamLobbyId) {
-        self.0.inner.friends().activate_invite_dialog(lobby.to_unstable());
+        self.client.inner.friends().activate_invite_dialog(lobby.to_unstable());
     }
     fn invite_user(&self, lobby: SteamLobbyId, user: SteamUserId) -> bool {
         invite_user_to_lobby(lobby, user)
     }
     fn send(&self, peer: SteamUserId, bytes: &[u8]) -> io::Result<()> {
-        self.0
+        self.client
             .inner
             .networking_messages()
             .send_message_to_user(
                 NetworkingIdentity::new_steam_id(peer.to_unstable()),
                 SendFlags::UNRELIABLE_NO_NAGLE | SendFlags::AUTO_RESTART_BROKEN_SESSION,
                 bytes,
-                CHANNEL,
+                self.channel,
             )
             .map_err(|e| io::Error::other(format!("Steam send: {e}")))
     }
     fn receive(&self) -> Vec<(SteamUserId, Vec<u8>)> {
-        self.0
+        self.client
             .inner
             .networking_messages()
-            .receive_messages_on_channel(CHANNEL, 256)
+            .receive_messages_on_channel(self.channel, 256)
             .into_iter()
             .filter_map(|m| {
                 Some((
@@ -175,6 +187,22 @@ impl SteamApi for Real {
 /// `ISteamMatchmaking::InviteUserToLobby`, which `steamworks` 0.13 doesn't
 /// wrap. False when the Steam API isn't running (there is no matchmaking
 /// interface) or Steam doesn't send the invite.
+/// The Steam calls behind a lobby and its Messages packets on `channel`.
+pub(super) fn real(client: &SteamClient, channel: u32) -> Arc<dyn SteamApi> {
+    Arc::new(Real {
+        client: client.clone(),
+        channel,
+    })
+}
+
+/// Lets Steam users open a session of Steam Networking Messages with this
+/// one. The endpoints read only what their lobby's members send.
+pub(super) fn accept_sessions(client: &SteamClient) {
+    client.inner.networking_messages().session_request_callback(|r| {
+        r.accept();
+    });
+}
+
 fn invite_user_to_lobby(lobby: SteamLobbyId, user: SteamUserId) -> bool {
     use steamworks::sys;
     // SAFETY: the accessor takes no arguments; it returns the process's
@@ -462,7 +490,15 @@ pub struct SteamLobby {
     left: bool,
 }
 impl SteamLobby {
-    fn start(api: Arc<dyn SteamApi>, join: Option<SteamLobbyId>, visibility: SteamLobbyVisibility, max: u32) -> Self {
+    pub(super) fn api(&self) -> &dyn SteamApi {
+        self.api.as_ref()
+    }
+    pub(super) fn start(
+        api: Arc<dyn SteamApi>,
+        join: Option<SteamLobbyId>,
+        visibility: SteamLobbyVisibility,
+        max: u32,
+    ) -> Self {
         let pending = Pending::default();
         if let Some(id) = join {
             api.join(id, pending.clone());
@@ -493,12 +529,7 @@ impl SteamLobby {
         if !(1..=250).contains(&max_members) {
             return Err(input("max_members must be 1..=250"));
         }
-        Ok(Self::start(
-            Arc::new(Real(client.clone())),
-            None,
-            visibility,
-            max_members,
-        ))
+        Ok(Self::start(real(client, CHANNEL), None, visibility, max_members))
     }
     /// Join by lobby id; completion/errors arrive through `poll`.
     ///
@@ -519,7 +550,7 @@ impl SteamLobby {
             return Err(input("lobby id is zero"));
         }
         Ok(Self::start(
-            Arc::new(Real(client.clone())),
+            real(client, CHANNEL),
             Some(id),
             SteamLobbyVisibility::Private,
             0,
@@ -704,10 +735,82 @@ fn input(s: &str) -> Error {
     Error::new(ErrorKind::Invalid, s)
 }
 
+/// Who is in an endpoint's lobby, and which of them hosts the session.
+///
+/// Steam gives a lobby whose owner left a new one, picked among the other
+/// players. That one doesn't host the session, so a joiner keeps the owner
+/// it found when it joined.
+pub(super) struct Crew {
+    hosting: bool,
+    host: Option<SteamUserId>,
+    members: Vec<SteamUserId>,
+    departed: VecDeque<SteamUserId>,
+}
+impl Crew {
+    pub(super) fn new(hosting: bool) -> Self {
+        Self {
+            hosting,
+            host: None,
+            members: Vec::new(),
+            departed: VecDeque::new(),
+        }
+    }
+    pub(super) fn hosting(&self) -> bool {
+        self.hosting
+    }
+    /// Asks Steam who is in the lobby now, once the player is in it.
+    pub(super) fn look(&mut self, lobby: &SteamLobby) {
+        let Some(id) = lobby.id() else { return };
+        if !self.hosting && self.host.is_none() {
+            self.host = Some(lobby.api.owner(id)).filter(|owner| owner.raw() != 0);
+        }
+        let members = lobby.api.members(id);
+        // Without this player in it, the list says nothing about the others:
+        // this machine lost Steam for a moment.
+        if members == self.members || !members.contains(&lobby.api.me()) {
+            return;
+        }
+        let gone = self.members.iter().filter(|m| !members.contains(m));
+        self.departed.extend(gone);
+        self.members = members;
+    }
+    pub(super) fn has(&self, peer: SteamUserId) -> bool {
+        self.members.contains(&peer)
+    }
+    /// The member behind a session address.
+    pub(super) fn member(&self, at: SocketAddr) -> Option<SteamUserId> {
+        let peer = if at == HOST { self.host } else { steam_id(at) };
+        peer.filter(|&p| self.has(p))
+    }
+    /// The session address `peer` sends from, if this endpoint listens to it.
+    pub(super) fn sender(&self, peer: SteamUserId) -> Option<SocketAddr> {
+        if !self.has(peer) {
+            None
+        } else if self.hosting {
+            Some(addr(peer))
+        } else {
+            (Some(peer) == self.host).then_some(HOST)
+        }
+    }
+    /// The next one of the session who left the lobby, with why.
+    pub(super) fn next_departed(&mut self) -> Option<(SocketAddr, &'static str)> {
+        while let Some(peer) = self.departed.pop_front() {
+            if self.hosting {
+                return Some((addr(peer), "left the Steam lobby"));
+            }
+            if Some(peer) == self.host {
+                return Some((HOST, "the host left the Steam lobby"));
+            }
+        }
+        None
+    }
+}
+
 struct Relay {
     lobby: SteamLobby,
-    hosting: bool,
-    owner: Option<SteamUserId>,
+    crew: Crew,
+    /// Whether Steam was asked for news in this poll.
+    looked: bool,
     inbox: VecDeque<(SteamUserId, Vec<u8>)>,
     published: bool,
     carrier: Pick,
@@ -728,8 +831,8 @@ impl Relay {
     fn new(lobby: SteamLobby, hosting: bool, carrier: Pick) -> Self {
         Self {
             lobby,
-            hosting,
-            owner: None,
+            crew: Crew::new(hosting),
+            looked: false,
             inbox: VecDeque::new(),
             published: false,
             carrier,
@@ -743,16 +846,21 @@ impl Relay {
             Pick::Follow(_) => None,
         }
     }
+    /// Runs Steam's callbacks and asks who is in the lobby, once per poll.
     fn prepare(&mut self) -> io::Result<()> {
+        if self.looked {
+            return Ok(());
+        }
         self.lobby.poll().map_err(carrier_error)?;
-        if let Some(id) = self.lobby.id() {
-            if self.hosting && !self.published {
+        if self.lobby.id().is_some() {
+            self.crew.look(&self.lobby);
+            if self.crew.hosting && !self.published {
                 self.lobby
                     .set_metadata("ponko_protocol", protocol(self.carrier_name))
                     .map_err(carrier_error)?;
                 self.published = true;
             }
-            if !self.hosting {
+            if !self.crew.hosting {
                 let carrier = match self.lobby.metadata("ponko_protocol").as_deref() {
                     Some(PROTOCOL) => MESSAGES,
                     Some(SOCKETS_PROTOCOL) => SOCKETS,
@@ -761,19 +869,21 @@ impl Relay {
                             "incompatible message protocol: the host speaks {other:?}"
                         )));
                     }
-                    None => return Ok(()), // owner may still be publishing
+                    None => {
+                        // The host may still be publishing.
+                        self.looked = true;
+                        return Ok(());
+                    }
                 };
-                self.owner = Some(self.lobby.api.owner(id));
                 if let Pick::Follow(make) = &mut self.carrier {
                     self.carrier = Pick::Chosen(make(carrier));
                 }
             }
-            let members = self.lobby.members();
-            let owner = self.owner;
-            if let Some(carrier) = self.carrier() {
-                carrier.maintain(&members, owner)?;
+            if let Pick::Chosen(carrier) = &mut self.carrier {
+                carrier.maintain(&self.crew.members, self.crew.host)?;
             }
         }
+        self.looked = true;
         Ok(())
     }
 }
@@ -786,11 +896,9 @@ impl PacketTransport for Relay {
             ));
         }
         self.prepare()?;
-        let peer = if to == HOST { self.owner } else { steam_id(to) };
-        let Some(peer) = peer else { return Ok(false) };
-        if !self.lobby.members().contains(&peer) {
+        let Some(peer) = self.crew.member(to) else {
             return Ok(false);
-        }
+        };
         match self.carrier() {
             Some(carrier) => carrier.send(peer, bytes),
             None => Ok(false),
@@ -805,20 +913,23 @@ impl PacketTransport for Relay {
             self.inbox.extend(got);
         }
         while let Some((peer, bytes)) = self.inbox.pop_front() {
-            if bytes.len() > buf.len()
-                || bytes.len() > PACKET_LIMIT
-                || !self.lobby.members().contains(&peer)
-                || (!self.hosting && Some(peer) != self.owner)
-            {
+            let Some(from) = self.crew.sender(peer) else { continue };
+            if bytes.len() > buf.len() || bytes.len() > PACKET_LIMIT {
                 continue;
             }
             buf[..bytes.len()].copy_from_slice(&bytes);
-            return Ok(Some((
-                if Some(peer) == self.owner { HOST } else { addr(peer) },
-                bytes.len(),
-            )));
+            return Ok(Some((from, bytes.len())));
         }
         Ok(None)
+    }
+    fn advance(&mut self, _now: Duration) {
+        self.looked = false;
+    }
+    fn departed(&mut self) -> Option<(SocketAddr, &'static str)> {
+        self.crew.next_departed()
+    }
+    fn steam_host(&self) -> Option<SteamUserId> {
+        self.crew.host
     }
     fn lobby(&self) -> Option<&SteamLobby> {
         Some(&self.lobby)
@@ -962,12 +1073,10 @@ impl NetMessages {
         Ok(Self::steam_endpoint(client, relay, 1))
     }
     fn steam_endpoint(client: &SteamClient, relay: Relay, max: usize) -> Self {
-        let hosting = relay.hosting;
+        let hosting = relay.crew.hosting;
         // Steam authenticates identities. Session membership and the normal
         // message handshake govern delivery; receiving also filters members.
-        client.inner.networking_messages().session_request_callback(|r| {
-            r.accept();
-        });
+        accept_sessions(client);
         Self::transported(Box::new(relay), if hosting { None } else { Some(HOST) }, max)
     }
     /// This endpoint's lobby, for metadata, membership and overlay invites.
@@ -988,8 +1097,7 @@ impl NetMessages {
     pub fn steam_peer(&self, peer: PeerId) -> Option<SteamUserId> {
         self.transport_peer_addr(peer).and_then(|a| {
             if a == HOST {
-                let lobby = self.steam_lobby()?;
-                Some(lobby.api.owner(lobby.id()?))
+                self.transport_steam_host()
             } else {
                 steam_id(a)
             }
@@ -1007,16 +1115,16 @@ pub(crate) mod testing {
     use std::collections::BTreeMap;
 
     #[derive(Default)]
-    pub(super) struct Room {
-        pub(super) owner: u64,
+    pub(crate) struct Room {
+        pub(crate) owner: u64,
         pub(super) max: u32,
         pub(super) visibility: Option<SteamLobbyVisibility>,
-        pub(super) members: Vec<u64>,
+        pub(crate) members: Vec<u64>,
         pub(super) metadata: BTreeMap<String, String>,
     }
     #[derive(Default)]
     pub(crate) struct State {
-        pub(super) rooms: BTreeMap<u64, Room>,
+        pub(crate) rooms: BTreeMap<u64, Room>,
         /// In-memory packets per receiver, Messages and Sockets alike.
         pub(super) packets: BTreeMap<u64, VecDeque<(SteamUserId, Vec<u8>)>>,
         pub(super) invites: usize,
@@ -1094,6 +1202,9 @@ pub(crate) mod testing {
         pub(super) wire: Wire,
     }
     impl SteamApi for Fake {
+        fn me(&self) -> SteamUserId {
+            SteamUserId::from_raw(self.me)
+        }
         fn pump(&self) {}
         fn create(&self, visibility: SteamLobbyVisibility, max: u32, result: Pending) {
             self.state.lock().unwrap().rooms.insert(
@@ -1123,6 +1234,10 @@ pub(crate) mod testing {
         fn leave(&self, lobby: SteamLobbyId) {
             if let Some(r) = self.state.lock().unwrap().rooms.get_mut(&lobby.raw()) {
                 r.members.retain(|&p| p != self.me);
+                // Steam picks a new owner among those who stay.
+                if r.owner == self.me {
+                    r.owner = r.members.first().copied().unwrap_or(0);
+                }
             }
         }
         fn owner(&self, lobby: SteamLobbyId) -> SteamUserId {
@@ -1233,7 +1348,7 @@ pub(crate) mod testing {
         }
     }
 
-    pub(super) fn api(state: &Steam, me: u64) -> Arc<dyn SteamApi> {
+    pub(crate) fn api(state: &Steam, me: u64) -> Arc<dyn SteamApi> {
         api_on(state, me, None)
     }
     fn api_on(state: &Steam, me: u64, net: Option<&Shared>) -> Arc<dyn SteamApi> {
@@ -1687,5 +1802,73 @@ mod tests {
             !nets[1].events().any(|e| matches!(e, MessageEvent::Disconnected(..))),
             "the session survives"
         );
+    }
+
+    /// Every endpoint's events of `Disconnected`, with why.
+    fn ends(nets: &mut [NetMessages]) -> Vec<Vec<(PeerId, String)>> {
+        nets.iter_mut()
+            .map(|n| {
+                n.events()
+                    .filter_map(|e| match e {
+                        MessageEvent::Disconnected(peer, why) => Some((peer, why)),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+    #[test]
+    fn a_host_that_vanishes_ends_the_session_and_the_lobbys_new_owner_is_left_alone() {
+        for carrier in CARRIERS {
+            let (mut nets, state) = endpoints(3, carrier);
+            poll(&mut nets, 30);
+            assert_eq!(nets[1].steam_peer(PeerId::HOST), Some(SteamUserId::from_raw(1)));
+            ends(&mut nets);
+            // Its game crashed: no goodbye, Steam takes it out of the lobby.
+            let mut host = nets.remove(0);
+            {
+                let mut s = state.lock().unwrap();
+                let room = s.rooms.get_mut(&1).unwrap();
+                room.members.retain(|&m| m != 1);
+                room.owner = 2;
+            }
+            poll(&mut nets, 2);
+            for end in ends(&mut nets) {
+                assert_eq!(
+                    end,
+                    [(PeerId::HOST, "the host left the Steam lobby".to_owned())],
+                    "{carrier}"
+                );
+            }
+            poll(&mut nets, 30);
+            let s = state.lock().unwrap();
+            assert!(!s.links.contains(&(2, 3)), "nobody connects to the new owner");
+            assert!(s.packets.get(&2).is_none_or(VecDeque::is_empty), "{carrier}");
+            drop(s);
+            host.events().for_each(drop);
+        }
+    }
+    #[test]
+    fn a_client_that_vanishes_is_gone_when_steam_says_so() {
+        for carrier in CARRIERS {
+            let (mut nets, state) = endpoints(3, carrier);
+            poll(&mut nets, 30);
+            ends(&mut nets);
+            let gone = nets.remove(2);
+            state
+                .lock()
+                .unwrap()
+                .rooms
+                .get_mut(&1)
+                .unwrap()
+                .members
+                .retain(|&m| m != 3);
+            poll(&mut nets, 2);
+            let ends = ends(&mut nets);
+            assert_eq!(ends[0].len(), 1, "{carrier}");
+            assert_eq!(ends[0][0].1, "left the Steam lobby");
+            assert_eq!(ends[1], [], "the other client plays on");
+            drop(gone);
+        }
     }
 }

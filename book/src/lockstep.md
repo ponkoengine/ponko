@@ -673,6 +673,11 @@ game waits:
 </div>
 </div>
 
+Only players in the lobby reach the session. One who leaves it (or whose
+game crashed: Steam takes them out) is gone from the session at once, and
+the session ends when its host leaves, also though Steam then makes another
+player the lobby's owner.
+
 While connecting, `ctx.net.lockstep.steam_lobby()` is the lobby, and
 `ctx.net.lockstep.steam_invite()` opens the overlay's invite dialog (the example
 does that on the I key). The Steam calls take and return Ponko's own types:
@@ -683,7 +688,7 @@ code. With the `steamworks` client (below), they convert to and from its
 `LobbyId` and `SteamId` with `From`/`into()`, as unstable as that client. Achievements, stats, cloud saves, rich presence, the overlay and the
 Deck's text input are `ponko::steam::Steam` ([Shipping on Steam](steam.md);
 `Steam::with_client` shares this client). For the parts of Steam Ponko
-doesn't wrap (Workshop, inventory, leaderboards), `client.unstable_steamworks()`
+doesn't wrap (Workshop, inventory), `client.unstable_steamworks()`
 is the `steamworks` client underneath and `ponko::net::unstable_steamworks`
 the crate; those are
 [unstable](https://github.com/ponkoengine/ponko/blob/main/STABILITY.md#unstable),
