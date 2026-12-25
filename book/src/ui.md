@@ -189,6 +189,12 @@ content dragging and a vertical scrollbar. `set_scroll` uses unscaled layout
 units and clamps offsets during layout. Nested scroll views intersect clips.
 Navigation scrolls the focused widget into view.
 
+A press in a scroll view is still a click after the mouse moved up to 6 units,
+or a finger up to 12; further than that it drags the content, which starts to
+move there. `UiNavigation::with_drag_distances` sets the two. Content that is
+let go while it moves goes on and slows down, until a press, the wheel or its
+end stops it. With [less movement](player-settings.md) it stops at once.
+
 The theme's `radius` rounds panels and controls; `.radius(18.0)` gives one node
 its own corners, and `.radius(UiCorners::top(8.0))` or
 `.radius([8.0, 8.0, 0.0, 0.0])` (clockwise from the top left) each corner its

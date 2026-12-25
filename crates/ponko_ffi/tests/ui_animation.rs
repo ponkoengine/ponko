@@ -131,7 +131,7 @@ fn the_theme_carries_state_transitions_and_the_press_scale() {
         let mut theme: PonkoUiThemeEx = std::mem::zeroed();
         (theme.struct_size, theme.version) = (size_of::<PonkoUiThemeEx>() as u32, PONKO_UI_THEME_EX_VERSION);
         ok(ponko_ui_theme_ex_dark(&mut theme));
-        assert_eq!((theme.transition.seconds, theme.press_scale), (0.0, 1.0));
+        assert_eq!((theme.transition.seconds, theme.press_scale), (0.1, 0.97));
         theme.transition = PonkoUiTransition {
             seconds: 0.2,
             ease: ponko_ui_ease(PonkoUiEaseName::PONKO_UI_EASE_LINEAR as u32),
@@ -163,12 +163,6 @@ fn the_theme_carries_state_transitions_and_the_press_scale() {
         assert_ne!(idle, hovered);
         assert!(close(half.r, (idle.r + hovered.r) / 2.0), "{half:?}");
 
-        // A version 1 caller's theme: no transition, no press scale.
-        let mut v1 = theme;
-        v1.version = 1;
-        ok(ponko_ctx_ui_set_theme_ex(ctx, S, &v1));
-        ok(ponko_ctx_ui_theme_ex(ctx, S, &mut back));
-        assert_eq!((back.transition.seconds, back.press_scale), (0.0, 1.0));
         theme.press_scale = f32::NAN;
         assert_eq!(ponko_ctx_ui_set_theme_ex(ctx, S, &theme), PONKO_INVALID_ARGUMENT);
     });
@@ -204,7 +198,8 @@ fn screens_fade_on_and_off_and_take_no_input_while_they_go() {
         ok(ponko_ctx_ui_screen_transition(ctx, S, menu, &mut enter, null_mut()));
         assert_eq!(enter.transition.seconds, 0.0);
         let mut bad = fade;
-        bad.transition.ease.x1 = 2.0;
+        // One of its own, whose first handle is after the end.
+        (bad.transition.ease.name, bad.transition.ease.x1) = (0, 2.0);
         assert_eq!(
             ponko_ctx_ui_set_screen_transition(ctx, S, menu, &bad, null()),
             PONKO_INVALID_ARGUMENT

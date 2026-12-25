@@ -1,4 +1,4 @@
-//! How the keyboard and gamepads drive a retained UI (Rust's
+//! How the player's devices drive a retained UI (Rust's
 //! `UiNavigation`): the repeat of held keys and the gamepad's buttons.
 
 use std::mem::{offset_of, size_of};
@@ -12,13 +12,13 @@ use crate::ui_retained::{PONKO_UI_NONE, existing, id_to_c, with_ui};
 use crate::{Failure, PonkoCtx, PonkoStatus, boundary, invalid};
 
 /// The version of `PonkoUiNavigation` this header describes.
-pub const PONKO_UI_NAVIGATION_VERSION: u32 = 1;
+pub const PONKO_UI_NAVIGATION_VERSION: u32 = 2;
 
 /// How the keyboard and gamepads drive a UI (Rust `UiNavigation`). Fill it
 /// with `ponko_ctx_ui_navigation`, change what you like, then
 /// `ponko_ctx_ui_set_navigation`.
 ///
-/// Version 1: all fields.
+/// Version 1: up to `left_stick`. Version 2: the drag distances.
 /// ```
 /// use ponko_ffi::*;
 /// let mut n: PonkoUiNavigation = unsafe { std::mem::zeroed() };
@@ -48,6 +48,11 @@ pub struct PonkoUiNavigation {
     pub menu: u32,
     /// Whether the left stick moves the focus as the d-pad does.
     pub left_stick: bool,
+    /// How far the mouse moves with its button held, in UI units, until it
+    /// drags what is under it instead of clicking it.
+    pub drag_distance: f32,
+    /// The same for a finger.
+    pub finger_drag_distance: f32,
 }
 const _: () = assert!(offset_of!(PonkoUiNavigation, struct_size) == 0 && offset_of!(PonkoUiNavigation, version) == 4);
 
@@ -57,6 +62,7 @@ impl Versioned for PonkoUiNavigation {
     fn len_of(version: u32) -> Option<usize> {
         match version {
             1 => Some(offset_of!(Self, left_stick) + size_of::<bool>()),
+            2 => Some(offset_of!(Self, finger_drag_distance) + size_of::<f32>()),
             _ => None,
         }
     }
@@ -72,16 +78,16 @@ fn navigation_to_c(n: &UiNavigation) -> PonkoUiNavigation {
         cancel: gamepad_button_to_c(n.cancel),
         menu: gamepad_button_to_c(n.menu),
         left_stick: n.left_stick,
+        drag_distance: n.drag_distance,
+        finger_drag_distance: n.finger_drag_distance,
     }
 }
 
 fn navigation_from_c(n: &PonkoUiNavigation) -> Result<UiNavigation, Failure> {
-    if [n.repeat_delay, n.repeat_rate]
-        .iter()
-        .any(|v| !v.is_finite() || *v < 0.0)
-    {
+    let numbers = [n.repeat_delay, n.repeat_rate, n.drag_distance, n.finger_drag_distance];
+    if numbers.iter().any(|v| !v.is_finite() || *v < 0.0) {
         return Err(invalid(
-            "the UI's repeat delay and rate must be finite and not negative",
+            "the UI's repeat delay and rate and its drag distances must be finite and not negative",
         ));
     }
     let button = |b| gamepad_button_from_c(b).ok_or_else(|| invalid("unknown gamepad button"));
@@ -91,7 +97,8 @@ fn navigation_from_c(n: &PonkoUiNavigation) -> Result<UiNavigation, Failure> {
         .with_confirm(button(n.confirm)?)
         .with_cancel(button(n.cancel)?)
         .with_menu(button(n.menu)?)
-        .with_left_stick(n.left_stick))
+        .with_left_stick(n.left_stick)
+        .with_drag_distances(n.drag_distance, n.finger_drag_distance))
 }
 
 /// Fills the fields of `out_navigation`'s version with the engine's

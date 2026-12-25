@@ -332,7 +332,7 @@
 
 #define PONKO_UI_ACCESS_STATE_EX_VERSION 1
 
-#define PONKO_UI_NAVIGATION_VERSION 1
+#define PONKO_UI_NAVIGATION_VERSION 2
 
 #define PONKO_UI_NONE UINT64_MAX
 
@@ -344,7 +344,7 @@
 
 #define PONKO_UI_THEME_EX_VERSION 1
 
-#define PONKO_UI_INPUT_EX_VERSION 3
+#define PONKO_UI_INPUT_EX_VERSION 4
 
 #define PONKO_DEBUG_STYLE_EX_VERSION 1
 
@@ -4282,6 +4282,8 @@ typedef struct PonkoUiNavigation {
   uint32_t cancel;
   uint32_t menu;
   bool left_stick;
+  float drag_distance;
+  float finger_drag_distance;
 } PonkoUiNavigation;
 
 typedef struct PonkoUiWorldPin {
@@ -4488,6 +4490,7 @@ typedef struct PonkoUiInputEx {
   bool held_delete;
   struct PonkoVec2 held_right_stick;
   float held_page;
+  bool finger;
 } PonkoUiInputEx;
 
 typedef struct PonkoCarInput {

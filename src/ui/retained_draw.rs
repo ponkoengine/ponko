@@ -271,6 +271,7 @@ impl Ctx {
         };
         crate::ui::UiInput {
             pointer,
+            finger: self.input.pointer_is_finger(),
             pressed: pointer_pressed,
             held,
             released,

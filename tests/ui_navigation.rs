@@ -564,7 +564,8 @@ fn every_entry_of_a_long_dropdown_can_be_reached_and_seen() {
                 ..over.clone()
             },
         );
-        assert_eq!(ui.scroll(menu), Some(vec2(0.0, 100.0 / scale)), "dragged");
+        // Less the way until a press is a drag.
+        assert_eq!(ui.scroll(menu), Some(vec2(0.0, 100.0 / scale - 6.0)), "dragged");
         ui.frame(
             window,
             &UiInput {

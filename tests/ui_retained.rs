@@ -1627,5 +1627,5 @@ fn an_area_with_nothing_to_scroll_takes_no_press_and_no_wheel() {
     assert_eq!(ui.scroll(page), Some(vec2(0.0, 40.0)));
     ui.frame(view, &field_frame(edge, true, true, false));
     ui.frame(view, &field_frame(edge - vec2(0.0, 30.0), false, true, false));
-    assert_eq!(ui.scroll(page), Some(vec2(0.0, 70.0)), "a drag scrolls the page too");
+    assert_eq!(ui.scroll(page), Some(vec2(0.0, 64.0)), "a drag scrolls the page too");
 }

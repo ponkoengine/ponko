@@ -186,6 +186,7 @@ mod file_text;
 mod file_tools;
 mod file_tree;
 mod file_when;
+mod flick;
 mod fly;
 mod group_fade;
 mod image;
