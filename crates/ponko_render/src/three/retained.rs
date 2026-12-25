@@ -2708,6 +2708,7 @@ pub(crate) const SKINNED: u32 = 2 << 28;
 pub(crate) const TERRAIN: u32 = 3 << 28;
 pub(crate) const LOD: u32 = 4 << 28;
 pub(crate) const PARTICLE: u32 = 5 << 28;
+pub(crate) const LOOSE: u32 = 6 << 28;
 /// Added to a key that was already used this frame, to tell them apart.
 const AGAIN: u32 = 1 << 20;
 

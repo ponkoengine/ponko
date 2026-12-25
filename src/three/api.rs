@@ -3538,6 +3538,7 @@ impl Ctx {
             let unseen = &mut self.gfx.frame3d.unseen;
             unseen.clone_from(&self.scene3d.around_camera);
             unseen.sort_unstable();
+            self.gfx.frame3d.loose = super::collect::DrawLoose::Faded;
             self.gfx.frame3d.collect(
                 &mut self.world,
                 &self.gfx.assets3d,
@@ -3714,6 +3715,7 @@ pub(crate) fn collect_window_views(
         // Camera-relative rendering measures each view from a render
         // origin near its own camera, as the main view is.
         frame.camera_relative = main.camera_relative;
+        frame.loose = super::collect::DrawLoose::Whole;
         frame.collect(world, assets, skins, &camera, &lighting);
         frame.lights.share_with_view(&main.lights);
         frame.light_views = main.light_views;
@@ -3788,6 +3790,11 @@ impl FillView<'_> {
         view.frame.follow_changes(!isolated);
         view.frame.hold_changes(if isolated { 0 } else { TARGET_VIEW_HOLD });
         view.frame.camera_relative = self.relative && !isolated;
+        view.frame.loose = if isolated {
+            super::collect::DrawLoose::None
+        } else {
+            super::collect::DrawLoose::Whole
+        };
         view.frame.collect(world, self.assets, self.skins, &eye, self.lighting);
         view.target = camera.target.texture.id;
         view.size = size;

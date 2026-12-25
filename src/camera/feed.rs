@@ -79,7 +79,10 @@ pub(crate) fn update_camera_rigs(ctx: &mut crate::ctx::Ctx) {
 /// The rigs' part of [`update_camera_rigs`].
 fn feed_rigs(ctx: &mut crate::ctx::Ctx) {
     #[cfg(feature = "3d")]
-    ctx.scene3d.around_camera.clear();
+    {
+        ctx.scene3d.around_camera.clear();
+        ctx.gfx.files3d.scatters.sight = None;
+    }
     steer_map_cameras(ctx);
     let rig2d = ctx.world.get_resource::<super::follow2d::FollowCamera2D>().is_some();
     #[cfg(feature = "3d")]
@@ -195,6 +198,11 @@ fn feed_3d(ctx: &mut crate::ctx::Ctx, dt: f32) {
         }
         #[cfg(not(feature = "physics3d"))]
         rig.follow(camera, &target, velocity, dt);
+        ctx.gfx.files3d.scatters.sight = Some(crate::three::LineOfSight {
+            from: camera.position,
+            to: rig.current_pivot,
+            leaves: rig.fade_between,
+        });
         if rig.hides_target(camera.position, at) {
             with_all_on_it(&ctx.world, entity, &mut ctx.scene3d.around_camera);
         }

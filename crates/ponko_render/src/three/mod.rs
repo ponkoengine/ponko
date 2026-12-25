@@ -2073,6 +2073,8 @@ pub struct Assets3D {
     /// What the models of these meshes need to be drawn with, noted as they
     /// are collected.
     pub draw_needs: collect::NotedNeeds,
+    /// Models that are no entity's, set anew every frame.
+    pub loose: Vec<collect::LooseModel>,
     /// Half the size of the box around each mesh; its middle is the
     /// bounding sphere's.
     pub half_sizes: Vec<Vec3>,

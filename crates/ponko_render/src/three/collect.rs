@@ -167,6 +167,34 @@ impl DrawNeeds {
     }
 }
 
+/// A model that is no entity's: a scattered piece taken out of its instance
+/// batch while something is seen through it.
+#[derive(Clone, Copy, Debug)]
+#[doc(hidden)]
+pub struct LooseModel {
+    /// The same from frame to frame, and no other's.
+    pub key: u64,
+    pub mesh: super::Mesh,
+    pub transform: Mat4,
+    pub color: crate::color::Color,
+    /// The share of its pixels the main camera draws.
+    pub fade: super::ModelFade,
+    pub cast_shadows: bool,
+}
+
+/// How a view draws the [`LooseModel`]s.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[doc(hidden)]
+pub enum DrawLoose {
+    /// Not at all: they aren't in its world.
+    #[default]
+    None,
+    /// Whole, as if they were still in their batch.
+    Whole,
+    /// With their fade: the main camera's view. Their shadows stay whole.
+    Faded,
+}
+
 /// [`DrawNeeds`] noted from the tasks that work the models out.
 #[derive(Default)]
 #[doc(hidden)]
@@ -277,6 +305,9 @@ pub struct Frame3D {
     /// (`SceneSettings::around_camera`), sorted: drawn only into the shadow
     /// maps. Set before [`collect`](Self::collect); empty for other views.
     pub unseen: Vec<ponko_ecs::Entity>,
+    /// How this view draws the loose models (`Assets3D::loose`). Set before
+    /// [`collect`](Self::collect).
+    pub loose: DrawLoose,
     /// A collect-only target camera's frame (`TargetCamera::collect_only`):
     /// set before [`collect`](Self::collect), which then brings only the
     /// plain models (what it keeps between frames) up to date with the
@@ -1639,6 +1670,42 @@ impl Frame3D {
                         );
                     }
                 });
+        }
+        let loose = if self.loose == DrawLoose::None {
+            &[][..]
+        } else {
+            &assets.loose
+        };
+        for piece in loose {
+            let Some(bounds) = assets.live_bounds(piece.mesh.id) else {
+                continue;
+            };
+            let scale = [piece.transform.x_axis, piece.transform.y_axis, piece.transform.z_axis]
+                .map(|axis| axis.truncate().length());
+            let scale = scale[0].max(scale[1]).max(scale[2]);
+            let caster = (piece.cast_shadows && assets.casts_shadows(piece.mesh.id)).then_some(bounds);
+            let f = classify_at(piece.transform, scale, bounds, caster) & !OCCLUDED;
+            let mut model = piece.transform.to_cols_array_2d();
+            model[0][3] = all_decals;
+            let color = linear(piece.color);
+            let instance = Instance3D { model, color };
+            let fade = match self.loose {
+                DrawLoose::Faded => piece.fade.dither(),
+                _ => 0.0,
+            };
+            assets.draw_needs.note(Vec3::ONE, fade);
+            // The camera's and the shadow maps' apart: only the first fades.
+            for (k, f, instance) in [(0, f & 1, instance.with_fade(fade)), (1, f & !1, instance)] {
+                if f != 0 {
+                    touch(
+                        (piece.key, retained::LOOSE + k),
+                        super::motion::NO_KEY,
+                        [piece.mesh.slot(); 1 + MAX_CASCADES],
+                        instance,
+                        f,
+                    );
+                }
+            }
         }
         transients.finish(&mut lists, &mut arena);
         motion.finish();
