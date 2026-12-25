@@ -511,7 +511,7 @@ impl RichText {
         let mut start = 0;
         for paragraph in self.text.split('\n') {
             #[cfg(feature = "text-shaping")]
-            for (at, _) in unicode_linebreak::linebreaks(paragraph) {
+            for at in crate::text::shape::line_breaks(paragraph) {
                 if at < paragraph.len() {
                     self.breaks.push((start + at) as u32);
                 }
@@ -594,10 +594,10 @@ impl RichText {
         if let Some(image) = span.image {
             return image_size(image, size).x;
         }
-        let w = text
-            .layout(&self.text[a as usize..b as usize], font, size * base.pixels, false)
-            .x
-            / base.pixels;
+        let run = &self.text[a as usize..b as usize];
+        text.set_direction(run, span.level % 2 == 1);
+        let w = text.layout(run, font, size * base.pixels, false).x / base.pixels;
+        text.any_direction();
         let lean = if self.slanted(span, base) {
             italic_lean(size, text.italic_slant())
         } else {
@@ -771,10 +771,10 @@ impl Lines<'_> {
                 // at least one on each line.
                 let mut at = segment;
                 loop {
-                    let chars = rich.text[at as usize..trimmed as usize].char_indices();
+                    let word = &rich.text[..trimmed as usize];
                     let mut cut = at;
-                    for (i, c) in chars {
-                        let next = at + (i + c.len_utf8()) as u32;
+                    while cut < trimmed {
+                        let next = crate::text::next_letter(word, cut as usize) as u32;
                         if cut > at && self.room.exceeds(rich.width(at, next, self.base, self.text)) {
                             break;
                         }

@@ -3705,12 +3705,9 @@ impl Ui {
         }
         if steps.direction.x != 0.0 {
             n.caret = if steps.direction.x < 0.0 {
-                n.text[..n.caret].char_indices().next_back().map_or(0, |(i, _)| i)
+                crate::text::letter_before(&n.text, n.caret)
             } else {
-                n.text[n.caret..]
-                    .chars()
-                    .next()
-                    .map_or(n.caret, |c| n.caret + c.len_utf8())
+                crate::text::next_letter(&n.text, n.caret)
             };
             if !input.shift {
                 n.anchor = n.caret;
@@ -3724,12 +3721,12 @@ impl Ui {
                 n.caret = lo;
                 changed = true;
             } else if backspace && n.caret > 0 {
-                let prev = n.text[..n.caret].char_indices().next_back().unwrap().0;
+                let prev = crate::text::backspace_from(&n.text, n.caret);
                 n.text.replace_range(prev..n.caret, "");
                 n.caret = prev;
                 changed = true;
             } else if delete && n.caret < n.text.len() {
-                let end = n.caret + n.text[n.caret..].chars().next().unwrap().len_utf8();
+                let end = crate::text::next_letter(&n.text, n.caret);
                 n.text.replace_range(n.caret..end, "");
                 changed = true;
             }
@@ -3867,11 +3864,13 @@ pub(super) fn wrap_end(
         return end;
     }
     let mut space = None;
-    for (i, ch) in line.char_indices() {
-        if ch.is_whitespace() {
+    let mut next = 0;
+    while next < line.len() {
+        let i = next;
+        next = crate::text::next_letter(line, i);
+        if line[i..].starts_with(char::is_whitespace) {
             space = Some(i);
         }
-        let next = i + ch.len_utf8();
         if room.exceeds(text.layout(&line[..next], font, size, false).x) {
             return space.filter(|&s| s > 0).unwrap_or(if i == 0 { next } else { i });
         }

@@ -31,6 +31,6 @@ crates/ponko_render/src/three/skin.rs 2
 src/ui/access.rs 3
 src/ui/anim.rs 1
 src/ui/clipboard.rs 1
-src/ui/retained.rs 23
+src/ui/retained.rs 21
 src/ui/retained_ime.rs 2
 src/window.rs 1

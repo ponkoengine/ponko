@@ -16,8 +16,9 @@ use std::sync::Arc;
 use glam::Vec2;
 use unicode_bidi::BidiInfo;
 use unicode_script::UnicodeScript;
+use unicode_segmentation::UnicodeSegmentation;
 
-use super::{Font, Glyph, Placed, Text};
+use super::{Font, Glyph, Placed, Text, outline};
 
 /// Shaped strings kept before the cache starts over.
 const CACHE_MAX: usize = 2048;
@@ -73,6 +74,8 @@ pub(crate) struct Shaped {
     pub glyphs: Vec<ShapedGlyph>,
     /// Each line's width in em units.
     pub widths: Vec<f32>,
+    /// The direction it was laid out in ([`Text::set_direction`]).
+    rtl: Option<bool>,
 }
 
 #[derive(Default)]
@@ -86,6 +89,8 @@ pub(crate) struct Shaper {
     pub sdf_glyphs: HashMap<(u32, u16), Glyph>,
     /// Scratch for caret queries: (start, end, left, right, rtl) per cluster.
     clusters: Vec<(u32, u32, f32, f32, bool)>,
+    /// What the text is written in ([`Text::set_language`]).
+    language: Option<harfrust::Language>,
     #[cfg(all(feature = "system-fonts", not(target_arch = "wasm32")))]
     pub system: super::system::SystemFonts,
 }
@@ -143,9 +148,10 @@ impl Shaper {
     }
 }
 
-fn key(font: u32, text: &str) -> u64 {
+fn key(font: u32, text: &str, rtl: Option<bool>) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     font.hash(&mut h);
+    rtl.hash(&mut h);
     text.hash(&mut h);
     h.finish()
 }
@@ -177,9 +183,10 @@ struct Item {
 impl Text {
     /// Shapes `text` in `font` (cached) and returns its cache key.
     fn shaped(&mut self, text: &str, font: Font) -> u64 {
-        let k = key(font.0, text);
+        let k = key(font.0, text, self.direction);
         if let Some(s) = self.shaper.cache.get(&k)
             && s.font == font.0
+            && s.rtl == self.direction
             && &*s.text == text
         {
             return k;
@@ -207,6 +214,7 @@ impl Text {
             text: text.into(),
             glyphs: Vec::new(),
             widths: Vec::new(),
+            rtl: self.direction,
         };
         let mut start = 0;
         for (line, paragraph) in text.split('\n').enumerate() {
@@ -224,13 +232,19 @@ impl Text {
         if line_text.is_empty() {
             return x;
         }
-        let bidi = BidiInfo::new(line_text, None);
+        let level = self.direction.map(|rtl| {
+            if rtl {
+                unicode_bidi::Level::rtl()
+            } else {
+                unicode_bidi::Level::ltr()
+            }
+        });
+        let bidi = BidiInfo::new(line_text, level);
         let mut items = Vec::new();
         for para in &bidi.paragraphs {
             let (levels, runs) = bidi.visual_runs(para, para.range.clone());
             for run in runs {
                 let rtl = levels[run.start].is_rtl();
-                items.clear();
                 self.itemize(line_text, run, font, &mut items);
                 if rtl {
                     items.reverse();
@@ -245,29 +259,66 @@ impl Text {
 
     /// Splits `range` of `line` into runs of one font and one script.
     fn itemize(&mut self, line: &str, range: Range<usize>, font: Font, items: &mut Vec<Item>) {
-        let first = items.len();
-        for (i, c) in line[range.clone()].char_indices() {
-            let at = range.start + i;
-            let script = script_of(c);
-            // Characters with no script of their own (spaces, punctuation,
-            // marks) stay in the current run when its font has them.
-            if let Some(cur) = items[first..].last_mut()
-                && (script.is_none() || cur.script.is_none() || cur.script == script)
-                && (cur.font == self.font_for(font, c) || (script.is_none() && self.font(cur.font).has_glyph(c)))
-            {
-                cur.range.end = at + c.len_utf8();
-                if cur.script.is_none() {
-                    cur.script = script;
+        items.clear();
+        let mut at = range.start;
+        // By what a reader takes for one letter, so its marks are placed
+        // on it by the font that draws it.
+        for letter in line[range].graphemes(true) {
+            let end = at + letter.len();
+            let script = letter.chars().find_map(script_of);
+            // Characters with no script of their own (spaces, punctuation)
+            // stay in the current run when its font has them.
+            let stays = script.is_none() && items.last().is_some_and(|cur| self.has_letter(cur.font, letter));
+            if stays {
+                items.last_mut().expect("checked just above").range.end = end;
+            } else if let Some(f) = self.font_for_letter(font, letter) {
+                add_to_run(items, at..end, f, script);
+            } else {
+                // No font has all of it: each character from the one that does.
+                for (i, c) in letter.char_indices() {
+                    let f = self.font_for(font, c);
+                    add_to_run(items, at + i..at + i + c.len_utf8(), f, script);
                 }
-                continue;
             }
-            let f = self.font_for(font, c);
-            items.push(Item {
-                range: at..at + c.len_utf8(),
-                font: f,
-                script,
-            });
+            at = end;
         }
+    }
+
+    /// Whether `font` can draw all of `letter`, a base and its marks: with a
+    /// glyph for each, or one for them together (the shaper composes them).
+    fn has_letter(&mut self, font: Font, letter: &str) -> bool {
+        use unicode_normalization::UnicodeNormalization;
+        let font = self.font(font);
+        letter.chars().all(|c| font.has_glyph(c) || is_unseen(c))
+            || letter.nfc().all(|c| font.has_glyph(c) || is_unseen(c))
+    }
+
+    /// The font all of `letter` is drawn with when the text's font is
+    /// `font`: the first of it, its fallback chain and the system's fonts
+    /// that has it whole.
+    fn font_for_letter(&mut self, font: Font, letter: &str) -> Option<Font> {
+        let mut chars = letter.chars();
+        if let (Some(c), None) = (chars.next(), chars.next()) {
+            return Some(self.font_for(font, c));
+        }
+        if self.has_letter(font, letter) {
+            return Some(font);
+        }
+        for i in 0..self.fallbacks(font).len() {
+            let f = self.fallbacks(font)[i];
+            if self.has_font(f) && self.has_letter(f, letter) {
+                return Some(f);
+            }
+        }
+        #[cfg(all(feature = "system-fonts", not(target_arch = "wasm32")))]
+        for c in letter.chars().filter(|&c| !is_unseen(c)) {
+            if let Some(f) = self.system_font_for(font, c)
+                && self.has_letter(f, letter)
+            {
+                return Some(f);
+            }
+        }
+        None
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -282,6 +333,7 @@ impl Text {
         out: &mut Vec<ShapedGlyph>,
     ) -> f32 {
         let mut buffer = self.shaper.buffer.take().unwrap_or_default();
+        let language = self.shaper.language.clone();
         let Some(face) = self.shaper.face(item.font.0) else {
             self.shaper.buffer = Some(buffer);
             return x;
@@ -302,6 +354,9 @@ impl Text {
         });
         if let Some(script) = item.script.and_then(hb_script) {
             buffer.set_script(script);
+        }
+        if let Some(language) = language {
+            buffer.set_language(language);
         }
         buffer.guess_segment_properties();
         let glyphs = shaper.shape(buffer, harfrust::ShapeOptions::new());
@@ -362,14 +417,32 @@ impl Text {
         })
     }
 
+    /// What fontdue makes of glyph `id`, or [`outline::rasterize`] for one
+    /// it doesn't have.
+    pub(super) fn coverage_indexed(&mut self, font: Font, id: u16, px: f32) -> (fontdue::Metrics, Vec<u8>) {
+        let raster = self.font(font);
+        // A broken font's substitutions can name a glyph past its last.
+        if id >= raster.glyph_count() {
+            return Default::default();
+        }
+        let (m, coverage) = raster.rasterize_indexed(id, px);
+        if m.width == 0
+            && let Some(face) = self.shaper.face(font.0)
+            && let Some(drawn) = outline::rasterize(face.bytes.get(), face.index, id, px)
+        {
+            return drawn;
+        }
+        (m, coverage)
+    }
+
     pub(super) fn rasterize_indexed(&mut self, font: Font, id: u16, px: f32, key_px: u32) -> Option<Glyph> {
         if self.pages.is_full() {
             return None;
         }
         let (m, coverage) = if key_px & super::SLANTED == 0 {
-            self.font(font).rasterize_indexed(id, px)
+            self.coverage_indexed(font, id, px)
         } else {
-            let (m, coverage) = self.font(font).rasterize_indexed(id, px * super::SLANT_SAMPLES as f32);
+            let (m, coverage) = self.coverage_indexed(font, id, px * super::SLANT_SAMPLES as f32);
             super::slant(&m, &coverage, self.italic_slant)
         };
         let glyph = self.pack(&m, &coverage)?;
@@ -381,7 +454,7 @@ impl Text {
         if self.sdf.full {
             return None;
         }
-        let (m, coverage) = self.font(font).rasterize_indexed(id, super::SDF_PX);
+        let (m, coverage) = self.coverage_indexed(font, id, super::SDF_PX);
         let glyph = self.pack_sdf(&m, &coverage)?;
         self.shaper.sdf_glyphs.insert((font.0, id), glyph);
         Some(glyph)
@@ -392,17 +465,21 @@ impl Text {
     fn clusters(&mut self, s: &Shaped, px: f32) {
         let clusters = &mut self.shaper.clusters;
         clusters.clear();
-        for g in s.glyphs.iter().filter(|g| g.line == 0) {
-            let (l, r) = (g.x * px, (g.x + g.advance) * px);
-            match clusters.iter_mut().find(|c| c.0 == g.cluster) {
-                Some(c) => {
-                    c.2 = c.2.min(l);
-                    c.3 = c.3.max(r);
-                }
-                None => clusters.push((g.cluster, 0, l, r, g.rtl)),
-            }
-        }
+        clusters.extend(
+            s.glyphs
+                .iter()
+                .filter(|g| g.line == 0)
+                .map(|g| (g.cluster, 0, g.x * px, (g.x + g.advance) * px, g.rtl)),
+        );
         clusters.sort_by_key(|c| c.0);
+        clusters.dedup_by(|c, kept| {
+            let same = c.0 == kept.0;
+            if same {
+                kept.2 = kept.2.min(c.2);
+                kept.3 = kept.3.max(c.3);
+            }
+            same
+        });
         let line_end = s.text.find('\n').unwrap_or(s.text.len()) as u32;
         for i in 0..clusters.len() {
             clusters[i].1 = clusters.get(i + 1).map_or(line_end, |c| c.0);
@@ -472,7 +549,7 @@ impl Text {
             t.clusters(s, px);
             let end = text.find('\n').unwrap_or(text.len());
             let mut best = (f32::INFINITY, 0);
-            for i in text[..end].char_indices().map(|(i, _)| i).chain([end]) {
+            for i in text[..end].grapheme_indices(true).map(|(i, _)| i).chain([end]) {
                 let d = (t.caret_in(text, i) - x).abs();
                 if d < best.0 {
                     best = (d, i);
@@ -492,69 +569,146 @@ impl Text {
         px: f32,
         room: &mut crate::text::WrapRoom,
     ) -> usize {
-        self.with_shaped(line, font, |_, s| {
-            // Width of the logical prefix that ends at byte `end`.
-            let prefix = |end: usize| -> f32 {
-                s.glyphs
-                    .iter()
-                    .filter(|g| g.line == 0 && (g.cluster as usize) < end)
-                    .map(|g| g.advance)
-                    .sum::<f32>()
-                    * px
-            };
+        self.with_shaped(line, font, |t, s| {
+            let widths = Widths::new(s);
             let mut best = None;
-            for (at, _) in unicode_linebreak::linebreaks(line) {
+            for at in line_breaks(line) {
                 let end = line[..at].trim_end().len();
                 if end == 0 {
                     continue;
                 }
-                if room.exceeds(prefix(end)) {
+                if room.exceeds(widths.of(0..end) * px) {
                     break;
                 }
                 best = Some(if at == line.len() { at } else { end });
             }
-            best.unwrap_or_else(|| {
-                // The first word alone is too wide: break inside it, after
-                // at least one character.
-                let mut end = line.chars().next().map_or(0, char::len_utf8);
-                for (i, c) in line.char_indices().skip(1) {
-                    if room.exceeds(prefix(i + c.len_utf8())) {
-                        break;
-                    }
-                    end = i + c.len_utf8();
+            if let Some(end) = best {
+                return end;
+            }
+            // The first word alone is too wide: break inside it, after at
+            // least one letter.
+            let first = super::next_letter(line, 0);
+            let mut end = first;
+            while end < line.len() {
+                let next = super::next_letter(line, end);
+                if room.exceeds(widths.of(0..next) * px) {
+                    break;
                 }
-                end
-            })
+                end = next;
+            }
+            // A letter can be wider at the end of a word than inside it
+            // (Arabic): what is left of the word has to fit as it is drawn.
+            while end > first && end < line.len() {
+                let width = t.with_shaped(&line[..end], font, |_, s| s.widths[0]);
+                if !room.exceeds(width * px) {
+                    break;
+                }
+                end = super::letter_before(line, end);
+            }
+            end
         })
     }
 
     /// The widest piece of `text` that can't be broken, in pixels.
     pub(super) fn min_content_shaped(&mut self, text: &str, font: Font, px: f32) -> f32 {
         self.with_shaped(text, font, |_, s| {
+            let widths = Widths::new(s);
             let mut widest = 0.0f32;
             let mut start = 0;
-            for (at, _) in unicode_linebreak::linebreaks(text) {
+            for at in line_breaks(text) {
                 let end = text[..at].trim_end().len();
-                let w: f32 = s
-                    .glyphs
-                    .iter()
-                    .filter(|g| (start..end).contains(&(g.cluster as usize)))
-                    .map(|g| g.advance)
-                    .sum();
-                widest = widest.max(w * px);
+                widest = widest.max(widths.of(start..end) * px);
                 start = at;
             }
             widest
         })
     }
+
+    /// Says what language text is in from now on (`"ja"`, `"zh-Hans"`;
+    /// empty for none): fonts can draw a character differently in each.
+    pub fn set_language(&mut self, language: &str) {
+        let language = language.parse().ok();
+        if self.shaper.language != language {
+            self.shaper.language = language;
+            self.shaper.forget_shapes();
+            self.revision += 1;
+        }
+    }
+}
+
+/// The widths of pieces of a shaped string, in em units.
+struct Widths {
+    /// Byte index of each cluster in the string, in order, and the width of
+    /// all before it; the last one is past the end.
+    before: Vec<(u32, f32)>,
+}
+
+impl Widths {
+    fn new(s: &Shaped) -> Self {
+        let mut before: Vec<_> = s.glyphs.iter().map(|g| (g.cluster, g.advance)).collect();
+        before.sort_by_key(|g| g.0);
+        let mut sum = 0.0;
+        for g in &mut before {
+            sum += std::mem::replace(&mut g.1, sum);
+        }
+        before.push((u32::MAX, sum));
+        Self { before }
+    }
+
+    /// The width of the clusters that start in `bytes`.
+    fn of(&self, bytes: Range<usize>) -> f32 {
+        let at = |byte: usize| {
+            let i = self.before.partition_point(|b| (b.0 as usize) < byte);
+            self.before[i.min(self.before.len() - 1)].1
+        };
+        (at(bytes.end) - at(bytes.start)).max(0.0)
+    }
+}
+
+/// Where a line of `text` may end (UAX #14), as the byte the next one starts
+/// at, up to the end of the text: after spaces, between Chinese and Japanese
+/// characters, and between the words of Thai, Lao, Khmer and Burmese, which
+/// a dictionary finds.
+pub(crate) fn line_breaks(text: &str) -> impl Iterator<Item = usize> {
+    icu_segmenter::LineSegmenter::new_dictionary(Default::default())
+        .segment_str(text)
+        .filter(|&at| at > 0)
+}
+
+/// Adds `range` to the last run if that is in `font` and `script`, else
+/// starts a run.
+fn add_to_run(items: &mut Vec<Item>, range: Range<usize>, font: Font, script: Option<unicode_script::Script>) {
+    if let Some(cur) = items.last_mut()
+        && cur.font == font
+        && (script.is_none() || cur.script.is_none() || cur.script == script)
+    {
+        cur.range.end = range.end;
+        cur.script = cur.script.or(script);
+    } else {
+        items.push(Item { range, font, script });
+    }
+}
+
+/// Characters that only say how others are drawn (joiners, variation
+/// selectors, direction marks): no font needs a glyph for them.
+fn is_unseen(c: char) -> bool {
+    matches!(c, '\u{34F}' | '\u{61C}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}'
+        | '\u{2060}'..='\u{2069}' | '\u{FE00}'..='\u{FE0F}' | '\u{FEFF}' | '\u{E0000}'..='\u{E0FFF}')
 }
 
 /// The x of byte `index` inside cluster `c` (start, end, left, right,
 /// right to left): its leading edge at the start, its trailing edge at the
-/// end, a share of the way for a cluster of several characters.
+/// end, a share of the way for a cluster of several letters (a ligature).
 fn edge(text: &str, c: &(u32, u32, f32, f32, bool), index: u32) -> f32 {
-    let chars = |a: u32, b: u32| text.get(a as usize..b as usize).map_or(1, |t| t.chars().count()) as f32;
-    let share = chars(c.0, index) / chars(c.0, c.1).max(1.0);
+    // Letters with their marks: a mark has no width of its own to stand in.
+    let mut letters = (0, 0);
+    if let Some(cluster) = text.get(c.0 as usize..c.1 as usize) {
+        for (i, letter) in cluster.grapheme_indices(true) {
+            letters.0 += u32::from(c.0 + (i + letter.len()) as u32 <= index);
+            letters.1 += 1;
+        }
+    }
+    let share = letters.0 as f32 / letters.1.max(1) as f32;
     let (left, right) = (c.2, c.3);
     if c.4 {
         right - share * (right - left)
@@ -757,5 +911,134 @@ mod tests {
         t.selection_shaped(text, Font::DEFAULT, 20.0, from..to, &mut spans);
         assert_eq!(spans.len(), 2, "{spans:?}");
         assert!(spans.iter().all(|s| s[1] > s[0]));
+    }
+
+    /// A font whose `GSUB` table fontdue can't find, as one built on Apple's
+    /// `morx` has none: the joined letters are still drawn.
+    #[test]
+    fn a_glyph_no_character_leads_to_is_drawn() {
+        let mut t = Text::new();
+        let mut bytes = fixture("NotoSansArabic-Subset.ttf");
+        let whole = t.add_font(&bytes).unwrap();
+        let ids: Vec<u16> = t.with_shaped("مرحبا", whole, |_, s| s.glyphs.iter().map(|g| g.id).collect());
+        let at = bytes.windows(4).position(|w| w == b"GSUB").unwrap();
+        bytes[at + 3] = b'0';
+        let without = t.add_font(&bytes).unwrap();
+        let mut left_out = 0;
+        for id in ids {
+            let (theirs, _) = t.font(without).rasterize_indexed(id, 32.0);
+            left_out += u32::from(theirs.width == 0);
+            let (own, coverage) = t.coverage_indexed(without, id, 32.0);
+            assert!(own.width > 0 && coverage.contains(&255), "glyph {id}");
+        }
+        assert!(left_out > 0, "fontdue has every glyph: nothing was tested");
+        assert_eq!(
+            t.coverage_indexed(whole, u16::MAX, 32.0).0.width,
+            0,
+            "past the last glyph"
+        );
+    }
+
+    #[test]
+    fn a_letter_and_its_marks_are_drawn_by_one_font() {
+        let mut t = Text::new();
+        // The built-in font has é and no accent of its own.
+        assert!(!t.font(Font::DEFAULT).has_glyph('\u{301}'));
+        let whole = t.with_shaped("é", Font::DEFAULT, |_, s| (s.glyphs.len(), s.glyphs[0].id));
+        let apart = t.with_shaped("e\u{301}", Font::DEFAULT, |_, s| (s.glyphs.len(), s.glyphs[0].id));
+        assert_eq!(apart, whole);
+    }
+
+    #[test]
+    fn a_line_goes_the_way_its_paragraph_does() {
+        let mut t = Text::new();
+        t.set_shaping(super::super::TextShaping::Always);
+        let left_to_right = |t: &mut Text| {
+            t.with_shaped("Ponko!", Font::DEFAULT, |_, s| {
+                let mut glyphs: Vec<_> = s.glyphs.iter().collect();
+                glyphs.sort_by(|a, b| a.x.total_cmp(&b.x));
+                glyphs.iter().map(|g| g.cluster).collect::<Vec<_>>()
+            })
+        };
+        assert_eq!(left_to_right(&mut t), [0, 1, 2, 3, 4, 5]);
+        t.set_direction("Ponko!", true);
+        assert_eq!(
+            left_to_right(&mut t),
+            [5, 0, 1, 2, 3, 4],
+            "the end of the sentence is on the left"
+        );
+        t.any_direction();
+        assert_eq!(left_to_right(&mut t), [0, 1, 2, 3, 4, 5]);
+    }
+
+    #[test]
+    fn a_font_draws_a_language_its_way() {
+        let mut t = Text::new();
+        // Turkish has an i without a dot: fi is no ligature there.
+        let glyphs = |t: &mut Text| t.with_shaped("ğfi", Font::DEFAULT, |_, s| s.glyphs.len());
+        assert_eq!(glyphs(&mut t), 2);
+        t.set_language("tr");
+        assert_eq!(glyphs(&mut t), 3);
+        let revision = t.revision();
+        t.set_language("tr");
+        assert_eq!(t.revision(), revision, "nothing changed");
+        t.set_language("");
+        assert_eq!(glyphs(&mut t), 2);
+    }
+
+    #[test]
+    fn thai_breaks_between_words() {
+        let text = "ภาษาไทยเป็นภาษาที่น้ำ";
+        let mut at = 0;
+        let words: Vec<&str> = line_breaks(text)
+            .map(|end| &text[std::mem::replace(&mut at, end)..end])
+            .collect();
+        assert_eq!(words, ["ภาษา", "ไทย", "เป็น", "ภาษา", "ที่", "น้ำ"]);
+        assert_eq!(line_breaks("one two").collect::<Vec<_>>(), [4, 7]);
+        assert_eq!(line_breaks("").count(), 0);
+    }
+
+    #[test]
+    fn a_word_is_broken_between_letters_and_what_is_left_fits() {
+        let mut t = Text::new();
+        let arabic = t.add_font(&fixture("NotoSansArabic-Subset.ttf")).unwrap();
+        let hindi = t.add_font(&fixture("NotoSansDevanagari-Subset.ttf")).unwrap();
+        for (text, font) in [
+            ("مرحبابالعالم", arabic),
+            ("हिन्दीहिन्दी", hindi),
+            ("e\u{301}e\u{301}e\u{301}", Font::DEFAULT),
+        ] {
+            let full = t.layout(text, font, 40.0, false).x;
+            let starts: Vec<usize> = text
+                .grapheme_indices(true)
+                .map(|(i, _)| i)
+                .chain([text.len()])
+                .collect();
+            for part in 1..20 {
+                let width = full * part as f32 / 20.0;
+                let mut room = crate::text::WrapRoom::new(width);
+                let end = t.wrap_end_shaped(text, font, 40.0, &mut room);
+                assert!(starts.contains(&end), "{text} is cut inside a letter at {end}");
+                let drawn = t.layout(&text[..end], font, 40.0, false).x;
+                assert!(drawn <= width || end == starts[1], "{drawn} in {width}");
+                assert!(room.holds(width));
+            }
+        }
+    }
+
+    #[test]
+    fn the_caret_stands_between_letters_not_in_them() {
+        let mut t = Text::new();
+        let hindi = t.add_font(&fixture("NotoSansDevanagari-Subset.ttf")).unwrap();
+        // कि is one letter to the reader: क and its vowel sign.
+        let text = "किकि";
+        let width = t.layout(text, hindi, 40.0, false).x;
+        let half = "कि".len();
+        assert_eq!(t.caret_x_shaped(text, hindi, 40.0, "क".len()), 0.0);
+        assert!((t.caret_x_shaped(text, hindi, 40.0, half) - width / 2.0).abs() < 0.5);
+        for x in 0..width as i32 {
+            let at = t.hit_shaped(text, hindi, 40.0, x as f32);
+            assert!([0, half, text.len()].contains(&at), "{at}");
+        }
     }
 }
