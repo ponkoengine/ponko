@@ -2,12 +2,14 @@
 //! can change while it runs ([`ponko_cli::hot`]); with `--web` it plays in the
 //! browser ([`crate::package::serve`]).
 
+use std::ffi::OsString;
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::Duration;
 
+use crate::clip::FreshData;
 use crate::package::serve::{self, Serve};
 use ponko_cli::fetch::asked;
 use ponko_cli::hot::{self, Hot, Ready, Said, Wanted};
@@ -41,6 +43,9 @@ Options:
                       `dx`, 30 MB; --web: parts of Rust)
   --bin <name>        The program, if there are several
   --example <name>    An example instead
+  --record-input <file>
+                      Write down what you press, for `ponko clip`. The game
+                      starts without your saved games and settings
   -p, --package <name>
   --features <list>   Features of the game to turn on
   --release           An optimized build; not with --hot
@@ -63,6 +68,7 @@ struct Options {
     example: bool,
     package: Option<String>,
     features: Vec<String>,
+    record_input: Option<PathBuf>,
     args: Vec<String>,
 }
 
@@ -97,6 +103,7 @@ impl Options {
                 "--bin" => options.program = Some(value()?),
                 "--example" => (options.program, options.example) = (Some(value()?), true),
                 "-p" | "--package" => options.package = Some(value()?),
+                "--record-input" => options.record_input = Some(value()?.into()),
                 "--features" => options.features.extend(value()?.split([',', ' ']).map(str::to_string)),
                 other if other.starts_with('-') => return Err(format!("unknown option `{other}`\n\n{USAGE}")),
                 path if options.project.is_none() => options.project = Some(path.into()),
@@ -108,6 +115,9 @@ impl Options {
         }
         if options.web && options.hot {
             return Err("--hot is for the desktop; with --web the page loads again when you save".into());
+        }
+        if options.record_input.is_some() && (options.hot || options.web) {
+            return Err("--record-input is for a plain run: leave --hot and --web out".into());
         }
         if options.web && !options.args.is_empty() {
             return Err("a game in a browser gets no arguments".into());
@@ -132,7 +142,7 @@ pub(crate) fn run(args: &[String], cwd: &Path) -> Result<String, String> {
 }
 
 /// [`run`], with environment variables for the game.
-pub(crate) fn start_game(args: &[String], cwd: &Path, envs: &[(&str, PathBuf)]) -> Result<String, String> {
+pub(crate) fn start_game(args: &[String], cwd: &Path, envs: &[(&str, OsString)]) -> Result<String, String> {
     let options = Options::parse(args)?;
     let root = options
         .project
@@ -148,6 +158,11 @@ pub(crate) fn start_game(args: &[String], cwd: &Path, envs: &[(&str, PathBuf)]) 
         serve::run(for_web(options), &root)
     } else if options.hot {
         run_hot(&options, root)
+    } else if let Some(file) = &options.record_input {
+        let data = FreshData::new();
+        let mut envs = envs.to_vec();
+        envs.extend([("PONKO_RECORD_INPUT", cwd.join(file).into()), data.env()]);
+        run_once(&options, &root, &envs)
     } else {
         run_once(&options, &root, envs)
     }
@@ -175,7 +190,7 @@ fn for_web(options: Options) -> Serve {
     }
 }
 
-fn run_once(options: &Options, root: &Path, envs: &[(&str, PathBuf)]) -> Result<String, String> {
+fn run_once(options: &Options, root: &Path, envs: &[(&str, OsString)]) -> Result<String, String> {
     let mut command = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
     command.arg("run").current_dir(root).envs(envs.iter().cloned());
     if options.release {

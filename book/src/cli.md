@@ -24,7 +24,8 @@ accept one it lists.
 | [`ponko new`](#ponko-new) | Makes a game project from a template |
 | [`ponko editor`](#ponko-editor) | Makes and edits games: projects, levels, assets, play |
 | [`ponko run`](#ponko-run) | Starts the game; with `--hot`, changes its code while it runs; with `--web`, plays it in the browser |
-| [`ponko open-report`](problem-reports.md#opening-one) | Starts the game at the moment a player's problem report was made |
+| [`ponko clip`](#ponko-clip) | Plays the game without a window for a video or a GIF of it |
+| [`ponko open-report`](#ponko-open-report) | Starts the game at the moment a player's problem report was made |
 | [`ponko package`](#ponko-package) | Builds a game and packages it for players |
 | [`ponko notices`](#ponko-notices) | Writes `THIRD-PARTY-NOTICES.txt` for a library |
 | [`ponko pack`](#ponko-pack) | Packs a folder of assets into one asset pack |
@@ -108,10 +109,40 @@ work](web.md#playing-while-you-work).
 | `--hot` | Saved code runs in the game from the next frame on |
 | `--web` | Plays in the browser |
 | `--lan`, `--port <number>`, `--threads`, `--no-open` | With `--web`: see [there](web.md#playing-while-you-work) |
+| `--record-input <file>` | Writes down what you press, for [`ponko clip`](clips.md#a-video-of-the-game) |
 | `--yes` | Fetches what is missing without asking: with `--hot` the helper `dx`, with `--web` parts of Rust |
-| `--bin <name>`, `--example <name>`, `-p <name>` | Which program, if there are several |
+| `--bin <name>`, `--example <name>`, `-p <name>` or `--package <name>` | Which program, if there are several |
 | `--features <list>` | Features of the game to turn on |
 | `--release` | An optimized build; not with `--hot` |
+
+## `ponko clip`
+
+```sh
+ponko clip [<project>] [--input <file>] [--out <file>] [--size <w>x<h>] [...]
+```
+
+Plays the game without a window and makes a video or a GIF of it, with every
+frame on time and the sound of the game. See
+[A video of the game](clips.md#a-video-of-the-game).
+
+| Option | Does |
+|---|---|
+| `--input <file>` | Plays this input, which `ponko run` wrote with `--record-input <file>` |
+| `--out <file>` | The clip; its ending says what it is (default `clip.mp4`) |
+| `--seconds <number>` | How long (default: as long as the input, or 10) |
+| `--size <w>x<h>` | How big, like `1920x1080` (default: the game's window) |
+| `--fps <number>` | Frames per second (default 60; a GIF 20) |
+| `--without-ui` | Leaves the game's interface out |
+| `--release`, `--bin <name>`, `--example <name>`, `-p <name>`, `--features <list>` | As for [`ponko run`](#ponko-run) |
+
+## `ponko open-report`
+
+```sh
+ponko open-report <report.zip> [<project>] [options of `ponko run`]
+```
+
+Starts the game at the moment a player's problem report was made. See
+[Opening one](problem-reports.md#opening-one).
 
 ## `ponko package`
 
@@ -138,6 +169,7 @@ explains each step and what the [project file](project.md) says about it.
 | `--profile <name>` | The Cargo profile (default: `release`) |
 | `--locked` | As for `cargo build` |
 | `--no-build` | Package the program as already built |
+| `--no-symbols` | Don't keep the program's symbols, which read [crash reports](crash-reports.md) |
 | `--no-pack` | Ship the assets as loose files instead of one `assets.pack` |
 | `--no-cook` | Ship the source assets as they are |
 | `--max-entry-size <bytes>`, `--max-pack-size <bytes>`, `--max-entries <n>` | The [caps on what the pack may unpack to](packaging.md#caps-on-what-a-pack-may-unpack-to) |
@@ -306,6 +338,10 @@ spreadsheet or translators, a column for each language, and takes such a table
 back into the languages' files. Each of the three lists what is missing in a
 language, what no file of the project asks for, and which texts are there twice.
 See [One table for all languages](localization.md#one-table-for-all-languages).
+
+| Option | Does |
+|---|---|
+| `--out <file.csv>` | Where `export` writes the table |
 
 ## `ponko blender`
 

@@ -7,6 +7,7 @@ ponko editor           # edit the levels, and play them
 cargo run              # in a window
 HEADLESS=1 cargo run   # without one
 cargo test             # the headless tests
+ponko clip             # a video of it, without a window
 ponko package          # the download for players (zip, app, tar.gz)
 ```
 

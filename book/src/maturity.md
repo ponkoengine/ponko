@@ -29,7 +29,7 @@ are written in `STABILITY.md`; here they are again:
   `python3 scripts/maturity.py` fails when a chapter or a top-level module
   has no level, and regenerates the list and the module docs (`--write`).
 
-Chapters: 0 proven, 116 tested, 18 experimental.
+Chapters: 0 proven, 116 tested, 19 experimental.
 
 ## Chapters
 
@@ -159,6 +159,7 @@ Chapters: 0 proven, 116 tested, 18 experimental.
 | [Ready for the Steam Deck and phones](devices.md) | **experimental** | none | a game that was checked with it and then by Valve |
 | [Crash reports](crash-reports.md) | **tested** | none | a reference game that uses it |
 | [Problem reports](problem-reports.md) | **experimental** | `ember_hop` (F8) | runs on Windows and Linux, and in other browsers |
+| [Clips](clips.md) | **experimental** | none yet | runs on Windows and Linux; browsers can't make them. Rust only |
 | [Web builds: games in the browser](web.md) | **tested** | Coin Dash in headless Chromium and WebKit; Ember Hop builds for the web | WebGPU on Windows and Linux GPUs in a recorded run, and Firefox beyond the 2D and 3D smoke builds on a Mac's GPU (headless Firefox on a machine without a GPU has no WebGL2) |
 | [Threads on the web](web-threads.md) | **experimental** | none | the chapter calls it experimental; the thread-heaps build has not run in a browser since its last fix |
 | [iOS: games on iPhone and iPad](ios.md) | **experimental** | none (the phone check, `examples/phone.rs`, is a test app) | a run on a device (touch, typing, interruptions, the silent switch, memory warnings, performance and power), signing, and the App Store |
@@ -188,6 +189,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::blocks` | **tested** | [Block maps: levels to walk in, built of blocks](blocks.md) |
 | `ponko::camera` | **tested** | [Several cameras: split screen and minimaps](viewports.md) |
 | `ponko::captions` | **experimental** | [Captions](captions.md) |
+| `ponko::clips` | **experimental** | [Clips](clips.md) |
 | `ponko::collision` | **tested** | [3D physics: bodies, terrain, characters and vehicles](physics3d.md) |
 | `ponko::color` | **tested** | [Drawing](drawing.md) |
 | `ponko::console` | **tested** | [Tools and agents: the control endpoint](control.md) |

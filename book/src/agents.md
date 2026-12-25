@@ -84,6 +84,7 @@ struct Health(f32);
 | `subscribe_events` / `take_events` | | collect [events](events.md) while ticks run, then see what happened (each with its tick) |
 | `read_logs` | | recent stdout/stderr of any running game, also one you started yourself ([logs](control.md#logs)); pass `next` back as `since` for only new lines |
 | `screenshot` | | the next frame as an image the agent can look at: of a game with a window, or a headless one launched with `offscreen: true` |
+| `record_clip` | | a few frames of the next seconds side by side in one image, with the time of each: to see how something moves. The game has to be drawn, as for `screenshot`, and running |
 | `set_camera` | | move or zoom the camera (`look_at`, `zoom`, `position`), e.g. before a screenshot |
 | `run_ticks` | ✓ | run exactly N ticks of a paused sim and wait |
 | `watch` | ✓ | run N ticks and sample every K: tick, resources, entity counts, time per tick |

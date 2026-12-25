@@ -170,6 +170,7 @@
 - [Ready for the Steam Deck and phones](devices.md)
 - [Crash reports](crash-reports.md)
 - [Problem reports](problem-reports.md)
+- [Clips](clips.md)
 - [Web builds: games in the browser](web.md)
   - [Threads on the web](web-threads.md)
 - [iOS: games on iPhone and iPad](ios.md)

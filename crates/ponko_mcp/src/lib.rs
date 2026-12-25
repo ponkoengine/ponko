@@ -944,6 +944,20 @@ fn tools() -> Vec<Tool> {
             required: &[],
         },
         Tool {
+            name: "record_clip",
+            description: "See how a running game moves: takes a few frames over the next seconds and returns them side by side in one image, row by row from the top left, with the time of each. For animation, camera, physics and effects, which one screenshot can't show. Let the thing happen while it records: resume a paused game first, or start the input just before. Not for a game in a browser.",
+            writes: false,
+            params: || {
+                json!({
+                    "seconds": { "type": "number", "minimum": 0.05, "maximum": 10, "description": "From the first frame to the last (default 2)" },
+                    "frames": { "type": "integer", "minimum": 2, "maximum": 64, "description": "How many frames (default 9). Fewer are bigger" },
+                    "max_size": { "type": "integer", "minimum": 64, "maximum": 4096, "description": "The longer side of the whole image in pixels (default 1536)" },
+                    "path": { "type": "string", "description": "Also keep the PNG here: a new .png file relative to the game's folder, without `..` (default: a temp file)" }
+                })
+            },
+            required: &[],
+        },
+        Tool {
             name: "set_camera",
             description: "Move a game's camera, e.g. before a screenshot: look_at centers a world point, zoom scales (2 = twice as big), position sets the world point at the window's top-left. With no arguments, just returns the camera.",
             writes: false,
@@ -1434,6 +1448,7 @@ fn tool_methods(name: &str) -> Option<&'static [&'static str]> {
         "subscribe_events" => &["events.subscribe"],
         "take_events" => &["events.take"],
         "screenshot" => &["screenshot"],
+        "record_clip" => &["clip.frames"],
         "set_camera" => &["camera.set"],
         "run_ticks" => &["info", "sim.step"],
         "watch" => &["info", "sim.step", "resource.get", "world.summary"],
@@ -1656,8 +1671,13 @@ impl Server {
                 Err(format!("`{name}` changes the game and this server is read-only"))
             }
             None => Err(format!("unknown tool `{name}`")),
-            Some(_) if name == "screenshot" => {
-                return match self.screenshot(&args) {
+            Some(_) if name == "screenshot" || name == "record_clip" => {
+                let picture = if name == "screenshot" {
+                    self.screenshot(&args)
+                } else {
+                    self.record_clip(&args)
+                };
+                return match picture {
                     Ok(content) => json!({ "content": content, "isError": false }),
                     Err(e) => json!({ "content": [{ "type": "text", "text": e }], "isError": true }),
                 };
@@ -2042,6 +2062,29 @@ impl Server {
         Ok(json!([
             { "type": "image", "data": base64(&png), "mimeType": "image/png" },
             { "type": "text", "text": format!("{}x{} screenshot, saved at {path}", shot["width"], shot["height"]) },
+        ]))
+    }
+
+    /// The `record_clip` tool: the image plus when each frame was.
+    fn record_clip(&self, args: &Value) -> Result<Value, String> {
+        let mut params = json!({});
+        for name in ["seconds", "frames", "max_size", "path"] {
+            if let Some(value) = args.get(name).filter(|v| !v.is_null()) {
+                params[name] = value.clone();
+            }
+        }
+        let clip = self.instance("record_clip", args)?.call("clip.frames", params)?;
+        let path = clip["path"]
+            .as_str()
+            .ok_or("the game didn't say where it saved the frames")?;
+        let png = std::fs::read(path).map_err(|e| format!("could not read {path}: {e}"))?;
+        let about = format!(
+            "{} frames, {} in a row, at these seconds: {}; saved at {path}",
+            clip["frames"], clip["columns"], clip["seconds"]
+        );
+        Ok(json!([
+            { "type": "image", "data": base64(&png), "mimeType": "image/png" },
+            { "type": "text", "text": about },
         ]))
     }
 

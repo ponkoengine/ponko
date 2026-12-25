@@ -9,6 +9,7 @@ change it into the game you want.
 cargo run              # play it
 ponko editor           # open its levels, prefabs and menus, and play them
 cargo test             # the tests, which play it without a window
+ponko clip             # a video of it, without a window
 ponko package          # the download for players (zip, app, tar.gz)
 ponko package --web    # for a web page
 ```

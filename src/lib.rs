@@ -174,6 +174,8 @@ pub mod audio;
 mod away;
 pub mod camera;
 mod camera2d;
+#[cfg(feature = "clips")]
+pub mod clips;
 #[cfg(any(feature = "physics", feature = "physics3d"))]
 pub mod collision;
 pub mod color;

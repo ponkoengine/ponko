@@ -110,6 +110,8 @@ embed = ["window"]
 compressed-textures = []
 mesh-simplify = ["3d", "dep:meshopt"]
 video = []
+# Frames of a running game for a clip (`ponko::clips`).
+clips = []
 # Unstable: what the engine's benchmarks measure.
 bench-internals = ["ponko_base/bench-internals"]
 # Unstable: what the unit tests of `ponko` look into.

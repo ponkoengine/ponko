@@ -82,6 +82,8 @@ impl Run {
 /// Title, window and layers are in `assets/project.json`.
 pub fn game() -> Game {
     Game::from_project(ponko::project!())
+        // While you make it, F10 saves the last ten seconds as a GIF in clips/.
+        .clip_key(Key::F10)
         .player_settings::<()>()
         .state(Screen::Title)
         .plugin(level::Levels)

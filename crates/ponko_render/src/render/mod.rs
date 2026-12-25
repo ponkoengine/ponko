@@ -18,11 +18,16 @@ pub mod block_format;
 pub mod blocks;
 #[doc(hidden)]
 pub mod capabilities;
+#[cfg(all(feature = "clips", feature = "window", not(target_arch = "wasm32")))]
+mod clip;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod cloud_noise;
 #[cfg(all(feature = "window", feature = "3d"))]
 #[doc(hidden)]
 pub mod clouds;
+#[cfg(all(feature = "clips", feature = "window", not(target_arch = "wasm32")))]
+#[doc(hidden)]
+pub use clip::ClipFrame;
 #[cfg(feature = "window")]
 mod compile_hold;
 #[cfg(all(feature = "window", feature = "3d"))]

@@ -1065,8 +1065,44 @@ fn answer(ctx: &mut Ctx, req: Request) {
         }
         return;
     }
+    #[cfg(all(feature = "clips", not(target_arch = "wasm32")))]
+    if req.method == "clip.frames" && ctx.draws_frames() {
+        // Answered when all of them are there.
+        if let Err(e) = clip_frames(ctx, &req) {
+            let _ = req.reply.send(Err(e));
+        }
+        return;
+    }
     let result = handle(ctx, &req.method, &req.params);
     let _ = req.reply.send(result);
+}
+
+/// Has a few frames of the next seconds saved as one picture.
+#[cfg(all(feature = "clips", not(target_arch = "wasm32")))]
+fn clip_frames(ctx: &mut Ctx, req: &Request) -> Result<(), String> {
+    if ctx.clips.makes_sheet() {
+        return Err("another picture like this is being made: ask again when it is there".into());
+    }
+    if ctx.time.paused_by_hand() {
+        return Err("the game is paused, so nothing would move: resume it first".into());
+    }
+    let number = |name: &str, or: f64| match req.params.get(name) {
+        None | Some(Value::Null) => Ok(or),
+        Some(value) => value.as_f64().ok_or_else(|| format!("`{name}` must be a number")),
+    };
+    let seconds = number("seconds", 2.0)?;
+    if !(0.05..=10.0).contains(&seconds) {
+        return Err(format!("`seconds` must be from 0.05 to 10, not {seconds}"));
+    }
+    let frames = number("frames", 9.0)?;
+    if !(2.0..=64.0).contains(&frames) {
+        return Err(format!("`frames` must be from 2 to 64, not {frames}"));
+    }
+    let max_size = number("max_size", 1536.0)?;
+    let file = screenshot_path(&req.params)?;
+    let sheet = crate::clips::Sheet::new(seconds, frames as u32, max_size as u32, file, req.reply.clone());
+    ctx.clips.make_sheet(sheet);
+    Ok(())
 }
 
 fn camera_json(ctx: &Ctx) -> Value {
@@ -1654,6 +1690,10 @@ pub(crate) const METHODS: &[(&str, &str)] = &[
     (
         "screenshot",
         "save the next frame as a PNG (games with a window, or started with PONKO_OFFSCREEN=1); params: path? (a new .png file relative to the game's folder; default: a temp file), max_size? (scale down to fit, 0 = full size). Returns path, width, height",
+    ),
+    (
+        "clip.frames",
+        "save a few frames of the next seconds side by side in one PNG, row by row, to see how something moves (games that draw, while they run); params: seconds? (from the first to the last frame, 0.05 to 10, default 2), frames? (2 to 64, default 9), max_size? (the picture's longer side, default 1536), path? (as for screenshot). Answers when all are there: path, width, height, frames, columns, seconds (each one's time after the first)",
     ),
     (
         "shaders.status",
@@ -2681,7 +2721,7 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
         }
         // Windowed games answer it after the next frame (see `answer`);
         // headless ones were refused above.
-        "screenshot" => return Err("screenshots are taken after the next frame".into()),
+        "screenshot" | "clip.frames" => return Err("pictures are taken after the next frame".into()),
         // Not the engine's: a method the game or one of its plugins added.
         other => return game_methods::call(ctx, other, params),
     })
@@ -2919,7 +2959,7 @@ mod tests {
         ctx.console.enabled = Some(true);
         ctx.world.insert_resource(crate::locale::Strings::default());
         for (name, _) in METHODS {
-            if *name == "game.quit" || *name == "screenshot" {
+            if ["game.quit", "screenshot", "clip.frames"].contains(name) {
                 continue;
             }
             let r = handle(&mut ctx, name, &json!({}));

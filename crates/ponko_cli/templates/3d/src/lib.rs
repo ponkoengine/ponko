@@ -32,6 +32,8 @@ pub fn game() -> Game {
     // has a title menu, .state(Screen::Title).play_from(Screen::Playing) goes
     // past it: https://ponko.dev/guide/states.html
     Game::from_project(ponko::project!())
+        // While you make it, F10 saves the last ten seconds as a GIF in clips/.
+        .clip_key(Key::F10)
         .sim_system(spin)
         .system(controls)
         // Volume, language, graphics and keys as the player left them. Put a

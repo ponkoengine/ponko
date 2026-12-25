@@ -12,8 +12,9 @@
 //! turns source assets into runtime-ready ones ([`cook`]); `ponko editor`
 //! starts the editor ([`editor`]); `ponko run` starts the game, with `--hot`
 //! changes its code while it runs and with `--web` plays it in the browser
-//! ([`run`]), and `ponko open-report`
-//! starts it where a player reported a problem ([`report`]); `ponko strings`
+//! ([`run`]), `ponko clip` plays it for a video ([`clip`]), and
+//! `ponko open-report` starts it where a player reported a problem
+//! ([`report`]); `ponko strings`
 //! turns a game's texts into one table and back ([`strings`]), `ponko bake`
 //! bakes the light of a level ([`bake`]). Arguments are parsed by hand.
 
@@ -21,6 +22,7 @@
 
 mod bake;
 mod blender;
+mod clip;
 mod cook;
 mod editor;
 mod image_diff;
@@ -44,6 +46,7 @@ Usage:
   ponko editor [<project>] [--open <file>]
   ponko run [<project>] [--hot] [-- <arguments>]
   ponko run [<project>] --web [--lan] [--threads]
+  ponko clip [<project>] [--input <file>] [--out <file>] [--size <w>x<h>] [...]
   ponko open-report <report.zip> [<project>] [-- <arguments>]
   ponko package [--bin <name> | --example <name>] [--web [--threads]] [--format <list>] [...]
   ponko notices --out <file> [-p <package>] [...]
@@ -64,6 +67,7 @@ Commands:
   editor   Make and edit games: projects, levels, assets, play
   run      Start the game; with --hot, change its code while it runs; with
            --web, play it in the browser
+  clip     Play the game for a video or a GIF, every frame on time
   open-report
            Start the game at the moment a player's problem report was made
   package  Build the game and package it for players (zip, app, dmg, tar.gz, web)
@@ -150,6 +154,10 @@ fn run(args: &[String]) -> Result<String, String> {
             let dir = std::env::current_dir().map_err(|e| format!("can't read the current folder: {e}"))?;
             run::run(rest, &dir)
         }
+        "clip" => {
+            let dir = std::env::current_dir().map_err(|e| format!("can't read the current folder: {e}"))?;
+            clip::make(rest, &dir)
+        }
         "open-report" => {
             let dir = std::env::current_dir().map_err(|e| format!("can't read the current folder: {e}"))?;
             report::open(rest, &dir)
@@ -220,6 +228,7 @@ fn run(args: &[String]) -> Result<String, String> {
             Some("new") => Ok(new::USAGE.to_string()),
             Some("editor") => Ok(editor::USAGE.to_string()),
             Some("run") => Ok(run::USAGE.to_string()),
+            Some("clip") => Ok(clip::USAGE.to_string()),
             Some("open-report") => Ok(report::USAGE.to_string()),
             Some("package") => Ok(package::USAGE.to_string()),
             Some("notices") => Ok(package::NOTICES_USAGE.to_string()),
