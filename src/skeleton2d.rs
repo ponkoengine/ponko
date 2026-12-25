@@ -1,13 +1,32 @@
 //! Animate sprite parts and 2D meshes with bones. Build clips with
 //! [`Keyframe`] values and play or blend them on a [`Skeleton`].
 //!
+//! ```
+//! use ponko::prelude::*;
+//! use ponko::skeleton2d::{BonePose, BoneTrack, Clip, Keyframe, Skeleton, SkeletonData, SpritePart};
+//! use std::sync::Arc;
+//!
+//! Game::new("puppet", 320, 240).run_headless_with(0, |ctx| {
+//!     let pixel = ctx.gfx.create_texture(1, 1, &[255; 4]);
+//!     let mut data = SkeletonData::new();
+//!     let root = data.add_bone("root", None, BonePose::IDENTITY, 0.0);
+//!     let arm = data.add_bone("arm", Some(root), BonePose::at(vec2(8.0, 0.0)), 24.0);
+//!     let slot = data.add_slot("arm", arm);
+//!     let part = SpritePart::new(pixel).with_size(vec2(24.0, 6.0)).with_pivot(vec2(0.0, 0.5));
+//!     data.add_attachment(slot, "arm", part);
+//!     let mut wave = BoneTrack::new(arm);
+//!     wave.rotate = vec![Keyframe::new(0.0, -0.5), Keyframe::new(0.5, 0.5), Keyframe::new(1.0, -0.5)];
+//!     data.add_clip(Clip::new("wave", 1.0).with_bone_track(wave));
+//!
+//!     let mut puppet = Skeleton::new(Arc::new(data));
+//!     puppet.play("wave");
+//!     ctx.world.spawn((ponko::d2::Transform::at(vec2(160.0, 120.0)), puppet));
+//! });
+//! ```
+//!
 //! See [2D skeletons](https://ponko.dev/guide/skeleton2d.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `skeleton2d.md`. Game: none. Tests:
-//! `crates/ponko_anim/tests`, `tests/skeleton2d*.rs`, `skeleton2d_render_test.rs`. Platforms:
-//! Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics:
-//! offscreen render tests, required on Windows (DirectX 12 on the WARP software adapter) and run on
-//! Linux and macOS only where a GPU is found. Missing: a reference game that uses it.
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! - [`SkeletonData`]: the shared description: [`Bone`]s with their rest
 //!   [`BonePose`], [`Slot`]s that show one [`Attachment`] at a time (a rigid
@@ -42,29 +61,6 @@
 //! query, no draw calls, no GPU memory. Saves, scenes, prefabs and the
 //! inspector keep a skeleton as `"Skeleton2D"`: the file it plays, the clip
 //! or state, the clock, the parameters and the skin.
-//!
-//! ```
-//! use ponko::prelude::*;
-//! use ponko::skeleton2d::{BonePose, BoneTrack, Clip, Keyframe, Skeleton, SkeletonData, SpritePart};
-//! use std::sync::Arc;
-//!
-//! Game::new("puppet", 320, 240).run_headless_with(0, |ctx| {
-//!     let pixel = ctx.gfx.create_texture(1, 1, &[255; 4]);
-//!     let mut data = SkeletonData::new();
-//!     let root = data.add_bone("root", None, BonePose::IDENTITY, 0.0);
-//!     let arm = data.add_bone("arm", Some(root), BonePose::at(vec2(8.0, 0.0)), 24.0);
-//!     let slot = data.add_slot("arm", arm);
-//!     let part = SpritePart::new(pixel).with_size(vec2(24.0, 6.0)).with_pivot(vec2(0.0, 0.5));
-//!     data.add_attachment(slot, "arm", part);
-//!     let mut wave = BoneTrack::new(arm);
-//!     wave.rotate = vec![Keyframe::new(0.0, -0.5), Keyframe::new(0.5, 0.5), Keyframe::new(1.0, -0.5)];
-//!     data.add_clip(Clip::new("wave", 1.0).with_bone_track(wave));
-//!
-//!     let mut puppet = Skeleton::new(Arc::new(data));
-//!     puppet.play("wave");
-//!     ctx.world.spawn((ponko::d2::Transform::at(vec2(160.0, 120.0)), puppet));
-//! });
-//! ```
 //!
 //! C and C++ games load, attach and drive skeletons through
 //! `ponko_ctx_load_skeleton2d` and the `ponko_skeleton2d_*` functions

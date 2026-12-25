@@ -1,13 +1,17 @@
 //! What the game holds right now: live textures, meshes, materials,
 //! sounds and other asset handles, with estimated bytes ([`Ctx::asset_inventory`]).
 //!
+//! ```
+//! use ponko::prelude::*;
+//!
+//! fn print_memory(ctx: &mut Ctx) {
+//!     println!("{:#?}", ctx.asset_inventory());
+//! }
+//! ```
+//!
 //! See [Resource handles](https://ponko.dev/guide/handles.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `handles.md`. Game: none. Tests:
-//! `tests/handles.rs`, `tests/handle_layout.rs`, `handle_render_test.rs`. Platforms: Linux, macOS
-//! and Windows, headless (the workspace tests in the list of checks). Graphics: offscreen render
-//! tests, required on Windows (DirectX 12 on the WARP software adapter) and run on Linux and macOS
-//! only where a GPU is found. Missing: a reference game that uses it.
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! Counts come from the engine's own handle tables, the same ones that
 //! decide whether a handle is live ([`Ctx::is_live`], [`Ctx::live_counts`]),

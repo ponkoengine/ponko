@@ -1383,7 +1383,7 @@ fn unacknowledged_changes_are_resent_after_the_timeout_not_every_tick() {
     assert_converged(&mut s, |_, _, _| true);
 }
 
-/// The resend rules of #151: on a timeout only, never backing off.
+/// The resend rules: on a timeout only, never backing off.
 const TIMEOUT_ONLY: ResendRules = ResendRules {
     early: false,
     reorder: false,

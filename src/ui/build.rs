@@ -20,14 +20,6 @@ use taffy::prelude::*;
 /// A node's layout: the one layout type of the retained [`Ui`], with presets
 /// for the common shapes of game UI and chained refinements.
 ///
-/// It is backed by Taffy. For a flex or grid setting the presets don't
-/// cover, [`UiLayout::unstable_custom`], [`UiLayout::unstable_style`],
-/// [`UiLayout::unstable_style_mut`] and [`UiLayout::into_unstable_style`]
-/// reach the Taffy style through
-/// [`ui::unstable_taffy`](crate::ui::unstable_taffy). They are outside
-/// ponko's stability promise, as their names say: their signatures follow
-/// Taffy's and change with Taffy upgrades.
-///
 /// Lengths are logical window units. Fractions are of the parent's size (of
 /// the window for a screen root). Children stack top to bottom, except
 /// inside a [`UiLayout::row`], where they go left to right.
@@ -43,6 +35,14 @@ use taffy::prelude::*;
 /// assert_eq!(ui.rect(b).unwrap().min, vec2(10.0, 34.0));
 /// assert_eq!(ui.rect(b).unwrap().size(), vec2(180.0, 20.0));
 /// ```
+///
+/// It is backed by Taffy. For a flex or grid setting the presets don't
+/// cover, [`UiLayout::unstable_custom`], [`UiLayout::unstable_style`],
+/// [`UiLayout::unstable_style_mut`] and [`UiLayout::into_unstable_style`]
+/// reach the Taffy style through
+/// [`ui::unstable_taffy`](crate::ui::unstable_taffy). They are outside
+/// ponko's stability promise, as their names say: their signatures follow
+/// Taffy's and change with Taffy upgrades.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UiLayout {
     pub(super) style: Style,

@@ -1,18 +1,6 @@
 //! Game data from a spreadsheet: items, enemies, prices or levels of
 //! difficulty as the typed rows of a CSV file.
 //!
-//! See [Tables from a spreadsheet](https://ponko.dev/guide/tables.html) in the guide.
-//!
-//! **Maturity: experimental**, from the guide chapter `tables.md`. Game: none. Tests:
-//! `tests/tables.rs`. Platforms: only where that test runs. Graphics: not involved. Missing: a
-//! reference game with a table in it.
-//!
-//! ```csv
-//! id,name,price,damage,#who asked for it
-//! sword,Rusty sword,40,3,Ana
-//! bow,Short bow,65,2,
-//! ```
-//!
 //! ```
 //! use ponko::prelude::*;
 //! # use ponko::assets::MemorySource;
@@ -34,6 +22,16 @@
 //!     println!("{id}: {} costs {} and does {}", item.name, item.price, item.damage);
 //! }
 //! # });
+//! ```
+//!
+//! See [Tables from a spreadsheet](https://ponko.dev/guide/tables.html) in the guide.
+//!
+//! Maturity: [experimental](https://ponko.dev/guide/maturity.html#modules).
+//!
+//! ```csv
+//! id,name,price,damage,#who asked for it
+//! sword,Rusty sword,40,3,Ana
+//! bow,Short bow,65,2,
 //! ```
 //!
 //! The first row names the columns, and the first column names the rows. With

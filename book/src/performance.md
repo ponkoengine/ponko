@@ -1239,7 +1239,7 @@ How to read it:
 
 - **The skinned-characters row is from before skinning was batched.**
   These tables were measured at `c9e3c526`, about twelve hours before that
-  change (#637), so the row shows the older skinning, one dispatch per
+  change, so the row shows the older skinning, one dispatch per
   model. With it, Bevy was faster on Vulkan: 8.35 ms against 8.72 ms, and
   the ranges don't overlap. On DirectX 12 Ponko was faster (9.65 ms against
   15.5 ms). On the M4 Max the change took Ponko from 6.06 to 2.38 ms,

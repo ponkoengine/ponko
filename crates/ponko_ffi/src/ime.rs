@@ -1,4 +1,4 @@
-//! IME composition (#410): the C side of Rust's `Input::typed_text`, `feed_ime`,
+//! IME composition: the C side of Rust's `Input::typed_text`, `feed_ime`,
 //! `preedit`, `preedit_cursor`, `composing`, `set_ime_allowed`,
 //! `ime_allowed`, `set_ime_cursor_area`, `ime_cursor_area` and
 //! `cancel_composition`; the retained UI's `set_ime_allowed`,

@@ -2,14 +2,26 @@
 //! seconds of the whole game, to step back while debugging, and for games in
 //! which the player can.
 //!
+//! ```
+//! use ponko::prelude::*;
+//!
+//! fn time_power(ctx: &mut Ctx) {
+//!     if ctx.input.key_down(Key::R) {
+//!         ctx.rewind.back(2); // twice as fast as it went
+//!     }
+//! }
+//!
+//! let game = Game::new("Undo that", 800, 600)
+//!     .setup(|ctx| ctx.rewind.keep_seconds(10.0))
+//!     .sim_system(time_power);
+//! ```
+//!
 //! See [Rewind](https://ponko.dev/guide/rewind.html) in the guide.
 //!
-//! **Maturity: experimental**, from the guide chapter `rewind.md`. Game: none yet. Tests:
-//! `tests/rewind.rs`. Platforms: macOS, headless and drawn without a window. Graphics: Metal.
-//! Missing: a game that uses it; runs on Windows, Linux and in browsers.
+//! Maturity: [experimental](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! Before each tick the world, the events and both physics worlds are copied,
-//! as a rollback session does it ([`GameState`]). When the copies take more
+//! as a rollback session does it. When the copies take more
 //! memory than they may, the ones that are missed least go: the older, the
 //! further apart they are.
 

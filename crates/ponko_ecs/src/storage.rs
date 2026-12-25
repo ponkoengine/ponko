@@ -1256,7 +1256,7 @@ const POOL_LAYOUTS: usize = 64;
 /// Column buffers and entity lists of reclaimed archetypes, and the ones
 /// archetypes outgrew, by layout, for archetypes that grow: a world whose
 /// component combinations come and go then reaches a state where it
-/// allocates nothing (issue #347). Bounded by
+/// allocates nothing. Bounded by
 /// [`POOL_BYTES`] and [`POOL_LAYOUTS`]; what doesn't fit is freed.
 #[derive(Default)]
 pub(crate) struct BufferPool {

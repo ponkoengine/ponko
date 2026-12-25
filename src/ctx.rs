@@ -37,6 +37,7 @@ use std::path::Path;
 /// | [`world`](Self::world), [`commands`](Self::commands), [`events`](Self::events) | Entities, components and resources; deferred changes; messages between systems. |
 /// | [`time`](Self::time) | [`Time`]: frame and simulation clocks, pause, speed. |
 /// | [`input`](Self::input) | [`Input`]: keyboard, mouse, gamepads, named actions, typed text. |
+/// | [`camera`](Self::camera), `scene3d` | Where the 2D world is looked at from; the 3D camera, light, sky and effects (feature `3d`). |
 /// | [`gfx`](Self::gfx) | [`Graphics`](crate::gfx::Graphics): drawing, textures, fonts, screenshots and, with `3d`, everything on the GPU. |
 /// | [`audio`](Self::audio) | [`Audio`](crate::audio::Audio): sounds, music, buses, the 3D listener. |
 /// | [`ui`](Self::ui) | [`Ui`](crate::ui::Ui): the retained widget tree and the immediate debug widgets. |
@@ -45,6 +46,7 @@ use std::path::Path;
 /// | `clips` | [`Clips`](crate::clips::Clips): the last seconds as a GIF, and videos (feature `clips`). |
 /// | [`perf`](Self::perf) | [`Perf`](crate::perf::Perf): timings, the HUD, traces, profiling reports. |
 /// | [`settings`](Self::settings) | [`Settings`](crate::settings::Settings): the player's volume, language, text size, graphics and keys. |
+/// | [`window`](Self::window) | [`WindowService`](crate::window::WindowService): title, size, fullscreen, the cursor. |
 /// | [`storage`](Self::storage) | [`Storage`](crate::storage::Storage): the player's saves and settings, crash-safe, on the desktop and the web. |
 #[cfg_attr(
     feature = "3d",
@@ -63,8 +65,7 @@ use std::path::Path;
 /// [`quit`](Self::quit) and [`random`](Self::random) (the seed and the running
 /// system). Everything else is spelled on its service: `ctx.time.dt()`,
 /// `ctx.input.key_pressed(key)`, `ctx.gfx.draw(texture, pos)`,
-/// `ctx.audio.play(sound)`. (0.2 deprecated the `Ctx` shortcuts that only
-/// forwarded to one service; 0.3 removed them.)
+/// `ctx.audio.play(sound)`.
 ///
 /// # Calls that span services
 ///
@@ -76,10 +77,6 @@ use std::path::Path;
 ///   [`save_scene`](Self::save_scene),
 ///   [`spawn_prefab`](Self::spawn_prefab),
 ///   [`save_prefab`](Self::save_prefab);
-/// - streaming and residency (the world, the GPU and the asset sources):
-///   `stream_mesh`, `stream_texture`, `resident_mesh`, `resident_texture`,
-///   their `try_` forms, `pin_resident_*`, `unpin_resident_*`,
-///   `set_residency_budget` and `finish_uploads`;
 /// - ragdolls and skeleton debugging (the world with the 3D physics or the
 ///   drawing): `start_ragdoll`, `stop_ragdoll`, `draw_skeleton`;
 /// - reports that look across services: [`live_counts`](Self::live_counts),

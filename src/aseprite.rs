@@ -1,11 +1,18 @@
 //! Aseprite sprite atlases with variable-time animations.
 //!
+//! ```
+//! use ponko::prelude::*;
+//!
+//! fn setup(ctx: &mut Ctx) {
+//!     let crab = ctx.gfx.load_aseprite("crab.json", false);
+//!     let first = crab.sprite(0, None).expect("a frame");
+//!     ctx.world.spawn((d2::Transform::default(), first));
+//! }
+//! ```
+//!
 //! See [Sprites and animations from Aseprite](https://ponko.dev/guide/drawing.html#sprites-and-animations-from-aseprite) in the guide.
 //!
-//! **Maturity: tested**, no guide chapter. Game: none. Tests: `tests/aseprite.rs`, and with
-//! `aseprite-source` the loose source files. Platforms: Linux, macOS and Windows, headless (the
-//! workspace tests in the list of checks). Graphics: not involved. Missing: a reference game that
-//! uses it.
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! Load one with [`Graphics::try_load_aseprite`]. Composited and split-layer exports
 //! use the same atlas and animation APIs.

@@ -1,10 +1,20 @@
 //! Paths: a line or a curve through points, and things that go along it.
 //!
+//! ```
+//! use ponko::prelude::*;
+//! use ponko::path::{Path, PathFollower};
+//!
+//! let mut world = World::new();
+//! let lane = world.spawn((
+//!     d2::Transform::default(),
+//!     Path::smooth([vec2(0.0, 0.0), vec2(120.0, 40.0), vec2(320.0, 0.0)]),
+//! ));
+//! world.spawn((d2::Transform::default(), PathFollower::new(lane).speed(60.0).turn_along()));
+//! ```
+//!
 //! See [Paths](https://ponko.dev/guide/paths.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `paths.md`. Game: none yet. Tests:
-//! `tests/paths.rs`. Platforms: Linux, macOS and Windows, headless (the workspace tests in the list
-//! of checks). Graphics: not needed.
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 
 #![deny(missing_docs)]
 

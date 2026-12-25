@@ -2,10 +2,16 @@
 //! `PONKO_DEVICE=steam-deck` starts any game with its screen and its input,
 //! and says what a player there would stumble over.
 //!
-//! **Maturity: experimental**, from the guide chapter `devices.md`. Game: none. Tests:
-//! `tests/device.rs`. Platforms: Linux, macOS and Windows, headless (the workspace tests in the
-//! list of checks). Graphics: not involved. Missing: a game that was checked with it and then by
-//! Valve.
+//! ```
+//! use ponko::device::Device;
+//! use ponko::prelude::*;
+//!
+//! let game = Game::new("Crab Quest", 1280, 720).device(Device::STEAM_DECK);
+//! ```
+//!
+//! See [Ready for the Steam Deck and phones](https://ponko.dev/guide/devices.html) in the guide.
+//!
+//! Maturity: [experimental](https://ponko.dev/guide/maturity.html#modules).
 
 use std::collections::HashSet;
 

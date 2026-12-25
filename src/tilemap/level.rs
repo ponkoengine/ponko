@@ -413,6 +413,16 @@ impl Layer {
 /// (bottom to top), objects and custom properties. Load one with
 /// [`Assets::load_level`]; spawn one with [`Ctx::spawn_level`].
 ///
+/// ```no_run
+/// # use ponko::prelude::*;
+/// # use ponko::tilemap::LevelOptions;
+/// # fn f(ctx: &mut Ctx) -> Result<(), Error> {
+/// ctx.spawn_level("levels/one.tmx", Vec2::ZERO)?; // into the world, or only read:
+/// let level = ctx.assets.load_level("levels/one.tmx", &LevelOptions::default())?;
+/// # Ok(())
+/// # }
+/// ```
+///
 /// Read from:
 ///
 /// - **Tiled** maps, `.tmx` (XML) and `.tmj` / `.json`: orthogonal, isometric,

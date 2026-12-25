@@ -3,12 +3,20 @@
 //! [`fixed_hz`](crate::game::Game::fixed_hz), until the process is asked to
 //! stop.
 //!
+//! ```
+//! use ponko::prelude::*;
+//! use ponko::server::{ServerConfig, ServerStatus};
+//!
+//! // A server that stops by itself after 30 ticks (half a second).
+//! let world = Game::new("server", 1, 1)
+//!     .fixed_hz(60)
+//!     .run_server(ServerConfig::new().max_ticks(30).signals(false));
+//! assert_eq!(world.resource::<ServerStatus>().tick, 30);
+//! ```
+//!
 //! See [Dedicated servers](https://ponko.dev/guide/servers.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `servers.md`. Game: none. Tests: `tests/server.rs`,
-//! `tests/server_signals.rs`; the server container is built in the list of checks. Platforms:
-//! Linux, macOS and Windows, headless (the workspace tests in the list of checks); the container on
-//! Linux. Graphics: not involved. Missing: a reference game and a deployed server.
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! What it adds to a [headless run](crate::game::Game::run_headless):
 //!
@@ -29,17 +37,6 @@
 //! - **Structured logs**: one JSON object per line on standard output
 //!   ([`LogFormat::Json`], the default), which container runtimes and log
 //!   collectors read as is. [`log`] writes the game's own events the same way.
-//!
-//! ```
-//! use ponko::prelude::*;
-//! use ponko::server::{ServerConfig, ServerStatus};
-//!
-//! // A server that stops by itself after 30 ticks (half a second).
-//! let world = Game::new("server", 1, 1)
-//!     .fixed_hz(60)
-//!     .run_server(ServerConfig::new().max_ticks(30).signals(false));
-//! assert_eq!(world.resource::<ServerStatus>().tick, 30);
-//! ```
 //!
 //! The guide's "Dedicated servers" chapter has the project template, the
 //! container image and what to watch in production.

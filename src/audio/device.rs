@@ -29,7 +29,7 @@ impl Audio {
         self.backend.output_devices()
     }
 
-    /// Plays on `device`, an [`AudioDevice::id`] (or name) from
+    /// Plays on `device`, an [`AudioDevice::id`](crate::audio::AudioDevice::id) (or name) from
     /// [`output_devices`](Self::output_devices), from now on; `None` follows
     /// the system's default. If the output is open, it opens again on the
     /// new device and every sound carries on. The choice lasts while the

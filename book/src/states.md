@@ -5,7 +5,7 @@
 > Tests: `tests/states.rs`. Platforms: Linux, macOS and Windows, headless (the
 > workspace tests in the list of checks). Graphics: not involved.
 > Missing: a run on Linux and Windows recorded under `check-results/` for
-> this release (#500, #528); the level is tested until it lands (#474).
+> this release; the level is tested until it lands.
 
 Most games have screens: a title, a loading screen, the game itself, a
 pause menu over it, a results screen. Ponko keeps that in a **state

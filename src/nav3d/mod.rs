@@ -1802,7 +1802,8 @@ impl NavAgent3D {
     ///     let guard = NavAgent { destination: Some(Vec3::X * 2.0), avoidance: false, ..Default::default() };
     ///     ctx.world.spawn((Transform::default(), guard));
     /// });
-    /// let guard = world.query::<&NavAgent>().iter().next().unwrap();
+    /// let mut guards = world.query::<&NavAgent>();
+    /// let guard = guards.iter().next().unwrap();
     /// assert_eq!(guard.status(), NavAgentStatus::Arrived);
     /// assert_eq!((guard.velocity(), guard.remaining_distance()), (Vec3::ZERO, 0.0));
     /// ```

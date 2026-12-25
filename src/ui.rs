@@ -1,17 +1,29 @@
 //! [`Ui`]: the screen's UI, as `ctx.ui`.
 //!
+//! ```
+//! use ponko::prelude::*;
+//!
+//! use ponko::ui::{UiId, UiLayout};
+//!
+//! struct Continue(UiId);
+//!
+//! fn open_menu(ctx: &mut Ctx) {
+//!     let menu = ctx.ui.root().layout(UiLayout::centered(300.0, 214.0).padding(24.0).gap(10.0)).id();
+//!     ctx.ui.title(menu, "Paused");
+//!     let go_on = ctx.ui.button(menu, "Continue").primary().focused().id();
+//!     ctx.ui.push_modal(menu);
+//!     ctx.world.insert_resource(Continue(go_on));
+//! }
+//!
+//! fn menu(ctx: &mut Ctx) {
+//!     let go_on = ctx.world.resource::<Continue>().0;
+//!     if ctx.ui.clicked(go_on) { /* close it */ }
+//! }
+//! ```
+//!
 //! See [User interfaces](https://ponko.dev/guide/ui.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `ui.md`. Game: Coin Dash and Ember Hop, packaged
-//! and played by the list of checks (recorded on macOS) (Coin Dash's menus and settings). Tests:
-//! `tests/ui_retained.rs`, `tests/ui.rs`, `tests/coin_dash_menus.rs`, `ui_render_test.rs`.
-//! Platforms: Linux, macOS and Windows, headless (the workspace tests in the list of checks).
-//! Graphics: the packaged games run in a window on Linux (software Vulkan under Xvfb), macOS and
-//! Windows (DirectX 12, WARP when there is no GPU); Coin Dash also runs in headless Chromium and
-//! WebKit on WebGL2; offscreen render tests, required on Windows (DirectX 12 on the WARP software
-//! adapter) and run on Linux and macOS only where a GPU is found. Missing: screen readers are
-//! checked by hand (Screen reader records). Also missing: a run on Linux and Windows recorded under
-//! `check-results/` for this release (#500, #528); the level is tested until it lands (#474).
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! **What lives here.** The retained widget tree with its screen stack,
 //! focus and queued events ([`Ui`]); who has the pointer and the keyboard

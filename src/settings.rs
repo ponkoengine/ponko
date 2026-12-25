@@ -1,8 +1,6 @@
 //! What the player chose: volume, language, text size, window, graphics and
 //! keys, remembered from one start to the next. [`Ctx::settings`](crate::ctx::Ctx::settings).
 //!
-//! One line keeps them, with the game's own beside them:
-//!
 //! ```
 //! use ponko::prelude::*;
 //! use serde::{Deserialize, Serialize};
@@ -22,9 +20,9 @@
 //!
 //! See [Player settings](https://ponko.dev/guide/player-settings.html) in the guide.
 //!
-//! **Maturity: experimental**, from the guide chapter `player-settings.md`. Game: Coin Dash uses
-//! them. Tests: `tests/player_settings.rs`. Platforms: macOS, headless. Graphics: not involved.
-//! Missing: a recorded run in a window and in a browser. Rust only.
+//! Maturity: [experimental](https://ponko.dev/guide/maturity.html#modules).
+//!
+//! One line keeps them, with the game's own beside them:
 
 #![deny(missing_docs)]
 

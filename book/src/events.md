@@ -5,7 +5,7 @@
 > Linux, macOS and Windows, headless (the workspace tests in the list of
 > checks). Graphics: not involved.
 > Missing: a run on Linux and Windows recorded under `check-results/` for
-> this release (#500, #528); the level is tested until it lands (#474).
+> this release; the level is tested until it lands.
 
 A system often needs to tell other systems that something happened: a unit
 died, a building finished, the player scored. Send an event and let whoever

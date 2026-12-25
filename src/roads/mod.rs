@@ -2,12 +2,21 @@
 //! snaps, bends, shapes the ground, builds bridges and tells vehicles the
 //! way.
 //!
+//! ```
+//! use ponko::prelude::*;
+//! use ponko::roads::{RoadKind, RoadNetwork, RoadOptions};
+//!
+//! let flat = |_: Vec2| 0.0; // the height of the ground
+//! let mut roads = RoadNetwork::new(RoadKind::country());
+//! let plan = roads.plan(&flat, vec3(0.0, 0.0, 0.0), vec3(100.0, 0.0, 0.0), RoadOptions::default());
+//! println!("{} m for {} coins", plan.length, plan.cost);
+//! let built = roads.build(&plan);
+//! assert!(built.is_some());
+//! ```
+//!
 //! See [Roads and rails](https://ponko.dev/guide/roads.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `roads.md`. Game: none yet. Tests:
-//! `tests/roads.rs`. Platforms: Linux, macOS and Windows, headless (the workspace tests in the list
-//! of checks). Graphics: pictures of a small town by day and in the evening were looked at on
-//! macOS. Rust only.
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! - [`RoadNetwork`] is the network: plain data that the simulation changes.
 //! - [`RoadKind`] is what a road is like: width, lanes, limits, prices, looks.

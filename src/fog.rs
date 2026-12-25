@@ -1,17 +1,6 @@
 //! Fog of war: what each team can see, what it has seen before, and the
 //! picture of it.
 //!
-//! See [Fog of war](https://ponko.dev/guide/fog.html) in the guide.
-//!
-//! **Maturity: tested**, from the guide chapter `fog.md`. Game: none. Tests: `tests/fog.rs`,
-//! `crates/ponko_ffi/tests/fog.rs`. Platforms: macOS, headless. Graphics: the picture was looked at
-//! on Metal; no picture test. Missing: a reference game that uses it, and the picture on Windows,
-//! Linux and the web.
-//!
-//! A [`FogOfWar`] in the world is all it takes: whoever has [`Sight`] sees,
-//! around walls and up to higher ground, and the rest of the map is dark on
-//! the screen.
-//!
 //! ```
 //! use ponko::fog::{FogOfWar, HiddenInFog, Sight, Team};
 //! use ponko::prelude::*;
@@ -29,6 +18,14 @@
 //!     })
 //!     .run_headless(5);
 //! ```
+//!
+//! See [Fog of war](https://ponko.dev/guide/fog.html) in the guide.
+//!
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
+//!
+//! A [`FogOfWar`] in the world is all it takes: whoever has [`Sight`] sees,
+//! around walls and up to higher ground, and the rest of the map is dark on
+//! the screen.
 
 mod memory;
 mod picture;

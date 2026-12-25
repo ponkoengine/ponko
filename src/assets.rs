@@ -1,11 +1,25 @@
 //! [`Assets`]: asset files, as `ctx.assets`.
 //!
+//! ```
+//! use ponko::assets::MemorySource;
+//! use ponko::prelude::*;
+//!
+//! #[derive(serde::Deserialize)]
+//! struct Rules {
+//!     speed: f32,
+//! }
+//!
+//! Game::new("assets", 1, 1).run_headless_with(0, |ctx| {
+//!     ctx.assets
+//!         .add_source(MemorySource::new("built-in").with("rules.json", r#"{"speed": 30}"#));
+//!     ctx.assets.load_resource::<Rules>(&mut ctx.world, "rules.json");
+//!     assert_eq!(ctx.world.resource::<Rules>().speed, 30.0);
+//! });
+//! ```
+//!
 //! See [Asset sources](https://ponko.dev/guide/asset-sources.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `asset-sources.md`. Game: none. Tests:
-//! `tests/asset_sources.rs`, `tests/asset_packs.rs`. Platforms: Linux, macOS and Windows, headless
-//! (the workspace tests in the list of checks). Graphics: not involved. Missing: a reference game
-//! that uses it.
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! **What lives here.** Where named assets are read from
 //! ([`Assets::add_source`], [`AssetSource`], [`MemorySource`]), your own
@@ -35,23 +49,6 @@
 //! saved files in the browser's storage. The calls that read or
 //! write entities and resources take the world (`&mut ctx.world`), so
 //! `ctx.assets` borrows apart from it.
-//!
-//! ```
-//! use ponko::assets::MemorySource;
-//! use ponko::prelude::*;
-//!
-//! #[derive(serde::Deserialize)]
-//! struct Rules {
-//!     speed: f32,
-//! }
-//!
-//! Game::new("assets", 1, 1).run_headless_with(0, |ctx| {
-//!     ctx.assets
-//!         .add_source(MemorySource::new("built-in").with("rules.json", r#"{"speed": 30}"#));
-//!     ctx.assets.load_resource::<Rules>(&mut ctx.world, "rules.json");
-//!     assert_eq!(ctx.world.resource::<Rules>().speed, 30.0);
-//! });
-//! ```
 //!
 //! # Finding and decoding
 //!
@@ -2079,6 +2076,20 @@ fn is_table(path: &str) -> bool {
 }
 
 /// Asset files: `ctx.assets`.
+///
+/// ```no_run
+/// use ponko::prelude::*;
+///
+/// #[derive(serde::Deserialize)]
+/// struct Rules {
+///     speed: f32,
+/// }
+///
+/// fn setup(ctx: &mut Ctx) {
+///     // `assets/rules.json`, read again when it changes during development.
+///     ctx.assets.load_resource::<Rules>(&mut ctx.world, "rules.json");
+/// }
+/// ```
 ///
 /// - **What lives here:** where named assets are read from
 ///   ([`add_source`](Self::add_source)), your own asset types

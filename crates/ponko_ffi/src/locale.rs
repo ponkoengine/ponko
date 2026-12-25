@@ -1,4 +1,4 @@
-//! Localization (#411): the C side of Rust's `ponko::locale` (string tables,
+//! Localization: the C side of Rust's `ponko::locale` (string tables,
 //! arguments, plural rules, the current language, fonts per language, the
 //! missing-key report) and `Ui::set_text_key`.
 use std::ffi::c_char;

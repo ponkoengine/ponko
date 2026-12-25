@@ -1,16 +1,23 @@
 //! Tilemaps: grids of tiles from a [`SpriteSheet`], drawn only where the
 //! camera looks.
 //!
+//! ```
+//! use ponko::prelude::*;
+//! use ponko::tilemap::TileMap;
+//!
+//! fn setup(ctx: &mut Ctx) {
+//!     let sheet = SpriteSheet::new(ctx.gfx.load_texture("tiles.png"), 16, 16);
+//!     let mut ground = TileMap::new(sheet, 40, 20);
+//!     for x in 0..40 {
+//!         ground.set(x, 19, Some(3)); // a floor of tile 3
+//!     }
+//!     ctx.world.spawn((d2::Transform::default(), ground));
+//! }
+//! ```
+//!
 //! See [Tiles](https://ponko.dev/guide/tiles.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `tiles.md`. Game: Ember Hop's Tiled levels,
-//! autotiled ground and tile colliders, packaged and played by the list of checks (recorded on
-//! macOS). Tests: `tests/tilemaps.rs`, `tests/tiles.rs`, `tests/tilemap_physics.rs`. Platforms:
-//! Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics: the
-//! packaged games run in a window on Linux (software Vulkan under Xvfb), macOS and Windows (DirectX
-//! 12, WARP when there is no GPU); Coin Dash also runs in headless Chromium and WebKit on WebGL2.
-//! Missing: a run on Linux and Windows recorded under `check-results/` for this release (#500,
-//! #528); the level is tested until it lands (#474).
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! - [`TileMap`]: one layer of tiles, with [animated tiles](TileMap::animate),
 //!   flipped tiles and [parallax](TileMap::parallax).

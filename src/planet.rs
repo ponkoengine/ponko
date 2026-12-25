@@ -1,12 +1,22 @@
 //! Planets: a globe seen from orbit that hands over to a flat map up close
 //! (feature `3d`).
 //!
+//! ```
+//! use ponko::math::DVec3;
+//! use ponko::planet::{LatLon, PlanetDesc};
+//!
+//! // The Earth, with the place the game plays on top, at the origin.
+//! let radius = 6_371_000.0;
+//! let home = LatLon::new(45.8, 16.0);
+//! let earth = PlanetDesc::new(radius)
+//!     .with_rotation(PlanetDesc::upright_at(home))
+//!     .with_center(DVec3::new(0.0, -radius, 0.0));
+//! assert!(earth.point(home, 0.0).length() < 1.0);
+//! ```
+//!
 //! See [Planets](https://ponko.dev/guide/terrain.html#planets) in the guide.
 //!
-//! **Maturity: tested**, no guide chapter. Game: none; the `planet` example. Tests:
-//! `tests/planet.rs`, `tests/planet_alloc.rs`, the unit tests in `src/three/planet` and
-//! `planet_render_test.rs`. Platforms: macOS, headless. Graphics: offscreen render tests on macOS
-//! (Metal). Missing: a reference game that uses it, the C API and a run on Linux and Windows.
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! A game that plays on a flat, projected map of a region of a planet (a
 //! strategy, transport or flight game) can show the whole planet as a sphere

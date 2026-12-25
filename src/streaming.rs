@@ -2,13 +2,24 @@
 //! with a per-frame upload budget, deterministic asset states, and textures
 //! that stream in from a small stand-in up to full resolution.
 //!
+//! ```
+//! use ponko::prelude::*;
+//!
+//! use ponko::streaming::Job;
+//!
+//! fn setup(ctx: &mut Ctx) {
+//!     // Drawn as a stand-in until the file has loaded.
+//!     let mural = ctx.gfx.stream_texture("mural.png");
+//! }
+//!
+//! // Work of the game's own on another thread:
+//! let sum = Job::spawn(|| (1..=1000).sum::<u64>());
+//! assert_eq!(sum.wait(), 500_500);
+//! ```
+//!
 //! See [Streaming](https://ponko.dev/guide/streaming.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `streaming.md`. Game: none. Tests:
-//! `tests/streaming.rs`, `tests/residency.rs`, `residency_render_test.rs`. Platforms: Linux, macOS
-//! and Windows, headless (the workspace tests in the list of checks). Graphics: offscreen render
-//! tests, required on Windows (DirectX 12 on the WARP software adapter) and run on Linux and macOS
-//! only where a GPU is found. Missing: a reference game that uses it.
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! [`Graphics`](crate::gfx::Graphics) (`ctx.gfx`) is the one service that
 //! owns GPU assets. Which loader to use:

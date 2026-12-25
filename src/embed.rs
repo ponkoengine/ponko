@@ -3,13 +3,27 @@
 //! shows wherever it likes. What a level editor's viewport or a preview
 //! pane in a tool is made of (feature `embed`).
 //!
-//! **Maturity: experimental**, no guide chapter. Game: none. Tests: `tests/embed.rs`. Platforms:
-//! only where that test runs. Graphics: whatever device the host opens. Missing: a program that
-//! embeds a game and is packaged.
+//! ```no_run
+//! use ponko::embed::{self, Gpu, wgpu};
+//! use ponko::prelude::*;
+//!
+//! fn preview(adapter: wgpu::Adapter) -> Result<(), Box<dyn std::error::Error>> {
+//!     let (device, queue) = pollster::block_on(adapter.request_device(&embed::device_descriptor(&adapter)))?;
+//!     let gpu = Gpu::new(adapter, device, queue);
+//!     let mut game = Game::new("Preview", 640, 360).embed(&gpu, 640, 360)?;
+//!     let crab = game.ctx().gfx.load_texture("crab.png");
+//!     game.ctx().world.spawn((ponko::d2::Transform::default(), ponko::d2::Sprite::new(crab)));
+//!     game.frame(1.0 / 60.0);
+//!     let _picture: Option<wgpu::TextureView> = game.view();
+//!     Ok(())
+//! }
+//! ```
+//!
+//! Maturity: [experimental](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! 1. Open the host's device with [`device_descriptor`], so it has the
 //!    features and limits the engine draws with, and wrap it in a [`Gpu`].
-//! 2. Turn a [`Game`](crate::Game) into an [`Embedded`] one with
+//! 2. Turn a [`Game`] into an [`Embedded`] one with
 //!    [`Game::embed`](crate::game::Game::embed): its
 //!    setup runs, and it can load assets right away.
 //! 3. Change its world through [`Embedded::ctx`], draw it with
@@ -34,24 +48,6 @@
 //!     game.frame(1.0 / 60.0);
 //!     game.ctx().input.feed(InputEvent::Mouse(MouseButton::Left, false));
 //!     game.frame(1.0 / 60.0);
-//! }
-//! ```
-//!
-//! From the host's device to the first frame:
-//!
-//! ```no_run
-//! use ponko::embed::{self, Gpu, wgpu};
-//! use ponko::prelude::*;
-//!
-//! fn preview(adapter: wgpu::Adapter) -> Result<(), Box<dyn std::error::Error>> {
-//!     let (device, queue) = pollster::block_on(adapter.request_device(&embed::device_descriptor(&adapter)))?;
-//!     let gpu = Gpu::new(adapter, device, queue);
-//!     let mut game = Game::new("Preview", 640, 360).embed(&gpu, 640, 360)?;
-//!     let crab = game.ctx().gfx.load_texture("crab.png");
-//!     game.ctx().world.spawn((ponko::d2::Transform::default(), ponko::d2::Sprite::new(crab)));
-//!     game.frame(1.0 / 60.0);
-//!     let _picture: Option<wgpu::TextureView> = game.view();
-//!     Ok(())
 //! }
 //! ```
 
@@ -95,7 +91,7 @@ impl Embedded {
 
     /// Draws at `width` by `height` pixels from the next frame on, with
     /// `scale` pixels to a point (the host window's scale factor; positions
-    /// on the screen, such as those of [`Camera2D::world_to_screen`](crate::camera::Camera2D::world_to_screen),
+    /// on the screen, such as those of [`Camera2D::world_to_screen`](crate::d2::Camera::world_to_screen),
     /// are in points). A size of 0 keeps the last one.
     pub fn resize(&mut self, width: u32, height: u32, scale: f32) {
         if width == 0 || height == 0 {

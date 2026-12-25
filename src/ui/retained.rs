@@ -357,11 +357,23 @@ impl Default for UiPaint {
     }
 }
 
-/// One semantic event; values are read from the node after `Changed`.
+/// What the player did in the [`Ui`], from [`Ui::events`]: a button pressed,
+/// a value changed. After [`Changed`](Self::Changed) the new value is read
+/// from the node. A screen that only has buttons asks [`Ui::clicked`].
 /// ```
 /// use ponko::prelude::*;
-/// let mut ui = ponko::ui::Ui::default();
-/// assert_eq!(ui.events().count(), 0);
+/// use ponko::ui::UiEvent;
+///
+/// fn options(ctx: &mut Ctx) {
+///     let events: Vec<UiEvent> = ctx.ui.events().collect();
+///     for event in events {
+///         match event {
+///             UiEvent::Clicked(id) => println!("{:?} was pressed", ctx.ui.text(id)),
+///             UiEvent::Changed(id) => println!("{id:?} has a new value"),
+///             _ => {}
+///         }
+///     }
+/// }
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]

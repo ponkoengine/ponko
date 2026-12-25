@@ -1,12 +1,19 @@
 //! Registered developer commands and variables, shared by the retained
 //! console, headless games and control tools.
 //!
+//! ```
+//! use ponko::prelude::*;
+//!
+//! let game = Game::new("Crab Quest", 1280, 720)
+//!     .console_key(Key::F9)
+//!     .console_command("heal", "Give the player full health", &[], |_ctx, _args| {
+//!         Ok("healed".into())
+//!     });
+//! ```
+//!
 //! See [Developer console](https://ponko.dev/guide/control.html#developer-console) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `control.md`. Game: none. Tests:
-//! `tests/control.rs`, `tests/console.rs`. Platforms: Linux, macOS and Windows, headless (the
-//! workspace tests in the list of checks). Graphics: not involved. Missing: a reference game that
-//! uses it.
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;

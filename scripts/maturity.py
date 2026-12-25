@@ -21,32 +21,33 @@ place, so the reader doesn't see a banner that has nothing to rate:
 The comment may span lines.
 
 Every public top-level module of the engine (`pub mod` in src/lib.rs, except
-the hidden ones and the prelude) says the same in its rustdoc, as the
-paragraph after its first one. A module names the chapter it takes its level
-from, and this script writes that paragraph from the chapter:
+the hidden ones and the prelude) says its level in one line of its rustdoc,
+with a link to the list:
 
-    //! **Maturity: tested**, from the guide chapter `physics3d.md`. Game: ...
+    //! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 
-A module that no chapter covers writes its own, with the same fields:
-
-    //! **Maturity: tested**, no guide chapter. Game: none. Tests: ...
+scripts/maturity-modules.txt says which chapter a module takes its level from,
+or, for a module that no chapter covers, the level and what it rests on, with
+the same fields. This script writes the line and the list from it. A module's
+page starts with what it is for and a short example, so the line comes
+after the example.
 
 book/src/maturity.md, the list of every chapter and module with its level, is
-generated from them; never edit it by hand.
+generated; never edit it by hand.
 
     python3 scripts/maturity.py            # check chapters, modules and the page
-    python3 scripts/maturity.py --write    # rewrite the page and the module paragraphs
+    python3 scripts/maturity.py --write    # rewrite the page and the modules' lines
     python3 scripts/maturity.py --list     # every chapter and module with its level
     python3 scripts/maturity.py --selftest # the parsing, with made-up input
 """
 from pathlib import Path
 import re
 import sys
-import textwrap
 
 ROOT = Path(__file__).resolve().parent.parent
 BOOK = ROOT / "book" / "src"
 PAGE = "maturity.md"
+MODULES = ROOT / "scripts" / "maturity-modules.txt"
 LEVELS = ("proven", "tested", "experimental")
 NOT_A_FEATURE = "not a feature"
 FIELDS = ("Game:", "Platforms:", "Graphics:")
@@ -56,9 +57,8 @@ SKIP_MODULES = {"prelude", "bench_sharing", "__ffi", "__fuzz"}
 
 CHAPTER_START = re.compile(r"^> \*\*Maturity: (?:\[([a-z ]+)\]\([^)]*\)|([a-z ]+))\.\*\*\s*(.*)$")
 NOT_A_FEATURE_START = re.compile(r"^<!-- Maturity: not a feature\.\s*(.*)$")
-MODULE_START = re.compile(
-    r"^\*\*Maturity: ([a-z]+)\*\*, (?:from the guide chapter `([^`]+)`|no guide chapter)\.\s*(.*)$"
-)
+MODULE_LINE = re.compile(r"^(//!|///) Maturity: \[([a-z?]+)\]\([^)]*\)\.$")
+MODULE_ENTRY = re.compile(r"^([a-z0-9_]+): (?:([a-z0-9_/-]+\.md)|([a-z]+)\. (.*))$")
 
 
 class Problem(Exception):
@@ -123,7 +123,7 @@ def not_a_feature_reason(first, more):
 def check_level(level, body, allow_not_a_feature=False):
     if level == NOT_A_FEATURE:
         if not allow_not_a_feature:
-            raise Problem("a module can't be `not a feature`; leave it out or give it a level")
+            raise Problem("a module can't be `not a feature`; give it a level")
         if not body:
             raise Problem("`not a feature` needs a reason")
         return
@@ -133,7 +133,7 @@ def check_level(level, body, allow_not_a_feature=False):
     if missing:
         raise Problem(f"the level needs {', '.join(missing)} (what it rests on)")
     if "[" in body or "](" in body:
-        raise Problem("keep links out of what the level rests on: modules copy it into rustdoc")
+        raise Problem("keep links out of what the level rests on")
 
 
 def chapters():
@@ -170,88 +170,86 @@ def modules():
     return found
 
 
-def doc_paragraph(lines, prefix, start):
-    """The doc paragraph that starts at `start`: its line indexes and its text."""
-    end = start
-    words = []
-    while end < len(lines):
-        stripped = lines[end].strip()
-        if not stripped.startswith(prefix) or stripped == prefix:
-            break
-        words.append(stripped[len(prefix) :].strip())
-        end += 1
-    return start, end, " ".join(words)
+def module_line(level, prefix):
+    return f"{prefix} Maturity: [{level}](https://ponko.dev/guide/{PAGE[:-3]}.html#modules)."
 
 
-def find_module_paragraph(lines, prefix, name):
-    """(start, end, text) of a module's maturity paragraph, or None."""
+def find_module_line(lines, prefix, name):
+    """The index of a module's maturity line, or None."""
     if prefix == "///":
-        # An inline module in lib.rs: its maturity paragraph is in the doc
-        # comment right above `pub mod name {`.
-        mod_line = next(i for i, l in enumerate(lines) if re.match(rf"\s*pub mod {name}\s*\{{", l))
-        i = mod_line - 1
-        while i >= 0 and lines[i].strip().startswith(("///", "#[")):
-            i -= 1
-        candidates = range(i + 1, mod_line)
+        # An inline module in lib.rs: the line is in the doc comment right
+        # above `pub mod name {`.
+        end = next(i for i, l in enumerate(lines) if re.match(rf"\s*pub mod {name}\s*\{{", l))
+        start = end - 1
+        while start >= 0 and lines[start].strip().startswith(("///", "#[")):
+            start -= 1
+        candidates = range(start + 1, end)
     else:
         candidates = range(len(lines))
     for i in candidates:
-        stripped = lines[i].strip()
-        if stripped.startswith(prefix + " **Maturity:"):
-            return doc_paragraph(lines, prefix, i)
+        match = MODULE_LINE.match(lines[i].strip())
+        if match and match.group(1) == prefix:
+            return i
     return None
 
 
-def module_text(level, chapter, body):
-    source = f"from the guide chapter `{chapter}`" if chapter else "no guide chapter"
-    return f"**Maturity: {level}**, {source}. {body}"
-
-
-def wrap_doc(text, prefix, indent=""):
-    width = 100 - len(indent) - len(prefix) - 1
-    return [f"{indent}{prefix} {line}" for line in textwrap.wrap(text, width, break_on_hyphens=False, break_long_words=False)]
+def parse_modules(text):
+    """{module: (chapter or None, level or None, what the level rests on)}."""
+    entries = {}
+    joined = re.sub(r"\n +", " ", text)
+    for line in joined.split("\n"):
+        if not line.strip() or line.startswith("#"):
+            continue
+        match = MODULE_ENTRY.match(line)
+        if not match:
+            raise Problem(f"`{line[:60]}` is neither `module: chapter.md` nor `module: level. Game: ...`")
+        name, chapter, level, body = match.groups()
+        if name in entries:
+            raise Problem(f"`{name}` is there twice")
+        if not chapter:
+            check_level(level, body)
+        entries[name] = (chapter, level, body)
+    return entries
 
 
 def check_modules(levels, write):
-    """Problems with the modules' paragraphs; with `write`, fixes generated ones."""
+    """Problems with the modules' levels and lines; with `write`, fixes the lines."""
+    listed = MODULES.relative_to(ROOT).as_posix()
+    try:
+        entries = parse_modules(MODULES.read_text(encoding="utf-8"))
+    except Problem as e:
+        return [f"{listed}: {e}"], []
     problems = []
     rows = []
-    for name, path, prefix in modules():
-        lines = path.read_text(encoding="utf-8").split("\n")
-        found = find_module_paragraph(lines, prefix, name)
-        where = f"{path.relative_to(ROOT).as_posix()} (module `{name}`)"
-        if found is None:
-            problems.append(f"{where}: no `{prefix} **Maturity: <level>**, ...` paragraph in its rustdoc")
+    found = modules()
+    for name in sorted(set(entries) - {name for name, _, _ in found}):
+        problems.append(f"{listed}: `{name}` is no public module of src/lib.rs")
+    for name, path, prefix in found:
+        if name not in entries:
+            problems.append(f"{listed}: no entry for `{name}`: write `{name}: <chapter>.md`, or its level")
             continue
-        start, end, text = found
-        match = MODULE_START.match(text)
-        if not match:
-            problems.append(f"{where}: the paragraph must start `**Maturity: <level>**, from the guide chapter `x.md`.` or `..., no guide chapter.`")
-            continue
-        level, chapter, body = match.groups()
+        chapter, level, body = entries[name]
         if chapter:
             if chapter not in levels:
-                problems.append(f"{where}: `{chapter}` is not a chapter of the guide")
+                problems.append(f"{listed}: `{chapter}` is not a chapter of the guide")
                 continue
-            level, body = levels[chapter]
+            level = levels[chapter][0]
             if level == NOT_A_FEATURE:
-                problems.append(f"{where}: `{chapter}` is not a feature; name a feature's chapter")
+                problems.append(f"{listed}: `{chapter}` is not a feature; name a feature's chapter")
                 continue
-        else:
-            try:
-                check_level(level, body)
-            except Problem as e:
-                problems.append(f"{where}: {e}")
-                continue
-        rows.append((name, level, chapter))
-        wanted = module_text(level, chapter, body)
-        if text != wanted or lines[start:end] != wrap_doc(wanted, prefix, re.match(r"\s*", lines[start]).group(0)):
+        rows.append((name, level, chapter, body))
+        where = f"{path.relative_to(ROOT).as_posix()} (module `{name}`)"
+        lines = path.read_text(encoding="utf-8").split("\n")
+        at = find_module_line(lines, prefix, name)
+        wanted = module_line(level, prefix)
+        if at is None:
+            problems.append(f"{where}: no `{wanted}` in its rustdoc, after its first example")
+        elif lines[at].strip() != wanted:
             if write:
-                indent = re.match(r"\s*", lines[start]).group(0)
-                lines[start:end] = wrap_doc(wanted, prefix, indent)
+                lines[at] = re.match(r"\s*", lines[at]).group(0) + wanted
                 path.write_text("\n".join(lines), encoding="utf-8", newline="\n")
             else:
-                problems.append(f"{where}: its maturity paragraph differs from `{chapter}`; run `python3 scripts/maturity.py --write`")
+                problems.append(f"{where}: its level is {level}; run `python3 scripts/maturity.py --write`")
     return problems, rows
 
 
@@ -286,7 +284,7 @@ def page(levels, titles, rows):
         "the tests in the list of checks (`scripts/checks.yml`), the reference games",
         "that use a feature and the platforms and graphics backends those runs cover.",
         "Every chapter of this guide opens with its level, and so does the API",
-        "reference of every top-level module. The levels, and what each promises,",
+        "reference of every top-level module (one line). The levels, and what each promises,",
         "are written in `STABILITY.md`; here they are again:",
         "",
         criteria(),
@@ -310,14 +308,19 @@ def page(levels, titles, rows):
         "",
         "## Modules",
         "",
-        "The level each top-level module of `ponko` gives in its rustdoc.",
+        "The level of each top-level module of `ponko`, and the chapter it is",
+        "from. What the others rest on is below the table.",
         "",
         "| Module | Level | From |",
         "|---|---|---|",
     ]
-    for name, level, chapter in sorted(rows):
-        source = f"[{cell(titles.get(chapter, chapter))}]({chapter})" if chapter else "its own rustdoc"
+    for name, level, chapter, _ in sorted(rows):
+        source = f"[{cell(titles.get(chapter, chapter))}]({chapter})" if chapter else "below"
         out.append(f"| `ponko::{name}` | **{level}** | {source} |")
+    out.append("")
+    for name, level, chapter, body in sorted(rows):
+        if not chapter:
+            out.append(f"- `ponko::{name}` ({level}). {body}")
     out += [
         "",
         "## Pages that are not a feature",
@@ -355,7 +358,7 @@ def run(write=False, listing=False):
     if listing:
         for path, (level, _) in levels.items():
             print(f"{level:14} {path}")
-        for name, level, chapter in sorted(rows):
+        for name, level, chapter, _ in sorted(rows):
             print(f"{level:14} ponko::{name}" + (f" ({chapter})" if chapter else ""))
     if "maturity.md" not in (BOOK / "SUMMARY.md").read_text(encoding="utf-8"):
         module_problems.append("book/src/SUMMARY.md: doesn't list maturity.md")
@@ -401,17 +404,22 @@ def selftest():
             assert message in str(e), (bad, e)
         else:
             raise AssertionError(f"accepted: {bad!r}")
-    lines = ["//! Summary.", "//!", "//! **Maturity: tested**, no guide chapter. Game: none.", "//! Platforms: a.", "//!", "//! More."]
-    start, end, text = find_module_paragraph(lines, "//!", "m")
-    assert (start, end) == (2, 4) and text.endswith("Game: none. Platforms: a.")
-    assert MODULE_START.match(text).group(1) == "tested"
-    inline = ["/// Other.", "pub mod a;", "/// The crate.", "///", "/// **Maturity: proven**, from the guide chapter `ecs.md`. x", "#[doc(inline)]", "pub mod b {"]
-    start, _, text = find_module_paragraph(inline, "///", "b")
-    assert start == 4 and MODULE_START.match(text).group(2) == "ecs.md"
+    lines = ["//! Summary.", "//!", "//! Maturity: [tested](https://x/maturity.html).", "//!", "//! More."]
+    assert find_module_line(lines, "//!", "m") == 2
+    inline = ["/// Maturity: [tested](x).", "pub mod a;", "/// The crate.", "/// Maturity: [proven](x).", "#[doc(inline)]", "pub mod b {"]
+    assert find_module_line(inline, "///", "b") == 3
+    assert find_module_line(["/// Maturity: [proven](x).", "pub mod a;", "pub mod b {"], "///", "b") is None
+    entries = parse_modules("# note\n\nui: ui.md\ntimers: tested. Game: a.\n    Platforms: b. Graphics: c.\n")
+    assert entries == {"ui": ("ui.md", None, None), "timers": (None, "tested", "Game: a. Platforms: b. Graphics: c.")}
+    for bad in ["ui\n", "ui: ui.md\nui: ui.md\n", "ui: tested. Game: a.\n", "ui: solid. Game: a. Platforms: b. Graphics: c.\n"]:
+        try:
+            parse_modules(bad)
+        except Problem:
+            pass
+        else:
+            raise AssertionError(f"accepted: {bad!r}")
     assert field("Game: a b. Tests: c. Missing: d.", "Game") == "a b"
     assert field("Game: a. Graphics: c. Missing: d e.", "Missing") == "d e"
-    wrapped = wrap_doc("word " * 40, "//!", "    ")
-    assert all(len(l) <= 100 and l.startswith("    //! ") for l in wrapped)
     print("maturity.py selftest: ok")
     return 0
 

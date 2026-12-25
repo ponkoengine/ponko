@@ -6,7 +6,7 @@
 > Platforms: Linux, macOS and Windows, headless (the workspace tests in the
 > list of checks). Graphics: not involved.
 > Missing: a run on Linux and Windows recorded under `check-results/` for
-> this release (#500, #528); the level is tested until it lands (#474).
+> this release; the level is tested until it lands.
 
 Bind physical inputs to names once, then query those names in game systems.
 An action is a button, a scalar axis, or a vector axis. Several sources can

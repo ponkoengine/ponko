@@ -6,7 +6,7 @@
 > Platforms: Linux, macOS and Windows, headless (the workspace tests in the
 > list of checks). Graphics: not involved.
 > Missing: a run on Linux and Windows recorded under `check-results/` for
-> this release (#500, #528); the level is tested until it lands (#474).
+> this release; the level is tested until it lands.
 
 `run_headless(ticks)` after [`Game::setup`](getting-started.md#setup-on-the-builder),
 or `Game::run_headless_with(ticks, setup)` in one call (C++: `ponko::game::run_headless`,

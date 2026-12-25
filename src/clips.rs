@@ -9,9 +9,7 @@
 //!
 //! See [Clips](https://ponko.dev/guide/clips.html) in the guide.
 //!
-//! **Maturity: experimental**, from the guide chapter `clips.md`. Game: none yet. Tests:
-//! `tests/clips.rs`. Platforms: macOS, drawn without a window. Graphics: Metal. Missing: runs on
-//! Windows and Linux; browsers can't make them. Rust only.
+//! Maturity: [experimental](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! A frame is drawn once, shrunk on the GPU, and read back a few frames
 //! later; packing and saving are a thread's work.

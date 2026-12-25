@@ -8,7 +8,7 @@
 > result on each OS. Platforms: Linux, macOS and Windows, headless (the
 > workspace tests in the list of checks). Graphics: not involved.
 > Missing: a run on Linux and Windows recorded under `check-results/` for
-> this release (#500, #528); the level is tested until it lands (#474).
+> this release; the level is tested until it lands.
 
 Crates that tumble, balls that bounce, doors that push things, triggers that
 notice who walked in: 2D rigid-body physics, built on

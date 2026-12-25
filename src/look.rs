@@ -3,10 +3,24 @@
 //! it can say, the looks it can be [based on](LevelLook::based_on), and the
 //! reading of a look file. [`Ctx::show_look`](crate::ctx::Ctx::show_look) puts it on the screen.
 //!
-//! **Maturity: tested**, from the guide chapter `looks.md`. Game: none. Tests:
-//! `tests/level_looks.rs`. Platforms: Linux, macOS and Windows, headless (the workspace tests in
-//! the list of checks). Graphics: not covered by an image test of its own. Missing: a reference
-//! game that uses it.
+//! ```
+//! use ponko::prelude::*;
+//! use ponko::look::{LevelLook, Look};
+//!
+//! fn setup(ctx: &mut Ctx) {
+//!     ctx.show_look(Look::Evening, 0.0);
+//! }
+//!
+//! fn storm(ctx: &mut Ctx) {
+//!     let mut storm = LevelLook::based_on("overcast");
+//!     storm.picture.exposure = Some(0.7);
+//!     ctx.show_look(storm, 20.0); // it comes up in 20 seconds
+//! }
+//! ```
+//!
+//! See [The look of a level](https://ponko.dev/guide/looks.html) in the guide.
+//!
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 
 use glam::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};

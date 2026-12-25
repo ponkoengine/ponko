@@ -1,12 +1,29 @@
 //! Declared system access: what a system reads and writes, and which
 //! declared systems could run together.
 //!
+//! ```
+//! use ponko::access::SystemAccess;
+//! use ponko::prelude::*;
+//! use ponko::system_view::SystemView;
+//!
+//! #[derive(Component)]
+//! struct Position(Vec2);
+//! #[derive(Component)]
+//! struct Speed(Vec2);
+//!
+//! fn movement(sys: &mut SystemView) {
+//!     sys.world.query::<(&mut Position, &Speed)>().for_each(|(p, s)| p.0 += s.0);
+//! }
+//!
+//! let game = Game::new("Crabs", 1280, 720).add(
+//!     Phase::AfterPhysics,
+//!     movement.access(SystemAccess::new().write::<Position>().read::<Speed>()),
+//! );
+//! ```
+//!
 //! See [Declared system access](https://ponko.dev/guide/system-access.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `system-access.md`. Game: none. Tests:
-//! `tests/system_access.rs`, `tests/system_views.rs`. Platforms: Linux, macOS and Windows, headless
-//! (the workspace tests in the list of checks). Graphics: not involved. Missing: a reference game
-//! that uses it.
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! Systems run one after another, in phase and registration order, unless
 //! [`Game::parallel_systems`](crate::game::Game::parallel_systems) is on: then

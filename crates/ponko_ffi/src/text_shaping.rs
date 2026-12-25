@@ -1,4 +1,4 @@
-//! Font fallback chains, text shaping and system fonts (#409): the C side
+//! Font fallback chains, text shaping and system fonts: the C side
 //! of Rust's `Graphics::set_font_fallbacks`, `font_fallbacks`,
 //! `set_text_shaping`, `text_shaping`, `try_load_system_font` and
 //! `set_system_font_fallback`. Shaping needs the library's `text-shaping`

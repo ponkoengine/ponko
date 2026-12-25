@@ -22,7 +22,7 @@ impl Audio {
     /// typo. `"sfx"`, the default bus, always exists.
     ///
     /// # Errors
-    /// [`ErrorKind::NotFound`] for a name no bus has; its message lists
+    /// [`ErrorKind::NotFound`](crate::error::ErrorKind::NotFound) for a name no bus has; its message lists
     /// the bus names.
     /// ```
     /// use ponko::prelude::*;
@@ -168,8 +168,8 @@ impl Audio {
     /// carry on from where they were.
     ///
     /// # Errors
-    /// [`BadHandle`](ErrorKind::BadHandle) for an unknown bus,
-    /// [`Invalid`](ErrorKind::Invalid) if `parent` is the bus or under it.
+    /// [`BadHandle`](crate::error::ErrorKind::BadHandle) for an unknown bus,
+    /// [`Invalid`](crate::error::ErrorKind::Invalid) if `parent` is the bus or under it.
     /// ```
     /// use ponko::prelude::*;
     /// Game::new("audio", 1, 1).run_headless_with(0, |ctx| {
@@ -241,8 +241,8 @@ impl Audio {
     /// [`Ducking`].
     ///
     /// # Errors
-    /// [`BadHandle`](ErrorKind::BadHandle) for an unknown bus,
-    /// [`Limit`](ErrorKind::Limit) past the maximum, [`Invalid`](ErrorKind::Invalid)
+    /// [`BadHandle`](crate::error::ErrorKind::BadHandle) for an unknown bus,
+    /// [`Limit`](crate::error::ErrorKind::Limit) past the maximum, [`Invalid`](crate::error::ErrorKind::Invalid)
     /// if a bus would duck itself. Nothing changes then.
     pub fn set_bus_ducking(&mut self, bus: AudioBus, ducking: &[Ducking]) -> Result<(), Error> {
         self.backend.buses.set_ducking(bus, ducking)?;
@@ -342,7 +342,7 @@ impl Audio {
     ///
     /// # Errors
     ///
-    /// [`ErrorKind::NotFound`] if no source has
+    /// [`ErrorKind::NotFound`](crate::error::ErrorKind::NotFound) if no source has
     /// it, [`Io`](crate::error::ErrorKind::Io) if it can't be read, or (with the
     /// `audio` feature) [`Decode`](crate::error::ErrorKind::Decode) if its header
     /// can't be decoded.

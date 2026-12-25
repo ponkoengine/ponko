@@ -1,11 +1,19 @@
 //! Math types: vectors, quaternions and matrices, with their constructors.
 //!
+//! ```
+//! use ponko::math::{EulerRot, Quat, Vec3, vec3};
+//!
+//! let turn = Quat::from_euler(EulerRot::YXZ, std::f32::consts::FRAC_PI_2, 0.0, 0.0);
+//! let ahead: Vec3 = turn * vec3(0.0, 0.0, -1.0);
+//! assert!((ahead - vec3(-1.0, 0.0, 0.0)).length() < 1e-6);
+//! // The prelude's names are the same items.
+//! let same: ponko::prelude::Vec3 = ahead;
+//! assert_eq!(same, ahead);
+//! ```
+//!
 //! See [Key concepts](https://ponko.dev/guide/key-concepts.html) in the guide.
 //!
-//! **Maturity: tested**, no guide chapter. Game: every reference game uses these types. Tests: the
-//! engine's tests use them throughout; the types and their methods are the `glam` crate's, tested
-//! there. Platforms: Linux, macOS and Windows, headless (the workspace tests in the list of
-//! checks). Graphics: not involved.
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! These are the [`glam`](https://docs.rs/glam) crate's own types, re-exported
 //! as they are: `ponko::math::Vec2` *is* `glam::Vec2`, so values pass between
@@ -21,16 +29,5 @@
 //! release may move to an incompatible glam (listed under Breaking changes);
 //! from 1.0 on only a Ponko major release does. A patch or minor release of
 //! Ponko may take a compatible glam release, which can add methods.
-//!
-//! ```
-//! use ponko::math::{EulerRot, Quat, Vec3, vec3};
-//!
-//! let turn = Quat::from_euler(EulerRot::YXZ, std::f32::consts::FRAC_PI_2, 0.0, 0.0);
-//! let ahead: Vec3 = turn * vec3(0.0, 0.0, -1.0);
-//! assert!((ahead - vec3(-1.0, 0.0, 0.0)).length() < 1e-6);
-//! // The prelude's names are the same items.
-//! let same: ponko::prelude::Vec3 = ahead;
-//! assert_eq!(same, ahead);
-//! ```
 
 pub use ponko_base::math::*;

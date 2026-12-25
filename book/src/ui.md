@@ -11,7 +11,7 @@
 > the WARP software adapter) and run on Linux and macOS only where a GPU is
 > found. Missing: screen readers are checked by hand (Screen reader records).
 > Also missing: a run on Linux and Windows recorded under `check-results/` for
-> this release (#500, #528); the level is tested until it lands (#474).
+> this release; the level is tested until it lands.
 
 Build a tree once in `ctx.ui`, then update its text, values and styles.
 The engine handles layout/input before frame systems and draws the tree above

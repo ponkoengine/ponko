@@ -1,8 +1,14 @@
 //! Platforms on a fixed way: [`MovingPlatform`].
 //!
-//! **Maturity: tested**, no guide chapter. Game: none. Tests: `tests/net_walk.rs`. Platforms:
-//! Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics: not
-//! involved. Missing: a reference game that uses it.
+//! ```
+//! use ponko::prelude::*;
+//! use ponko::moving_platform::MovingPlatform;
+//!
+//! let lift = MovingPlatform::new([vec3(0.0, 0.0, 0.0), vec3(0.0, 4.0, 0.0)], 2.0);
+//! assert_eq!(lift.at(1.0), vec3(0.0, 2.0, 0.0));
+//! ```
+//!
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 
 #![deny(missing_docs)]
 

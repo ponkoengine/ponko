@@ -1,18 +1,17 @@
 //! Load fonts and lay out text for drawing. Use [`TextAlign`] to align
 //! UI labels to the start, center, or end of a line.
 //!
+//! ```
+//! use ponko::prelude::*;
+//!
+//! fn draw_score(ctx: &mut Ctx) {
+//!     ctx.gfx.draw_text("Score 1200", vec2(20.0, 20.0), 24.0, Color::WHITE);
+//! }
+//! ```
+//!
 //! See [Cameras, text and UI](https://ponko.dev/guide/camera-ui.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `camera-ui.md`. Game: Coin Dash and Ember Hop,
-//! packaged and played by the list of checks (recorded on macOS) (Ember Hop's following camera,
-//! both games' text). Tests: `tests/camera_rigs.rs`, `tests/ui.rs`, `text_shaping_render_test.rs`.
-//! Platforms: Linux, macOS and Windows, headless (the workspace tests in the list of checks).
-//! Graphics: the packaged games run in a window on Linux (software Vulkan under Xvfb), macOS and
-//! Windows (DirectX 12, WARP when there is no GPU); Coin Dash also runs in headless Chromium and
-//! WebKit on WebGL2; offscreen render tests, required on Windows (DirectX 12 on the WARP software
-//! adapter) and run on Linux and macOS only where a GPU is found. Missing: a run on Linux and
-//! Windows recorded under `check-results/` for this release (#500, #528); the level is tested until
-//! it lands (#474).
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! Glyphs are rasterized at the window's physical pixel size the first time
 //! they're drawn, packed into one atlas texture, and drawn as sprites in

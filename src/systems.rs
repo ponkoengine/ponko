@@ -1,13 +1,18 @@
 //! The engine's built-in systems, as plain functions.
 //!
+//! ```
+//! use ponko::{systems, prelude::{Game, Phase, Systems}};
+//!
+//! // Draw sprites before the tilemaps instead of after them.
+//! let game = Game::new("Order", 800, 600)
+//!     .remove(Systems::DRAW_TILEMAPS)
+//!     .add(Phase::Draw, systems::draw_tilemaps);
+//! # let _ = game;
+//! ```
+//!
 //! See [Systems](https://ponko.dev/guide/systems.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `systems.md`. Game: Coin Dash and Ember Hop,
-//! packaged and played by the list of checks (recorded on macOS). Tests:
-//! `tests/system_registration.rs`, `tests/phases.rs`, `tests/schedule_barriers.rs`. Platforms:
-//! Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics: not
-//! involved. Missing: a run on Linux and Windows recorded under `check-results/` for this release
-//! (#500, #528); the level is tested until it lands (#474).
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! What lives here: every step the engine runs by itself, or adds when you
 //! turn a feature on (`Game::physics`, `Game::spatial_grid`), is an ordinary
@@ -49,16 +54,6 @@
 //! | [`draw_sprites`] | `DRAW_SPRITES` | always | `Draw` |
 //! | [`draw_particles`] | `DRAW_PARTICLES` | always | `Draw` |
 //! | `apply_net_poses` (feature `3d`) | | you | your choice |
-//!
-//! ```
-//! use ponko::{systems, prelude::{Game, Phase, Systems}};
-//!
-//! // Draw sprites before the tilemaps instead of after them.
-//! let game = Game::new("Order", 800, 600)
-//!     .remove(Systems::DRAW_TILEMAPS)
-//!     .add(Phase::Draw, systems::draw_tilemaps);
-//! # let _ = game;
-//! ```
 //!
 //! [`Game`]: crate::game::Game
 //! [`Game::remove`]: crate::game::Game::remove

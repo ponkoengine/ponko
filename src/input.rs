@@ -1,13 +1,20 @@
 //! [`Input`], the input service at `ctx.input`: keyboard, mouse, gamepads,
 //! named actions, typed text and the cursor lock.
 //!
+//! ```
+//! use ponko::prelude::*;
+//!
+//! fn play(ctx: &mut Ctx) {
+//!     if ctx.input.key_pressed(Key::Space) { /* once per press */ }
+//!     if ctx.input.mouse_down(MouseButton::Left) {
+//!         let at = ctx.camera.screen_to_world(ctx.input.mouse_pos());
+//!     }
+//! }
+//! ```
+//!
 //! See [Input](https://ponko.dev/guide/input.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `input.md`. Game: Coin Dash and Ember Hop read
-//! keys, the mouse and gamepads, with scripted input. Tests: `tests/input_recording.rs`,
-//! `tests/pressed_this_frame.rs`, `tests/ui_fed_input.rs`. Platforms: Linux, macOS and Windows,
-//! headless (the workspace tests in the list of checks). Graphics: not involved. Missing: a
-//! recorded run with real devices: the smoke runs script their input.
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! **What lives here:** what is held (`key_down`, `mouse_down`,
 //! `gamepad_down`), what changed this frame (`*_pressed`, `*_released`),
@@ -1791,7 +1798,7 @@ impl Input {
     /// [`set_actions`](Self::set_actions); later rebinding keeps the id valid.
     ///
     /// The queries take an id or a `&str` name. They are meant to move to the
-    /// `ctx.input` service of the API-friction work (#195).
+    /// `ctx.input` service.
     /// ```
     /// # use ponko::prelude::*;
     /// # fn example(ctx: &Ctx) {

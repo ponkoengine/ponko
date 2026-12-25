@@ -1,14 +1,24 @@
 //! What 2D and 3D physics share: how a body moves, and collision events.
 //! With the `physics` or `physics3d` feature.
 //!
+//! ```
+//! use ponko::prelude::*;
+//!
+//! #[derive(Component)]
+//! struct Coin;
+//! #[derive(Component)]
+//! struct Player;
+//!
+//! fn collect(ctx: &mut Ctx) {
+//!     for (coin, _player) in ctx.touches::<Coin, Player>() {
+//!         ctx.commands.despawn(coin);
+//!     }
+//! }
+//! ```
+//!
 //! See [3D physics](https://ponko.dev/guide/physics3d.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `physics3d.md`. Game: Shard Grove (character
-//! controller), headless only. Tests: `tests/physics3d*.rs`, `tests/vehicle3d.rs`,
-//! `tests/joints3d.rs`, `tests/ragdoll3d.rs`. Platforms: Linux, macOS and Windows, headless (the
-//! workspace tests in the list of checks). Graphics: not involved. Missing: Shard Grove's package
-//! played on each OS.
-//!
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 #![cfg_attr(
     feature = "3d",
     doc = " These types are documented here; [`d2`](crate::d2), [`d3`](crate::d3)"

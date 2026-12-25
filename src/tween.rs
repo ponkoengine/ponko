@@ -2,10 +2,6 @@
 //! time, in one line. A coin pops and fades, a door slides open, a lamp
 //! comes on.
 //!
-//! **Maturity: tested**, from the guide chapter `tweens.md`. Game: none of the reference games; the
-//! 2D template uses it. Tests: `tests/tweens.rs`. Platforms: Linux, macOS and Windows, headless
-//! (the workspace tests in the list of checks). Graphics: not covered by an image test of its own.
-//!
 //! ```
 //! use ponko::prelude::*;
 //!
@@ -32,6 +28,10 @@
 //! # assert!((left[0] - vec2(9.0, -80.0)).length() < 0.1, "{left:?}");
 //! ```
 //!
+//! See [Tweens](https://ponko.dev/guide/tweens.html) in the guide.
+//!
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
+//!
 //! A [`Tween`] is a plain value: build it once, give it to as many entities
 //! as you like with [`tween`](WorldTweens::tween), keep it in a file. What
 //! plays is on the entity, in its [`Tweens`], so saves, prefabs and levels
@@ -46,8 +46,6 @@
 //!
 //! For the nodes of a menu there is [`UiTween`](crate::ui::UiTween), with
 //! the same words and the same [`Ease`].
-//!
-//! See [Tweens](https://ponko.dev/guide/tweens.html) in the guide.
 
 mod play;
 mod property;

@@ -1,9 +1,16 @@
 //! Drawing what a game moves itself between two ticks: [`SmoothMotion`].
 //!
-//! **Maturity: experimental**, no guide chapter. Game: none. Tests: `tests/reflect.rs`, which saves
-//! and loads it, and `tests/headless_frame_rate.rs`, which measures the drawn motion. Platforms:
-//! Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics: not
-//! covered by an image test.
+//! ```
+//! use ponko::prelude::*;
+//! use ponko::smooth::SmoothMotion;
+//!
+//! fn spawn_ghost(ctx: &mut Ctx, picture: Texture) {
+//!     // A system of the game moves it each tick; frames draw it in between.
+//!     ctx.world.spawn((d2::Transform::default(), Sprite::new(picture), SmoothMotion));
+//! }
+//! ```
+//!
+//! Maturity: [experimental](https://ponko.dev/guide/maturity.html#modules).
 
 #![deny(missing_docs)]
 

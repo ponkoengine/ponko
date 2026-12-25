@@ -2,12 +2,6 @@
 //! kept in a file. A door that swings open with a creak, a lift, a lamp that
 //! flickers, a cutscene with cameras and captions.
 //!
-//! **Maturity: experimental**, from the guide chapter `timelines.md`. Game: none. Tests:
-//! `tests/timelines.rs`. Platforms: Linux, macOS and Windows, headless (the workspace tests in the
-//! list of checks). Graphics: not covered by an image test of its own.
-//!
-//! An entity has its [`Timelines`]: names for files. Playing one is a line:
-//!
 //! ```
 //! use ponko::prelude::*;
 //!
@@ -15,6 +9,12 @@
 //!     ctx.world.play_timeline(door, "open");
 //! }
 //! ```
+//!
+//! See [Timelines](https://ponko.dev/guide/timelines.html) in the guide.
+//!
+//! Maturity: [experimental](https://ponko.dev/guide/maturity.html#modules).
+//!
+//! An entity has its [`Timelines`]: names for files. Playing one is a line:
 //!
 //! or none at all, if the level says that it plays at the start or when the
 //! door is touched ([`PlayWhen`]).
@@ -33,8 +33,6 @@
 //! stop in a pause, are slow in slow motion, and give the same positions in
 //! a replay. On an entity with [`RealTime`](crate::time::RealTime) they run
 //! with the frames instead.
-//!
-//! See [Timelines](https://ponko.dev/guide/timelines.html) in the guide.
 
 #![deny(missing_docs)]
 

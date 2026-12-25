@@ -800,7 +800,7 @@ fn write_half_texels_between(a: &[[f32; 4]], b: &[[f32; 4]], f: f32, out: &mut V
 #[cfg(test)]
 mod tests {
 
-    /// The CPU's field as #124 first worked it out: the spectrum turned to
+    /// The CPU's field as it was first worked out: the spectrum turned to
     /// the moment texel by texel, then a radix-2 Stockham FFT, stage by
     /// stage and output by output, as the GPU's passes (`spectrum.wgsl`,
     /// `butterfly.wgsl`) do it. The reference the fast field is held to,
@@ -1017,7 +1017,7 @@ mod tests {
         assert_eq!(size(&spectrum.cache.lock().unwrap()), before, "the work space is kept");
     }
 
-    /// The CPU field's cost per new moment, the reference (#124's FFT) and
+    /// The CPU field's cost per new moment, the reference (the first FFT) and
     /// the fast one, interleaved run after run. Run by hand in release:
     /// `cargo test -p ponko --lib --features 3d --release cpu_field_cost -- --ignored --nocapture`.
     #[test]

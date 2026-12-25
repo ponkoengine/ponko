@@ -7,7 +7,7 @@
 > and Windows, headless (the workspace tests in the list of checks). Graphics:
 > not involved.
 > Missing: a run on Linux and Windows recorded under `check-results/` for
-> this release (#500, #528); the level is tested until it lands (#474).
+> this release; the level is tested until it lands.
 
 A **scene** is a whole world kept in a file: a level, a menu, a test
 setup. A **prefab** is an entity (or a [tree of them](#prefabs-with-children)),

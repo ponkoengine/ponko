@@ -20,18 +20,15 @@
 //! # Game::new("t", 640, 480).player_settings::<MySettings>().headless_frames(true).run_headless_with(2, menu);
 //! ```
 //!
+//! See [Options page](https://ponko.dev/guide/options-page.html) in the guide.
+//!
+//! Maturity: [experimental](https://ponko.dev/guide/maturity.html#modules).
+//!
 //! What the player changes is in [`ctx.settings`](crate::settings::Settings),
 //! at once, and saved from there. The page is made of
 //! [menu files](https://ponko.dev/guide/ui-files.html), `ponko/options/*.json`:
 //! it has the game's theme, and a game that has a file of the same name in its
 //! assets gets that one instead.
-//!
-//! See [Options page](https://ponko.dev/guide/options-page.html) in the guide.
-//!
-//! **Maturity: experimental**, from the guide chapter `options-page.md`. Game: Coin Dash uses it.
-//! Tests: `tests/options_page.rs`, `tests/coin_dash.rs`. Platforms: macOS, headless. Graphics:
-//! drawn in Coin Dash. Missing: a recorded run with a controller, a phone and a screen reader. Rust
-//! only.
 
 #![deny(missing_docs)]
 

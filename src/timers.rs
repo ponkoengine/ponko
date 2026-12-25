@@ -2,28 +2,6 @@
 //! go away by themselves: [`Cooldown`], [`Repeat`], [`Recent`] and
 //! [`Lifetime`].
 //!
-//! **Maturity: tested**, no guide chapter. Game: none. Tests: `tests/timers.rs`,
-//! `tests/cookbook_time.rs`. Platforms: Linux, macOS and Windows, headless (the workspace tests in
-//! the list of checks). Graphics: not involved. Missing: a reference game that uses it.
-//!
-//! See [Time and timers](https://ponko.dev/guide/cookbook/time.html) in the guide.
-//!
-//! None of them has to be counted down. They hold the simulation time at
-//! which something happens, and you ask them with `&ctx.time`: a pause holds
-//! them, slow motion stretches them, and a replay or a rollback gives the
-//! same answers. In a frame system the clock stands at the last tick, which
-//! is right for a cooldown bar.
-//!
-//! `ctx.time.pause()` stops them with everything else. A pause menu that is
-//! a [state](crate::state) of the game keeps the simulation running under
-//! it: hold them there with [`Ctx::hold_timers`](crate::ctx::Ctx::hold_timers).
-//!
-//! All are plain data with serde: fields of your own components and
-//! resources. A world save ([`Ctx::save_world`](crate::ctx::Ctx::save_world)) brings the
-//! clock back with them, so a cooldown goes on where it was. In a save file
-//! of your own, write [`Cooldown::left`] instead of the cooldown. Should the
-//! clock have gone back all the same, a cooldown is ready rather than stuck.
-//!
 //! ```
 //! use ponko::prelude::*;
 //!
@@ -41,6 +19,26 @@
 //! }
 //! # Game::new("t", 1, 1).sim_system(shoot).run_headless_with(1, |ctx| { ctx.world.spawn((Gun { ready: Cooldown::new(0.25) },)); });
 //! ```
+//!
+//! See [Time and timers](https://ponko.dev/guide/cookbook/time.html) in the guide.
+//!
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
+//!
+//! None of them has to be counted down. They hold the simulation time at
+//! which something happens, and you ask them with `&ctx.time`: a pause holds
+//! them, slow motion stretches them, and a replay or a rollback gives the
+//! same answers. In a frame system the clock stands at the last tick, which
+//! is right for a cooldown bar.
+//!
+//! `ctx.time.pause()` stops them with everything else. A pause menu that is
+//! a [state](crate::state) of the game keeps the simulation running under
+//! it: hold them there with [`Ctx::hold_timers`](crate::ctx::Ctx::hold_timers).
+//!
+//! All are plain data with serde: fields of your own components and
+//! resources. A world save ([`Ctx::save_world`](crate::ctx::Ctx::save_world)) brings the
+//! clock back with them, so a cooldown goes on where it was. In a save file
+//! of your own, write [`Cooldown::left`] instead of the cooldown. Should the
+//! clock have gone back all the same, a cooldown is ready rather than stuck.
 #![deny(missing_docs)]
 
 use ponko_ecs::{Component, Entity, World};

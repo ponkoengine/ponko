@@ -5,14 +5,16 @@
 //! the canvas's `data-pack`, fetched with range requests), or the loose
 //! files listed in `assets/index.json`.
 //!
+//! ```no_run
+//! ponko::web::on_failure(|failure| {
+//!     // Show this on the page instead of the engine's own message.
+//!     Some(format!("Sorry, the game stopped: {failure:?}"))
+//! });
+//! ```
+//!
 //! See [Web builds](https://ponko.dev/guide/web.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `web.md`. Game: Coin Dash in headless Chromium and
-//! WebKit; Ember Hop builds for the web. Tests: the browser smoke runs (`web/smoke`). Platforms:
-//! the web, through headless Chromium and WebKit. Graphics: WebGL2 in both browsers; WebGPU and
-//! WebGL2 on a real GPU in the local check run's `web-gpu` job (headless Chromium on macOS, Metal).
-//! Missing: WebGPU on Windows and Linux GPUs in a recorded run, and Firefox beyond the 2D and 3D
-//! smoke builds on a Mac's GPU (headless Firefox on a machine without a GPU has no WebGL2).
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 
 mod ended;
 mod failure;

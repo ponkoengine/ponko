@@ -8,7 +8,7 @@
 > (software Vulkan under Xvfb), macOS and Windows (DirectX 12, WARP when there
 > is no GPU); Coin Dash also runs in headless Chromium and WebKit on WebGL2.
 > Missing: a run on Linux and Windows recorded under `check-results/` for
-> this release (#500, #528); the level is tested until it lands (#474).
+> this release; the level is tested until it lands.
 
 `Game::new("Play", 800, 600).run()` opens the ordinary window; nothing on this
 page is needed for that. When a game wants an options menu (fullscreen, a mode

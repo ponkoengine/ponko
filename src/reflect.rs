@@ -1,10 +1,23 @@
 //! Reflection: read and write components and resources by name, as JSON.
 //!
+//! ```
+//! use ponko::prelude::*;
+//!
+//! use serde::{Deserialize, Serialize};
+//!
+//! #[derive(Component, Serialize, Deserialize)]
+//! struct Health { current: f32, max: f32 }
+//!
+//! Game::new("Arena", 1280, 720).run_headless_with(0, |ctx| {
+//!     let crab = ctx.world.spawn((Health { current: 10.0, max: 10.0 },));
+//!     ctx.world.set_json(crab, "Health", json!({ "current": 3.0 })).unwrap();
+//!     assert_eq!(ctx.world.get_json(crab, "Health").unwrap()["max"], 10.0);
+//! });
+//! ```
+//!
 //! See [Reflection](https://ponko.dev/guide/reflection.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `reflection.md`. Game: none. Tests:
-//! `tests/reflect.rs`. Platforms: Linux, macOS and Windows, headless (the workspace tests in the
-//! list of checks). Graphics: not involved. Missing: a reference game that uses it.
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 //!
 //! Reflection uses serde: a component that derives `Component`, `Serialize`
 //! and `Deserialize` is reflected in every game by itself. Generic types and

@@ -8,7 +8,7 @@
 > checks). Graphics: offscreen render tests, required on Windows (DirectX 12
 > on the WARP software adapter) and run on Linux and macOS only where a GPU is
 > found. Missing: Shard Grove's frame-time baseline for the `baseline` and
-> `webgl2` tiers (`desktop` is recorded on Windows and macOS) (#454).
+> `webgl2` tiers (`desktop` is recorded on Windows and macOS).
 
 How the same game runs on a phone and on a big graphics card, and what makes
 a scene cheap to draw. The engine picks a quality by itself; most games only

@@ -1,0 +1,126 @@
+# Where every public top-level module of the engine takes its maturity level from:
+# a chapter of the guide, or, for a module no chapter covers, the level and what
+# it rests on. `python3 scripts/maturity.py --write` makes book/src/maturity.md and
+# the modules' own line from this.
+
+access: system-access.md
+actions: actions.md
+ai: ai.md
+anim: 3d-animation.md
+aseprite: tested. Game: none. Tests: `tests/aseprite.rs`, and with `aseprite-source` the loose
+    source files. Platforms: Linux, macOS and Windows, headless (the workspace tests in the list
+    of checks). Graphics: not involved. Missing: a reference game that uses it.
+assets: asset-sources.md
+attach: attachments.md
+audio: audio.md
+bag: cookbook/systems.md
+blocks: blocks.md
+camera: viewports.md
+captions: captions.md
+clips: clips.md
+collision: physics3d.md
+color: drawing.md
+console: control.md
+crash: crash-reports.md
+d2: drawing.md
+d3: 3d.md
+day: looks.md
+debug: debug-draw.md
+device: devices.md
+diagnostics: control.md
+ecs_core: ecs.md
+embed: experimental. Game: none. Tests: `tests/embed.rs`. Platforms: only where that test runs.
+    Graphics: whatever device the host opens. Missing: a program that embeds a game and is
+    packaged.
+error: errors.md
+events: events.md
+flow: pathfinding.md
+fog: fog.md
+game: systems.md
+gfx: drawing.md
+handle: handles.md
+hierarchy: hierarchy.md
+import: import.md
+input: input.md
+interact: tested. Game: none. Tests: `tests/interact.rs`. Platforms: Linux, macOS and Windows,
+    headless (the workspace tests in the list of checks). Graphics: not covered by an image
+    test. Missing: a reference game that uses it.
+inventory: handles.md
+level_memory: tiles.md
+locale: localization.md
+look: looks.md
+math: tested. Game: every reference game uses these types. Tests: the engine's tests use them
+    throughout; the types and their methods are the `glam` crate's, tested there. Platforms:
+    Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics:
+    not involved.
+messages: screen-messages.md
+mods: mods.md
+moving_platform: tested. Game: none. Tests: `tests/net_walk.rs`. Platforms: Linux, macOS and
+    Windows, headless (the workspace tests in the list of checks). Graphics: not involved.
+    Missing: a reference game that uses it.
+nav: navigation3d.md
+net: multiplayer.md
+options: options-page.md
+origin: tested. "Large worlds" in the chapter `terrain.md` shows it. Game: none. Tests:
+    `tests/origin.rs`, the unit tests at the bottom of this file and
+    `crates/ponko_ffi/tests/origin.rs`. Platforms: macOS, headless. Graphics: not involved.
+    Missing: a reference game that shifts the origin.
+particles: drawing.md
+path: paths.md
+perf: profiling.md
+planet: tested. Game: none; the `planet` example. Tests: `tests/planet.rs`,
+    `tests/planet_alloc.rs`, the unit tests in `src/three/planet` and `planet_render_test.rs`.
+    Platforms: macOS, headless. Graphics: offscreen render tests on macOS (Metal). Missing: a
+    reference game that uses it, the C API and a run on Linux and Windows.
+pointer: pointer.md
+problem_reports: problem-reports.md
+project: project.md
+random: determinism.md
+reflect: reflection.md
+render: 3d.md
+rewind: rewind.md
+roads: roads.md
+scenario: tested. Game: none directly; the reference games' tests script their input. Tests:
+    `tests/input_scenario.rs`, `tests/scenario_safe_insets.rs`. Platforms: Linux, macOS and
+    Windows, headless (the workspace tests in the list of checks). Graphics: not involved.
+    Missing: a reference game that uses it.
+schedule: parallel-systems.md
+sequence: sequences.md
+server: servers.md
+settings: player-settings.md
+sheet: tiles.md
+shown: experimental. Game: none. Tests: `tests/shown.rs`. Platforms: macOS; the others by their
+    compilers only. Graphics: Metal shares the GPU's memory, everything else copies through the
+    computer's. Missing: shared GPU memory on Windows and Linux.
+skeleton2d: skeleton2d.md
+smooth: experimental. Game: none. Tests: `tests/reflect.rs`, which saves and loads it, and
+    `tests/headless_frame_rate.rs`, which measures the drawn motion. Platforms: Linux, macOS and
+    Windows, headless (the workspace tests in the list of checks). Graphics: not covered by an
+    image test.
+spatial: spatial.md
+state: states.md
+steam: steam.md
+storage: storage.md
+streaming: streaming.md
+system_view: system-access.md
+systems: systems.md
+table: tables.md
+terrain: terrain.md
+text: camera-ui.md
+texture: drawing.md
+tilemap: tiles.md
+timeline: timelines.md
+timers: tested. Game: none. Tests: `tests/timers.rs`, `tests/cookbook_time.rs`. Platforms:
+    Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics:
+    not involved. Missing: a reference game that uses it.
+tween: tweens.md
+ui: ui.md
+video: video.md
+visibility: experimental. The guide's "When something goes wrong" starts with it. Game: none.
+    Tests: `tests/why_not_visible.rs`. Platforms: Linux, macOS and Windows, headless (the
+    workspace tests in the list of checks). Graphics: not involved. Missing: what a shader
+    leaves out.
+water: water.md
+web: web.md
+window: window.md
+wipe: states.md

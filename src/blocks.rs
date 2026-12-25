@@ -1,10 +1,21 @@
 //! Levels of blocks: floors, walls, ramps and stairs on a 3D grid.
 //!
+//! ```
+//! use ponko::blocks::{Block, BlockMap};
+//! use ponko::prelude::*;
+//!
+//! fn setup(ctx: &mut Ctx) {
+//!     let mut map = BlockMap::new(vec3(2.0, 2.0, 2.0)); // how large a cell is
+//!     map.fill_floor(ivec3(0, 0, 0), ivec3(5, 0, 3), Some(Block::new("floor")));
+//!     map.fill(ivec3(0, 0, 0), ivec3(5, 0, 0), Some(Block::new("wall")));
+//!     map.set(ivec3(2, 0, 0), Some(Block::new("door")));
+//!     ctx.world.spawn((d3::Transform::default(), map));
+//! }
+//! ```
+//!
 //! See [Block maps](https://ponko.dev/guide/blocks.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `blocks.md`. Game: none yet. Tests:
-//! `tests/blocks.rs`. Platforms: Linux, macOS and Windows, headless (the workspace tests in the
-//! list of checks). Graphics: pictures of the editor, looked at on macOS.
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 
 #![deny(missing_docs)]
 

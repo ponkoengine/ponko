@@ -1,10 +1,6 @@
 //! Sequences: one thing after another over a time, written the way it
 //! happens. An intro, the phases of a boss, a tutorial, a shop scene.
 //!
-//! **Maturity: tested**, from the guide chapter `sequences.md`. Game: none yet. Tests:
-//! `tests/sequences.rs`. Platforms: Linux, macOS and Windows, headless (the workspace tests in the
-//! list of checks). Graphics: not needed.
-//!
 //! ```
 //! use ponko::prelude::*;
 //!
@@ -37,6 +33,10 @@
 //! # assert!(world.get_resource::<ControlsLocked>().is_none());
 //! ```
 //!
+//! See [Sequences](https://ponko.dev/guide/sequences.html) in the guide.
+//!
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
+//!
 //! Each line starts when the one before it is over. A [`Sequence`] is a
 //! plain value: build it once and [`play`](Sequences::play) it by name as
 //! often as you like. By that name it is [paused](Sequences::pause),
@@ -50,8 +50,6 @@
 //! same way in a replay. They are not part of a saved world: a game that
 //! saves during a boss fight keeps the phase in a component and plays the
 //! sequence of that phase after loading.
-//!
-//! See [Sequences](https://ponko.dev/guide/sequences.html) in the guide.
 
 mod play;
 mod walk;

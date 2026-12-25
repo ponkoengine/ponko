@@ -1,13 +1,24 @@
 //! Named, rebindable input. Configuration allocates; evaluating input does not.
 //!
+//! ```
+//! use ponko::prelude::*;
+//!
+//! fn setup(ctx: &mut Ctx) {
+//!     let mut map = ActionMap::default();
+//!     map.move2d("move"); // WASD, arrow keys, left stick and d-pad
+//!     map.button("jump", (Key::Space, GamepadButton::South));
+//!     ctx.input.set_actions(map);
+//! }
+//!
+//! fn walk(ctx: &mut Ctx) {
+//!     let direction = ctx.input.action_axis2("move");
+//!     if ctx.input.action_pressed("jump") { /* ... */ }
+//! }
+//! ```
+//!
 //! See [Actions](https://ponko.dev/guide/actions.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `actions.md`. Game: Coin Dash and Ember Hop,
-//! packaged and played by the list of checks (recorded on macOS) (Coin Dash rebinds its controls).
-//! Tests: `tests/actions.rs`, `tests/action_ids.rs`, `tests/input_scenario.rs`. Platforms: Linux,
-//! macOS and Windows, headless (the workspace tests in the list of checks). Graphics: not involved.
-//! Missing: a run on Linux and Windows recorded under `check-results/` for this release (#500,
-//! #528); the level is tested until it lands (#474).
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
 
 #![deny(missing_docs)]
 
@@ -1973,24 +1984,22 @@ pub enum ButtonState {
     Held,
 }
 
-/// Raw input for headless tests and replay. Feed before querying actions.
-/// A transition from released to held generates a pressed-this-frame edge;
-/// repeated held events do not generate another edge. A release generates a
-/// released edge. Both edges survive a tap within a frame and clear at its end.
-/// Axis events use ordinary float equality: NaN does not equal itself.
+/// One thing a player's hands did, to hand to the game without a player: in
+/// tests, replays and tools, with [`Input::feed`](crate::input::Input::feed).
+///
 /// ```
+/// use ponko::actions::InputEvent;
 /// use ponko::prelude::*;
-/// use ponko::actions::{ButtonState, InputEvent};
-/// let event = InputEvent::key(Key::Space, ButtonState::Held);
+///
+/// Game::new("test", 1, 1).run_headless_with(0, |ctx| {
+///     ctx.input.feed(InputEvent::Key(Key::Space, true));
+///     assert!(ctx.input.key_pressed(Key::Space));
+/// });
 /// ```
 ///
-/// External matches must handle future variants:
-/// ```compile_fail,E0004
-/// use ponko::actions::InputEvent;
-/// fn exhaustive(value: InputEvent) {
-///     match value { InputEvent::Key(..) => (), InputEvent::Mouse(..) => (), InputEvent::GamepadButton(..) => (), InputEvent::GamepadAxis(..) => (), InputEvent::FocusLost => (), InputEvent::GamepadDisconnected(_) => (), InputEvent::MouseMove(_) => (), InputEvent::MouseWheel(_) => (), InputEvent::GamepadConnected(_) => (), InputEvent::GamepadMotion(..) => () }
-/// }
-/// ```
+/// A key that goes from up to down is pressed this frame, one that goes from
+/// down to up is released; feeding "down" again changes nothing. A tap within
+/// one frame is both. More kinds may come, so a `match` needs a `_` arm.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub enum InputEvent {

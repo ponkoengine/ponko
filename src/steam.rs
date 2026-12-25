@@ -2,21 +2,6 @@
 //! cloud saves kept in step with [`Storage`], rich presence, the overlay's
 //! state, and the text input of Steam Deck and Big Picture.
 //!
-//! See [Steam](https://ponko.dev/guide/steam.html) in the guide.
-//!
-//! **Maturity: tested**, from the guide chapter `steam.md`. Game: none. Tests:
-//! `tests/steam_services.rs` and `crates/ponko_ffi/tests/steam_services.rs`, against the fake
-//! backend and without Steam; the real Steam calls are a check a person runs with two accounts.
-//! Platforms: Linux, macOS and Windows, headless (the Steam job in the list of checks). Graphics:
-//! not involved. Missing: a recorded run against a real Steam client, and a released game that uses
-//! it.
-//!
-//! One [`Steam`] value is the way in. It works the same whether Steam is
-//! there or not: [`Steam::start`] returns a working one when the Steam client
-//! runs and an absent one when it doesn't, and every call on an absent one
-//! does nothing (says so once, in the log) and returns `false` or `None`.
-//! So one build runs from Steam and from any other store.
-//!
 //! ```no_run
 //! use ponko::prelude::*;
 //! use ponko::steam::Steam;
@@ -38,6 +23,16 @@
 //!     })
 //!     .run();
 //! ```
+//!
+//! See [Steam](https://ponko.dev/guide/steam.html) in the guide.
+//!
+//! Maturity: [tested](https://ponko.dev/guide/maturity.html#modules).
+//!
+//! One [`Steam`] value is the way in. It works the same whether Steam is
+//! there or not: [`Steam::start`] returns a working one when the Steam client
+//! runs and an absent one when it doesn't, and every call on an absent one
+//! does nothing (says so once, in the log) and returns `false` or `None`.
+//! So one build runs from Steam and from any other store.
 //!
 //! [`Steam::fake`] gives one backed by an in-memory Steam ([`FakeSteam`]),
 //! so a game's own Steam logic is tested headless.
