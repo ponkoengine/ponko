@@ -559,7 +559,20 @@ front. Give your own sprites the `z` of the object layer, which is
 
 A tree of several tiles is cut at its rows: the trunk stands where it is, its top
 one row further up. Use tiles taller than the grid for tall things (a tileset of
-its own, with larger tiles), or put the tops on a layer above everything.
+its own with larger tiles, or a [collection of images](#collections-of-images)), or put the tops on a layer above everything.
+
+### Collections of images
+
+A Tiled tileset can also be a "Collection of Images": each tile is a picture of
+its own, of any size, which suits trees, houses and props. In the engine every
+picture is a tileset of its own with one tile, 0, called after both:
+`props/oak` for `oak.png` in the tileset `props`. `spawn_level` loads only the pictures
+that the level shows. Class, properties and collision shapes of its
+tiles work as for other tiles; animations and terrains across the pictures
+don't.
+
+A tile layer becomes one map for each picture on it, the tallest drawn last.
+Where pictures of different heights overlap, give the layer [`y_sort`](#walking-behind-tall-tiles).
 
 ### Solid tiles and ledges
 
@@ -754,9 +767,8 @@ tileset or template it uses) spawns it again in place; a file that doesn't
 load keeps the old level and prints why. Things your game spawned on top
 (the player) stay.
 
-Not supported yet: Tiled's zstd compression, tilesets made of separate images
-("Collection of Images"), whose tiles are not drawn, and text objects, which are
-left out; LDtk's background images of levels. The editors' own painting rules (Tiled's Wang sets,
+Not supported yet: Tiled's zstd compression, and text objects, which are left
+out; LDtk's background images of levels. The editors' own painting rules (Tiled's Wang sets,
 LDtk's auto-layer rules) don't run in the engine: the tiles they painted,
 which the editors save, are spawned.
 
