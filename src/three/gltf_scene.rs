@@ -682,13 +682,16 @@ impl Plan {
             // skinned level: the others' joints are found in it by name.
             let skinned = |n: &usize| motion.skin(*n).is_some();
             let drawn = !props.hidden && props.spawn.is_none() && props.prefab.is_none();
-            let skin = std::iter::once(i).chain(node.levels.iter().copied()).find(skinned);
+            let own = || std::iter::once(i).chain(node.levels.iter().copied());
+            let skin = own().find(skinned);
+            let shapes = own().find(|&n| motion.shapes(n).is_some());
             out.push(SceneNode {
                 entity: None,
                 parent: None,
                 between: Transform3D::default(),
                 place,
                 skin: skin.filter(|_| drawn),
+                shapes: shapes.filter(|_| drawn),
                 carried,
             });
         }
