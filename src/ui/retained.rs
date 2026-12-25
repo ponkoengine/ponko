@@ -7,6 +7,7 @@
 //! Layout uses logical window units; the window handles DPI and `Ui::set_scale`
 //! adds an accessibility/user scale. Nodes persist until explicitly removed.
 
+use super::UiUsed;
 use super::anim::Xf;
 use super::build::UiLayout;
 use super::still::{Marked, Nodes};
@@ -935,35 +936,6 @@ pub(super) enum Drag {
     /// A table's column edge, held: the table, the column, the pointer's
     /// x and the column's width when it was pressed.
     Column(UiId, usize, f32, f32),
-}
-
-/// What of a frame's input a [`Ui`] used: it pressed the focused button,
-/// clicked something or closed a screen or pop-up.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub(crate) struct UiUsed {
-    pub(crate) confirm: bool,
-    pub(crate) cancel: bool,
-    pub(crate) menu: bool,
-    pub(crate) pointer: bool,
-    pub(crate) secondary: bool,
-    /// The on-screen keyboard is open: the controller's buttons are its own.
-    pub(crate) typing: bool,
-    /// What a listening key-binding field took.
-    pub(crate) captured: Option<crate::actions::ButtonBinding>,
-    /// Which gamepad buttons confirm, cancel and open menus.
-    pub(crate) buttons: super::UiNavigation,
-}
-
-impl UiUsed {
-    pub(crate) fn any(&self) -> bool {
-        self.confirm
-            || self.cancel
-            || self.menu
-            || self.pointer
-            || self.secondary
-            || self.typing
-            || self.captured.is_some()
-    }
 }
 
 /// The screen's UI: `ctx.ui`. An owned widget tree and screen stack: build

@@ -585,7 +585,7 @@ impl App {
         }
         // In a browser, what the hidden IME text box saw since the last frame.
         #[cfg(target_arch = "wasm32")]
-        crate::web::ime::drain(&mut self.ctx.input);
+        crate::input::ime_web::drain(&mut self.ctx.input);
         self.ctx.frame_prepare_services(Instant::now());
         #[cfg(feature = "3d")]
         self.ctx.gfx.apply_shader_checks();
@@ -832,21 +832,24 @@ impl App {
         // gilrs's; gilrs's too when SDL can't start and `gamepad` is on.
         #[cfg(all(feature = "gamepad-sdl", not(target_arch = "wasm32")))]
         if !self.ctx.has_gamepad_backend() {
-            match crate::gamepad_sdl_sys::Sdl::start() {
-                Ok(sdl) => self.ctx.set_gamepad_backend(crate::gamepad_sdl::SdlGamepads::new(sdl)),
+            match ponko_input::gamepad_sdl_sys::Sdl::start() {
+                Ok(sdl) => self
+                    .ctx
+                    .set_gamepad_backend(ponko_input::gamepad_sdl::SdlGamepads::new(sdl)),
                 Err(e) => ponko_base::say!(Warn, "SDL's gamepads unavailable ({e})"),
             }
         }
         #[cfg(all(feature = "gamepad", not(target_arch = "wasm32")))]
         if !self.ctx.has_gamepad_backend() {
-            self.ctx.set_gamepad_backend(crate::gamepad::GilrsBackend::new());
+            self.ctx.set_gamepad_backend(ponko_input::gamepad::GilrsBackend::new());
         }
         // On the web, the browser's gamepads read on the page's thread,
         // keeping no browser object (see `gamepad_web`).
         #[cfg(all(feature = "gamepad", target_arch = "wasm32"))]
         if !self.ctx.has_gamepad_backend() {
-            self.ctx
-                .set_gamepad_backend(crate::gamepad_web::WebGamepads::new(crate::gamepad_web::BrowserPads));
+            self.ctx.set_gamepad_backend(ponko_input::gamepad_web::WebGamepads::new(
+                ponko_input::gamepad_web::BrowserPads,
+            ));
         }
 
         // The web's storage is read now (see `resumed`); a canvas has no

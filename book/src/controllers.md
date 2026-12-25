@@ -391,8 +391,8 @@ Its tests run without a pad: the backend's logic is tested through
 `GamepadBackend` with a scripted device layer (connections, buttons,
 sticks, triggers as buttons, gyro and accelerometer joined into one reading
 a frame, rumble and its refresh, slots for returning pads), and the calls
-into SDL with SDL's own virtual gamepads (`cargo test -p ponko --features
-gamepad-sdl --lib gamepad_sdl`). What only a real pad shows (the gyro's
+into SDL with SDL's own virtual gamepads (`cargo test -p ponko_input --features
+gamepad-sdl gamepad_sdl`). What only a real pad shows (the gyro's
 values and the rumble felt) is checked by hand.
 
 ### What each platform supports

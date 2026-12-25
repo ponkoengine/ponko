@@ -42,6 +42,7 @@ impl BindingPart {
             Action::Button(_) => &[Self::Whole],
             Action::Axis(_) => &[Self::Negative, Self::Positive],
             Action::Axis2(_) => &[Self::Up, Self::Left, Self::Down, Self::Right],
+            _ => &[],
         }
     }
 }
@@ -247,6 +248,7 @@ fn bound(action: &Action, part: BindingPart, device: BindingDevice) -> Option<Pr
             }
             _ => None,
         }),
+        _ => None,
     }
 }
 
@@ -321,6 +323,7 @@ fn put(action: &mut Action, part: BindingPart, input: &ButtonBinding) -> bool {
             }
             false
         }
+        _ => false,
     }
 }
 

@@ -521,7 +521,7 @@ export const GAMEPAD_STEPS = [
 
 /**
  * A value along one axis (the other at rest) as the engine reads it: the
- * dead zone of `src/gamepad_web.rs` (0.1, gilrs's) taken out and the rest
+ * dead zone of `crates/ponko_input/src/gamepad_web.rs` (0.1, gilrs's) taken out and the rest
  * rescaled so full still reads 1. Hoisted, so GAMEPAD_STEPS can use it.
  */
 export function deadZone(value, zone = 0.1) {

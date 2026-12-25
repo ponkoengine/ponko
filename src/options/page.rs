@@ -263,6 +263,7 @@ fn can_be_rebound(action: &Action) -> bool {
         Action::Axis2(list) => list
             .iter()
             .any(|b| matches!(b, Axis2Binding::Keys { .. } | Axis2Binding::Buttons { .. })),
+        _ => false,
     }
 }
 

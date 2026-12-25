@@ -1710,6 +1710,16 @@ pub(crate) async fn preload_web() {
     web::preload().await;
 }
 
+/// What the input keeps: the player's arrangement of the on-screen controls.
+impl ponko_input::input::touch::JsonFiles for Storage {
+    fn write_json(&mut self, name: &str, value: &impl serde::Serialize) -> Result<(), Error> {
+        Storage::write_json(self, name, value)
+    }
+    fn read_json<T: serde::de::DeserializeOwned>(&self, name: &str) -> Result<T, Error> {
+        Storage::read_json(self, name)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

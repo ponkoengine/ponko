@@ -408,16 +408,18 @@ mod tests {
     #[test]
     fn only_the_controller_they_play_with_counts() {
         let mut ctx = game(PauseWhenAway::default());
-        let (played, shelf) = (
-            ctx.input.connect_gamepad().unwrap(),
-            ctx.input.connect_gamepad().unwrap(),
-        );
-        frame(&mut ctx, |ctx| {
-            ctx.input
-                .set_gamepad_button(played, crate::input::GamepadButton::South, true)
-        });
-        assert!(!frame(&mut ctx, |ctx| ctx.input.disconnect_gamepad(shelf)));
-        assert!(frame(&mut ctx, |ctx| ctx.input.disconnect_gamepad(played)));
+        let (played, shelf) = (Gamepad::from_slot(0).unwrap(), Gamepad::from_slot(1).unwrap());
+        for pad in [played, shelf] {
+            ctx.input.feed(InputEvent::GamepadConnected(pad));
+        }
+        let press = InputEvent::GamepadButton(played, crate::input::GamepadButton::South, true);
+        frame(&mut ctx, |ctx| ctx.input.feed(press));
+        assert!(!frame(&mut ctx, |ctx| ctx
+            .input
+            .feed(InputEvent::GamepadDisconnected(shelf))));
+        assert!(frame(&mut ctx, |ctx| ctx
+            .input
+            .feed(InputEvent::GamepadDisconnected(played))));
         assert_eq!(ctx.paused_because(), Some(PlayerAway::Controller(played)));
     }
 }

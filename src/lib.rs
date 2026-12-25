@@ -239,22 +239,8 @@ pub mod bench_sharing {
         crate::physics3d_impl::CHARACTERS_PARALLEL_FROM
     }
 }
-pub mod game;
-// The built-in controllers on the desktop: gilrs.
-#[cfg(all(feature = "gamepad", not(target_arch = "wasm32")))]
-mod gamepad;
-// The second desktop backend: SDL 3's gamepads (feature `gamepad-sdl`), and
-// its tests with a scripted device layer in every test build.
-#[cfg(any(test, all(feature = "gamepad-sdl", not(target_arch = "wasm32"))))]
-mod gamepad_sdl;
-// The calls into SDL for it.
-#[cfg(all(feature = "gamepad-sdl", not(target_arch = "wasm32")))]
-mod gamepad_sdl_sys;
-// The built-in controllers of every web build (and its tests, natively): the
-// browser's gamepads, read by the engine itself.
 mod frame_times;
-#[cfg(all(feature = "gamepad", any(test, target_arch = "wasm32")))]
-mod gamepad_web;
+pub mod game;
 pub mod handle;
 pub mod hierarchy;
 pub mod moving_platform;
@@ -262,9 +248,6 @@ pub mod path;
 #[cfg(feature = "physics3d")]
 mod roofs;
 pub mod smooth;
-// Rumble through the browser's `vibrationActuator`, for `gamepad_web`.
-#[cfg(all(feature = "gamepad", any(test, target_arch = "wasm32")))]
-mod web_rumble;
 
 /// Raw handle ids, for the engine's own language bindings (`ponko_ffi`),
 /// whose C handles are plain ids. **Not part of the API**: hidden, unstable,
