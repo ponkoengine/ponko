@@ -23,7 +23,7 @@ accept one it lists.
 |---|---|
 | [`ponko new`](#ponko-new) | Makes a game project from a template |
 | [`ponko editor`](#ponko-editor) | Makes and edits games: projects, levels, assets, play |
-| [`ponko run`](#ponko-run) | Starts the game; with `--hot`, changes its code while it runs |
+| [`ponko run`](#ponko-run) | Starts the game; with `--hot`, changes its code while it runs; with `--web`, plays it in the browser |
 | [`ponko open-report`](problem-reports.md#opening-one) | Starts the game at the moment a player's problem report was made |
 | [`ponko package`](#ponko-package) | Builds a game and packages it for players |
 | [`ponko notices`](#ponko-notices) | Writes `THIRD-PARTY-NOTICES.txt` for a library |
@@ -93,15 +93,20 @@ it is run in or was installed from.
 
 ```sh
 ponko run [<project>] [--hot] [-- <arguments of the game>]
+ponko run [<project>] --web [--lan] [--threads]
 ```
 
 Starts the game as `cargo run` does. With `--hot` you can change its code while
-it runs: see [Changing code while the game runs](hot-patching.md).
+it runs: see [Changing code while the game runs](hot-patching.md). With `--web`
+it plays in your browser and follows what you save: see [Playing while you
+work](web.md#playing-while-you-work).
 
 | Option | Does |
 |---|---|
 | `--hot` | Saved code runs in the game from the next frame on |
-| `--yes` | With `--hot`: fetches the helper `dx` without asking |
+| `--web` | Plays in the browser |
+| `--lan`, `--port <number>`, `--threads`, `--no-open` | With `--web`: see [there](web.md#playing-while-you-work) |
+| `--yes` | Fetches what is missing without asking: with `--hot` the helper `dx`, with `--web` parts of Rust |
 | `--bin <name>`, `--example <name>`, `-p <name>` | Which program, if there are several |
 | `--features <list>` | Features of the game to turn on |
 | `--release` | An optimized build; not with `--hot` |

@@ -53,10 +53,19 @@ fn missing_tools_are_said_before_the_build() {
     let _dir = Remove(dir.clone());
     std::fs::write(
         dir.join("Cargo.toml"),
-        "[package]\nname = \"tiny\"\nversion = \"1.0.0\"\nedition = \"2024\"\n[workspace]\n",
+        "[package]\nname = \"tiny\"\nversion = \"1.0.0\"\nedition = \"2024\"\n[workspace]\n\
+         [dependencies]\nwasm-bindgen = { path = \"bindgen\" }\n",
     )
     .unwrap();
     std::fs::write(dir.join("src/main.rs"), "fn main() {}\n").unwrap();
+    // An empty stand-in: only its version in Cargo.lock counts here.
+    std::fs::create_dir_all(dir.join("bindgen/src")).unwrap();
+    std::fs::write(
+        dir.join("bindgen/Cargo.toml"),
+        "[package]\nname = \"wasm-bindgen\"\nversion = \"0.2.130\"\nedition = \"2024\"\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("bindgen/src/lib.rs"), "").unwrap();
     // The toolchain itself, not rustup's names for it in PATH.
     let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
     let sysroot = Command::new(rustc).args(["--print", "sysroot"]).output().unwrap();
@@ -75,6 +84,7 @@ fn missing_tools_are_said_before_the_build() {
                     .join(format!("rustc{}", std::env::consts::EXE_SUFFIX)),
             )
             .env("CARGO_TARGET_DIR", dir.join("target"))
+            .env("PONKO_TOOLS_DIR", dir.join("tools"))
             .output()
             .unwrap();
         assert!(!out.status.success());
@@ -83,7 +93,10 @@ fn missing_tools_are_said_before_the_build() {
         String::from_utf8_lossy(&out.stderr).into_owned()
     };
     let web = refused(&["--web"]);
-    assert!(web.contains("cargo install wasm-bindgen-cli"), "{web}");
+    assert!(
+        web.contains("cargo install wasm-bindgen-cli --version 0.2.130"),
+        "{web}"
+    );
     // A target nobody building this engine has installed.
     let target = refused(&["--target", "riscv64gc-unknown-linux-musl"]);
     assert!(

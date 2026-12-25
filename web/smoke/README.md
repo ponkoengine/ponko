@@ -794,3 +794,22 @@ node web/smoke/pixel-art.mjs --browser webkit         # densities 1 and 2
 Chromium is started with each density. A density a page is only told of, as
 Playwright's `deviceScaleFactor` and the device toolbar of the developer tools
 do, doesn't reach its canvases: every web game is blurred there.
+
+## Playing while you work
+
+`run-web.mjs` checks [`ponko run
+--web`](../../book/src/web.md#playing-while-you-work). It makes a game from the
+platformer kit in a temporary folder, starts the command and opens the page:
+the game runs; a saved UI file changes in the running game; saved code loads
+the page again; code that doesn't build is said on the page, and the game goes
+on when it is repaired.
+
+```sh
+node web/smoke/run-web.mjs                            # Chromium
+node web/smoke/run-web.mjs --browser webkit
+node web/smoke/run-web.mjs --threads                  # with worker threads
+```
+
+The first build takes a minute or two (`target/run-web`). `--game <folder>`
+takes a game of yours, whose files it changes and puts back, `--keep` leaves
+the temporary one there, and `PONKO_SHOT=<file.png>` takes a picture.

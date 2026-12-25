@@ -10,8 +10,9 @@
 //! asset pack ([`pack`]); `ponko textures` compresses a folder's images
 //! into KTX2 textures ([`textures`], feature `textures`); `ponko cook`
 //! turns source assets into runtime-ready ones ([`cook`]); `ponko editor`
-//! starts the editor ([`editor`]); `ponko run` starts the game, and with
-//! `--hot` changes its code while it runs ([`run`]), and `ponko open-report`
+//! starts the editor ([`editor`]); `ponko run` starts the game, with `--hot`
+//! changes its code while it runs and with `--web` plays it in the browser
+//! ([`run`]), and `ponko open-report`
 //! starts it where a player reported a problem ([`report`]); `ponko strings`
 //! turns a game's texts into one table and back ([`strings`]), `ponko bake`
 //! bakes the light of a level ([`bake`]). Arguments are parsed by hand.
@@ -42,6 +43,7 @@ Usage:
   ponko new <path> [--2d | --3d | --headless | --server | --plugin | --kit <name>] [--path <engine> | --git <url>]
   ponko editor [<project>] [--open <file>]
   ponko run [<project>] [--hot] [-- <arguments>]
+  ponko run [<project>] --web [--lan] [--threads]
   ponko open-report <report.zip> [<project>] [-- <arguments>]
   ponko package [--bin <name> | --example <name>] [--web [--threads]] [--format <list>] [...]
   ponko notices --out <file> [-p <package>] [...]
@@ -60,7 +62,8 @@ Usage:
 Commands:
   new      Make a new game project from a template
   editor   Make and edit games: projects, levels, assets, play
-  run      Start the game; with --hot, change its code while it runs
+  run      Start the game; with --hot, change its code while it runs; with
+           --web, play it in the browser
   open-report
            Start the game at the moment a player's problem report was made
   package  Build the game and package it for players (zip, app, dmg, tar.gz, web)

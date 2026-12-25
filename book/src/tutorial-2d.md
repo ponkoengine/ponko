@@ -327,18 +327,17 @@ anywhere ([Packaging any game](packaging.md#packaging-any-game-ponko-package)).
 For the browser:
 
 ```sh
-rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli --version <the wasm-bindgen version in Cargo.lock>
-ponko package --web
-python3 -m http.server -d target/package/<the folder it names> 8000
+ponko run --web        # play it in your browser
+ponko package --web    # a folder for any web host
 ```
 
-and open <http://localhost:8000>. The same code runs: the level and sounds
-are fetched before setup, physics and input work as on the desktop, and the
+The same code runs: the level and sounds are fetched before setup, physics and input work as on the desktop, and the
 best score is kept in the browser's storage
 ([Web builds](web.md)). Sound starts after the first key press or click, as
-browsers require. Upload the folder to any static host (itch.io, GitHub
-Pages).
+browsers require. `ponko run --web` stays while you work: save the code or an
+asset and the page follows
+([Playing while you work](web.md#playing-while-you-work)). The folder goes to
+any static host (itch.io, GitHub Pages).
 
 ## Where next
 

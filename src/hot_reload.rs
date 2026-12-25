@@ -12,6 +12,7 @@ use glam::Vec2;
 
 /// Environment variable that turns hot reload on (`1`) or off (`0`),
 /// overriding [`Game::hot_reload`](crate::game::Game::hot_reload).
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) const ENV_HOT_RELOAD: &str = "PONKO_HOT_RELOAD";
 
 /// How often watched files are checked.
@@ -22,9 +23,24 @@ const CHECK_EVERY: Duration = Duration::from_millis(250);
 struct Stamp {
     modified: Option<SystemTime>,
     len: u64,
+    /// How often the page was given the file (web builds, which have no
+    /// file times).
+    #[cfg(target_arch = "wasm32")]
+    given: u32,
 }
 
 impl Stamp {
+    #[cfg(target_arch = "wasm32")]
+    fn of(path: &Path) -> Option<Self> {
+        let (len, given) = crate::assets::web_file_given(path)?;
+        Some(Stamp {
+            modified: None,
+            len,
+            given,
+        })
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     fn of(path: &Path) -> Option<Self> {
         let meta = std::fs::metadata(path).ok()?;
         Some(Stamp {
@@ -217,12 +233,20 @@ impl SharedWatcher {
     }
 }
 
-/// `on` unless `PONKO_HOT_RELOAD` says otherwise.
+/// Whether the page gives the game the assets saved while it runs, as the
+/// one of `ponko run --web` does.
+#[cfg(target_arch = "wasm32")]
 pub(crate) fn enabled(on: bool) -> bool {
-    // Web builds have no files to watch.
-    if cfg!(target_arch = "wasm32") {
-        return false;
-    }
+    #[cfg(feature = "window")]
+    let gives = crate::web::assets_change();
+    #[cfg(not(feature = "window"))]
+    let gives = false;
+    on && gives
+}
+
+/// `on` unless `PONKO_HOT_RELOAD` says otherwise.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn enabled(on: bool) -> bool {
     match std::env::var(ENV_HOT_RELOAD).as_deref() {
         Ok("1") => true,
         Ok("0") => false,

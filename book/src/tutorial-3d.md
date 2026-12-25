@@ -279,15 +279,15 @@ reverse-DNS id you own, such as `com.example.lantern-yard`.
 
 ```sh
 ponko package          # for this computer, in target/package/
+ponko run --web        # play it in your browser
 ponko package --web    # a folder for any static web host
 ```
 
 `ponko package` builds a release with the yard and the license notices,
 packs it for this computer and starts the packaged copy once, headless, to
 check that it runs ([Packaging any game](packaging.md#packaging-any-game-ponko-package)).
-`--web` needs the `wasm32-unknown-unknown` target and `wasm-bindgen-cli`,
-as the [2D tutorial's last step](tutorial-2d.md#step-7-package-it-and-put-it-on-the-web)
-shows; browsers draw it with WebGPU or WebGL2 ([Web builds](web.md)).
+`ponko run --web` fetches what a web build needs the first time; browsers draw
+the game with WebGPU or WebGL2 ([Web builds](web.md)).
 
 ## The yard from Blender
 

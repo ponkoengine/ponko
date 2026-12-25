@@ -1555,7 +1555,20 @@ mod web_files {
         }
     }
 
+    thread_local! {
+        /// How often each file came again, on the page's thread.
+        static GIVEN: std::cell::RefCell<HashMap<String, u32>> = Default::default();
+    }
+
+    /// How often `name` was put in after its first time.
+    pub(super) fn given(name: &str) -> u32 {
+        GIVEN.with_borrow(|given| given.get(name).copied().unwrap_or(0))
+    }
+
     pub(super) fn insert(name: String, bytes: Vec<u8>) {
+        if with(|files| files.contains_key(&name)) {
+            GIVEN.with_borrow_mut(|given| *given.entry(name.clone()).or_default() += 1);
+        }
         #[cfg(not(target_feature = "atomics"))]
         FILES.with(|files| files.borrow_mut().insert(name, bytes.into()));
         #[cfg(target_feature = "atomics")]
@@ -1579,6 +1592,13 @@ mod web_files {
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn insert_web_file(name: String, bytes: Vec<u8>) {
     web_files::insert(composed(&name).into_owned(), bytes);
+}
+
+/// The length of a fetched file and how often it came again (web builds).
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn web_file_given(path: &Path) -> Option<(u64, u32)> {
+    let name = path.to_string_lossy();
+    Some((file_size(path)?, web_files::given(&name)))
 }
 
 #[cfg(target_arch = "wasm32")]

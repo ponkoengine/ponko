@@ -3,11 +3,10 @@
 //! the net, so what they name lies in the game's own folders.
 
 use std::cell::Cell;
-use std::path::Path;
 #[cfg(not(target_arch = "wasm32"))]
 use std::{
     collections::BTreeSet,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Mutex, PoisonError},
 };
 
