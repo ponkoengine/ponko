@@ -7421,6 +7421,16 @@ enum PonkoStatus ponko_query_filtered(struct PonkoWorld *world,
 
 struct PonkoNavGrid *ponko_nav_new(uint32_t width, uint32_t height, float cell_size);
 
+enum PonkoStatus ponko_ctx_bake_nav_grid(struct PonkoCtx *ctx,
+                                         struct PonkoRect area,
+                                         float cell_size,
+                                         float radius,
+                                         struct PonkoNavGrid **out_nav);
+
+enum PonkoStatus ponko_nav_size(const struct PonkoNavGrid *nav,
+                                uint32_t *out_width,
+                                uint32_t *out_height);
+
 void ponko_nav_free(struct PonkoNavGrid *nav);
 
 enum PonkoStatus ponko_nav_set_origin(struct PonkoNavGrid *nav, struct PonkoVec2 origin);
@@ -7922,6 +7932,12 @@ enum PonkoStatus ponko_ctx_enter_level3d(struct PonkoCtx *ctx,
                                          struct PonkoTransform3D at,
                                          const struct PonkoLevelOptionsEx *options,
                                          uint64_t *out_root);
+
+enum PonkoStatus ponko_ctx_go_to_level(struct PonkoCtx *ctx,
+                                       const char *path,
+                                       const struct PonkoLevelOptionsEx *options);
+
+enum PonkoStatus ponko_ctx_forget_levels(struct PonkoCtx *ctx);
 
 enum PonkoStatus ponko_ctx_leave_level(struct PonkoCtx *ctx, uint64_t root);
 
@@ -8996,6 +9012,8 @@ enum PonkoStatus ponko_game_state_screen(struct PonkoGame *game,
                                          uint32_t mode,
                                          PonkoUiBuildFn build_fn,
                                          void *user);
+
+enum PonkoStatus ponko_game_state_hud(struct PonkoGame *game, uint32_t state, const char *path);
 
 enum PonkoStatus ponko_game_add_system_in_state(struct PonkoGame *game,
                                                 uint32_t phase,

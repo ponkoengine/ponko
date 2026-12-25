@@ -238,6 +238,29 @@ pub unsafe extern "C" fn ponko_game_state_screen(
     }
 }
 
+/// Shows a HUD from a UI file while `state` is on the state stack, also under
+/// a pause menu that was pushed over it (Rust's `Game::state_hud`). It takes
+/// no input, so Escape and the arrow keys are the game's.
+/// `ponko_ctx_ui_file_screen` gives it to the system that puts its values in.
+/// Without `ponko_game_state` first: `PONKO_INVALID_ARGUMENT`.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_game_state_hud(std::ptr::null_mut(), 1, c"ui/hud.json".as_ptr()) } as u32, 1);
+/// ```
+/// # Safety
+/// Live game; `path` NUL-terminated.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_game_state_hud(game: *mut PonkoGame, state: u32, path: *const c_char) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        let path = crate::text(path);
+        build(game, |g| match path {
+            Err(e) => (g, Err(e)),
+            Ok(_) if !g.has_state::<u32>() => (g, Err(no_state())),
+            Ok(path) => ok(g.state_hud(state, path)),
+        })
+    }
+}
+
 /// A C build function as `Game::state_screen`'s: a root that can't be a
 /// screen becomes an empty one.
 fn screen_builder(

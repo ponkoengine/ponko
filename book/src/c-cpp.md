@@ -605,6 +605,12 @@ check builds and runs.
 
 ## Reading game state and extending loading
 
+- `ponko_game_state_hud` (`game::state_hud`) shows a HUD from a UI file while
+  a state is on the stack, `ponko_ctx_go_to_level` (`go_to_level`) goes to a
+  level that is as it was left, and `ponko_ctx_forget_levels`
+  (`forget_levels`) begins a new game.
+- `ponko_ctx_bake_nav_grid` (`nav_grid::bake_level`) makes the 2D grid for
+  flow fields from the walls of the level that is in the world.
 - Camera rigs expose the active target, an entity's held-item offset, and the
   view-model lens. These are optional in C++; pass an empty option to clear a
   held item or lens. In C, set the lens descriptor’s size and version before
@@ -758,7 +764,6 @@ bound nor listed here:
 | `Ctx::edit_terrain`, `Ctx::reload_terrain` | [Ground from terrain files](3d.md#ground-from-terrain-files) | Not bound yet: `ponko_ctx_terrain_tile_spawn_from_file` shows such ground as it is in its file |
 | `Ctx::scatter`, `Ctx::scatter_near`, `Ctx::scatter_piece`, `Ctx::scatter_hit`, `Ctx::scatter_count`, `Ctx::remove_scatter`, `Ctx::edit_scatter`, `Ctx::reload_scatter` | [Forests, rocks and grass](3d.md#forests-rocks-and-grass) | Not bound yet: a scene or prefab with a `ScatterFile` shows its pieces, and they are solid; an id added to its `removed` takes one away |
 | `Ctx::level_terrain`, `Ctx::paint_level_terrain` | [Maps](tiles.md#terrains) | Not bound yet: keep which tile is what ground yourself |
-| `Ctx::go_to_level` | [Scenes](scenes.md#levels-and-saves) | Not bound yet: `ponko_ctx_leave_level` and `ponko_ctx_enter_level` (`leave_level`, `enter_level`) keep what each level remembers |
 | `Ctx::level_to_play` | [States](states.md) | Not bound yet: the editor's Play starts a C or C++ game at its own first level |
 | `Ctx::fill_look`, `Ctx::look_problems` | [Looks](looks.md) | Not bound yet: what is wrong in a look file is in the log |
 | `Ctx::load_actions` | [Actions](actions.md#actions-in-a-file) | Not bound yet: read the file yourself and hand its JSON to `ponko_action_map_load` |
@@ -772,7 +777,6 @@ bound nor listed here:
 | `Game::run_server` | [Dedicated servers](servers.md) | Not bound yet: `ponko_game_run_headless` runs a number of ticks as fast as it can |
 | `Game::draw_offscreen` | [Running without a window](headless.md#pictures-without-a-window) | Not bound yet: `PONKO_OFFSCREEN=1` does it from outside |
 | `Game::project_settings` | [The project file](project.md) | Not bound yet: read the game's own settings from a JSON file of its own |
-| `Game::state_hud` | [Menus and HUDs in files](ui-files.md#opening-one) | Not bound yet: `ponko_ctx_ui_open_hud` in a system of the state |
 | `Game::pack_limits` | [Asset sources](asset-sources.md#packs) | Not bound yet: C and C++ games open packs with the default limits |
 | `Game::order`, `Game::barrier` | [Parallel systems](parallel-systems.md#stages-and-batches) | C and C++ systems run alone, in the order they were added, so there is nothing to order |
 | `Ui::desk`, `Ui::window`, `UiWindowLayout` | [Floating windows](ui-widgets.md#floating-windows) | Not bound yet: modeless screens of panels that the game places itself |

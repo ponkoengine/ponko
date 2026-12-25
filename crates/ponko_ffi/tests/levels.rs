@@ -452,3 +452,54 @@ fn tilemap_solid_tiles_merge_into_rects_and_colliders() {
         ponko_world_free(w);
     }
 }
+
+/// What came with the level `path`, if it is open.
+unsafe fn placed(ctx: *mut PonkoCtx, path: &CString) -> Vec<u64> {
+    let (mut root, mut count) = (0, 0);
+    unsafe {
+        if ponko_ctx_entered_level(ctx, path.as_ptr(), &mut root) == PONKO_NOT_FOUND {
+            return Vec::new();
+        }
+        let mut list = vec![0; 8];
+        let status = ponko_ctx_scene_entities(ctx, root, list.as_mut_ptr(), 8, &mut count);
+        assert_eq!(status, PONKO_OK, "{}", last_error());
+        list.truncate(count);
+        list
+    }
+}
+
+#[test]
+fn a_level_one_goes_back_to_is_as_it_was_left_until_a_new_game() {
+    let dir = std::env::temp_dir().join(format!("ponko-ffi-go-to-level-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = |name: &str| {
+        let json = r#"{ "format": "ponko-world", "version": 1, "entities": [
+            { "entity": 4294967296, "components": { "Transform2D": { "position": [10, 0] } } },
+            { "entity": 4294967297, "components": { "Transform2D": { "position": [20, 0] } } } ] }"#;
+        std::fs::write(dir.join(name), json).unwrap();
+        CString::new(dir.join(name).to_str().unwrap()).unwrap()
+    };
+    let (village, crypt) = (file("village.json"), file("crypt.json"));
+    common::run_ctx(|ctx| unsafe {
+        let go = |path: &CString| ponko_ctx_go_to_level(ctx, path.as_ptr(), null());
+        assert_eq!(go(&village), PONKO_OK, "{}", last_error());
+        let there = placed(ctx, &village);
+        assert_eq!(there.len(), 2);
+        assert_eq!(ponko_despawn(ponko_ctx_world(ctx), there[0]), PONKO_OK);
+        assert_eq!(go(&crypt), PONKO_OK, "{}", last_error());
+        assert_eq!(placed(ctx, &crypt).len(), 2);
+        assert_eq!(
+            ponko_ctx_go_to_level(ctx, c"nowhere.json".as_ptr(), null()),
+            PONKO_NOT_FOUND
+        );
+        assert_eq!(placed(ctx, &crypt).len(), 2, "the world stays");
+        assert_eq!(go(&village), PONKO_OK, "{}", last_error());
+        assert_eq!(placed(ctx, &village).len(), 1, "what was taken away is still gone");
+
+        assert_eq!(ponko_ctx_forget_levels(ctx), PONKO_OK);
+        assert_eq!(placed(ctx, &village).len(), 0);
+        assert_eq!(go(&village), PONKO_OK, "{}", last_error());
+        assert_eq!(placed(ctx, &village).len(), 2);
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+}

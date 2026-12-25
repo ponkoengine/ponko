@@ -916,9 +916,10 @@ static void rooms_are_as_they_were_left_also_in_a_save() {
                 check(in(ctx, "rooms/hall.tmx") && chest_is_open(ctx) && w.count<Coin>() == 3, "rooms: the hall as it was left");
                 ponko::forget_level(ctx, "rooms/crypt.tmx");
                 ponko::forget_levels(ctx);
-                check(!ponko::remembers_level(ctx, "rooms/crypt.tmx"), "rooms: forgotten");
+                check(!ponko::remembers_level(ctx, "rooms/crypt.tmx") && w.count<Coin>() == 0, "rooms: forgotten");
+                const ponko::entity hall = ponko::enter_level(ctx, "rooms/hall.tmx", {0, 0});
                 const ponko::entity twin = ponko::enter_level_as(ctx, "twin", "rooms/hall.tmx", {400, 0});
-                check(w.count<Coin>() == 5 && ponko::leave_level(ctx, twin) && !ponko::leave_level(ctx, twin), "rooms: twice at once");
+                check(hall != twin && w.count<Coin>() == 4 && ponko::leave_level(ctx, twin) && !ponko::leave_level(ctx, twin), "rooms: twice at once");
             }
             now++;
         }, "script");

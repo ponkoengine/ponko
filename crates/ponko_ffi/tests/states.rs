@@ -1,7 +1,7 @@
 //! Game states from C: a title, a level and a pause menu pushed over it.
 use ponko_ffi::*;
 use std::ffi::{CStr, c_void};
-use std::ptr::null_mut;
+use std::ptr::{null, null_mut};
 
 use PonkoStatus::*;
 
@@ -455,4 +455,58 @@ unsafe extern "C" fn back_to_title(ctx: *mut PonkoCtx, user: *mut c_void) {
             _ => {}
         }
     }
+}
+
+/// `(tick, state, the HUD is up)` every frame.
+unsafe extern "C" fn watch_hud(ctx: *mut PonkoCtx, user: *mut c_void) {
+    let (mut state, mut hud) = (u32::MAX, PONKO_UI_NONE);
+    unsafe {
+        assert_eq!(ponko_ctx_state(ctx, &mut state), PONKO_OK);
+        let found = ponko_ctx_ui_file_screen(ctx, PONKO_UI_SCREEN, HUD.as_ptr(), &mut hud);
+        assert_eq!(found, PONKO_OK);
+        let seen = &mut *user.cast::<Vec<(u64, u32, bool)>>();
+        seen.push((ponko_ctx_sim_tick(ctx), state, hud != PONKO_UI_NONE));
+    }
+}
+
+const HUD: &std::ffi::CStr = c"../../assets/menus/hud.json";
+
+unsafe extern "C" fn pause_then_lose(ctx: *mut PonkoCtx, _: *mut c_void) {
+    unsafe {
+        match ponko_ctx_sim_tick(ctx) {
+            2 => assert_eq!(ponko_ctx_push_state(ctx, PAUSED), PONKO_OK),
+            6 => assert_eq!(ponko_ctx_set_state(ctx, 9), PONKO_OK),
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn a_state_hud_stays_under_a_pause_menu_and_goes_with_its_state() {
+    let mut seen = Vec::<(u64, u32, bool)>::new();
+    unsafe {
+        let g = ponko_game_new(c"state hud".as_ptr(), 800, 600);
+        assert_eq!(ponko_game_state_hud(g, PLAYING, HUD.as_ptr()), PONKO_INVALID_ARGUMENT);
+        assert!(last_error().contains("ponko_game_state"), "{}", last_error());
+        assert_eq!(ponko_game_state(g, PLAYING), PONKO_OK);
+        assert_eq!(ponko_game_state_hud(g, PLAYING, null()), PONKO_INVALID_ARGUMENT);
+        assert_eq!(ponko_game_state_hud(g, PLAYING, HUD.as_ptr()), PONKO_OK);
+        assert_eq!(ponko_game_headless_frames(g, true), PONKO_OK);
+        assert_eq!(
+            ponko_game_sim_system(g, c"play".as_ptr(), 1, Some(pause_then_lose), null_mut()),
+            PONKO_OK
+        );
+        let seen_user = (&raw mut seen).cast::<c_void>();
+        assert_eq!(
+            ponko_game_system(g, c"watch".as_ptr(), Some(watch_hud), seen_user),
+            PONKO_OK
+        );
+        let mut world = null_mut();
+        assert_eq!(ponko_game_run_headless(g, 10, None, null_mut(), &mut world), PONKO_OK);
+        ponko_world_free(world);
+    }
+    let at = |tick: u64| *seen.iter().rev().find(|(t, ..)| *t == tick).unwrap();
+    assert_eq!(at(1), (1, PLAYING, true));
+    assert_eq!(at(5), (5, PAUSED, true), "under the pause menu");
+    assert_eq!(at(9), (9, 9, false));
 }
