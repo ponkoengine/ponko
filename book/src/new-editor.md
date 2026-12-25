@@ -60,7 +60,7 @@ in **Files** are taken like this too, with more light if a level is dark.
 - **Mouse and trackpad** has the speed of flying, scrolling the other way
   round, and whether the middle button slides or turns the view in 3D.
 - **General** has the theme, the size of everything, and how often unsaved
-  work is put aside.
+  work is put aside. It also lets [scripts and agents](#scripts-and-agents) in.
 
 **?** in a level shows the keys of the tool in use.
 
@@ -1018,3 +1018,157 @@ reads it and `ponko package` leaves it out.
 **Check Project** in the File menu lists what is missing, broken or unused,
 names that only work on some systems because of their capitals, and files that
 are too large for the web, with a way to put each right.
+
+## Scripts and agents
+
+Whatever a person does in the editor, a script or a coding agent can do too, in
+the same undo history: placing two hundred trees by a rule, renaming every
+door, giving each coin a light.
+
+Turn it on under **Settings > General > Scripts and agents**, or for one start
+with `PONKO_EDITOR_CONTROL=1`. The plug at the bottom right shows that the
+editor listens, and says so while a script is connected; click it to shut them
+out. Only programs of the same user on the same computer get in.
+
+- **Coding agents** use [`ponko-mcp`](agents.md#working-in-the-editor), which
+  opens the editor on a project by itself if none runs.
+- **A script** speaks the lines of JSON that a [running game](control.md#protocol)
+  speaks.
+
+This Python script puts ten boxes in a row, each a little larger than the one
+before, as one step in the history:
+
+```python
+import glob, json, os, socket
+
+folder = os.environ.get("PONKO_INSTANCES_DIR", os.path.expanduser("~/.ponko/instances"))
+running = [json.load(open(path)) for path in glob.glob(folder + "/*.json")]
+editor = next(one for one in running if one.get("kind") == "editor")
+connection = socket.create_connection(("127.0.0.1", editor["port"]))
+answers = connection.makefile("r")
+
+def call(method, **params):
+    request = {"id": 1, "token": editor["token"], "method": method, "params": params}
+    connection.sendall((json.dumps(request) + "\n").encode())
+    answer = json.loads(answers.readline())
+    if answer.get("error"):
+        raise RuntimeError(answer["error"])
+    return answer["result"]
+
+boxes = []
+for n in range(10):
+    box = f"box{n}"
+    boxes.append({"method": "editor.add", "params": {"what": "Square", "at": [n * 160, 0]}, "as": box})
+    boxes.append({
+        "method": "editor.transform",
+        "params": {"entities": [f"${box}.entity"], "scale": 1 + n / 10},
+    })
+call("editor.batch", name="Row of Boxes", do=boxes)
+call("editor.save")
+```
+
+`editor.batch` does all of its requests or none: if one fails, the level is as
+it was before, and the answer says which one and why. A later request uses the
+answer of an earlier one by the name in its `as`: `$box3.entity` is the entity
+that it made. Where an answer has a list, `$copies.entities.0` is its first. A
+text that begins with a dollar sign is written with two.
+
+### What can be asked for
+
+| Method | Params | Does |
+|---|---|---|
+| `info` | | The project, the documents that are open and which one is in front |
+| `editor.commands` | `search?` | Everything in the menus, with its key and whether it can be used right now |
+| `editor.run` | `command`, `entities?` | Runs one of them, on what is selected or on `entities` |
+| `editor.panel` | `panel` | Brings a panel to the front |
+| `editor.select` | `entities`, `look?` | Selects, and with `look` shows them in the view |
+| `editor.add` | `what`, `at?`, `screen?`, `snap?`, `name?` | What the Add menu makes |
+| `editor.batch` | `do`, `name?` | Many requests as one step |
+| `editor.assets` | `kind?`, `search?` | The files of the project |
+| `editor.document` | `project?`, `open?`, `new?`, `reload?` | Opens a project, a level or a prefab, or starts one |
+| `editor.save` | `path?`, `overwrite?` | Saves the document in front |
+| `editor.file` | `path`, `value` | Changes a JSON file of the project, such as a material, with undo |
+| `logs.get` | `lines?` | What the game, the compiler and the editor said |
+| `screenshot` | `path?`, `max_size?` | A picture of the editor |
+
+`entities.list`, `entities.stats`, `entity.get`, `entity.spawn`,
+`entity.despawn`, `component.set`, `component.remove`, `resources.list`,
+`resource.get`, `resource.set`, `world.summary`, `methods` and `capabilities`
+are those of a [running game](control.md#protocol), and `editor.pick`,
+`editor.transform`, `editor.parent`, `editor.hierarchy`, `editor.place`,
+`editor.material`, `editor.delete`, `editor.duplicate`, `editor.undo`,
+`editor.redo` and `editor.camera` are those for
+[editing one](control.md#editing-from-an-agent). They differ in this:
+
+- They change the level as it is saved, not a world that runs. So there is no
+  clock, and no method to pause or step. To try the level, run the command
+  **Play** and talk to the game that starts.
+- An entity's number is that of the level file, and stays the same after undo,
+  after saving and the next time the level is opened.
+- Several documents can be open. Requests go to the one in front, and
+  `editor.document` with `open` brings another there without dropping changes.
+- Reading a file again is a step that can be undone.
+- `editor.transform` takes the place of `editor.drag`: there is no mouse to
+  imitate.
+
+### Without a window
+
+`ponko editor --run` makes changes on a computer without a screen, such as a
+build server. The file has a list of requests, or a name and a list as
+`editor.batch` takes them:
+
+```json
+{
+  "name": "Lamp over the Door",
+  "do": [
+    { "method": "editor.add", "params": { "what": "Point Light", "at": [120, 80] }, "as": "lamp" },
+    { "method": "component.set",
+      "params": { "entity": "$lamp.entity", "component": "EntityName", "value": "Door Lamp" } }
+  ]
+}
+```
+
+```sh
+ponko editor my_game --open levels/cave.json --run lamp.json --save levels/cave.json
+```
+
+It prints the answers as JSON. If a request fails, nothing is saved and the
+command fails too. `--run -` reads the requests from standard input.
+
+### Commands of your own
+
+A project can put commands into the **Project** menu. They are programs, in any
+language, named in `assets/project.json`:
+
+```json
+{
+  "commands": {
+    "Put Lamps beside Doors": ["python3", "tools/lamps.py"]
+  }
+}
+```
+
+The program runs in the project's folder. It gets the level on standard input
+and prints the requests it wants done, which become one step in the history:
+
+```python
+import json, sys
+
+level = json.load(sys.stdin)
+do = []
+for entity in level["entities"]:
+    if not (entity["name"] or "").startswith("Door"):
+        continue
+    x, y = entity["components"]["Transform2D"]["position"]
+    do.append({"method": "editor.add", "params": {"what": "Point Light", "at": [x + 40, y]}})
+print(json.dumps(do))
+```
+
+Beside `entities` it gets `selection` (the numbers of the selected ones),
+`project` (its `name` and `folder`), `level` (its path in `assets/`) and `kind`
+(`2d` or `3d`). If it fails nothing is changed, and a message has the last
+lines of its standard error.
+
+The commands are in the search of all commands as well, can get a key under
+**Settings > Keys**, and can be added in the
+[project settings](#project-settings) without touching the file.

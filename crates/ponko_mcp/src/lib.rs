@@ -273,6 +273,26 @@ impl Instance {
     fn name(&self) -> &str {
         self.info["name"].as_str().unwrap_or("")
     }
+    /// What it is: a `game`, or the `editor`.
+    fn kind(&self) -> &str {
+        self.info["kind"].as_str().unwrap_or("game")
+    }
+    /// Whether `tool` is for one like this. An editor is asked what it has;
+    /// a game may have more of its engine turned off, and says so itself.
+    fn has(&self, tool: &str) -> bool {
+        let needs = tool_methods(tool).unwrap_or(&[]);
+        if self.kind() != "editor" {
+            return !EDITOR_TOOLS.contains(&tool);
+        }
+        if tool == "call_game_method" {
+            return false;
+        }
+        let Ok(methods) = self.call_within("methods", json!({}), Duration::from_secs(5)) else {
+            return true; // It says what is wrong when it is asked.
+        };
+        let methods = methods.as_array().cloned().unwrap_or_default();
+        needs.iter().all(|need| methods.iter().any(|m| m["name"] == *need))
+    }
     fn pid(&self) -> u64 {
         self.info["pid"].as_u64().unwrap_or(0)
     }
@@ -292,6 +312,7 @@ impl Instance {
         if let Some(o) = v.as_object_mut() {
             o.remove("token");
             o.insert("id".into(), json!(self.id()));
+            o.insert("kind".into(), json!(self.kind()));
         }
         v
     }
@@ -574,8 +595,15 @@ struct Tool {
     required: &'static [&'static str],
 }
 
-const INSTANCE_DOC: &str =
-    "Which game: its id, pid, port or name from list_instances. Optional when exactly one game is running.";
+const INSTANCE_DOC: &str = "Which game or editor: its id, pid, port or name from list_instances. Optional when only one that runs can do this.";
+
+/// The tools that only the editor's window has something for.
+const EDITOR_TOOLS: &[&str] = &[
+    "editor_batch",
+    "editor_commands",
+    "run_editor_command",
+    "call_editor_method",
+];
 
 fn no_params() -> Value {
     json!({})
@@ -585,7 +613,7 @@ fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "list_instances",
-            description: "List running Ponko games that have the control endpoint on (started with PONKO_CONTROL=1 or launched with `launch`). Shows id, name, pid, port, headless, cwd, start time, and whether this session launched it (`launched_here`).",
+            description: "List running Ponko games that have the control endpoint on (started with PONKO_CONTROL=1 or launched with `launch`), and open Ponko editors that let scripts in (`open_editor`, or \"Scripts and agents\" in the editor's settings). `kind` says which is which: a `game` runs, the `editor` has the level that is being made. Shows id, name, pid, port, headless, cwd, start time, and whether this session launched it (`launched_here`).",
             writes: false,
             params: no_params,
             required: &[],
@@ -1178,9 +1206,16 @@ fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "list_assets",
-            description: "What the editor's asset browser offers: glTF meshes, prefabs and scenes in the game's assets/ folder, and the materials of the mesh files loaded so far (mesh, index, name), for place_asset and paint_material.",
+            description: "What the editor's asset browser offers: glTF meshes, prefabs and scenes in the game's assets/ folder, and the materials of the mesh files loaded so far (mesh, index, name), for place_asset and paint_material. The editor's window answers with a list of all files, each with its kind, by pages.",
             writes: false,
-            params: no_params,
+            params: || {
+                json!({
+                    "kind": { "type": "string", "description": "In the editor's window: only this kind, e.g. Model, Prefab, Level, Material, Image, Sound" },
+                    "search": { "type": "string", "description": "In the editor's window: only names with this in them" },
+                    "limit": { "type": "integer", "minimum": 0, "description": "In the editor's window: at most so many" },
+                    "offset": { "type": "integer", "minimum": 0, "description": "In the editor's window: skip so many" }
+                })
+            },
             required: &[],
         },
         Tool {
@@ -1257,18 +1292,19 @@ fn tools() -> Vec<Tool> {
             params: || {
                 json!({
                     "path": { "type": "string", "description": "Path inside assets/, e.g. levels/yard.json (default: the document's file)" },
-                    "as": { "type": "string", "enum": ["scene", "prefab"], "description": "Save as a scene (the whole world) or a prefab (the world's one root entity and what hangs off it); default: the document's kind" }
+                    "as": { "type": "string", "enum": ["scene", "prefab"], "description": "Save as a scene (the whole world) or a prefab (the world's one root entity and what hangs off it); default: the document's kind. Not in the editor's window" },
+                    "overwrite": { "type": "boolean", "description": "In the editor's window: replace another file that is there already" }
                 })
             },
             required: &[],
         },
         Tool {
             name: "editor_document",
-            description: "The document the editor edits: its file, kind (scene or prefab), whether it has unsaved changes (dirty), and whether another program changed the file meanwhile. new starts an empty untitled scene, open opens a scene or prefab file from assets/ (a prefab alone in an empty world), reload reads the file again; each clears the undo history and drops unsaved changes.",
+            description: "The document the editor edits: its file, kind (scene or prefab), whether it has unsaved changes (dirty), and whether another program changed the file meanwhile. new starts an empty untitled scene, open opens a scene or prefab file from assets/ (a prefab alone in an empty world), reload reads the file again; in a game each clears the undo history and drops unsaved changes. In the editor's window levels open beside each other, in tabs, and reload is a step to undo.",
             writes: true,
             params: || {
                 json!({
-                    "new": { "type": "boolean", "description": "Start an empty, untitled scene" },
+                    "new": { "type": ["boolean", "string"], "description": "Start an empty, untitled scene; in the editor's window a new file, which may be named here" },
                     "open": { "type": "string", "description": "A scene or prefab .json file inside assets/" },
                     "reload": { "type": "boolean", "description": "Read the document's file again" }
                 })
@@ -1292,6 +1328,70 @@ fn tools() -> Vec<Tool> {
             required: &[],
         },
         Tool {
+            name: "open_editor",
+            description: "Open the Ponko editor on a project, for a person to see, and wait until it can be used. The tools for scenes (scene_hierarchy, place_asset, set_component, undo_edit, ...) then work on the level that is open in it: what they change is seen at once and is in its History, where the person can undo it; nothing is saved before save_edited_scene. It stays open when this session ends. If one is open already (list_instances, kind `editor`), use that one.",
+            writes: true,
+            params: || {
+                json!({
+                    "project": { "type": "string", "description": "The project's folder (default: this server's working directory)" },
+                    "open": { "type": "string", "description": "A level or another file inside assets/ to open, e.g. levels/main.json" },
+                    "timeout_secs": { "type": "integer", "minimum": 1, "description": "How long the start may take (default 600: in a checkout of the engine the editor is built first)" }
+                })
+            },
+            required: &[],
+        },
+        Tool {
+            name: "editor_batch",
+            description: "Many changes in the editor as one named step to undo, or none of them if one fails. Use it for anything of more than a few changes: it is faster too. Each request is an endpoint method with its params, such as {\"method\": \"editor.place\", \"params\": {\"path\": \"props/lamp.json\", \"at\": [2, 0, 1]}, \"as\": \"lamp\"}; a later one says \"$lamp\" for the entity that made, or \"$lamp.entities.0\" for another part of its answer. Methods: editor.add {what, at, name} (`what` as in Add Entity: Cube, Point Light, Empty, ...), editor.place, editor.transform, editor.parent, editor.duplicate, editor.delete, editor.material, entity.spawn {components, name, parent}, component.set, component.remove, resource.set, editor.run {command, entities}; instance_capabilities with about: \"methods\" lists them all with their params.",
+            writes: true,
+            params: || {
+                json!({
+                    "name": { "type": "string", "description": "What the step is called in the editor's History, e.g. \"put lamps beside doors\"" },
+                    "do": { "type": "array", "minItems": 1, "items": {
+                        "type": "object",
+                        "properties": {
+                            "method": { "type": "string" },
+                            "params": { "type": "object" },
+                            "as": { "type": "string", "description": "A name for its answer, for later requests" }
+                        },
+                        "required": ["method"]
+                    } }
+                })
+            },
+            required: &["do"],
+        },
+        Tool {
+            name: "editor_commands",
+            description: "What the editor's menus and keys do, each with its id, menu, keys and whether it can run now, the project's own commands (menu Project) among them. For run_editor_command.",
+            writes: false,
+            params: || json!({ "search": { "type": "string", "description": "Only those with this in their name or id, e.g. \"align\"" } }),
+            required: &[],
+        },
+        Tool {
+            name: "run_editor_command",
+            description: "Run a command of the editor's menus by its id from editor_commands, such as entity.group, play.start or project:Put Lamps, on what is selected or on `entities`.",
+            writes: true,
+            params: || {
+                json!({
+                    "command": { "type": "string" },
+                    "entities": { "type": "array", "items": { "type": ["integer", "string"] }, "description": "Selected first: ids, or names that only one entity has" }
+                })
+            },
+            required: &["command"],
+        },
+        Tool {
+            name: "call_editor_method",
+            description: "Call any other method of the editor, as instance_capabilities with about: \"methods\" lists them, e.g. editor.select {entities, look} (shows them to the person), editor.add {what, at}, editor.file {path, value} (reads or writes a material, a menu, project.json), editor.panel {panel}.",
+            writes: true,
+            params: || {
+                json!({
+                    "method": { "type": "string" },
+                    "params": { "type": "object" }
+                })
+            },
+            required: &["method"],
+        },
+        Tool {
             name: "quit_instance",
             description: "Ask a game to exit.",
             writes: true,
@@ -1305,7 +1405,7 @@ fn tools() -> Vec<Tool> {
 /// unknown tool; empty for tools that work without one (or fall back).
 fn tool_methods(name: &str) -> Option<&'static [&'static str]> {
     Some(match name {
-        "list_instances" | "launch" | "launch_status" | "read_logs" | "compare_images" => &[],
+        "list_instances" | "launch" | "launch_status" | "open_editor" | "read_logs" | "compare_images" => &[],
         "instance_info" => &["info"],
         "instance_capabilities" => &["capabilities"],
         "world_summary" => &["world.summary"],
@@ -1371,6 +1471,10 @@ fn tool_methods(name: &str) -> Option<&'static [&'static str]> {
         "paint_material" => &["editor.material"],
         "delete_entities" => &["editor.delete"],
         "duplicate_entities" => &["editor.duplicate"],
+        "editor_batch" => &["editor.batch"],
+        "editor_commands" => &["editor.commands"],
+        // Checked by the editor when it is called.
+        "run_editor_command" | "call_editor_method" => &["editor.run"],
         "undo_edit" => &["editor.undo"],
         "redo_edit" => &["editor.redo"],
         "save_edited_scene" => &["editor.save"],
@@ -1420,7 +1524,7 @@ fn tool_availability(methods: &[Value], read_only: bool) -> Vec<Value> {
 
 fn tool_schema(t: &Tool) -> Value {
     let mut props = (t.params)();
-    if !matches!(t.name, "list_instances" | "launch" | "launch_status") {
+    if !matches!(t.name, "list_instances" | "launch" | "launch_status" | "open_editor") {
         props.as_object_mut().unwrap().insert(
             "instance".into(),
             json!({ "type": ["string", "integer"], "description": INSTANCE_DOC }),
@@ -1444,6 +1548,8 @@ fn destructive(tool: &str) -> bool {
             | "remove_component"
             | "quit_instance"
             | "launch"
+            | "run_editor_command"
+            | "call_editor_method"
             | "load_world"
             | "load_scene"
             | "save_scene"
@@ -1524,7 +1630,7 @@ impl Server {
             "protocolVersion": version,
             "capabilities": { "tools": { "listChanged": false } },
             "serverInfo": { "name": "ponko-mcp", "version": env!("CARGO_PKG_VERSION") },
-            "instructions": "Tools for Ponko games. Start with list_instances; if none is running, use launch (headless and paused by default). Then world_summary and list_entities to look around, run_ticks to advance the simulation, and get_entity / set_component to check and change state. Game tools take `instance`, optional when only one game runs. compare_images can compare local files without a game. Components that derive Component, Serialize and Deserialize can be read and written as JSON; a generic type also needs world.reflect::<T>() in setup."
+            "instructions": "Tools for Ponko games and the Ponko editor. Start with list_instances; if none is running, use launch (headless and paused by default). Then world_summary and list_entities to look around, run_ticks to advance the simulation, and get_entity / set_component to check and change state. Game tools take `instance`, optional when only one that runs can do it. To make or change a level with a person, use open_editor (or the editor that list_instances shows): the scene tools then change the level that is open there, as steps the person sees and can undo, and editor_batch does many as one. A running game has other entities than the level in the editor, with ids of their own. compare_images can compare local files without a game. Components that derive Component, Serialize and Deserialize can be read and written as JSON; a generic type also needs world.reflect::<T>() in setup."
         })
     }
 
@@ -1567,14 +1673,14 @@ impl Server {
         }
     }
 
-    /// Finds the instance an agent means.
-    fn instance(&self, args: &Value) -> Result<Instance, String> {
-        let mut found = self.find_instance(args)?;
+    /// Finds the instance an agent means, for `tool`.
+    fn instance(&self, tool: &str, args: &Value) -> Result<Instance, String> {
+        let mut found = self.find_instance(tool, args)?;
         found.launch = self.launches.of(&found);
         Ok(found)
     }
 
-    fn find_instance(&self, args: &Value) -> Result<Instance, String> {
+    fn find_instance(&self, tool: &str, args: &Value) -> Result<Instance, String> {
         let all = discover(&self.config.instances_dir, &self.connections);
         let wanted = match args.get("instance") {
             None | Some(Value::Null) => None,
@@ -1582,15 +1688,30 @@ impl Server {
             Some(v) => Some(v.to_string()),
         };
         let Some(wanted) = wanted else {
+            // A game and the editor beside each other: many tools are only
+            // for one of the two.
+            let (there, mut all) = (all.len(), all);
+            if there > 1 || all.iter().any(|i| i.kind() == "editor") {
+                all.retain(|i| i.has(tool));
+            }
             return match all.len() {
                 1 => Ok(all.into_iter().next().unwrap()),
+                0 if there > 0 => Err(format!(
+                    "`{tool}` is for {}, and none is running",
+                    if EDITOR_TOOLS.contains(&tool) {
+                        "the editor (`open_editor` opens it)"
+                    } else {
+                        "a running game (`launch` starts one, and `run_editor_command` with play.start plays the level in the editor)"
+                    }
+                )),
                 0 => Err(match self.launches.gone(None) {
                     Some((_, why)) => why,
                     None => "no game is running with the control endpoint on; start one with `launch`, or run it with PONKO_CONTROL=1".into(),
                 }),
                 n => Err(format!(
-                    "{n} games are running; pass `instance` (one of: {})",
-                    all.iter().map(|i| format!("{} \"{}\"", i.id(), i.name())).collect::<Vec<_>>().join(", ")
+                    "{n} {} are running; pass `instance` (one of: {})",
+                    if all.iter().all(|i| i.kind() == "game") { "games" } else { "programs that can do that" },
+                    all.iter().map(|i| format!("{} \"{}\", {}", i.id(), i.name(), i.kind())).collect::<Vec<_>>().join("; ")
                 )),
             };
         };
@@ -1635,42 +1756,48 @@ impl Server {
                     .collect(),
             )),
             "instance_info" => {
-                let i = self.instance(args)?;
+                let i = self.instance(name, args)?;
                 let mut info = i.call("info", json!({}))?;
                 info["name"] = json!(i.name());
                 Ok(info)
             }
             "instance_capabilities" => self.capabilities(args),
-            "world_summary" => self.instance(args)?.call("world.summary", json!({})),
+            "world_summary" => self.instance(name, args)?.call("world.summary", json!({})),
             "list_entities" => self
-                .instance(args)?
+                .instance(name, args)?
                 .call("entities.list", pass(&["with", "where", "limit", "offset"])),
             "entity_stats" => self
-                .instance(args)?
+                .instance(name, args)?
                 .call("entities.stats", pass(&["fields", "with", "where"])),
-            "get_entity" => self.instance(args)?.call("entity.get", pass(&["entity"])),
-            "system_timings" => self.instance(args)?.call("systems.timings", json!({})),
-            "ecs_diagnostics" => self.instance(args)?.call("ecs.diagnostics", pass(&["with", "limit"])),
+            "get_entity" => self.instance(name, args)?.call("entity.get", pass(&["entity"])),
+            "system_timings" => self.instance(name, args)?.call("systems.timings", json!({})),
+            "ecs_diagnostics" => self
+                .instance(name, args)?
+                .call("ecs.diagnostics", pass(&["with", "limit"])),
             "perf_report" => self
-                .instance(args)?
+                .instance(name, args)?
                 .call("perf.get", pass(&["meshes", "profiling", "history", "gpu_allocations"])),
-            "shader_status" => self.instance(args)?.call("shaders.status", json!({})),
-            "record_trace" => self.instance(args)?.call("perf.trace", pass(&["frames", "path"])),
-            "slow_frames" => self.instance(args)?.call("perf.slow_frames", json!({})),
-            "perf_hud" => self.instance(args)?.call("perf.hud", pass(&["on"])),
-            "why_not_visible" => self.instance(args)?.call("entity.why_not_visible", pass(&["entity"])),
-            "why_no_contact" => self.instance(args)?.call("physics.why_no_contact", pass(&["a", "b"])),
+            "shader_status" => self.instance(name, args)?.call("shaders.status", json!({})),
+            "record_trace" => self.instance(name, args)?.call("perf.trace", pass(&["frames", "path"])),
+            "slow_frames" => self.instance(name, args)?.call("perf.slow_frames", json!({})),
+            "perf_hud" => self.instance(name, args)?.call("perf.hud", pass(&["on"])),
+            "why_not_visible" => self
+                .instance(name, args)?
+                .call("entity.why_not_visible", pass(&["entity"])),
+            "why_no_contact" => self
+                .instance(name, args)?
+                .call("physics.why_no_contact", pass(&["a", "b"])),
             "debug_draw" => self
-                .instance(args)?
+                .instance(name, args)?
                 .call("debug.draw", pass(&["on", "views", "toggles", "clear"])),
-            "console_help" => self.instance(args)?.call("debug.console.help", json!({})),
-            "run_console" => self.instance(args)?.call("debug.console.run", pass(&["line"])),
+            "console_help" => self.instance(name, args)?.call("debug.console.help", json!({})),
+            "run_console" => self.instance(name, args)?.call("debug.console.run", pass(&["line"])),
             "call_game_method" => {
                 let method = args
                     .get("method")
                     .and_then(Value::as_str)
                     .ok_or("`method` must be the name of a method the game added")?;
-                let instance = self.instance(args)?;
+                let instance = self.instance(name, args)?;
                 let methods = instance.call("methods", json!({}))?;
                 let added = methods
                     .as_array()
@@ -1682,35 +1809,56 @@ impl Server {
                 }
                 instance.call(method, args.get("params").cloned().unwrap_or_else(|| json!({})))
             }
-            "set_graphics_quality" => self.instance(args)?.call("quality.set", pass(&["level"])),
-            "list_resources" => self.instance(args)?.call("resources.list", json!({})),
-            "get_resource" => self.instance(args)?.call("resource.get", pass(&["resource"])),
-            "set_resource" => self.instance(args)?.call("resource.set", pass(&["resource", "value"])),
+            "set_graphics_quality" => self.instance(name, args)?.call("quality.set", pass(&["level"])),
+            "list_resources" => self.instance(name, args)?.call("resources.list", json!({})),
+            "get_resource" => self.instance(name, args)?.call("resource.get", pass(&["resource"])),
+            "set_resource" => self
+                .instance(name, args)?
+                .call("resource.set", pass(&["resource", "value"])),
             "read_logs" => self.read_logs(args),
-            "list_events" => self.instance(args)?.call("events.list", json!({})),
+            "list_events" => self.instance(name, args)?.call("events.list", json!({})),
             "subscribe_events" => self
-                .instance(args)?
+                .instance(name, args)?
                 .call("events.subscribe", pass(&["types", "capacity"])),
-            "take_events" => self.instance(args)?.call("events.take", json!({})),
+            "take_events" => self.instance(name, args)?.call("events.take", json!({})),
             "set_camera" => self
-                .instance(args)?
+                .instance(name, args)?
                 .call("camera.set", pass(&["position", "zoom", "look_at"])),
             "launch" => self.launch(args, call),
+            "open_editor" => self.open_editor(args, call),
+            "editor_batch" => self.instance(name, args)?.call("editor.batch", pass(&["name", "do"])),
+            "editor_commands" => self.instance(name, args)?.call("editor.commands", pass(&["search"])),
+            "run_editor_command" => self
+                .instance(name, args)?
+                .call("editor.run", pass(&["command", "entities"])),
+            "call_editor_method" => {
+                let method = args["method"].as_str().unwrap_or_default();
+                let editor = self.instance(name, args)?;
+                if editor.kind() != "editor" {
+                    return Err(format!(
+                        "{} is a game, not the editor: call_game_method is for its own methods",
+                        editor.id()
+                    ));
+                }
+                editor.call(method, args.get("params").cloned().unwrap_or_else(|| json!({})))
+            }
             "launch_status" => self.launches.status(args, call),
             "run_ticks" => self.run_ticks(args, call),
             "watch" => self.watch(args, call),
             "run_input_scenario" => self.run_input_scenario(args, call),
-            "cancel_input_scenario" => self.instance(args)?.call("input.scenario.cancel", pass(&["reason"])),
-            "pause" => self.instance(args)?.call("sim.pause", json!({})),
-            "resume" => self.instance(args)?.call("sim.resume", json!({})),
-            "set_speed" => self.instance(args)?.call("sim.speed", pass(&["speed"])),
-            "spawn_entity" => self.instance(args)?.call("entity.spawn", pass(&["components"])),
-            "despawn_entity" => self.instance(args)?.call("entity.despawn", pass(&["entity"])),
+            "cancel_input_scenario" => self
+                .instance(name, args)?
+                .call("input.scenario.cancel", pass(&["reason"])),
+            "pause" => self.instance(name, args)?.call("sim.pause", json!({})),
+            "resume" => self.instance(name, args)?.call("sim.resume", json!({})),
+            "set_speed" => self.instance(name, args)?.call("sim.speed", pass(&["speed"])),
+            "spawn_entity" => self.instance(name, args)?.call("entity.spawn", pass(&["components"])),
+            "despawn_entity" => self.instance(name, args)?.call("entity.despawn", pass(&["entity"])),
             "set_component" => self
-                .instance(args)?
+                .instance(name, args)?
                 .call("component.set", pass(&["entity", "component", "value"])),
             "remove_component" => self
-                .instance(args)?
+                .instance(name, args)?
                 .call("component.remove", pass(&["entity", "component"])),
             "save_world" => {
                 // Replacing a file changes more than the game; a read-only
@@ -1718,47 +1866,56 @@ impl Server {
                 if self.config.read_only && args["overwrite"] == true {
                     return Err("this server is read-only: save_world may only write a new file (no overwrite)".into());
                 }
-                self.instance(args)?.call("world.save", pass(&["path", "overwrite"]))
+                self.instance(name, args)?
+                    .call("world.save", pass(&["path", "overwrite"]))
             }
-            "load_world" => self.instance(args)?.call("world.load", pass(&["path"])),
-            "save_scene" => self.instance(args)?.call("scene.save", pass(&["path"])),
-            "load_scene" => self.instance(args)?.call("scene.load", pass(&["path"])),
-            "spawn_prefab" => self.instance(args)?.call("prefab.spawn", pass(&["path", "at"])),
-            "save_prefab" => self.instance(args)?.call("prefab.save", pass(&["entity", "path"])),
-            "despawn_prefab" => self.instance(args)?.call("prefab.despawn", pass(&["entity"])),
-            "quit_instance" => self.instance(args)?.call("game.quit", json!({})),
-            "pick_entity" => self.instance(args)?.call("editor.pick", pass(&["at"])),
-            "transform_entities" => self.instance(args)?.call(
+            "load_world" => self.instance(name, args)?.call("world.load", pass(&["path"])),
+            "save_scene" => self.instance(name, args)?.call("scene.save", pass(&["path"])),
+            "load_scene" => self.instance(name, args)?.call("scene.load", pass(&["path"])),
+            "spawn_prefab" => self.instance(name, args)?.call("prefab.spawn", pass(&["path", "at"])),
+            "save_prefab" => self
+                .instance(name, args)?
+                .call("prefab.save", pass(&["entity", "path"])),
+            "despawn_prefab" => self.instance(name, args)?.call("prefab.despawn", pass(&["entity"])),
+            "quit_instance" => self.instance(name, args)?.call("game.quit", json!({})),
+            "pick_entity" => self.instance(name, args)?.call("editor.pick", pass(&["at"])),
+            "transform_entities" => self.instance(name, args)?.call(
                 "editor.transform",
                 pass(&["entities", "translate", "rotate", "scale", "space", "snap"]),
             ),
-            "drag_gizmo" => self.instance(args)?.call(
+            "drag_gizmo" => self.instance(name, args)?.call(
                 "editor.drag",
                 pass(&["entities", "mode", "handle", "from", "to", "space", "snap"]),
             ),
-            "set_parent" => self.instance(args)?.call("editor.parent", pass(&["entity", "parent"])),
+            "set_parent" => self
+                .instance(name, args)?
+                .call("editor.parent", pass(&["entity", "parent"])),
             "scene_hierarchy" => self
-                .instance(args)?
+                .instance(name, args)?
                 .call("editor.hierarchy", pass(&["entity", "depth", "limit", "offset"])),
-            "list_assets" => self.instance(args)?.call("editor.assets", json!({})),
-            "image_limits" => self.instance(args)?.call("assets.image_limits", json!({})),
+            "list_assets" => self
+                .instance(name, args)?
+                .call("editor.assets", pass(&["kind", "search", "limit", "offset"])),
+            "image_limits" => self.instance(name, args)?.call("assets.image_limits", json!({})),
             "place_asset" => self
-                .instance(args)?
+                .instance(name, args)?
                 .call("editor.place", pass(&["path", "at", "screen", "snap"])),
             "paint_material" => self
-                .instance(args)?
+                .instance(name, args)?
                 .call("editor.material", pass(&["entity", "mesh", "material"])),
-            "delete_entities" => self.instance(args)?.call("editor.delete", pass(&["entities"])),
+            "delete_entities" => self.instance(name, args)?.call("editor.delete", pass(&["entities"])),
             "duplicate_entities" => self
-                .instance(args)?
+                .instance(name, args)?
                 .call("editor.duplicate", pass(&["entities", "offset"])),
-            "undo_edit" => self.instance(args)?.call("editor.undo", json!({})),
-            "redo_edit" => self.instance(args)?.call("editor.redo", json!({})),
-            "save_edited_scene" => self.instance(args)?.call("editor.save", pass(&["path", "as"])),
+            "undo_edit" => self.instance(name, args)?.call("editor.undo", json!({})),
+            "redo_edit" => self.instance(name, args)?.call("editor.redo", json!({})),
+            "save_edited_scene" => self
+                .instance(name, args)?
+                .call("editor.save", pass(&["path", "as", "overwrite"])),
             "editor_document" => self
-                .instance(args)?
+                .instance(name, args)?
                 .call("editor.document", pass(&["new", "open", "reload"])),
-            "set_camera_3d" => self.instance(args)?.call(
+            "set_camera_3d" => self.instance(name, args)?.call(
                 "editor.camera",
                 pass(&["position", "look_at", "fov", "turn", "fly", "focus"]),
             ),
@@ -1770,7 +1927,7 @@ impl Server {
     /// MCP tools it supports here, in short or what it says of `about`. Engines older than the `capabilities`
     /// method get a report that says what can't be known.
     fn capabilities(&self, args: &Value) -> Result<Value, String> {
-        let i = self.instance(args)?;
+        let i = self.instance("instance_capabilities", args)?;
         let mut report = match i.call("capabilities", json!({})) {
             Ok(r) => r,
             Err(e) if e.contains("unknown method") => {
@@ -1844,7 +2001,9 @@ impl Server {
         let shot;
         let live = !args.as_object().is_some_and(|o| o.contains_key("b"));
         let b = if live {
-            shot = self.instance(args)?.call("screenshot", json!({ "max_size": 0 }))?;
+            shot = self
+                .instance("screenshot", args)?
+                .call("screenshot", json!({ "max_size": 0 }))?;
             shot["path"]
                 .as_str()
                 .ok_or("the game didn't return a screenshot path")?
@@ -1875,7 +2034,7 @@ impl Server {
         if let Some(path) = args.get("path").filter(|p| !p.is_null()) {
             params["path"] = path.clone();
         }
-        let shot = self.instance(args)?.call("screenshot", params)?;
+        let shot = self.instance("screenshot", args)?.call("screenshot", params)?;
         let path = shot["path"]
             .as_str()
             .ok_or("the game didn't say where it saved the screenshot")?;
@@ -1892,7 +2051,7 @@ impl Server {
             .filter(|t| *t > 0)
             .ok_or("`ticks` must be a positive integer")?;
         let deadline = deadline_after(args["timeout_secs"].as_u64().unwrap_or(120));
-        let i = self.instance(args)?;
+        let i = self.instance("run_ticks", args)?;
         let start = paused_tick(&i)?;
         let begun = Instant::now();
         let info = step_and_wait(&i, start..start + ticks, &(start..start + ticks), deadline, call)?;
@@ -1911,7 +2070,7 @@ impl Server {
             .filter(|s| s.is_object())
             .ok_or("`scenario` must be an object")?;
         let keep = args["keep_input_when_done"].as_bool().unwrap_or(false);
-        let i = self.instance(args)?;
+        let i = self.instance("run_input_scenario", args)?;
         paused_tick(&i)?; // refuses a running game, so the ticks are exactly the run's
         // The game checks the length and the steps before it touches a running
         // scenario, queues the run's own ticks, takes back the ones a failed
@@ -1986,7 +2145,7 @@ impl Server {
         };
         let (resources, count) = (names("resources")?, names("count")?);
         let deadline = deadline_after(args["timeout_secs"].as_u64().unwrap_or(300));
-        let i = self.instance(args)?;
+        let i = self.instance("watch", args)?;
         let mut tick = paused_tick(&i)?;
         let end = tick + ticks;
         let whole = tick..end;
@@ -2072,9 +2231,39 @@ impl Server {
         }
     }
 
+    /// Starts the editor as `ponko editor` does: the program beside this
+    /// one, or the one that is installed.
+    fn open_editor(&self, args: &Value, call: &Call) -> Result<Value, String> {
+        let project = PathBuf::from(args["project"].as_str().unwrap_or("."));
+        if !project.join("Cargo.toml").is_file() {
+            return Err(format!("{} has no Cargo.toml: it isn't a project", project.display()));
+        }
+        let own = std::env::current_exe().ok();
+        let beside = |name: &str| {
+            let file = own
+                .as_ref()?
+                .with_file_name(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+            file.is_file().then_some(file)
+        };
+        let mut cmd = match (beside("ponko_editor"), beside("ponko")) {
+            (Some(editor), _) => Command::new(editor),
+            (None, ponko) => {
+                let mut cmd = Command::new(ponko.unwrap_or_else(|| "ponko".into()));
+                cmd.arg("editor");
+                cmd
+            }
+        };
+        cmd.arg(&project);
+        if let Some(open) = args["open"].as_str() {
+            cmd.args(["--open", open]);
+        }
+        let launch = self.launches.start_editor(cmd, args, &self.config, &self.connections)?;
+        self.launches.ready(&launch, call)
+    }
+
     fn read_logs(&self, args: &Value) -> Result<Value, String> {
         let lines = args["lines"].as_u64().unwrap_or(100) as usize;
-        let i = match self.instance(args) {
+        let i = match self.instance("read_logs", args) {
             Ok(i) => i,
             // Of a game that is over, its file is still there.
             Err(e) => {
@@ -2565,6 +2754,53 @@ mod tests {
         assert_eq!(spawn["available"], false);
         assert!(spawn["reason"].as_str().unwrap().contains("read-only"));
         assert_eq!(find(&read_only, "instance_info")["available"], true);
+    }
+
+    #[test]
+    fn a_tool_finds_the_editor_or_the_game_that_has_it() {
+        let dir = std::env::temp_dir().join(format!("ponko-mcp-kinds-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let open = |kind: &str| {
+            let about = ponko::endpoint::About {
+                name: kind.into(),
+                kind: kind.into(),
+                ..Default::default()
+            };
+            let endpoint = ponko::endpoint::Endpoint::open(&about, "the test", || {}).unwrap();
+            let file = endpoint.file().unwrap().to_path_buf();
+            std::fs::copy(&file, dir.join(file.file_name().unwrap())).unwrap();
+            std::thread::spawn(move || {
+                while let Some(asked) = endpoint.wait(Duration::from_secs(20)) {
+                    let methods = json!([{ "name": "methods" }, { "name": "editor.batch" }, { "name": "entity.get" }]);
+                    let over = asked.method() == "over";
+                    asked.answer(Ok(methods));
+                    if over {
+                        break;
+                    }
+                }
+            });
+        };
+        open("editor");
+        let server = Server::new(Config {
+            instances_dir: dir.clone(),
+            logs_dir: dir.join("logs"),
+            read_only: false,
+        });
+        let kind = |tool: &str| server.instance(tool, &json!({})).map(|i| i.kind().to_string());
+        assert_eq!(kind("get_entity").as_deref(), Ok("editor"));
+        open("game");
+        assert_eq!(kind("editor_batch").as_deref(), Ok("editor"));
+        assert_eq!(kind("run_ticks").as_deref(), Ok("game"), "the editor has no ticks");
+        assert_eq!(kind("call_game_method").as_deref(), Ok("game"));
+        let both = kind("get_entity").unwrap_err();
+        assert!(
+            both.contains("\"editor\", editor") && both.contains("\"game\", game"),
+            "{both}"
+        );
+        for i in discover(&dir, &server.connections) {
+            let _ = i.call("over", json!({}));
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// An engine from before `capabilities`: knows `methods` only.

@@ -1,4 +1,4 @@
-//! One page of a long list for `entities.list` and `editor.hierarchy`: the
+//! One page of a long list, as `entities.list` and `editor.hierarchy` answer: the
 //! reader (a coding agent, mostly) pays for every character of an answer.
 
 use serde_json::{Value, json};
@@ -12,8 +12,10 @@ const USUAL: usize = 100;
 /// How many characters those may take together, before the page ends early.
 const ROOM: usize = 16_000;
 
-/// The entries from `offset` on, up to `limit` of them.
-pub(super) struct Page {
+/// The entries of a long list from `offset` on, up to `limit` of them: as
+/// many as a program reads in one go, unless the request says how many.
+#[derive(Debug)]
+pub struct Page {
     offset: usize,
     limit: usize,
     /// Characters left; `None` when the request said how many entries.
@@ -25,7 +27,10 @@ pub(super) struct Page {
 
 impl Page {
     /// From a request's `limit` and `offset`.
-    pub(super) fn of(params: &Value) -> Result<Self, String> {
+    ///
+    /// # Errors
+    /// When one of them is no number.
+    pub fn of(params: &Value) -> Result<Self, String> {
         let said = params.get("limit").is_some_and(|l| !l.is_null());
         Ok(Page {
             offset: usize_param(params, "offset", 0)?,
@@ -37,7 +42,10 @@ impl Page {
     }
 
     /// Counts the next entry, and puts it on the page if it belongs there.
-    pub(super) fn next(&mut self, entry: impl FnOnce() -> Result<Value, String>) -> Result<(), String> {
+    ///
+    /// # Errors
+    /// Those of `entry`, which is only called for one on the page.
+    pub fn next(&mut self, entry: impl FnOnce() -> Result<Value, String>) -> Result<(), String> {
         let at = self.total;
         self.total += 1;
         // In order without a gap: after one that didn't fit, none does.
@@ -59,7 +67,8 @@ impl Page {
     }
 
     /// The answer, the entries as `name`; `next_offset` when there are more.
-    pub(super) fn answer(self, name: &str) -> Value {
+    #[must_use]
+    pub fn answer(self, name: &str) -> Value {
         let after = self.offset + self.entries.len();
         let more = !self.entries.is_empty() && after < self.total;
         let mut answer = json!({ "total": self.total, "offset": self.offset });

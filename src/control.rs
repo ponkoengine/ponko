@@ -38,6 +38,7 @@ use crate::reflect::WorldReflect;
 
 mod capabilities;
 mod editor;
+pub mod endpoint;
 mod game_methods;
 mod inspector;
 pub(crate) mod live;
@@ -190,6 +191,36 @@ impl Turn {
     }
 }
 
+/// Who answers an endpoint's requests.
+struct Host {
+    /// As replies call it: "the game".
+    who: &'static str,
+    /// Whether `logs.get` is answered by the connection, from what the
+    /// process printed.
+    logs: bool,
+    /// Told of every request, for who sleeps until there is something to do.
+    wake: Option<Box<dyn Fn() + Send + Sync>>,
+    /// The open connections that have shown the token.
+    trusted: AtomicUsize,
+}
+
+impl Host {
+    fn game() -> Self {
+        Self {
+            who: "the game",
+            logs: true,
+            wake: None,
+            trusted: AtomicUsize::new(0),
+        }
+    }
+
+    fn wake(&self) {
+        if let Some(wake) = &self.wake {
+            wake();
+        }
+    }
+}
+
 /// How many requests have been handed to the game whose replies are not on
 /// their sockets yet. The connection threads count; the game waits for zero
 /// before it exits.
@@ -260,8 +291,11 @@ pub(crate) struct Control {
     registry_file: Option<PathBuf>,
     shutdown: Arc<AtomicBool>,
     owed: Arc<Owed>,
+    host: Arc<Host>,
     #[cfg(test)]
     token: Arc<str>,
+    /// What the registry file says.
+    info: Value,
     /// Keeps stdout and stderr for `logs.get` while the endpoint is open.
     _logs: Option<crate::logs::Capture>,
 }
@@ -286,6 +320,18 @@ impl Control {
         capture_logs: bool,
         auth_timeout: Duration,
     ) -> std::io::Result<Self> {
+        let logs = capture_logs.then(crate::logs::Capture::start).flatten();
+        let about = json!({ "name": name, "kind": "game", "headless": headless, "cwd": std::env::current_dir().ok() });
+        let mut control = Self::serve(about, Arc::new(Host::game()), auth_timeout)?;
+        control._logs = logs;
+        if capture_logs {
+            ponko_base::say!(Info, "control endpoint on {}", control.addr);
+        }
+        Ok(control)
+    }
+
+    /// Opens an endpoint for `host`, registered with what `about` says.
+    fn serve(about: Value, host: Arc<Host>, auth_timeout: Duration) -> std::io::Result<Self> {
         // Blocking: a connection is served the moment it arrives. Dropping
         // the endpoint wakes the loop with a connection of its own.
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
@@ -294,50 +340,38 @@ impl Control {
         let (tx, requests) = mpsc::channel();
         let shutdown = Arc::new(AtomicBool::new(false));
 
-        let registry_file = instances_dir().and_then(|dir| {
-            let info = json!({
-                "name": name,
-                "pid": std::process::id(),
-                "port": addr.port(),
-                "token": &*token,
-                "headless": headless,
-                "cwd": std::env::current_dir().ok(),
-                "exe": std::env::current_exe().ok(),
-                "started": SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()),
-                "engine_version": env!("CARGO_PKG_VERSION"),
-                // Set by tools that launch games, to find the instance they started.
-                "launch_id": std::env::var(ENV_LAUNCH_ID).ok(),
-            });
-            match write_registry(&dir, addr.port(), &info) {
-                Ok(path) => Some(path),
-                Err(e) => {
-                    ponko_base::say!(Warn, "control endpoint could not register in {}: {e}", dir.display());
-                    None
-                }
-            }
+        let mut info = json!({
+            "pid": std::process::id(),
+            "port": addr.port(),
+            "token": &*token,
+            "exe": std::env::current_exe().ok(),
+            "started": SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()),
+            "engine_version": env!("CARGO_PKG_VERSION"),
+            // Set by tools that launch games, to find the instance they started.
+            "launch_id": std::env::var(ENV_LAUNCH_ID).ok(),
         });
+        put_all(&mut info, about);
+        let registry_file = register(addr.port(), &info);
 
         let stop = shutdown.clone();
         #[cfg(test)]
         let kept_token = token.clone();
         let owed = Arc::new(Owed::default());
-        let counted = owed.clone();
+        let (counted, asked) = (owed.clone(), host.clone());
         thread::Builder::new()
             .name("ponko-control".into())
-            .spawn(move || accept_loop(listener, token, tx, stop, counted, auth_timeout))?;
-        let logs = capture_logs.then(crate::logs::Capture::start).flatten();
-        if capture_logs {
-            ponko_base::say!(Info, "control endpoint on {addr}");
-        }
+            .spawn(move || accept_loop(listener, token, tx, stop, counted, asked, auth_timeout))?;
         Ok(Self {
             requests,
             addr,
             registry_file,
             shutdown,
             owed,
+            host,
             #[cfg(test)]
             token: kept_token,
-            _logs: logs,
+            info,
+            _logs: None,
         })
     }
 
@@ -377,7 +411,7 @@ impl Control {
     fn flush_replies(&self) {
         self.owed.wait_for_none(EXIT_FLUSH_TIMEOUT, || {
             while let Ok(req) = self.requests.try_recv() {
-                let _ = req.reply.send(Err("the game is shutting down".into()));
+                let _ = req.reply.send(Err(format!("{} is shutting down", self.host.who)));
             }
         });
     }
@@ -394,6 +428,25 @@ impl Drop for Control {
             let _ = std::fs::remove_file(path);
         }
         self.flush_replies();
+    }
+}
+
+/// Writes the entries of `from` over those of `into`.
+fn put_all(into: &mut Value, from: Value) {
+    if let (Some(into), Value::Object(from)) = (into.as_object_mut(), from) {
+        into.extend(from);
+    }
+}
+
+/// Writes an instance's registry file; `None`, and says so, if it can't.
+fn register(port: u16, info: &Value) -> Option<PathBuf> {
+    let dir = instances_dir()?;
+    match write_registry(&dir, port, info) {
+        Ok(path) => Some(path),
+        Err(e) => {
+            ponko_base::say!(Warn, "control endpoint could not register in {}: {e}", dir.display());
+            None
+        }
     }
 }
 
@@ -419,6 +472,7 @@ fn accept_loop(
     tx: Sender<Request>,
     shutdown: Arc<AtomicBool>,
     owed: Arc<Owed>,
+    host: Arc<Host>,
     auth_timeout: Duration,
 ) {
     let open = Arc::new(AtomicUsize::new(0));
@@ -442,10 +496,10 @@ fn accept_loop(
                     let _ = stream.shutdown(std::net::Shutdown::Write);
                     continue;
                 };
-                let (token, tx, owed) = (token.clone(), tx.clone(), owed.clone());
+                let (token, tx, owed, host) = (token.clone(), tx.clone(), owed.clone(), host.clone());
                 let _ = thread::Builder::new().name("ponko-control-conn".into()).spawn(move || {
                     let _slot = slot;
-                    serve_connection(stream, &token, &tx, &owed, auth_timeout);
+                    serve_connection(stream, &token, &tx, &owed, &host, auth_timeout);
                 });
             }
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
@@ -578,12 +632,32 @@ fn hang_up(stream: &TcpStream) {
     }
 }
 
-fn serve_connection(stream: TcpStream, token: &str, tx: &Sender<Request>, owed: &Arc<Owed>, auth_timeout: Duration) {
+/// What is known of the client of a connection.
+#[derive(Default)]
+struct Client {
+    /// It has shown the token.
+    trusted: bool,
+    /// An input scenario ends with it.
+    bound_scenario: bool,
+}
+
+fn serve_connection(
+    stream: TcpStream,
+    token: &str,
+    tx: &Sender<Request>,
+    owed: &Arc<Owed>,
+    host: &Host,
+    auth_timeout: Duration,
+) {
     static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
     let connection = NEXT_CONNECTION.fetch_add(1, Ordering::Relaxed);
-    let mut bound_scenario = false;
-    serve_lines(stream, token, tx, connection, &mut bound_scenario, owed, auth_timeout);
-    if bound_scenario {
+    let mut client = Client::default();
+    serve_lines(stream, token, tx, connection, &mut client, owed, host, auth_timeout);
+    if client.trusted {
+        host.trusted.fetch_sub(1, Ordering::AcqRel);
+        host.wake();
+    }
+    if client.bound_scenario {
         // The client that started the scenario is gone: let go of its input.
         let (reply, _) = mpsc::channel();
         let _ = tx.send(Request {
@@ -595,13 +669,15 @@ fn serve_connection(stream: TcpStream, token: &str, tx: &Sender<Request>, owed: 
     }
 }
 
+#[allow(clippy::too_many_arguments)] // one thread's whole state
 fn serve_lines(
     stream: TcpStream,
     token: &str,
     tx: &Sender<Request>,
     connection: u64,
-    bound_scenario: &mut bool,
+    client: &mut Client,
     owed: &Arc<Owed>,
+    host: &Host,
     auth_timeout: Duration,
 ) {
     let _ = stream.set_nonblocking(false);
@@ -642,7 +718,7 @@ fn serve_lines(
         // Owed from before the game can see the request until the reply is
         // written: a game that exits in between waits for this.
         let owed_reply = owed.one_more();
-        let (reply, trusted) = handle_line(&line, token, tx, connection);
+        let (reply, trusted) = handle_line(&line, token, tx, connection, host, client);
         if trusted {
             reader.get_mut().trust();
         } else if !reader.get_ref().trusted() {
@@ -654,7 +730,7 @@ fn serve_lines(
             return;
         }
         if reply["result"]["bound_to_connection"] == true {
-            *bound_scenario = true;
+            client.bound_scenario = true;
         }
         let written = write_line(&mut writer, &reply);
         drop(owed_reply);
@@ -689,7 +765,14 @@ pub(crate) fn token_matches(sent: Option<&str>, token: &str) -> bool {
 }
 
 /// The reply to one request line, and whether it carried the right token.
-fn handle_line(line: &str, token: &str, tx: &Sender<Request>, connection: u64) -> (Value, bool) {
+fn handle_line(
+    line: &str,
+    token: &str,
+    tx: &Sender<Request>,
+    connection: u64,
+    host: &Host,
+    client: &mut Client,
+) -> (Value, bool) {
     let msg: Value = match serde_json::from_str(line) {
         Ok(v) => v,
         Err(e) => return (json!({ "id": null, "error": format!("invalid JSON: {e}") }), false),
@@ -699,11 +782,15 @@ fn handle_line(line: &str, token: &str, tx: &Sender<Request>, connection: u64) -
         let error = "missing or wrong token (see the instance's registry file)";
         return (json!({ "id": id, "error": error }), false);
     }
-    (handle_request(&msg, tx, connection), true)
+    if !client.trusted {
+        client.trusted = true;
+        host.trusted.fetch_add(1, Ordering::AcqRel);
+    }
+    (handle_request(&msg, tx, connection, host), true)
 }
 
 /// A request with the right token.
-fn handle_request(msg: &Value, tx: &Sender<Request>, connection: u64) -> Value {
+fn handle_request(msg: &Value, tx: &Sender<Request>, connection: u64, host: &Host) -> Value {
     let id = msg.get("id").cloned().unwrap_or(Value::Null);
     let reply = |r: Result<Value, String>| match r {
         Ok(result) => json!({ "id": id, "result": result }),
@@ -712,7 +799,7 @@ fn handle_request(msg: &Value, tx: &Sender<Request>, connection: u64) -> Value {
     let Some(method) = msg.get("method").and_then(Value::as_str) else {
         return reply(Err("missing `method`".into()));
     };
-    if method == "logs.get" {
+    if method == "logs.get" && host.logs {
         // Answered right here, not by the game loop: logs matter most when
         // the game is stuck in a long frame.
         return reply(logs_get(msg.get("params").unwrap_or(&Value::Null)));
@@ -731,19 +818,21 @@ fn handle_request(msg: &Value, tx: &Sender<Request>, connection: u64) -> Value {
         turn: turn.clone(),
     };
     if tx.send(req).is_err() {
-        return reply(Err("the game is shutting down".into()));
+        return reply(Err(format!("{} is shutting down", host.who)));
     }
+    host.wake();
     let wait = match msg.get("wait_secs").and_then(Value::as_f64) {
         Some(secs) => Duration::from_secs_f64(secs.clamp(0.0, LONGEST_WAIT)),
         None => REPLY_TIMEOUT,
     };
     let even_late = msg.get("even_late").and_then(Value::as_bool) == Some(true);
-    reply(wait_for_reply(method, &reply_rx, &turn, wait, even_late))
+    reply(wait_for_reply(host, method, &reply_rx, &turn, wait, even_late))
 }
 
 /// The game's answer to a request, or what became of it: a client that hears
 /// of a failure can send it again without it being carried out twice.
 fn wait_for_reply(
+    host: &Host,
     method: &str,
     replies: &Receiver<Result<Value, String>>,
     turn: &Turn,
@@ -751,20 +840,25 @@ fn wait_for_reply(
     even_late: bool,
 ) -> Result<Value, String> {
     // The game let go of the request without answering: it is exiting.
-    let gone = || Err("the game is shutting down".into());
+    let who = host.who;
+    let gone = || Err(format!("{who} is shutting down"));
+    let logs = if host.logs {
+        " `read_logs` (`logs.get`) works meanwhile."
+    } else {
+        ""
+    };
     match replies.recv_timeout(wait) {
         Ok(r) => return r,
         Err(RecvTimeoutError::Disconnected) => return gone(),
         Err(RecvTimeoutError::Timeout) => {}
     }
-    let busy = format!("the game has been busy in one long tick or frame for {wait:.1?}");
+    let busy = format!("{who} has been busy in one long tick or frame for {wait:.1?}");
     if even_late {
         return Err(format!("{busy}; `{method}` is carried out after it"));
     }
     if turn.give_up() {
         return Err(format!(
-            "{busy} and did not get to `{method}`: it was not carried out, and won't be. `read_logs` \
-             (`logs.get`) works meanwhile. Send it again later"
+            "{busy} and did not get to `{method}`: it was not carried out, and won't be.{logs} Send it again later"
         ));
     }
     // It began in time.
@@ -772,7 +866,7 @@ fn wait_for_reply(
         Ok(r) => r,
         Err(RecvTimeoutError::Disconnected) => gone(),
         Err(RecvTimeoutError::Timeout) => Err(format!(
-            "the game is still carrying out `{method}`: don't send it again. `read_logs` (`logs.get`) works meanwhile"
+            "{who} is still carrying out `{method}`: don't send it again.{logs}"
         )),
     }
 }
@@ -2652,7 +2746,7 @@ pub fn fuzz_requests(data: &[u8]) {
     let mut ctx = Ctx::new(1.0 / 60.0, Vec2::ZERO);
     for line in text.lines().take(16) {
         // A stranger's line: refused before anything runs.
-        let (_, trusted) = handle_line(line, &token, &tx, 1);
+        let (_, trusted) = handle_line(line, &token, &tx, 1, &Host::game(), &mut Client::default());
         assert!(!trusted, "a request without the token was trusted");
         let Ok(msg) = serde_json::from_str::<Value>(line) else {
             continue;

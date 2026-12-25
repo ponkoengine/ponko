@@ -432,6 +432,17 @@ impl Level {
         Ok(())
     }
 
+    /// Makes the level what its file has, as one step to undo, whatever is
+    /// unsaved in it.
+    ///
+    /// # Errors
+    /// If the file can't be read as a level.
+    pub fn reload(&mut self) -> Result<(), String> {
+        let bytes = std::fs::read(&self.path).map_err(|error| format!("{}: {error}", self.name))?;
+        self.outside = Some(Outside::new(&bytes));
+        self.take_outside()
+    }
+
     /// Goes on with the level as it is here; the next save replaces what
     /// the other program wrote.
     pub fn keep_mine(&mut self) {

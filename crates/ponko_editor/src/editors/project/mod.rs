@@ -65,7 +65,7 @@ struct Section {
 /// The game's own settings.
 const OWN: &str = "game";
 
-const SECTIONS: [Section; 11] = [
+const SECTIONS: [Section; 12] = [
     Section {
         icon: icons::GAME_CONTROLLER,
         title: "Game",
@@ -220,6 +220,17 @@ const SECTIONS: [Section; 11] = [
             "z_layers",
             "Layers",
             "sorting layers order z index depth front behind background",
+        )],
+    },
+    Section {
+        icon: icons::TERMINAL_WINDOW,
+        title: "Commands",
+        about: "Programs of the game's own in the Project menu.",
+        rows: &[row(
+            "",
+            "commands",
+            "Commands",
+            "script tool automate menu python program macro",
         )],
     },
     Section {
@@ -633,6 +644,10 @@ impl Page {
             "z_layers" => {
                 depth(ui, on);
                 None
+            }
+            "commands" => {
+                let new = crate::outside::own::page(ui, &on.values.said["commands"])?;
+                Some(Change::new("Change the Commands", on.values.with("", "commands", &new)))
             }
             _ => {
                 let change = field(ui, row.part, row.key, row.label, on);

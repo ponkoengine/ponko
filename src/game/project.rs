@@ -515,6 +515,7 @@ impl Ctx {
             of.window.pixel_art = sort.0.then_some(glam::UVec2::ONE);
             of.window.fit = if sort.0 { sort.1 } else { bars.or(sort.1) };
             of.z_layers = None;
+            of.commands = None;
             of.physics.layers = None;
             of.physics.apart = None;
             of.physics.gravity = of.physics.gravity.map(|g| match g {

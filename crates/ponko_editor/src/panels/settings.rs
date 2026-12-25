@@ -546,6 +546,14 @@ fn general(ui: &mut Ui, editor: &mut Editor) {
     line(ui, "Build when the code changes", about, |ui| {
         tick(ui, &mut editor.workspace.play.background, false);
     });
+    let about = "Programs on this computer, such as a script or a coding agent, can do here what you can. What they \
+                 change is in the History.";
+    line(ui, "Scripts and agents", about, |ui| {
+        let mut on = editor.settings.outside;
+        if tick(ui, &mut on, false) {
+            crate::outside::allow(editor, on);
+        }
+    });
     ui.separator();
     ui.add_space(space::M);
     let text = "These are yours, for all your games. What belongs to this game, such as the size of its window, is in its \

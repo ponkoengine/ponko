@@ -9,6 +9,7 @@ pub(crate) const USAGE: &str = "\
 ponko editor: make and edit games
 
 Usage: ponko editor [<project>] [--open <file>]
+       ponko editor <project> --run <commands.json> [--save <level>]
 
 Opens the editor: its start screen, or a project. In a project's folder
 `ponko editor` opens that project.
@@ -18,6 +19,10 @@ Arguments:
 
 Options:
   --open <file>   A level or another file of its assets folder to open
+  --run <file>    Changes the level without a window: does the requests in
+                  the file, as an open editor does them for a script, and
+                  prints the answers (- reads them from what is piped in)
+  --save <level>  Saves the level under this name when all of them worked
 
 From a checkout of the engine the editor is built the first time, which
 takes some minutes; after that it opens at once.
@@ -72,8 +77,8 @@ pub(crate) fn run(args: &[String], cwd: &Path) -> Result<String, String> {
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
-            "--open" => {
-                rest.next().ok_or_else(|| format!("--open needs a value\n\n{USAGE}"))?;
+            "--open" | "--run" | "--save" => {
+                rest.next().ok_or_else(|| format!("{arg} needs a value\n\n{USAGE}"))?;
             }
             other if other.starts_with('-') => return Err(format!("unknown option `{other}`\n\n{USAGE}")),
             path if !project && cwd.join(path).join("Cargo.toml").is_file() => project = true,
@@ -133,5 +138,10 @@ mod tests {
         let error = run(&["no-such-game".into()], here).unwrap_err();
         assert!(error.contains("no Cargo.toml"), "{error}");
         assert!(run(&["--fast".into()], here).unwrap_err().contains("unknown option"));
+        assert!(
+            run(&["--run".into()], here)
+                .unwrap_err()
+                .contains("--run needs a value")
+        );
     }
 }

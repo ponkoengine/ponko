@@ -251,6 +251,12 @@ impl Tree {
     }
 }
 
+/// Where a change of several steps began; see [`Document::begin`].
+pub struct Begun {
+    steps: usize,
+    redo: Vec<Step>,
+}
+
 /// The components of a prefab's entities.
 #[derive(Debug, Clone, Default)]
 pub struct Given {
@@ -797,6 +803,39 @@ impl Document {
                 last.join(later);
             }
         }
+    }
+
+    /// Begins a change of several steps that becomes one, or none:
+    /// [`end`](Self::end) or [`take_all_back`](Self::take_all_back) goes on.
+    pub fn begin(&mut self) -> Begun {
+        self.seal();
+        Begun {
+            steps: self.undo.len(),
+            redo: self.redo.clone(),
+        }
+    }
+
+    /// Makes one step of all since `begun`, called `label`; whether there
+    /// was anything.
+    pub fn end(&mut self, begun: &Begun, label: impl FnOnce(&Self) -> String) -> bool {
+        self.seal();
+        if self.undo.len() <= begun.steps {
+            return false;
+        }
+        self.join_since(begun.steps);
+        let label = label(self);
+        if let Some(step) = self.undo.last_mut() {
+            step.label = label;
+        }
+        true
+    }
+
+    /// Undoes all since `begun`, as if it never was.
+    pub fn take_all_back(&mut self, begun: Begun) {
+        while self.undo.len() > begun.steps {
+            self.undo();
+        }
+        self.redo = begun.redo;
     }
 
     /// Undoes what [`edit_merged`](Self::edit_merged) did since the last

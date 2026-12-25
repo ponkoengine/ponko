@@ -56,6 +56,7 @@ mod new_code;
 mod new_component;
 mod options;
 mod order;
+mod outside;
 mod overlay;
 mod overrides;
 mod painter;
@@ -131,6 +132,11 @@ Usage: ponko_editor [<project>] [--open <asset>]
   <project>        The folder of the project to open (default: the start screen)
   --open <asset>   A level or another file in its assets folder
 
+For a script, without a window and without a graphics card:
+  --run <file.json>  Does the requests in the file (- reads them from what is
+                     piped in) and prints the answers
+  --save <level>     Saves the level under this name when all of them worked
+
 For pictures of the editor, made without a window:
   --shot <file.png> [--size <width>x<height>] [--scale <n>] [--do <steps>]";
 
@@ -139,6 +145,7 @@ struct Options {
     project: Option<PathBuf>,
     open: Option<String>,
     shot: Option<shot::Options>,
+    run: Option<outside::run::Options>,
 }
 
 fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
@@ -148,6 +155,8 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
         let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value\n\n{USAGE}"));
         match arg.as_str() {
             "--open" => options.open = Some(value()?),
+            "--run" => options.run.get_or_insert_default().requests = PathBuf::from(value()?),
+            "--save" => options.run.get_or_insert_default().save = Some(value()?),
             "--shot" => options.shot.get_or_insert_default().file = PathBuf::from(value()?),
             "--size" => {
                 let text = value()?;
@@ -167,6 +176,13 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
             _ => return Err(format!("one project only\n\n{USAGE}")),
         }
     }
+    if options
+        .run
+        .as_ref()
+        .is_some_and(|run| run.requests.as_os_str().is_empty())
+    {
+        return Err(format!("--save goes with --run\n\n{USAGE}"));
+    }
     Ok(options)
 }
 
@@ -183,9 +199,10 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let done = match options.shot {
-        Some(shot) => shot::take(&shot, options.project, options.open),
-        None => window(options.project, options.open).map_err(|e| e.to_string()),
+    let done = match (options.run, options.shot) {
+        (Some(run), _) => outside::run::run(&run, options.project, options.open),
+        (None, Some(shot)) => shot::take(&shot, options.project, options.open),
+        (None, None) => window(options.project, options.open).map_err(|e| e.to_string()),
     };
     match done {
         Ok(()) => ExitCode::SUCCESS,
@@ -204,6 +221,13 @@ struct Window {
 }
 
 impl eframe::App for Window {
+    fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        let hidden = |v: &egui::ViewportInfo| v.minimized == Some(true) || v.occluded == Some(true);
+        if ctx.input(|i| hidden(i.viewport())) {
+            self.app.while_hidden();
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.app.editor.game.router.borrow_mut().in_window(frame.winit_window());
         self.app.frame(ui);
@@ -253,6 +277,7 @@ fn window(project: Option<PathBuf>, open: Option<String>) -> eframe::Result {
             );
             let size = egui::vec2(1440.0, 900.0);
             let mut app = App::new(&cc.egui_ctx, Some(gpu), Settings::load(), size);
+            app.editor.outside = outside::Outside::from_env();
             *made.borrow_mut() = Some(app.editor.game.router.clone());
             if let Some(project) = project {
                 app.editor.request(Request::OpenProject(project));

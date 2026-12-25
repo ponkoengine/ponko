@@ -20,7 +20,9 @@ use crate::settings::Settings;
 use crate::stage::Gpu;
 use crate::theme::{self, size, space, theme};
 use crate::widgets::{self, icon, icon_button};
-use crate::{icons, import, keys, logo, new_component, palette, panels, playing, preview, rearrange, sizes, start};
+use crate::{
+    icons, import, keys, logo, new_component, outside, palette, panels, playing, preview, rearrange, sizes, start,
+};
 
 pub struct App {
     pub editor: Editor,
@@ -66,6 +68,7 @@ impl App {
         let ctx = ui.ctx().clone();
         self.size = ui.max_rect().size();
         self.editor.update();
+        outside::update(&mut self.editor);
         self.editor.page_loads = false;
         // What a press begins is never a part of what was typed before.
         if ctx.input(|i| i.pointer.any_pressed()) {
@@ -191,6 +194,13 @@ impl App {
         if released || (moved && !down) {
             self.editor.seal();
         }
+    }
+
+    /// What programs ask for while the window can't be seen.
+    pub fn while_hidden(&mut self) {
+        self.editor.update();
+        outside::update(&mut self.editor);
+        self.do_requests();
     }
 
     fn do_requests(&mut self) {
@@ -369,7 +379,8 @@ fn reveal(path: &Path) -> std::io::Result<()> {
 
 fn menus(ui: &mut Ui, editor: &mut Editor) {
     let t = theme(ui);
-    for menu in Menu::ALL {
+    let own = !editor.outside.own.commands.is_empty();
+    for menu in Menu::ALL.into_iter().filter(|menu| *menu != Menu::Project || own) {
         let label = RichText::new(menu.name()).color(t.text_dim);
         let button = ui.add(
             egui::Button::new(label)
@@ -385,6 +396,9 @@ fn menus(ui: &mut Ui, editor: &mut Editor) {
                 }
                 last = Some(at);
                 widgets::command_item(ui, editor, command.id);
+            }
+            if menu == Menu::Project {
+                outside::own::menu(ui, editor);
             }
             if menu == Menu::View {
                 ui.separator();
@@ -524,6 +538,7 @@ fn status_bar(ui: &mut Ui, editor: &mut Editor) {
                             }
                         }
                     }
+                    outside::chip(ui, editor);
                     if let Some(done) = editor.done_now() {
                         ui.label(RichText::new(done).size(size::SMALL).color(t.text));
                     }
