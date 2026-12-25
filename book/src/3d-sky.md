@@ -304,6 +304,13 @@ move fast across the screen. `High` marches every pixel every frame.
 `Flat` draws a 2D cloud layer in the sky shader instead, with no cloud
 passes; a WebGL2-class GPU always gets it.
 
+A game can fly over the marched clouds: with the camera above their base
+(`altitude`) they cover the ground, the water and what is see-through below
+them, and planes and effects above them stay in front. A mountain that
+reaches into them fades into them; how far in is an estimate, since the
+clouds have no exact distance. The flat layer is only seen from below, and
+so are the marched clouds in windows that show another camera's view.
+
 At 1920x1080 on an Apple M4 Max the kit took 0.57 ms (`Flat`), 0.45 ms
 (`Low`), 0.90 ms (`Medium`) and 3.96 ms (`High`)
 ([measured](#what-the-sky-costs)). A new kit's `quality` is `CloudQuality::Auto`: what the

@@ -19,7 +19,10 @@
 //!   fills in the other three of each 2 x 2 block from their history.
 //!   No upsample needs the depth: the march never stops at geometry (it
 //!   traces every pixel to the sky), and the composite's depth test keeps
-//!   the clouds to the sky's pixels at the frame's full size.
+//!   the clouds to the sky's pixels at the frame's full size. With the
+//!   camera above the clouds' base they lie in front of what is below them:
+//!   [`Clouds::composite_above`] draws them among the see-through items
+//!   instead, as a few sheets at their own depths.
 //!
 //! The kit's sky itself is a sky shader (`sky_kit.wgsl`), compiled and
 //! held with the game's sky shaders (`gpu3d/sky_shaders.rs`).
@@ -148,6 +151,8 @@ struct Volume {
     trace: wgpu::RenderPipeline,
     resolve: wgpu::RenderPipeline,
     composite: wgpu::RenderPipeline,
+    /// The composite from above the clouds' base (`fs_cloud_layer`).
+    above: wgpu::RenderPipeline,
     sampler: wgpu::Sampler,
     buffer: wgpu::Buffer,
     mirror: Mirror,
@@ -258,6 +263,37 @@ const OVER_SKY: wgpu::BlendState = wgpu::BlendState {
         operation: wgpu::BlendOperation::Add,
     },
 };
+
+/// How many sheets the clouds are drawn in from above their base
+/// (`CLOUD_SHEETS` in sky_kit_clouds.wgsl).
+const CLOUD_SHEETS: u32 = 4;
+
+/// The composite's pipelines: behind everything, and from above the
+/// clouds' base.
+fn composites(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    module: &wgpu::ShaderModule,
+    depth: wgpu::TextureFormat,
+    samples: u32,
+) -> [wgpu::RenderPipeline; 2] {
+    [
+        ("cloud composite", ("vs_far", "fs_cloud_composite")),
+        ("cloud composite from above", ("vs_cloud_layer", "fs_cloud_layer")),
+    ]
+    .map(|(label, entries)| {
+        full_screen(
+            device,
+            label,
+            layout,
+            module,
+            entries,
+            Some(OVER_SKY),
+            Some(depth),
+            samples,
+        )
+    })
+}
 
 impl Clouds {
     /// The shadow pass (what every preset needs).
@@ -437,16 +473,7 @@ impl Clouds {
         };
         let trace = pass("cloud trace", "fs_cloud_trace");
         let resolve = pass("cloud resolve", "fs_cloud_resolve");
-        let composite = full_screen(
-            device,
-            "cloud composite",
-            &pipeline_layout,
-            &module,
-            ("vs_far", "fs_cloud_composite"),
-            Some(OVER_SKY),
-            Some(sources.depth_format),
-            sources.samples,
-        );
+        let [composite, above] = composites(device, &pipeline_layout, &module, sources.depth_format, sources.samples);
         let side = super::cloud_noise::SIDE;
         let noise = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("cloud noise"),
@@ -482,6 +509,7 @@ impl Clouds {
             trace,
             resolve,
             composite,
+            above,
             sampler: device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("clouds"),
                 mag_filter: wgpu::FilterMode::Linear,
@@ -501,16 +529,7 @@ impl Clouds {
     /// Builds the composite again for the frame's new samples or depth format.
     pub fn rebuild_composite(&mut self, device: &wgpu::Device, samples: u32, depth_format: wgpu::TextureFormat) {
         if let Some(v) = &mut self.volume {
-            v.composite = full_screen(
-                device,
-                "cloud composite",
-                &v.pipeline_layout,
-                &v.module,
-                ("vs_far", "fs_cloud_composite"),
-                Some(OVER_SKY),
-                Some(depth_format),
-                samples,
-            );
+            [v.composite, v.above] = composites(device, &v.pipeline_layout, &v.module, depth_format, samples);
         }
     }
 
@@ -660,6 +679,18 @@ impl Clouds {
         pass.set_pipeline(&v.composite);
         pass.set_bind_group(3, &images.composite_groups[v.current], &[]);
         pass.draw(0..3, 0..1);
+    }
+
+    /// Draws the resolved clouds seen from above their base, over what lies
+    /// under them (the frame bind group is set at group 0). Leaves groups 2
+    /// and 3 for the caller to set again.
+    pub fn composite_above(&self, pass: &mut wgpu::RenderPass<'_>) {
+        let Some((v, images)) = self.volume.as_ref().and_then(|v| Some((v, v.images.as_ref()?))) else {
+            return;
+        };
+        pass.set_pipeline(&v.above);
+        pass.set_bind_group(3, &images.composite_groups[v.current], &[]);
+        pass.draw(0..3, 0..CLOUD_SHEETS);
     }
 
     /// Whether the volumetric passes and their images are made (they are

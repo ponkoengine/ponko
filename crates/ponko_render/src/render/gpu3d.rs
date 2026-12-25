@@ -523,6 +523,9 @@ pub struct Renderer3D {
     precipitation: Option<Box<super::precipitation::PrecipitationPass>>,
     /// How far the kit's clouds have drifted with the wind so far.
     cloud_drift: glam::Vec2,
+    /// The clouds' base, while the camera is above it and the volumetric
+    /// clouds are drawn: they are in the see-through list then.
+    clouds_below: Option<f32>,
     /// How far the volumetric clouds' billows have drifted: 1.3 times the
     /// wind's drift, plus every origin shift once (a shift moves the
     /// weather and the billows alike, by the shift).
@@ -1392,6 +1395,7 @@ impl Renderer3D {
             clouds: None,
             precipitation: None,
             cloud_drift: glam::Vec2::ZERO,
+            clouds_below: None,
             billow_drift: glam::Vec2::ZERO,
             frame_bind_group,
             lights,

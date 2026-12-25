@@ -278,6 +278,7 @@ impl Renderer3D {
     /// on by the wind, its passes made the first time (the volumetric ones
     /// the first time a volumetric preset is used where the GPU can).
     pub(super) fn prepare_kit(&mut self, device: &wgpu::Device, scene: &crate::three::Scene3D<'_>) {
+        self.clouds_below = None;
         if self.extra {
             // A window view: the main frame blew the clouds and drew the
             // shadow map; the view draws the flat layer.
@@ -303,6 +304,7 @@ impl Renderer3D {
         clouds.shadows = kit.casts_shadows();
         clouds.volumetric = volumetric;
         if volumetric {
+            self.clouds_below = (scene.camera.y > kit.clouds.altitude).then_some(kit.clouds.altitude);
             let (samples, float_depth) = (self.samples, self.float_depth);
             clouds.ensure_volume(
                 device,

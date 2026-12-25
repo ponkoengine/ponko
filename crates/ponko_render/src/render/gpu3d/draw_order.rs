@@ -51,6 +51,9 @@ pub enum SeeThrough {
     Strips(u32, u32),
     /// The main view's particles `first..end` (far to near).
     Particles(u32, u32),
+    /// The sky kit's clouds, seen from above their base: after everything
+    /// that lies below it.
+    Clouds,
 }
 
 /// What an item of the see-through list is drawn by, before it is
@@ -100,6 +103,7 @@ pub enum Merged {
     Batch(u32, u32),
     Strip(u32),
     Particle(u32),
+    Clouds,
 }
 
 /// A rectangle that overlaps every other: a model that cannot be moved.
@@ -317,6 +321,11 @@ impl Renderer3D {
     /// then particles. The batches and crowds with no order of their own
     /// follow the last model or batch, and the 3D text comes last.
     ///
+    /// With the camera above the sky kit's clouds (`clouds_below`), what
+    /// has its place under their base is drawn first, then the clouds, then
+    /// the rest: no order by distance does that, since the clouds have no
+    /// one distance.
+    ///
     /// Then (with `group_see_through`) a model is drawn early, next to an
     /// earlier one of its mesh, where nothing it jumps over covers any of
     /// the same pixels (see [`group`]): blending gives the same picture,
@@ -417,18 +426,35 @@ impl Renderer3D {
             depth,
             &mut merged,
         );
+        if let Some(base) = self.clouds_below {
+            let height = |entry: Merged| match entry {
+                Merged::Model(m) => instances[keys[m as usize].2 as usize].model[3][1],
+                Merged::Batch(b, at) => batch_sorted(b)[at as usize].model[3][1],
+                Merged::Strip(r) => {
+                    let vertices = &effects.strips.vertices;
+                    let first = effects.strips.runs[r as usize].first as usize;
+                    vertices.get(first).map_or(base, |v| v.position[1] + effects.origin.y)
+                }
+                Merged::Particle(p) => effects.instances[p as usize].position_size[1] + effects.origin.y,
+                Merged::Clouds => base,
+            };
+            clouds_after_what_is_below(&mut merged, &mut grouped, |entry| height(entry) < base);
+        }
         // The last model or batch: the batches and crowds with no order
-        // are drawn after it, so nothing is moved across it.
-        let cut = merged
-            .iter()
-            .rposition(|e| matches!(e, Merged::Model(_) | Merged::Batch(..)));
+        // are drawn after it, so nothing is moved across it. They stand on
+        // the ground: the clouds seen from above come after them.
+        let cut = merged.iter().position(|&e| e == Merged::Clouds).or_else(|| {
+            merged
+                .iter()
+                .rposition(|e| matches!(e, Merged::Model(_) | Merged::Batch(..)))
+        });
         let order = if group {
             let tight = self.tight_grouping;
             entries.clear();
             let mut run = 0;
             entries.extend(merged.iter().map(|&entry| match entry {
                 Merged::Model(m) => items[m as usize],
-                Merged::Batch(..) => ModelItem::STUCK,
+                Merged::Batch(..) | Merged::Clouds => ModelItem::STUCK,
                 _ if !tight => ModelItem::STUCK,
                 Merged::Strip(r) => {
                     let strip = &effects.strips.runs[r as usize];
@@ -521,9 +547,10 @@ impl Renderer3D {
                     Some(SeeThrough::Particles(_, end)) if *end == p => *end += 1,
                     _ => list.push(SeeThrough::Particles(p, p + 1)),
                 },
+                Merged::Clouds => list.push(SeeThrough::Clouds),
             }
             if Some(n) == cut {
-                unsorted_at = list.len();
+                unsorted_at = list.len() - usize::from(entry == Merged::Clouds);
             }
         }
         if !joined {
@@ -754,6 +781,21 @@ fn merge<'a>(
             }
         });
     }
+}
+
+/// Moves what is `below` the clouds to the front of `merged`, then the
+/// clouds, then the rest, each in the order it had. `rest` is scratch space.
+fn clouds_after_what_is_below(merged: &mut Vec<Merged>, rest: &mut Vec<Merged>, below: impl Fn(Merged) -> bool) {
+    rest.clear();
+    merged.retain(|&entry| {
+        let first = below(entry);
+        if !first {
+            rest.push(entry);
+        }
+        first
+    });
+    merged.push(Merged::Clouds);
+    merged.append(rest);
 }
 
 /// Whether `next` can join the draw `last` ends: a model of the same
