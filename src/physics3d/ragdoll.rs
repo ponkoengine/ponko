@@ -114,7 +114,7 @@ pub struct Ragdoll3D {
     /// Stopping: the pose when it stopped, seconds since, and how long the blend lasts.
     blend: Option<(Vec<Transform3D>, f32, f32)>,
     /// Scratch: each bone body's pose, and each joint's model-space matrix.
-    poses: Vec<(Vec3, Quat)>,
+    poses: Vec<Option<(Vec3, Quat)>>,
     world: Vec<Mat4>,
 }
 
@@ -390,8 +390,9 @@ pub(crate) fn pose_ragdolls(world: &mut World, scratch: &mut Vec<Entity>) {
         };
         ragdoll.poses.clear();
         for b in &ragdoll.bones {
-            let t = world.get::<Transform3D>(b.body).copied().unwrap_or_default();
-            ragdoll.poses.push((t.position, t.rotation));
+            // A body the game removed (below the world, shot off) leaves its bone as it was.
+            let t = world.get::<Transform3D>(b.body);
+            ragdoll.poses.push(t.map(|t| (t.position, t.rotation)));
         }
         let model = world.get::<Transform3D>(e).map(|t| t.matrix());
         if let (Some(model), Some(skeleton)) = (model, world.get_mut::<Skeleton>(e)) {
@@ -424,16 +425,17 @@ fn pose_from_bodies(ragdoll: &mut Ragdoll3D, to_model: Mat4, skeleton: &mut Skel
         let parent = joint.parent.map_or(Mat4::IDENTITY, |p| ragdoll.world[p]);
         let mut local = skeleton.pose.get(j).copied().unwrap_or(joint.rest);
         if let Some(b) = ragdoll.bones.get(next).filter(|b| b.joint == j) {
-            let (body_position, body_rotation) = ragdoll.poses[next];
-            let rotation = body_rotation * b.align.inverse();
-            let position = body_position - body_rotation * Vec3::Y * b.half;
-            let in_model = to_model * Mat4::from_rotation_translation(rotation, position);
-            let (p, q, _) = decompose(parent.inverse() * in_model);
-            if q.is_finite() {
-                local.rotation = q;
-            }
-            if b.root && p.is_finite() {
-                local.position = p;
+            if let Some((body_position, body_rotation)) = ragdoll.poses[next] {
+                let rotation = body_rotation * b.align.inverse();
+                let position = body_position - body_rotation * Vec3::Y * b.half;
+                let in_model = to_model * Mat4::from_rotation_translation(rotation, position);
+                let (p, q, _) = decompose(parent.inverse() * in_model);
+                if q.is_finite() {
+                    local.rotation = q;
+                }
+                if b.root && p.is_finite() {
+                    local.position = p;
+                }
             }
             if let Some(slot) = skeleton.pose.get_mut(j) {
                 *slot = local;
