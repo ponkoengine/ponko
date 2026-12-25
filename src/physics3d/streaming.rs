@@ -45,7 +45,7 @@ impl std::fmt::Debug for CollisionMeshData {
 
 impl CollisionMeshData {
     /// Several primitive shapes as one collider. Each part gives a local
-    /// offset, local rotation and sphere, cuboid or capsule. All parts
+    /// offset, local rotation and sphere, cuboid, capsule or cylinder. All parts
     /// share the collider's material and collision layer. Returns `None`
     /// for an empty list, a mesh part or a part without finite bounds.
     /// Register the result with [`Physics3D::add_mesh`] and attach it with
@@ -76,7 +76,7 @@ impl CollisionMeshData {
         Self::joined(&parts?)
     }
 
-    /// A sphere, cuboid or capsule alone, to join with others.
+    /// A sphere, cuboid, capsule or cylinder alone, to join with others.
     pub(crate) fn primitive(shape: Shape3D) -> Option<Self> {
         Some(Self {
             shape: shape.primitive_shape()?,
@@ -273,6 +273,8 @@ pub(super) fn triangles_of(shape: &rp::SharedShape) -> Option<(Vec<rp::Vector>, 
         Some(cuboid.to_trimesh())
     } else if let Some(ball) = shape.as_ball() {
         Some(ball.to_trimesh(AROUND, AROUND / 2))
+    } else if let Some(cylinder) = shape.as_cylinder() {
+        Some(cylinder.to_trimesh(AROUND))
     } else {
         shape.as_capsule().map(|c| c.to_trimesh(AROUND, AROUND / 4))
     }
@@ -683,8 +685,8 @@ pub(super) fn scaled_copy(shape: &rp::SharedShape, scale: Vec3) -> Option<rp::Sh
     }
 }
 
-/// `part` of a compound at `pose`, scaled with the whole: a sphere and a
-/// capsule keep their form (their radius takes the larger scale), a box stays
+/// `part` of a compound at `pose`, scaled with the whole: a sphere, a
+/// capsule and a cylinder keep their form (their radius takes the larger scale), a box stays
 /// a box if nothing stretches it, and the rest is a hull. `None` if that has no
 /// volume.
 fn scaled_part(pose: &rp::Pose, part: &rp::SharedShape, scale: Vec3) -> Option<(rp::Pose, rp::SharedShape)> {
@@ -694,19 +696,28 @@ fn scaled_part(pose: &rp::Pose, part: &rp::SharedShape, scale: Vec3) -> Option<(
         let at = rp::Pose::from_translation(place(rp::Vector::ZERO));
         return Some((at, rp::SharedShape::ball(ball.radius * by.max_element())));
     }
-    if let Some(capsule) = part.as_capsule() {
-        let ends = capsule.segment;
-        let along = from_rp(pose.rotation * (ends.b - ends.a)).normalize_or(Vec3::Y);
+    // What is round about a line: where its middle goes, how it stands, half
+    // its whole length and its radius.
+    let round = |middle: rp::Vector, line: rp::Vector, half: f32, radius: f32| {
+        let along = from_rp(pose.rotation * line).normalize_or(Vec3::Y);
         // The larger scale across it is its radius's, the one along it its
         // whole length's.
         let across = (0..3).filter(|&i| along[i].abs() < 0.9);
-        let radius = capsule.radius * across.fold(0.0, |most: f32, i| most.max(by[i]));
+        let radius = radius * across.fold(0.0, |most: f32, i| most.max(by[i]));
         let way = along * scale;
-        let whole = (from_rp(ends.b - ends.a).length() + 2.0 * capsule.radius) * way.length();
         let turned = Quat::from_rotation_arc(Vec3::Y, way.normalize_or(Vec3::Y));
-        let middle = place((ends.a + ends.b) * 0.5);
-        let shape = rp::SharedShape::capsule_y((whole * 0.5 - radius).max(0.0), radius);
-        return Some((pose_to_rp(from_rp(middle), turned), shape));
+        let at = pose_to_rp(from_rp(place(middle)), turned);
+        (at, half * way.length(), radius)
+    };
+    if let Some(capsule) = part.as_capsule() {
+        let ends = capsule.segment;
+        let half = from_rp(ends.b - ends.a).length() * 0.5 + capsule.radius;
+        let (at, half, radius) = round((ends.a + ends.b) * 0.5, ends.b - ends.a, half, capsule.radius);
+        return Some((at, rp::SharedShape::capsule_y((half - radius).max(0.0), radius)));
+    }
+    if let Some(drum) = part.as_cylinder() {
+        let (at, half, radius) = round(rp::Vector::ZERO, to_rp(Vec3::Y), drum.half_height, drum.radius);
+        return Some((at, rp::SharedShape::cylinder(half, radius)));
     }
     let points: Vec<rp::Vector> = if let Some(cuboid) = part.as_cuboid() {
         let half = cuboid.half_extents;

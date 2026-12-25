@@ -1072,7 +1072,7 @@ using collision = PonkoCollision;
 /// needs a collider3d and a transform3d). Make one with dynamic_body3d, fixed_body3d or kinematic_body3d.
 using rigid_body3d = PonkoRigidBody3D;
 /// The built-in `Collider3D` component (Rust `Collider3D`): a body's shape in meters, its surface and its
-/// groups. Make one with sphere_collider, box_collider, capsule_collider3d, mesh_collider or
+/// groups. Make one with sphere_collider, box_collider, capsule_collider3d, cylinder_collider, mesh_collider or
 /// scaled_mesh_collider.
 using collider3d = PonkoCollider3D;
 /// The built-in `Character2D` component (Rust `d2::Character`): a hero or an enemy that runs and jumps, shaped
@@ -1411,6 +1411,7 @@ inline rigid_body3d kinematic_body3d() { return ponko_rigid_body3d(PONKO_BODY_KI
 inline collider3d sphere_collider(float radius) { return ponko_collider3d_sphere(radius); }
 inline collider3d box_collider(vec3 size) { return ponko_collider3d_box(size); }
 inline collider3d capsule_collider3d(float height, float radius) { return ponko_collider3d_capsule(height, radius); }
+inline collider3d cylinder_collider(float height, float radius) { return ponko_collider3d_cylinder(height, radius); }
 ///@}
 /// A collider of a heightfield, convex hull or triangle mesh made by
 /// ctx::heightfield_collider and friends.
@@ -1580,6 +1581,10 @@ public:
     /// With a box `name` around `joint`, its sides along the character's own directions as it stands at rest.
     hit_zones cuboid(std::string name, std::string joint, vec3 size) const {
         return with({std::move(name), std::move(joint), PONKO_ZONE_CUBOID, 0.0f, size, {}});
+    }
+    /// With a cylinder `name` around `joint`, `height` tall and upright as the character stands at rest.
+    hit_zones cylinder(std::string name, std::string joint, float height, float radius) const {
+        return with({std::move(name), std::move(joint), PONKO_ZONE_CYLINDER, radius, {0.0f, height, 0.0f}, {}});
     }
     /// Moves the zone added last by `offset` from its joint, in the same directions.
     hit_zones offset(vec3 offset) const {
@@ -14485,6 +14490,25 @@ public:
         if (!found) return std::nullopt;
         return hit;
     }
+    /// Sweeps a cylinder centered on `origin` and turned by `rotation`, `height` tall (Rust
+    /// `d3::Physics::cast_cylinder`).
+    std::optional<hit3d> cast_cylinder3d(vec3 origin, float height, float radius, quat rotation, vec3 direction,
+                                         float max_distance, filter3d filter = {}) {
+        const query_filter_ex f = query_filter_ex_of(filter);
+        bool found = false; hit3d hit{};
+        detail::check(ponko_ctx_cast_cylinder3d_ex(raw_, origin, height, radius, rotation, direction, max_distance, &f,
+                                                &found, &hit));
+        if (!found) return std::nullopt;
+        return hit;
+    }
+    /// Entities whose collider overlaps the cylinder turned by `rotation`, `height` tall.
+    void overlap_cylinder3d(vec3 center, float height, float radius, quat rotation, std::vector<PonkoEntity>& out,
+                            filter3d filter = {}) {
+        const query_filter_ex f = query_filter_ex_of(filter);
+        overlap3d(out, [&](PonkoEntity* data, std::size_t cap, std::size_t* n) {
+            return ponko_ctx_overlap_cylinder3d_ex(raw_, center, height, radius, rotation, &f, data, cap, n);
+        });
+    }
     /// Entities whose 3D collider contains `point`, into `out`.
     void overlap_point3d(vec3 point, std::vector<PonkoEntity>& out, filter3d filter = {}) {
         const query_filter_ex f = query_filter_ex_of(filter);
@@ -14501,7 +14525,7 @@ public:
         if (!found) return std::nullopt;
         return hit;
     }
-    /// Every 3D collider that `shape` (a sphere, box, capsule or mesh collider), placed at `position` and
+    /// Every 3D collider that `shape` (a sphere, box, capsule, cylinder or mesh collider), placed at `position` and
     /// turned by `rotation`, overlaps: how deep and which way out, deepest first, into `out` (Rust
     /// `d3::Physics::penetrations`).
     void penetrations3d(const collider3d& shape, vec3 position, quat rotation, std::vector<penetration3d>& out,

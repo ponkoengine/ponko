@@ -855,6 +855,7 @@ fn model(ui: &mut Ui, rows: &mut Rows) {
             let options = [
                 (json!("box"), "A box around it"),
                 (json!("capsule"), "A capsule around it"),
+                (json!("cylinder"), "A cylinder around it"),
                 (json!("trunk"), "Its trunk, for a tree"),
                 (json!("hull"), "A hull around it"),
                 (json!("mesh"), "Itself, for what stands still"),

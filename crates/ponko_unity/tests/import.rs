@@ -936,6 +936,26 @@ const QUAD: [(i32, &str, &str); 2] = [
 ];
 
 #[test]
+fn the_colliders_of_a_unity_cylinder_are_cylinders() {
+    let shows = |mesh: &'static str| (33, "MeshFilter", mesh);
+    let cylinder = "  m_Mesh: {fileID: 10206, guid: 0000000000000000e000000000000000, type: 0}\n";
+    let capsule_of = "  m_Enabled: 1\n  m_Radius: 0.5\n  m_Height: 2\n  m_Direction: 1\n";
+    let capsule = (136, "CapsuleCollider", capsule_of);
+    let level = object(10, "Barrel", 0, 0.0, &[shows(cylinder), capsule])
+        + &object(20, "Pillar", 0, 1.0, &[(64, "MeshCollider", cylinder)])
+        + &object(30, "Hero", 0, 2.0, &[capsule]);
+    let (scene, _) = import_level("cylinders", &level, |importer| importer.colliders(true));
+    let entities = scene["entities"].as_array().unwrap().iter();
+    let shapes: Vec<&Json> = entities
+        .map(|e| &e["components"]["Collider3D"]["shape"])
+        .filter(|shape| !shape.is_null())
+        .collect();
+    let size = serde_json::json!({ "height": 2.0, "radius": 0.5 });
+    let is = |shape: &str| serde_json::json!({ shape: size });
+    assert_eq!(shapes, [&is("Cylinder"), &is("Cylinder"), &is("Capsule")]);
+}
+
+#[test]
 fn every_entity_has_its_unity_name_and_places_that_draw_nothing_stay() {
     let level = object(10, "Folder", 0, 0.0, &[])
         + &object(20, "Door", 11, 1.0, &QUAD)

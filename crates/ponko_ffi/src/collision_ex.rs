@@ -872,6 +872,50 @@ pub unsafe extern "C" fn ponko_ctx_cast_box3d_ex(
     }
 }
 
+/// Sweeps a cylinder centered on `origin` and turned by `rotation`, `height`
+/// tall, towards `direction`: the first collider it touches within
+/// `max_distance` (Rust `d3::Physics::cast_cylinder`). Outputs as
+/// `ponko_ctx_cast_ray3d_ex`.
+/// `filter` says which colliders it sees (null: the defaults, as
+/// `ponko_query_filter_ex_defaults`).
+/// # Safety
+/// As `ponko_ctx_cast_ray3d_ex`; `filter` null or a readable descriptor.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn ponko_ctx_cast_cylinder3d_ex(
+    ctx: *mut PonkoCtx,
+    origin: PonkoVec3,
+    height: f32,
+    radius: f32,
+    rotation: PonkoQuat,
+    direction: PonkoVec3,
+    max_distance: f32,
+    filter: *const PonkoQueryFilterEx,
+    out_found: *mut bool,
+    out_hit: *mut PonkoHit3D,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    let f = match unsafe { filter_3d(filter) } {
+        Ok(x) => x,
+        Err(status) => return status,
+    };
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        cast_cylinder3d(
+            ctx,
+            origin,
+            height,
+            radius,
+            rotation,
+            direction,
+            max_distance,
+            f,
+            out_found,
+            out_hit,
+        )
+    }
+}
+
 /// Entities whose 3D collider contains `point` (Rust
 /// `d3::Physics::overlap_point`). Writes up to `capacity` of them and sets
 /// `*out_count` to how many there are in total.
@@ -979,6 +1023,46 @@ pub unsafe extern "C" fn ponko_ctx_overlap_capsule3d_ex(
     };
     // SAFETY: forwarded caller contract.
     unsafe { overlap_capsule3d(ctx, center, height, radius, f, out_entities, capacity, out_count) }
+}
+
+/// Like `ponko_ctx_overlap_sphere3d_ex`, for a cylinder, `height` tall and
+/// turned by `rotation`.
+/// `filter` says which colliders it sees (null: the defaults, as
+/// `ponko_query_filter_ex_defaults`).
+/// # Safety
+/// As `ponko_ctx_overlap_sphere3d_ex`; `filter` null or a readable descriptor.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn ponko_ctx_overlap_cylinder3d_ex(
+    ctx: *mut PonkoCtx,
+    center: PonkoVec3,
+    height: f32,
+    radius: f32,
+    rotation: PonkoQuat,
+    filter: *const PonkoQueryFilterEx,
+    out_entities: *mut PonkoEntity,
+    capacity: usize,
+    out_count: *mut usize,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    let f = match unsafe { filter_3d(filter) } {
+        Ok(x) => x,
+        Err(status) => return status,
+    };
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        overlap_cylinder3d(
+            ctx,
+            center,
+            height,
+            radius,
+            rotation,
+            f,
+            out_entities,
+            capacity,
+            out_count,
+        )
+    }
 }
 
 /// The nearest 3D collider to `point` within `max_distance` and its nearest

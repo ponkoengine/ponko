@@ -8,6 +8,8 @@ use crate::UnityMesh;
 
 /// The built-in Cube's id in the built-in resources.
 pub const CUBE: i64 = 10202;
+/// The built-in Cylinder's id: 2 m tall and 1 m across.
+pub const CYLINDER: i64 = 10206;
 /// The built-in Plane's id.
 pub const PLANE: i64 = 10209;
 /// The built-in Quad's id.
@@ -18,7 +20,7 @@ pub const QUAD: i64 = 10210;
 pub(crate) fn name(file_id: i64) -> Option<&'static str> {
     Some(match file_id {
         CUBE => "Cube",
-        10206 => "Cylinder",
+        CYLINDER => "Cylinder",
         10207 => "Sphere",
         10208 => "Capsule",
         PLANE => "Plane",

@@ -1264,8 +1264,12 @@ fn fit_row(ui: &mut Ui, name: &str, todo: &mut Option<Do>) {
             (icons::SQUARE, As::Box, "A box"),
             (icons::CIRCLE, As::Ball, ball),
             (icons::PILL, As::Capsule, "A capsule"),
+            (icons::CYLINDER, As::Cylinder, "A cylinder"),
             (icons::POLYGON, As::Outline, outline),
         ] {
+            if how == As::Cylinder && !solid {
+                continue;
+            }
             if widgets::icon_button(
                 ui,
                 icon,

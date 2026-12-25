@@ -678,6 +678,8 @@ fn sensors_are_seen_only_with_sensors_on() {
                         .map(|h| h.entity),
                     p.cast_capsule(Vec3::ZERO, 0.8, 0.2, Vec3::X, 100.0, filter)
                         .map(|h| h.entity),
+                    p.cast_cylinder(Vec3::ZERO, 0.8, 0.2, Q, Vec3::X, 100.0, filter)
+                        .map(|h| h.entity),
                     p.closest_point(Vec3::ZERO, 100.0, filter).map(|h| h.entity),
                 ];
                 p.cast_ray_all(Vec3::ZERO, Vec3::X, 100.0, filter, &mut hits);
@@ -689,6 +691,8 @@ fn sensors_are_seen_only_with_sensors_on() {
                 p.overlap_box(at, Vec3::splat(0.1), Q, filter, &mut out);
                 seen.push(out.first().copied());
                 p.overlap_capsule(at, 0.4, 0.1, filter, &mut out);
+                seen.push(out.first().copied());
+                p.overlap_cylinder(at, 0.4, 0.1, Q, filter, &mut out);
                 seen.push(out.first().copied());
                 p.penetrations(Shape::Sphere { radius: 0.2 }, at, Q, filter, &mut pushes);
                 seen.push(pushes.first().map(|h| h.entity));

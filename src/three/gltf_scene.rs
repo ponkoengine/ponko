@@ -266,10 +266,13 @@ impl ShapeKey {
 /// does, so one fitted to the mesh as it is fits at every scale.
 #[cfg(feature = "physics3d")]
 fn fits_unscaled(kind: NodeCollider) -> bool {
-    !matches!(kind, NodeCollider::Sphere | NodeCollider::Capsule)
+    !matches!(
+        kind,
+        NodeCollider::Sphere | NodeCollider::Capsule | NodeCollider::Cylinder
+    )
 }
 
-/// The sphere or capsule that is `fitted` on an entity with this `scale`
+/// The sphere, capsule or cylinder that is `fitted` on an entity with this `scale`
 /// ([`Collider::at_scale`](crate::d3::Collider::at_scale)).
 #[cfg(feature = "physics3d")]
 fn without_scale(fitted: crate::d3::Collider, scale: Vec3) -> crate::d3::Collider {
@@ -279,6 +282,7 @@ fn without_scale(fitted: crate::d3::Collider, scale: Vec3) -> crate::d3::Collide
     let shape = match fitted.shape {
         Shape::Sphere { radius } => Collider::sphere(radius / by.max_element()),
         Shape::Capsule { height, radius } => Collider::capsule(height / by.y, radius / by.x.max(by.z)),
+        Shape::Cylinder { height, radius } => Collider::cylinder(height / by.y, radius / by.x.max(by.z)),
         _ => fitted,
     };
     shape.offset(fitted.offset / own)
@@ -783,7 +787,7 @@ impl ColliderPlan {
     }
 }
 
-/// The box, sphere or capsule around `corners`; `None` for the kinds that
+/// The box, sphere, capsule or cylinder around `corners`; `None` for the kinds that
 /// are collision meshes.
 #[cfg(feature = "physics3d")]
 pub(super) fn fit_primitive(kind: NodeCollider, corners: &[Vec3]) -> Option<crate::d3::Collider> {
@@ -795,9 +799,13 @@ pub(super) fn fit_primitive(kind: NodeCollider, corners: &[Vec3]) -> Option<crat
             let radius = corners.iter().map(|p| p.distance(center)).fold(0.0, f32::max);
             Collider::sphere(radius)
         }
-        NodeCollider::Capsule => {
+        NodeCollider::Capsule | NodeCollider::Cylinder => {
             let radius = (size.x.max(size.z) * 0.5).max(1e-3);
-            Collider::capsule(size.y, radius)
+            if kind == NodeCollider::Capsule {
+                Collider::capsule(size.y, radius)
+            } else {
+                Collider::cylinder(size.y, radius)
+            }
         }
         NodeCollider::Hull | NodeCollider::Trimesh | NodeCollider::Children => return None,
     };

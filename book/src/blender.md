@@ -149,7 +149,7 @@ same keys, without the prefix, in one object under the key `ponko`
 | Key | Value | Makes |
 |---|---|---|
 | `ponko:<Component>` | the component's JSON: an object, or text holding JSON | that [reflected](reflection.md) component, as a scene file would write it (`ponko:Health` = `{"hp": 5}`) |
-| `ponko:collider` | `box`, `sphere`, `capsule`, `hull`, `trimesh`, `children` | a `Collider` fitted to the node's mesh (with the `physics3d` feature): the box around it, the ball around that box, an upright capsule filling it, its convex hull, or its triangles. The node's scale is in the shape. `children` makes one collider of the shapes under the node ([a table](#a-table-one-collider-of-several-shapes)) |
+| `ponko:collider` | `box`, `sphere`, `capsule`, `cylinder`, `hull`, `trimesh`, `children` | a `Collider` fitted to the node's mesh (with the `physics3d` feature): the box around it, the ball around that box, an upright capsule or cylinder filling it, its convex hull, or its triangles. The node's scale is in the shape. `children` makes one collider of the shapes under the node ([a table](#a-table-one-collider-of-several-shapes)) |
 | `ponko:body` | `fixed` (default), `dynamic`, `kinematic` | the collider's `RigidBody`. Moving bodies aren't attached to their parent: the physics moves them |
 | `ponko:sensor` | true / false | a sensor collider: reports overlaps, blocks nothing |
 | `ponko:collision_layer` | the name of a layer | what the collider is ([collision layers](physics.md#collision-layers)); the add-on offers the game's names |
@@ -283,7 +283,7 @@ closest names the engine knows, and spawns nothing:
 
 ```text
 ponko: levels/courtyard.glb: node "Crate": "ponko:colider": no property is called "colider"; did you mean "ponko:collider"?
-ponko: levels/courtyard.glb: node "Crate": "ponko:collider" is "cube"; it takes one of box, sphere, capsule, hull, trimesh, children
+ponko: levels/courtyard.glb: node "Crate": "ponko:collider" is "cube"; it takes one of box, sphere, capsule, cylinder, hull, trimesh, children
 ponko: levels/courtyard.glb: node "Crate": "ponko:Helth": no reflected component is called "Helth"; did you mean "ponko:Health"?
 ```
 
@@ -433,8 +433,8 @@ The hull or triangle mesh fitted for a `ponko:collider` is made once for
 the file, unscaled, and used again by its other nodes of the same mesh at
 every scale and by every later spawn: a collider is as large as its entity,
 so a node scaled up, flattened or mirrored
-(a negative scale) is solid exactly where it is drawn. Spheres and
-capsules are fitted to the scaled mesh, once per scale, as they can't be
+(a negative scale) is solid exactly where it is drawn. Spheres,
+capsules and cylinders are fitted to the scaled mesh, once per scale, as they can't be
 stretched. All of it goes
 when the last scene that uses it is despawned or replaced by a world load.
 Exporting the file again while the game runs makes one new set for all its

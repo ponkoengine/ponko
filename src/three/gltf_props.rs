@@ -32,6 +32,9 @@ pub enum NodeCollider {
     Sphere,
     /// `"capsule"`: an upright capsule (along the node's Y) filling the box.
     Capsule,
+    /// `"cylinder"`: an upright cylinder (along the node's Y) as wide and high
+    /// as the box, for a barrel or a pillar.
+    Cylinder,
     /// `"hull"`: the convex hull of the mesh's corners, right for moving
     /// bodies.
     Hull,
@@ -45,10 +48,11 @@ pub enum NodeCollider {
 
 impl NodeCollider {
     /// Every shape, in the order the guide lists them.
-    pub const ALL: [NodeCollider; 6] = [
+    pub const ALL: [NodeCollider; 7] = [
         Self::Box,
         Self::Sphere,
         Self::Capsule,
+        Self::Cylinder,
         Self::Hull,
         Self::Trimesh,
         Self::Children,
@@ -61,6 +65,7 @@ impl NodeCollider {
             Self::Box => "box",
             Self::Sphere => "sphere",
             Self::Capsule => "capsule",
+            Self::Cylinder => "cylinder",
             Self::Hull => "hull",
             Self::Trimesh => "trimesh",
             Self::Children => "children",

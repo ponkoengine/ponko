@@ -221,6 +221,9 @@ fn cuboid(size: Vec3) -> rp::Cuboid {
 fn capsule(height: f32, radius: f32) -> rp::Capsule {
     rp::Capsule::new_y(capsule_half_line(height, radius), radius.max(f32::EPSILON))
 }
+fn cylinder(height: f32, radius: f32) -> rp::Cylinder {
+    rp::Cylinder::new((height * 0.5).max(f32::EPSILON), radius.max(f32::EPSILON))
+}
 
 impl Physics3D {
     /// Runs `query` with rapier's form of `f`.
@@ -517,6 +520,33 @@ impl Physics3D {
         self.sweep(&capsule(height, radius), origin, direction, max_distance, filter)
     }
 
+    /// Sweeps a cylinder centered on `origin` and turned by `rotation`,
+    /// `height` tall as
+    /// [`Collider3D::cylinder`](super::Collider3D::cylinder), and returns the
+    /// first collider it touches within `max_distance` (a barrel, a wheel
+    /// turned onto its side).
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// let physics = ponko::d3::Physics::default();
+    /// let wheel = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
+    /// assert!(physics.cast_cylinder(Vec3::ZERO, 0.2, 0.35, wheel, Vec3::NEG_Y, 10.0, ponko::d3::QueryFilter::default()).is_none());
+    /// ```
+    #[allow(clippy::too_many_arguments)]
+    pub fn cast_cylinder(
+        &self,
+        origin: Vec3,
+        height: f32,
+        radius: f32,
+        rotation: Quat,
+        direction: Vec3,
+        max_distance: f32,
+        filter: QueryFilter3D,
+    ) -> Option<Hit3D> {
+        let origin = query_pose(origin, rotation);
+        self.sweep(&cylinder(height, radius), origin, direction, max_distance, filter)
+    }
+
     /// A [`cast`](Self::cast) that meets zones too, for a filter that shoots.
     fn sweep(
         &self,
@@ -602,6 +632,28 @@ impl Physics3D {
             filter,
             out,
         );
+    }
+
+    /// Every entity whose collider overlaps the cylinder centered on `center`
+    /// and turned by `rotation`, `height` tall, into `out` (cleared first).
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// let physics = ponko::d3::Physics::default();
+    /// let mut on_the_plate = Vec::new();
+    /// physics.overlap_cylinder(Vec3::ZERO, 0.4, 1.5, Quat::IDENTITY, ponko::d3::QueryFilter::default(), &mut on_the_plate);
+    /// assert!(on_the_plate.is_empty());
+    /// ```
+    pub fn overlap_cylinder(
+        &self,
+        center: Vec3,
+        height: f32,
+        radius: f32,
+        rotation: Quat,
+        filter: QueryFilter3D,
+        out: &mut Vec<Entity>,
+    ) {
+        self.overlap(&cylinder(height, radius), query_pose(center, rotation), filter, out);
     }
 
     /// Every entity whose collider contains `point`, into `out` (cleared
@@ -707,6 +759,9 @@ impl Physics3D {
             Shape3D::Cuboid { size } => self.push_out(&cuboid(size), position, rotation, filter, out),
             Shape3D::Capsule { height, radius } => {
                 self.push_out(&capsule(height, radius), position, rotation, filter, out)
+            }
+            Shape3D::Cylinder { height, radius } => {
+                self.push_out(&cylinder(height, radius), position, rotation, filter, out)
             }
             Shape3D::Mesh(mesh) => {
                 if let Some(slot) = self.mesh(mesh) {
