@@ -277,13 +277,17 @@ impl Tool for Paint {
         if matches!(self.drag.take(), Some(Drag::Stroke { .. })) {
             view.doc.cancel();
         } else {
-            super::with(|p| p.chosen.clear());
+            super::with(|p| {
+                if p.marked.take().is_none() {
+                    p.chosen.clear();
+                }
+            });
         }
         self.right = None;
     }
 
     fn keeps_escape(&self) -> bool {
-        super::with(|p| !p.chosen.is_empty())
+        super::with(|p| !p.chosen.is_empty() || p.marked.is_some())
     }
 
     fn has_keys(&self) -> bool {

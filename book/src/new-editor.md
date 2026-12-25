@@ -327,15 +327,17 @@ Press **New Terrain** above the tiles. The editor looks at the picture and
 says what it saw: sheets of 47 tiles with sides and corners, 16 tiles that
 join at their sides, or grounds that blend, such as grass, sand and water, in
 whatever order the tiles are. Choose some tiles first to have only those
-looked at. For a ground of RPG Maker choose its two by three tiles and press
+looked at. If there are two grounds with borders of their own, like earth and
+below it water, each becomes a terrain. For a ground of RPG Maker choose its two by three tiles and press
 **From an RPG Maker Block**.
 
 ![Grass, sand and water](images/new-editor-terrain.jpg)
 
 The small field below shows how it comes out, and you can paint in it. If
 something is wrong, paint on the tiles above where the ground is, up to the
-border it goes on over; the right button takes marks away. Tiles that are
-missing are listed.
+border it goes on over; the right button takes marks away. As long as the bar
+above them says **Marking the tiles of**, a drag there marks; **Done** or
+**Escape** lets you choose tiles again. Tiles that are missing are listed.
 
 Then pick the terrain and paint with any tool. The borders around change with
 it, the same shape always gets the same tiles, and between two grounds that

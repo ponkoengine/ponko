@@ -85,6 +85,8 @@ pub struct Painter {
     pub terrain: Option<Ground>,
     /// The one that was in hand last.
     pub had: Option<Ground>,
+    /// The one whose tiles are marked in the panel now.
+    pub marked: Option<Ground>,
     /// Cells of a map's layer for which there was no tile that fits, and the
     /// one they got.
     unfit: HashMap<(PathBuf, u32), HashMap<IVec2, u32>>,
@@ -183,7 +185,7 @@ impl Painter {
         let (old, new) = (maps::sets(&from_map, from), maps::sets(&to_map, to));
         let clip = |stamp: &Stamp| named(stamp, &old);
         self.stamp = numbered(&clip(&self.stamp), &new).unwrap_or_default();
-        (self.terrain, self.had) = (None, None);
+        (self.terrain, self.had, self.marked) = (None, None, None);
         let kept = std::mem::take(&mut self.kept).into_iter();
         self.kept = kept
             .filter_map(|(key, (stamp, _))| Some((key, (numbered(&clip(&stamp), &new)?, None))))
