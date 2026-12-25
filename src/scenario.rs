@@ -269,6 +269,14 @@ impl UiStep {
             Self::Click(node) | Self::Type(node, _) => node,
         }
     }
+
+    /// What a failure calls it.
+    fn what(&self) -> String {
+        match self {
+            Self::Click(node) => format!("click {node}"),
+            Self::Type(node, _) => format!("type into {node}"),
+        }
+    }
 }
 
 /// Raw input and checks scheduled by simulation tick, for reproducible
@@ -504,7 +512,9 @@ impl InputScenario {
     /// are there for that frame's systems. With a window it lands in the
     /// frame after that tick's; a simulation-only headless run has no frames
     /// and never clicks. One UI step is used per frame: a second one on the
-    /// same tick waits for the next frame.
+    /// same tick waits for the next frame, and the run goes on until it is
+    /// done. One that a set [`duration`](Self::duration) leaves no frame for
+    /// fails the run.
     ///
     /// The run fails at this tick when no node has the name, it is not
     /// shown, or something else is under its centre.
@@ -634,8 +644,9 @@ impl InputScenario {
     }
 
     /// How many simulation ticks the run lasts: the set duration, or one
-    /// past the last step's tick (0 for an empty scenario). Use it as the
-    /// tick count of a headless run.
+    /// past the last step's tick (0 for an empty scenario), and more when
+    /// UI steps on one tick have to wait for each other. Use it as the tick
+    /// count of a headless run.
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
@@ -648,7 +659,10 @@ impl InputScenario {
         self.duration.unwrap_or_else(|| {
             let last_input = self.inputs.last().map(|s| s.0);
             let last_check = self.checks.last().map(|s| s.0);
-            let last_ui = self.ui.last().map(|s| s.0);
+            // One a tick, each on its own or the next one free.
+            let last_ui = (self.ui.iter()).fold(None, |before: Option<u64>, s| {
+                Some(before.map_or(s.0, |t| s.0.max(t.saturating_add(1))))
+            });
             let last_ime = self.ime.last().map(|s| s.0);
             let last_safe = self.safe.last().map(|s| s.0);
             last_input
@@ -986,6 +1000,8 @@ impl ScenarioReport {
 #[derive(Debug, Clone)]
 pub(crate) struct ScenarioRun {
     scenario: InputScenario,
+    /// How many ticks it lasts: [`InputScenario::ticks`].
+    ticks: u64,
     /// The simulation tick that is the scenario's tick 0. It wraps below 0
     /// when an earlier save is loaded during the run: see [`ticks_since`].
     start: u64,
@@ -1109,6 +1125,7 @@ impl crate::input::Input {
         time.queue_steps(own_steps);
         self.scenarios.run = Some(ScenarioRun {
             scenario,
+            ticks,
             start,
             next_input: 0,
             next_check: 0,
@@ -1318,13 +1335,7 @@ impl Ctx {
             };
             match self.script_ui_click(ui.node(), text) {
                 Ok(()) => fed += 1,
-                Err(message) => {
-                    let what = match ui {
-                        UiStep::Click(node) => format!("click {node}"),
-                        UiStep::Type(node, _) => format!("type into {node}"),
-                    };
-                    run.ui_failure = Some((*tick, *step, what, message));
-                }
+                Err(message) => run.ui_failure = Some((*tick, *step, ui.what(), message)),
             }
             run.next_ui += 1;
         }
@@ -1377,6 +1388,25 @@ impl Ctx {
                 }
             }
         }
+        if failure.is_none()
+            && rel + 1 >= run.ticks
+            && let Some((tick, step, ui)) = run.scenario.ui.get(run.next_ui)
+            && *tick <= rel
+        {
+            failure = Some(ScenarioFailure {
+                step: *step,
+                tick: *tick,
+                sim_tick,
+                check: ui.what(),
+                expected: Value::Null,
+                actual: Value::Null,
+                message: format!(
+                    "the scenario's {} ticks were over before this step's turn: the UI does one step a tick, \
+                     and earlier ones were still waiting",
+                    run.ticks
+                ),
+            });
+        }
         Some(CheckedTick {
             run,
             rel,
@@ -1397,7 +1427,7 @@ impl Ctx {
         else {
             return;
         };
-        let done = rel + 1 >= run.scenario.ticks();
+        let done = rel + 1 >= run.ticks;
         let release = failure.is_some() || (done && run.scenario.release_when_done);
         let released = if release { self.input.release_held(&run) } else { 0 };
         // A tool's scenario that finished and kept its input: stays owned.

@@ -1804,7 +1804,13 @@ impl<'w, Q: QueryData> Query<'w, Q> {
         // search) uses every core even for a few thousand entities, but at
         // least `PAR_MIN_CHUNK` rows so cheap loops stay vectorized and
         // scheduling stays negligible.
-        let threads = crate::par::threads().max(1);
+        // A loop this short is one chunk with any number of threads: asking
+        // for the number would start the thread pool for nothing.
+        let threads = if total <= PAR_MIN_CHUNK {
+            1
+        } else {
+            crate::par::threads().max(1)
+        };
         let chunk = (total / (threads * 4)).clamp(PAR_MIN_CHUNK, PAR_MAX_CHUNK);
         // A loop of more than one chunk times its first rows to decide
         // whether to share them out: by the work measured, not by how many

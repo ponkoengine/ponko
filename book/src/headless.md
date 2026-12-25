@@ -185,7 +185,8 @@ at the rate selected with `fixed_hz`.
   what was expected and what the UI had. With frames, every check of a tick
   runs after the whole frame, so it sees what the frame's systems did.
 - One UI step is used per frame; a second one on the same tick waits for the
-  next frame. In the JSON form they are `ui_click` (`node`), `ui_type`
+  next frame, and the run lasts until it is done. With a `duration` that ends
+  before that, the run fails and names the step. In the JSON form they are `ui_click` (`node`), `ui_type`
   (`node`, `text`) and `expect_ui` (`node` and any of `exists`, `shown`,
   `focused`, `text`), so tools can send them too.
 
