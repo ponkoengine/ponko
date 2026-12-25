@@ -519,14 +519,14 @@ impl Handle for crate::audio::Sound {
 impl sealed::Sealed for crate::text::Font {}
 impl raw::RawHandle for crate::text::Font {
     fn raw_id(self) -> u32 {
-        self.0
+        self.id()
     }
     fn from_raw_id(id: u32) -> Self {
-        crate::text::Font(id)
+        crate::text::Font::new(id)
     }
 }
 impl Handle for crate::text::Font {
-    const NONE: Self = crate::text::Font(u32::MAX);
+    const NONE: Self = crate::text::Font::new(u32::MAX);
     fn live_in(self, ctx: &Ctx) -> bool {
         ctx.gfx.is_live(self)
     }
@@ -539,7 +539,7 @@ impl GfxHandle for crate::text::Font {
         gfx.text.has_font(self)
     }
     fn free_in_gfx(self, gfx: &mut Graphics) {
-        gfx.free_font_id(self.0);
+        gfx.free_font_id(self.id());
     }
 }
 

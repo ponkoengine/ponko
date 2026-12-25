@@ -177,9 +177,9 @@ impl crate::gfx::Graphics {
         let Ok(font) = self.text.add_font(epaint_default_fonts::UBUNTU_LIGHT) else {
             return false;
         };
-        self.font_names.set(font.0, name, font);
+        self.font_names.set(font.id(), name, font);
         if let Some(place) = self.place_of(name) {
-            self.watcher.watch(name, place, Asset::Font(font.0));
+            self.watcher.watch(name, place, Asset::Font(font.id()));
         }
         true
     }

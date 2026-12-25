@@ -51,6 +51,8 @@ pub mod scope;
 #[doc(hidden)]
 pub mod slots;
 #[doc(hidden)]
+pub mod sniff;
+#[doc(hidden)]
 pub mod suggest;
 pub mod texture;
 pub mod transform;

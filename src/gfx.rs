@@ -868,9 +868,9 @@ impl Graphics {
             crate::error::Error::decode(path, format!("{what}: {}", e.message()))
         })?;
         self.loaded_fonts.insert(origin.clone(), AssetKind::Font, font);
-        self.font_names.set(font.0, path, font);
+        self.font_names.set(font.id(), path, font);
         if let assets::Origin::File(file) = origin {
-            self.watcher.watch(path, file, Asset::Font(font.0));
+            self.watcher.watch(path, file, Asset::Font(font.id()));
         }
         Ok(font)
     }
@@ -1137,7 +1137,7 @@ impl Graphics {
             .iter()
             .flat_map(|&c| [r, g, b, ((u16::from(c) * u16::from(a) + 127) / 255) as u8])
             .collect();
-        crate::text::TextImage { width, height, rgba }
+        crate::text::TextImage::new(width, height, rgba)
     }
 
     /// Sets how `texture` is sampled when it is drawn in 2D. The default is
@@ -2334,10 +2334,10 @@ impl Graphics {
 
     /// Frees game font `id` (see [`Ctx::free`]); never the built-in one.
     pub(crate) fn free_font_id(&mut self, id: u32) {
-        if !self.text.free_font(Font(id)) {
+        if !self.text.free_font(Font::new(id)) {
             return;
         }
-        self.loaded_fonts.release(&[AssetKind::Font], |f| f.0 == id);
+        self.loaded_fonts.release(&[AssetKind::Font], |f| f.id() == id);
         self.font_names.remove(id);
         self.watcher.forget(|a| matches!(a, Asset::Font(f) if *f == id));
     }

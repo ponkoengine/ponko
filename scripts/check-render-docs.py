@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Runs the examples in the docs of `ponko_render`, `ponko_reflect`, `ponko_audio` and `ponko_input`.
+"""Runs the examples in the docs of `ponko_render`, `ponko_reflect`, `ponko_audio`,
+`ponko_input` and `ponko_text`.
 
 They are written for whoever makes a game (`use ponko::prelude::*;`,
 `ctx.gfx.create_mesh(..)`), but those are crates below the engine and can't
@@ -19,7 +20,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCES = [ROOT / "crates" / name / "src" for name in ("ponko_render", "ponko_reflect", "ponko_audio", "ponko_input")]
+SOURCES = [ROOT / "crates" / name / "src" for name in ("ponko_render", "ponko_reflect", "ponko_audio", "ponko_input", "ponko_text")]
 FEATURES = "3d,physics,physics3d,navmesh,video,compressed-textures,mesh-simplify"
 DOC = re.compile(r"^\s*//[/!] ?(.*)$")
 FENCE = re.compile(r"^\s*```(.*)$")

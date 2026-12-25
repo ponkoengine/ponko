@@ -178,7 +178,7 @@ mod tests {
     /// place: straight and curved outlines, TrueType and CFF.
     #[test]
     fn a_glyph_looks_as_fontdue_draws_it() {
-        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/fonts/");
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/fonts/");
         for (file, text) in [
             ("NotoSansArabic-Subset.ttf", "مرحبا"),
             ("NotoSansJP-Subset.otf", "日本語"),
