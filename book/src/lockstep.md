@@ -1,10 +1,10 @@
 # Lockstep: every machine runs the game
 
-> **Maturity: [tested](maturity.md).** Game: none. Tests: `tests/net.rs`,
-> `tests/net_join.rs`, `tests/net_desync.rs`, `tests/net_served.rs`,
-> on loopback. Platforms: Linux, macOS and Windows, headless (the workspace
-> tests in the list of checks). Graphics: not involved. Missing: a reference
-> game and a run over a real network.
+> **Maturity: [tested](maturity.md).** Game: Legions with two
+> players, a showcase rather than a reference game. Tests: `tests/net.rs`, `tests/net_join.rs`, `tests/net_desync.rs`,
+> `tests/net_served.rs`, `tests/legions.rs`, on loopback. Platforms: Linux,
+> macOS and Windows, headless (the workspace tests in the list of checks).
+> Graphics: not involved. Missing: a run over a real network.
 
 For games where every machine can run everything: strategy, tactics, huge
 simulations. If one machine should own the truth, take
@@ -420,7 +420,7 @@ must register the same reflected components and resources.
   server](servers.md).
 - **Failures**: a state that arrives damaged, doesn't load, or loads into
   another world fails the join with the reason in `ctx.net.lockstep.error()`; the
-  others never notice. A joiner that goes quiet while it downloads or
+  others never notice, and the slot is free again at once. A joiner that goes quiet while it downloads or
   catches up is dropped after the timeout, which includes a load that
   takes longer than it.
 
@@ -799,4 +799,6 @@ other thread). The guest sends about 48 bytes per tick. At 60 ticks per
 second that's under 3 KB/s per player, whatever the size of the world.
 
 Try it: `cargo run --example lockstep -- host 7777` in one terminal and
-`cargo run --example lockstep -- join 127.0.0.1:7777` in another.
+`cargo run --example lockstep -- join 127.0.0.1:7777` in another. A whole
+game is [Legions with two players](legions.md#two-players): 100,000 units,
+players who come and go, and a recording of the battle.

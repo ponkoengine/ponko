@@ -1,16 +1,18 @@
 {
   "format": "ponko-legions-replay",
-  "version": 1,
+  "version": 2,
   "seed": 1,
   "units": 2000,
   "ticks": 600,
   "orders": [
     {
       "tick": 61,
+      "team": "Red",
       "order": "Hold"
     },
     {
       "tick": 152,
+      "team": "Red",
       "order": {
         "Rally": {
           "x": 700.0,
@@ -20,8 +22,9 @@
     },
     {
       "tick": 301,
+      "team": "Red",
       "order": "Attack"
     }
   ],
-  "hash": "16b44db17e316134"
+  "hash": "17fb017e258b4f18"
 }

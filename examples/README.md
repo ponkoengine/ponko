@@ -122,7 +122,7 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 | [ants](ants.rs) | Ant colonies with pheromone trails, up to millions of ants | – |
 | [flow](flow.rs) | Crowds following one shared flow field | – |
 | [battle](battle.rs) | Two armies on flow fields, fighting over a map | – |
-| [legions](legions/) | 100,000 units whose battles replay bit for bit ([the guide](../book/src/legions.md)) | – |
+| [legions](legions/) | 100,000 units whose battles replay bit for bit, alone or against another player ([the guide](../book/src/legions.md)) | – |
 | [fog](fog.rs) | Fog of war in a cave: sight around corners, doors, enemies in the dark and a map that fills in ([the guide](../book/src/fog.md)) | – |
 | [ai_guards](ai_guards/) | Guards driven by behaviour trees from a data file | – |
 

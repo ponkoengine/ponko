@@ -14,6 +14,13 @@ files next to it.
   legions --units 20000            a smaller battle, for slower computers
   legions --seed 7                 another map
 
+Two players
+-----------
+  legions --host 7777              you command red; tells how to join
+  legions --join 192.168.1.5:7777  you command blue, on another computer
+
+Both need the same --units and --seed. Nobody can pause then.
+
 Controls
 --------
   Left click      send red to that point

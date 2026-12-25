@@ -17,7 +17,7 @@ machine run the whole game?**
 | Your game | Model | What crosses the network |
 |---|---|---|
 | Action, co-op, shooters, arenas, sandboxes, anything people join and leave | **[Replication](replication.md)** (take this one if unsure): a server runs the game, players see the result, and each player's own character answers at once | What changed near each player; players send only their controls |
-| Strategy, tactics, huge simulations, for a few players who start together | **[Lockstep](lockstep.md)**: every machine runs the same ticks from the same inputs | Only inputs, about 50 bytes a tick, however big the world |
+| Strategy, tactics, huge simulations, for a few players | **[Lockstep](lockstep.md)**: every machine runs the same ticks from the same inputs ([Legions](legions.md#two-players) is one) | Only inputs, about 50 bytes a tick, however big the world |
 
 Lockstep needs the same build on every machine, a deterministic simulation
 (Ponko's is, see [the simulation clock](sim-clock.md)), and every player's

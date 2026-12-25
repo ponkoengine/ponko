@@ -8,6 +8,8 @@
 
 #[path = "../examples/legions/game.rs"]
 mod game;
+#[path = "../examples/legions/versus.rs"]
+mod versus;
 
 use game::*;
 use ponko::actions::InputEvent;
@@ -149,6 +151,7 @@ fn hold_keeps_the_red_army_in_place_and_rally_moves_it() {
     };
     let (held, start, stance) = center_after(vec![Stamped {
         tick: 0,
+        team: Team::Red,
         order: Order::Hold,
     }]);
     assert_eq!(stance, Stance::Hold);
@@ -166,6 +169,7 @@ fn hold_keeps_the_red_army_in_place_and_rally_moves_it() {
         .expect("open ground behind red");
     let (rallied, _, stance) = center_after(vec![Stamped {
         tick: 10,
+        team: Team::Red,
         order: Order::Rally { x: back.x, y: back.y },
     }]);
     assert_eq!(stance, Stance::Rally);
@@ -271,6 +275,7 @@ fn quitting_with_escape_writes_a_replay_of_every_tick_so_far() {
         replay.orders,
         vec![Stamped {
             tick: 41,
+            team: Team::Red,
             order: Order::Hold
         }]
     );
@@ -299,6 +304,143 @@ fn the_committed_replay_ends_with_its_hash_on_one_thread_and_on_many() {
     assert_eq!(hash_hex(on_threads(1, || play_replay(&replay).1)), hash_hex(expected));
     assert_eq!(hash_hex(on_threads(3, || play_replay(&replay).1)), hash_hex(expected));
     assert_eq!(hash_hex(play_replay(&replay).1), hash_hex(expected));
+}
+
+// ---- two players ------------------------------------------------------------------------------
+
+use ponko::net::{JoinState, Lockstep};
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// What a player saw: the hash after each tick, the last score, and whether
+/// the battles ever differed.
+#[derive(Default)]
+struct Saw {
+    hashes: BTreeMap<u64, u64>,
+    score: Score,
+    stance: [Stance; 2],
+    desync: Option<String>,
+}
+
+/// Plays the windowed game (on headless frames) until tick `end`, 240 ticks a
+/// second, giving `orders` at their ticks.
+fn play_online(net: Lockstep, end: u64, orders: Vec<(u64, Order)>, record: Option<PathBuf>, saw: Arc<Mutex<Saw>>) {
+    let start = Instant::now();
+    let mut first = None;
+    let mut game = versus::build(UNITS, 12, net)
+        .headless_frames(true)
+        // After the rules' own systems, whose random numbers go by their place.
+        .add(Phase::SimLast, move |ctx: &mut Ctx| {
+            let tick = ctx.time.sim_tick();
+            for (_, order) in orders.iter().filter(|(at, _)| *at == tick) {
+                let me = commanded(ctx);
+                ctx.world.resource_mut::<Orders>().pending.push((me, *order));
+            }
+        })
+        .add(Phase::SimLast, move |ctx: &mut Ctx| {
+            let tick = ctx.time.sim_tick() + 1;
+            {
+                let mut saw = saw.lock().unwrap();
+                saw.hashes.insert(tick, world_hash(&ctx.world));
+                saw.score = ctx.world.resource::<Score>().clone();
+                saw.stance = ctx.world.resource::<Battle>().stance;
+                saw.desync = ctx.net.lockstep.desync().map(ToString::to_string);
+            }
+            if tick == end {
+                ctx.quit();
+            } else if !ctx.net.lockstep.catching_up() {
+                let (from, at) = *first.get_or_insert((tick, start.elapsed()));
+                let due = at + Duration::from_secs_f64((tick - from) as f64 / 240.0);
+                std::thread::sleep(due.saturating_sub(start.elapsed()));
+            }
+        });
+    if let Some(path) = record {
+        game = with_recorder(game, path, UNITS, 12, end);
+    }
+    game.run_headless(u64::MAX);
+}
+
+/// The hashes both have, which must be the same ones.
+fn in_step(host: &Saw, guest: &Saw) -> usize {
+    assert_eq!((&host.desync, &guest.desync), (&None, &None));
+    let both = guest.hashes.iter().filter(|(tick, _)| host.hashes.contains_key(tick));
+    both.map(|(tick, hash)| assert_eq!(host.hashes[tick], *hash, "after tick {tick}"))
+        .count()
+}
+
+#[test]
+fn two_players_fight_the_same_battle_and_one_can_come_back() {
+    const END: u64 = 1500;
+    let path = temp_file("versus");
+    let net = versus::host("127.0.0.1:0").expect("a free port");
+    let at = net.local_addr().expect("the host's address");
+    let saws: [Arc<Mutex<Saw>>; 3] = Default::default();
+    let [host, guest, again] = saws.clone();
+    let recorded = path.clone();
+    let host = std::thread::spawn(move || {
+        play_online(net, END, vec![(1200, Order::Hold)], Some(recorded), host);
+    });
+    // Blue joins, holds, and is gone after a while.
+    let guest = std::thread::spawn(move || {
+        let net = Lockstep::join(at).expect("a socket");
+        play_online(net, 500, vec![(400, Order::Hold)], None, guest);
+    });
+    guest.join().expect("the guest's game");
+    let left = saws[1].lock().unwrap();
+    assert_eq!(
+        left.stance,
+        [Stance::Attack, Stance::Hold],
+        "blue did as its player said"
+    );
+    assert_eq!(left.score.round, 2, "the first to join gets a new round");
+    // Somebody takes blue over, in the middle of the battle.
+    let net = Lockstep::join(at).expect("a socket");
+    play_online(net, END, vec![(1300, Order::Rally { x: 9e9, y: -9e9 })], None, again);
+    host.join().expect("the host's game");
+
+    let (host, again) = (saws[0].lock().unwrap(), saws[2].lock().unwrap());
+    assert!(in_step(&host, &left) > 100);
+    assert!(in_step(&host, &again) > 100);
+    assert_eq!(host.hashes.keys().last(), again.hashes.keys().last());
+    assert_eq!(again.score.round, 2, "the battle went on");
+    assert_eq!(again.stance, [Stance::Hold, Stance::Rally]);
+    assert!(
+        again.score.fallen[0] > 0 && again.score.fallen[1] > 0,
+        "{:?}",
+        again.score
+    );
+
+    // The host's recording has both players' orders: the rules alone play it.
+    let replay = Replay::load(&path).expect("the host's recording");
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(hash_hex(play_replay(&replay).1), hash_hex(host.hashes[&END]));
+}
+
+#[test]
+fn a_battle_is_only_taken_over_whole_and_with_as_many_units() {
+    let mut battle = Vec::new();
+    versus::BattleState.capture(&headless_versus(UNITS).run_headless(300), &mut battle);
+    let mut world = headless_versus(UNITS).run_headless(0);
+    let mut cut = |len: usize| {
+        versus::BattleState
+            .restore(&mut world, &battle[..len])
+            .unwrap_err()
+            .to_string()
+    };
+    assert!(cut(0).contains("cut off"));
+    assert!(cut(battle.len() / 2).contains("cut off"));
+    let mut other = headless_versus(UNITS * 2).run_headless(0);
+    let refused = versus::BattleState
+        .restore(&mut other, &battle)
+        .unwrap_err()
+        .to_string();
+    assert!(refused.contains("--units 2000"), "{refused}");
+}
+
+/// The rules with a session that is offline.
+fn headless_versus(units: usize) -> Game {
+    versus::headless(units, 3, Lockstep::default())
 }
 
 #[test]

@@ -1344,6 +1344,7 @@ impl Lockstep {
         let what = if resync { "resyncing" } else { "joining" };
         if let Err(e) = result {
             self.lose(format!("{what} at tick {} failed: {e}", arrival.tick));
+            self.free_slot();
             return;
         }
         // The first check: the loaded state against the host's (or the
@@ -1377,6 +1378,7 @@ impl Lockstep {
             self.log.first = None;
             self.log.found_without_checks(desync);
             self.lose(error);
+            self.free_slot();
             return;
         }
         if self.served.is_some() {
@@ -1404,6 +1406,16 @@ impl Lockstep {
         s.next_tick = arrival.tick;
         for p in &mut s.peers {
             p.last_heard = now;
+        }
+    }
+
+    /// A client that gives up: the host needn't wait for its silence before
+    /// somebody else, or the same player once more, can have the slot.
+    fn free_slot(&mut self) {
+        if let Some(s) = self.session.as_deref_mut()
+            && matches!(s.role, Role::Client(_))
+        {
+            s.goodbye(Instant::now());
         }
     }
 
@@ -1567,13 +1579,7 @@ impl Lockstep {
         );
         if now >= end || s.settled(now, self.player) {
             // Lost BYEs only cost the others GONE of waiting.
-            for i in 0..s.peers.len() {
-                let (addr, nonce) = (s.peers[i].addr, s.peers[i].nonce);
-                s.begin(BYE);
-                s.out.extend_from_slice(&nonce.to_le_bytes());
-                s.emit(addr);
-            }
-            s.transport.flush(now);
+            s.goodbye(now);
             return true;
         }
         s.flush(now, self.player, self.players);
@@ -1605,7 +1611,12 @@ impl Drop for Lockstep {
             return;
         }
         let Some(s) = self.session.as_deref() else { return };
-        if !self.linger || !s.started || self.state == LockstepState::Lost {
+        if !self.linger {
+            return;
+        }
+        if !s.started || self.state == LockstepState::Lost {
+            // Nothing the others would still need; a joiner has a slot already.
+            self.free_slot();
             return;
         }
         // A browser can't sleep: say goodbye at once.
@@ -1893,6 +1904,17 @@ pub(super) struct Session {
 }
 
 impl Session {
+    /// Tells the peers that this one is leaving.
+    fn goodbye(&mut self, now: Instant) {
+        for i in 0..self.peers.len() {
+            let (addr, nonce) = (self.peers[i].addr, self.peers[i].nonce);
+            self.begin(BYE);
+            self.out.extend_from_slice(&nonce.to_le_bytes());
+            self.emit(addr);
+        }
+        self.transport.flush(now);
+    }
+
     pub(super) fn new(transport: Box<dyn Transport>, role: Role) -> Self {
         Self {
             transport: Slowed::over(transport),

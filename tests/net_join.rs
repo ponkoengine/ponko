@@ -229,6 +229,56 @@ fn a_player_joins_a_running_game_and_ends_with_the_same_world() {
 }
 
 #[test]
+fn a_join_that_fails_leaves_the_slot_to_the_next_one() {
+    /// A joiner whose game isn't the host's.
+    struct Other;
+    impl ponko::net::JoinState for Other {
+        fn capture(&mut self, _: &World, _: &mut Vec<u8>) {}
+        fn restore(&mut self, _: &mut World, _: &[u8]) -> Result<(), Error> {
+            Ok(())
+        }
+    }
+    let ticks = |net: Lockstep, ticks: u64| {
+        let ran = Arc::new(AtomicU64::new(0));
+        let count = ran.clone();
+        Game::new("join", 1, 1)
+            .lockstep(net)
+            .sim_system(move |ctx: &mut Ctx| {
+                if count.fetch_add(1, Ordering::Relaxed) + 1 == ticks {
+                    ctx.quit();
+                }
+                thread::sleep(Duration::from_millis(1));
+            })
+            .run_headless(u64::MAX);
+        ran.load(Ordering::Relaxed)
+    };
+    let host = Lockstep::host("127.0.0.1:0", 2).unwrap().start_with(1);
+    let at = host.local_addr().unwrap();
+    let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stop = done.clone();
+    let host = thread::spawn(move || {
+        Game::new("join", 1, 1)
+            .lockstep(host)
+            .sim_system(move |ctx: &mut Ctx| {
+                if stop.load(Ordering::Relaxed) {
+                    ctx.quit();
+                }
+                thread::sleep(Duration::from_millis(1));
+            })
+            .run_headless(u64::MAX);
+    });
+    assert_eq!(
+        ticks(Lockstep::join(at).unwrap().join_state(Other), 20),
+        0,
+        "it can't play"
+    );
+    // There is one slot, and a silent player keeps it for ten seconds.
+    assert_eq!(ticks(Lockstep::join(at).unwrap(), 20), 20);
+    done.store(true, Ordering::Relaxed);
+    host.join().unwrap();
+}
+
+#[test]
 fn net_state_says_running_for_a_session_started_early() {
     let mut nets = Lockstep::loopback(3);
     let host = nets.remove(0).start_with(1);
