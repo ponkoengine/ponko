@@ -28,6 +28,7 @@
 //! stop growing).
 
 use super::build::{UiBuilder, UiLayout};
+use super::navigation::KeySteps;
 use super::retained::{Node, Ui, UiId, UiInput, UiWidget};
 use super::still::Sought;
 use crate::camera::Rect;
@@ -985,7 +986,8 @@ impl Ui {
 
     /// The arrows on a focused chart: left and right step through the
     /// values, up and down through the series. True if they did.
-    pub(super) fn chart_direction(&mut self, chart: UiId, direction: Vec2) -> bool {
+    pub(super) fn chart_direction(&mut self, chart: UiId, steps: KeySteps) -> bool {
+        let direction = steps.direction;
         let Some(state) = self.extra_mut(chart).and_then(|e| e.chart.as_deref_mut()) else {
             return false;
         };
@@ -998,9 +1000,13 @@ impl Ui {
         if state.inspect.is_some() {
             if direction.x > 0.0 {
                 i += 1;
+                if i >= len(s, state) {
+                    // A held key stops at the end; the next press leaves.
+                    return steps.repeated;
+                }
             } else if direction.x < 0.0 {
                 if i == 0 {
-                    return false;
+                    return steps.repeated;
                 }
                 i -= 1;
             }
@@ -1188,6 +1194,14 @@ fn plot_y(plot: Rect, (lo, hi): (f64, f64), v: f64) -> f32 {
 }
 
 /// What a chart is fitted to.
+/// `first`, `first + step` and so on up to `last`: at most 64, also when `step`
+/// is too small to change numbers this large.
+fn ticks_up_to(first: f64, step: f64, last: f64) -> impl Iterator<Item = f64> {
+    (0..64)
+        .map(move |i| first + step * f64::from(i))
+        .take_while(move |v| *v <= last + step * 1e-9)
+}
+
 struct FitIn<'a> {
     rect: Rect,
     /// Padding and border, left right top bottom, in UI units.
@@ -1279,13 +1293,11 @@ fn fit_chart(state: &mut ChartState, at: FitIn<'_>, measure: &mut crate::text::T
         Some((a, b)) if a.is_finite() && b.is_finite() && a != b => {
             state.y = (a.min(b), a.max(b));
             let (first, step, decimals) = nice_ticks(state.y.0, state.y.1, rows);
-            let mut v = first;
-            while v <= state.y.1 + step * 1e-9 && state.y_ticks.len() < 64 {
+            for v in ticks_up_to(first, step, state.y.1) {
                 if v >= state.y.0 - step * 1e-9 {
                     let t = label(state, v, decimals);
                     state.y_ticks.push(t);
                 }
-                v += step;
             }
         }
         _ => {
@@ -1339,13 +1351,11 @@ fn fit_chart(state: &mut ChartState, at: FitIn<'_>, measure: &mut crate::text::T
         if options.axes {
             let columns = ((plot.size().x / scale) / 90.0).clamp(2.0, 10.0) as usize;
             let (first, step, decimals) = nice_ticks(state.x.0, state.x.1, columns);
-            let mut v = first;
-            while v <= state.x.1 + step * 1e-9 && state.x_ticks.len() < 64 {
+            for v in ticks_up_to(first, step, state.x.1) {
                 if v >= state.x.0 - step * 1e-9 {
                     let t = label(state, v, decimals);
                     state.x_ticks.push(t);
                 }
-                v += step;
             }
         }
     } else {

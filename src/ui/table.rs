@@ -316,6 +316,8 @@ pub(crate) struct TableState {
     cursor: Option<usize>,
     anchor: Option<usize>,
     range: Option<(usize, usize)>,
+    /// A row was clicked this frame, the chosen one too.
+    clicked: bool,
 }
 
 impl std::fmt::Debug for TableState {
@@ -755,6 +757,10 @@ impl Ui {
             let Some(cell) = self.table_state(table).map(|s| s.rows[r].cells[column]) else {
                 return;
             };
+            // What an earlier maker put there goes.
+            while let Some(&old) = self.node(cell).and_then(|n| n.children.last()) {
+                self.remove(old);
+            }
             let content = make(self, cell);
             if let Some(state) = self.table_state_mut(table) {
                 state.rows[r].contents[column] = content;
@@ -932,12 +938,15 @@ impl Ui {
             let table = self.nodes.sought(Sought::Tables)[i];
             let Some(body) = self.table_body(table) else { continue };
             let now = self.selected(body);
-            if self.table_state(table).is_none_or(|s| s.cursor == now) {
+            if self.table_state(table).is_none_or(|s| s.cursor == now && !s.clicked) {
                 continue;
             }
             let Some(state) = self.table_state_mut(table) else {
                 continue;
             };
+            state.clicked = false;
+            let moved = state.cursor != now;
+            let before = state.range;
             state.cursor = now;
             match (now, state.anchor) {
                 (Some(i), Some(a)) if input.shift && state.options.multi_select => {
@@ -951,6 +960,11 @@ impl Ui {
                     state.anchor = None;
                     state.range = None;
                 }
+            }
+            // The list says when its row changes, not when a click on the
+            // same row lets the others go.
+            if !moved && state.range != before {
+                self.events.push(UiEvent::Changed(table));
             }
             self.with_table_extra(table, |e| e.selected = now);
         }
@@ -986,6 +1000,16 @@ impl Ui {
 
     /// The player sorts `table` by `column`: ascending first, then the other
     /// way each time. `None` if the column doesn't sort.
+    /// A row of `list` was clicked: if it is a table's, only that row stays
+    /// chosen, or the range up to it ([`frame_tables`](Self::frame_tables)).
+    pub(super) fn table_row_clicked(&mut self, list: UiId) {
+        if let Some(table) = self.extra(list).and_then(|e| e.owner)
+            && let Some(state) = self.table_state_mut(table)
+        {
+            state.clicked = true;
+        }
+    }
+
     fn sort_by(&mut self, table: UiId, column: usize) -> Option<UiEvent> {
         let state = self.table_state_mut(table)?;
         if !state.columns.get(column)?.sortable {
@@ -1091,10 +1115,20 @@ impl Ui {
         // New row nodes from the list get their cells.
         let parts = self.extra(body).map_or(0, |e| e.parts.len());
         let have = self.table_state(table).map_or(0, |s| s.rows.len());
-        for p in have..parts {
+        for p in 0..parts {
+            if have == parts {
+                break;
+            }
             let Some(row) = self.extra(body).map(|e| e.parts[p]) else {
                 break;
             };
+            // Rows with keys change places, so the new ones aren't always last.
+            if self
+                .table_state(table)
+                .is_none_or(|s| s.rows.iter().any(|r| r.row == row))
+            {
+                continue;
+            }
             self.with_table_extra(row, |e| e.role = Some(UiRole::TableRow));
             let strip = self.add_bare(row, UiLayout::auto());
             self.set_pointer_events(strip, false);

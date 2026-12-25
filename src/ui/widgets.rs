@@ -1887,6 +1887,7 @@ impl Ui {
                     self.focus = Some(list);
                 }
                 self.choose(list, item);
+                self.table_row_clicked(list);
             }
             UiWidget::Button
             | UiWidget::Toggle
@@ -1994,7 +1995,7 @@ impl Ui {
                 self.scroll_to_item(id, next as usize);
                 true
             }
-            UiWidget::Chart => self.chart_direction(id, direction),
+            UiWidget::Chart => self.chart_direction(id, steps),
             UiWidget::Scroll => self.scroll_direction(id, steps),
             _ => false,
         }

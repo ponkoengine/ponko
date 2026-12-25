@@ -232,6 +232,20 @@ fn the_game_fills_the_shown_cells() {
 }
 
 #[test]
+fn cells_made_again_take_the_place_of_the_old_ones() {
+    let (mut ui, table) = cities(UiTableOptions::default());
+    let button = |ui: &mut Ui, cell: UiId| ui.button(cell, "Buy").id();
+    ui.set_table_cells(table, 1, button);
+    idle(&mut ui);
+    let first = ui.table_cell(table, 3, 1).unwrap();
+    ui.set_table_cells(table, 1, |ui, cell| ui.label(cell, "Sold").id());
+    idle(&mut ui);
+    let second = ui.table_cell(table, 3, 1).unwrap();
+    assert_eq!(ui.widget(first), None, "the button is gone");
+    assert_eq!(ui.children(ui.parent(second).unwrap()), [second]);
+}
+
+#[test]
 fn a_click_chooses_a_row_and_shift_extends_it() {
     let (mut ui, table) = cities(UiTableOptions::default().with_multi_select(true));
     let at = cell_center(&ui, table, 2, 0);
@@ -248,6 +262,14 @@ fn a_click_chooses_a_row_and_shift_extends_it() {
     let at = cell_center(&ui, table, 4, 0);
     click(&mut ui, at, false);
     assert_eq!(ui.table_selection(table), 4..5);
+    // On the last row of a range, too, though that row stays chosen.
+    let at = cell_center(&ui, table, 7, 0);
+    click(&mut ui, at, true);
+    assert_eq!(ui.table_selection(table), 4..8);
+    let events = click(&mut ui, at, false);
+    assert_eq!(ui.table_selection(table), 7..8);
+    assert!(events.contains(&UiEvent::Changed(table)), "{events:?}");
+    assert!(!click(&mut ui, at, false).contains(&UiEvent::Changed(table)));
     // A table of one choice ignores Shift.
     let (mut ui, table) = cities(UiTableOptions::default());
     let (one, five) = (cell_center(&ui, table, 1, 0), cell_center(&ui, table, 5, 0));
