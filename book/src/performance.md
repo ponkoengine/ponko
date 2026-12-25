@@ -868,9 +868,13 @@ buffers hold`), and what doesn't fit is not drawn (particles, ribbons
 and text past the limit; with too many models or sprites, the frame's 3D
 scene or its sprites) instead of failing.
 
-Each write costs more than its bytes: `wgpu` makes and maps a staging
-buffer for every one, about 2 µs of CPU time on an M4 Max, as much as
-copying about 30 KB more. So a buffer whose changes can be scattered
+The 3D scene's writes go through staging buffers the renderer keeps from
+frame to frame: one for all of a frame's small writes, and one for each
+write over 64 KB. (In a browser, a large write goes straight to `wgpu`.)
+
+Each write made straight to `wgpu` costs more than its bytes: it makes and
+maps a staging buffer for every one, about 2 µs of CPU time on an M4 Max, as
+much as copying about 30 KB more. So a buffer whose changes can be scattered
 (one record per model, sprite, particle or joint) is written in at most
 16 writes a frame: when more parts changed, the narrowest gaps between
 them are uploaded along. That sends more bytes than the changes alone,

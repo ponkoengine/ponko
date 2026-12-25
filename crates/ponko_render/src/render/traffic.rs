@@ -250,10 +250,11 @@ impl Uploading<'_, wgpu::Queue> {
     }
 }
 
-/// The largest write a [`WriteBatch`] takes. A larger one is written on
-/// its own (one staging buffer for it costs little next to its bytes, and
-/// they aren't copied twice), unless its buffer already has batched writes
-/// this frame: it then joins them, to land after them.
+/// The largest write a [`WriteBatch`] gathers with the others. A larger one
+/// gets a kept buffer of its own (see [`Kept`]), so its bytes aren't copied
+/// twice; in a browser, which has none, it is written on its own, unless its
+/// buffer already has batched writes this frame: it then joins them, to land
+/// after them.
 #[doc(hidden)]
 pub const BATCHED_WRITE_BYTES: usize = 64 * 1024;
 
@@ -264,15 +265,17 @@ pub const BATCHED_WRITE_BYTES: usize = 64 * 1024;
 /// `StagingBuffer` each call), with a few heap allocations each. While a
 /// batch is active on a thread (see [`begin_batch`]), the writes made
 /// there go into one byte list instead, and [`upload`](Self::upload)
-/// writes it into one staging buffer kept from frame to frame;
+/// copies it into one staging buffer kept from frame to frame;
 /// [`record`](Self::record) then records a copy from it into each
 /// destination, at the start of the frame's first command buffer (before
 /// anything that reads those buffers). Nothing changes
 /// on the GPU: the same bytes land in the same places, in the order they
 /// were written, before the frame's passes run.
 ///
-/// A write too big for the batch ([`BATCHED_WRITE_BYTES`]), unaligned, or
-/// made on another thread goes straight to `wgpu`: it lands ahead of the
+/// A write too big for the byte list ([`BATCHED_WRITE_BYTES`]) goes into a
+/// staging buffer of its own, kept as well, and is copied in its turn. An
+/// unaligned one, or one made on another thread, goes straight to `wgpu`, and
+/// so does a big one in a browser: it lands ahead of the
 /// batch's copies, which is the order it was made in unless its buffer
 /// already had a batched write, in which case it joins the batch. A
 /// buffer grown while a batch gathers copies its old contents over after
@@ -289,14 +292,141 @@ pub struct WriteBatch {
     /// staging buffer is being filled for, and the bytes of it the held
     /// buffers' copies still read. Each upload goes after them.
     used: (u64, u64),
+    kept: KeptBuffers,
+    /// Kept buffers whose copies wait for [`record`](Self::record).
+    filled: Vec<Kept>,
 }
 
-/// One batched write: `size` bytes from `from` in the staging buffer to
-/// `to`.
+/// One batched write: `size` bytes from `from` in `source` to `to`.
 struct BatchedCopy {
     to: Destination,
     from: u64,
     size: u64,
+    source: Source,
+}
+
+/// Where a batched write's bytes are.
+#[derive(Clone, Copy, PartialEq)]
+enum Source {
+    /// In the byte list, until the next upload.
+    Bytes,
+    /// In the batch's `staging` buffer.
+    Staging,
+    /// In this one of the batch's `filled` buffers.
+    Kept(usize),
+}
+
+/// A staging buffer that stays mapped until it is filled, and is mapped
+/// again once the GPU has copied from it.
+///
+/// `Queue::write_buffer` makes a staging buffer for every call: memory the
+/// CPU touches for the first time. On an Apple M4 Max (Metal, release, median
+/// of 300) one write of 8 MiB and its submission took 1.51 ms that way and
+/// 0.29 ms with a kept buffer; 1 MiB 0.38 and 0.15 ms, 256 KiB 0.16 and
+/// 0.07 ms.
+struct Kept {
+    buffer: wgpu::Buffer,
+    /// Mapped, for the next bytes.
+    ready: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// Batches since it was filled.
+    idle: u32,
+    /// The hold (see [`hold`]) its copies were recorded in.
+    hold: Option<u64>,
+}
+
+/// The batches after which a kept buffer nobody filled is freed.
+const KEPT_IDLE_BATCHES: u32 = 240;
+/// The smallest kept buffer.
+const KEPT_BYTES: u64 = 16 * 1024;
+
+/// A [`WriteBatch`]'s kept buffers (see [`Kept`]). None in a browser, where
+/// mapping goes through another process, and where Safari on iOS sometimes
+/// maps nothing (see `init_unmapped`).
+#[derive(Default)]
+struct KeptBuffers {
+    device: Option<wgpu::Device>,
+    /// Mapped, or about to be.
+    free: Vec<Kept>,
+    /// Their copies are recorded; mapped again at the next batch, when
+    /// those are submitted.
+    recorded: Vec<Kept>,
+}
+
+#[cfg_attr(not(feature = "3d"), allow(dead_code))]
+impl KeptBuffers {
+    /// Starts a batch: maps the buffers whose copies were submitted, and
+    /// frees those nobody needed for a while.
+    fn begin(&mut self, device: &wgpu::Device) {
+        if cfg!(target_arch = "wasm32") {
+            return;
+        }
+        if self.device.as_ref() != Some(device) {
+            self.free.clear();
+            self.recorded.clear();
+            self.device = Some(device.clone());
+        }
+        for kept in &mut self.free {
+            kept.idle += 1;
+        }
+        self.free.retain(|k| k.idle < KEPT_IDLE_BATCHES);
+        // wgpu's allocations, as in `write_buffer`.
+        #[cfg(all(any(test, feature = "test-support"), feature = "3d"))]
+        let _wgpu = crate::three::test_alloc::unmarked();
+        // Copies in held command buffers aren't submitted yet.
+        let hold = held_generation();
+        for kept in self.recorded.extract_if(.., |k| k.hold.is_none() || k.hold != hold) {
+            let ready = kept.ready.clone();
+            // One that can't be mapped (a lost device) is never ready, and
+            // so freed.
+            kept.buffer.slice(..).map_async(wgpu::MapMode::Write, move |mapped| {
+                ready.store(mapped.is_ok(), std::sync::atomic::Ordering::Release);
+            });
+            self.free.push(kept);
+        }
+    }
+
+    /// A buffer that holds `data`, unmapped, for a copy to read. `None` in a
+    /// browser, and on a lost device.
+    fn fill(&mut self, data: &[u8]) -> Option<Kept> {
+        let device = self.device.as_ref()?;
+        let len = data.len() as u64;
+        // The smallest that fits, but none so much bigger that a big write
+        // would then find it taken.
+        let fits = |k: &Kept| {
+            let size = k.buffer.size();
+            size >= len && size <= (2 * len).max(KEPT_BYTES) && k.ready.load(std::sync::atomic::Ordering::Acquire)
+        };
+        let free = (0..self.free.len())
+            .filter(|&i| fits(&self.free[i]))
+            .min_by_key(|&i| self.free[i].buffer.size());
+        // wgpu's allocations, as in `write_buffer`.
+        #[cfg(all(any(test, feature = "test-support"), feature = "3d"))]
+        let _wgpu = crate::three::test_alloc::unmarked();
+        let kept = match free {
+            Some(i) => self.free.swap_remove(i),
+            None => {
+                // Some room, for a write that grows from frame to frame.
+                let step = (len.next_power_of_two() / 8).max(KEPT_BYTES);
+                Kept {
+                    buffer: device.new_buffer(&wgpu::BufferDescriptor {
+                        label: Some("kept writes"),
+                        size: len.next_multiple_of(step),
+                        usage: wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::MAP_WRITE,
+                        mapped_at_creation: true,
+                    }),
+                    ready: Default::default(),
+                    idle: 0,
+                    hold: None,
+                }
+            }
+        };
+        kept.ready.store(false, std::sync::atomic::Ordering::Release);
+        let mut mapped = kept.buffer.get_mapped_range_mut(..len).ok()?;
+        mapped.slice(..).copy_from_slice(data);
+        drop(mapped);
+        kept.buffer.unmap();
+        Some(Kept { idle: 0, ..kept })
+    }
 }
 
 /// Where a batched write goes.
@@ -328,17 +458,19 @@ thread_local! {
     static BATCH: std::cell::RefCell<Option<WriteBatch>> = const { std::cell::RefCell::new(None) };
 }
 
-/// Gathers this thread's buffer writes into `batch` until [`end_batch`].
+/// Gathers this thread's buffer writes, for `device`, into `batch` until
+/// [`end_batch`]. What the batch recorded before must be submitted or held.
 /// `false` (and `batch` dropped) when a batch is already gathering here:
 /// the outer one takes the writes.
 #[cfg_attr(not(feature = "3d"), allow(dead_code))]
 #[doc(hidden)]
-pub fn begin_batch(batch: WriteBatch) -> bool {
+pub fn begin_batch(mut batch: WriteBatch, device: &wgpu::Device) -> bool {
     BATCH.with(|b| {
         let mut b = b.borrow_mut();
         if b.is_some() {
             return false;
         }
+        batch.kept.begin(device);
         *b = Some(batch);
         true
     })
@@ -382,6 +514,9 @@ fn batched(buffer: &wgpu::Buffer, offset: u64, data: &[u8]) -> bool {
         };
         if !copies_into(buffer.usage(), cfg!(target_arch = "wasm32")) {
             return false;
+        }
+        if aligned && data.len() > BATCHED_WRITE_BYTES && batch.push_large(buffer, offset, data) {
+            return true;
         }
         let joins = || batch.copies.iter().any(|c| c.to.is_buffer(buffer));
         // While command buffers are held (see `hold`), a write made on its
@@ -469,6 +604,7 @@ fn batched_texture(
             },
             from,
             size: padded * height * layers,
+            source: Source::Bytes,
         });
         true
     })
@@ -476,12 +612,28 @@ fn batched_texture(
 
 #[cfg_attr(not(feature = "3d"), allow(dead_code))]
 impl WriteBatch {
+    /// A write in a kept buffer of its own, if there are any.
+    fn push_large(&mut self, buffer: &wgpu::Buffer, offset: u64, data: &[u8]) -> bool {
+        let Some(kept) = self.kept.fill(data) else {
+            return false;
+        };
+        self.copies.push(BatchedCopy {
+            to: Destination::Buffer(buffer.clone(), offset),
+            from: 0,
+            size: data.len() as u64,
+            source: Source::Kept(self.filled.len()),
+        });
+        self.filled.push(kept);
+        true
+    }
+
     fn push(&mut self, buffer: &wgpu::Buffer, offset: u64, data: &[u8]) {
         let from = self.bytes.len() as u64;
         let size = data.len() as u64;
         self.bytes.extend_from_slice(data);
         // A write right after the last one, into the same buffer: one copy.
         if let Some(last) = self.copies.last_mut()
+            && last.source == Source::Bytes
             && let Destination::Buffer(to, at) = &last.to
             && to == buffer
             && at + last.size == offset
@@ -494,11 +646,13 @@ impl WriteBatch {
             to: Destination::Buffer(buffer.clone(), offset),
             from,
             size,
+            source: Source::Bytes,
         });
     }
 
-    /// Uploads the gathered bytes in one write into the staging buffer
-    /// (made, or made bigger, when they don't fit). Their copies into place
+    /// Uploads the gathered bytes at once, into a kept buffer or, in a
+    /// browser, with one write into the staging buffer (made, or made
+    /// bigger, when they don't fit). Their copies into place
     /// wait for [`record`](Self::record), which must come before anything
     /// reads those buffers and before the next `upload`, unless command
     /// buffers are held (see [`hold`]): then each upload of the hold goes
@@ -506,8 +660,13 @@ impl WriteBatch {
     /// wait in held buffers.
     #[doc(hidden)]
     pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
-        if self.copies.is_empty() {
+        if self.copies.is_empty() || self.bytes.is_empty() {
             self.bytes.clear();
+            return;
+        }
+        if let Some(kept) = self.kept.fill(&self.bytes) {
+            self.uploaded(Source::Kept(self.filled.len()), 0);
+            self.filled.push(kept);
             return;
         }
         let hold = held_generation();
@@ -538,10 +697,14 @@ impl WriteBatch {
             // Counted when each write was gathered.
             queue.write_buffer(staging, at, &self.bytes);
         }
-        if at > 0 {
-            for copy in &mut self.copies {
-                copy.from += at;
-            }
+        self.uploaded(Source::Staging, at);
+    }
+
+    /// The gathered bytes are in `source` now, from `at` on.
+    fn uploaded(&mut self, source: Source, at: u64) {
+        for copy in self.copies.iter_mut().filter(|c| c.source == Source::Bytes) {
+            copy.source = source;
+            copy.from += at;
         }
         self.bytes.clear();
     }
@@ -555,8 +718,13 @@ impl WriteBatch {
     /// Records the uploaded writes' copies into place, first in `encoder`.
     #[doc(hidden)]
     pub fn record(&mut self, encoder: &mut wgpu::CommandEncoder) {
-        if let Some(staging) = &self.staging {
-            for copy in &self.copies {
+        for copy in &self.copies {
+            let staging = match copy.source {
+                Source::Kept(i) => Some(&self.filled[i].buffer),
+                Source::Staging => self.staging.as_ref(),
+                Source::Bytes => None,
+            };
+            if let Some(staging) = staging {
                 match &copy.to {
                     Destination::Buffer(to, offset) => {
                         encoder.copy_buffer_to_buffer(staging, copy.from, to, *offset, copy.size);
@@ -589,6 +757,9 @@ impl WriteBatch {
             }
         }
         self.copies.clear();
+        let hold = held_generation();
+        let recorded = self.filled.drain(..).map(|k| Kept { hold, ..k });
+        self.kept.recorded.extend(recorded);
     }
 }
 

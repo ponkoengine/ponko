@@ -66,7 +66,7 @@ impl Renderer3D {
     pub(super) fn batch_writes(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, prepare: impl FnOnce(&mut Self)) {
         self.submit_pending_writes(device, queue);
         let writes = self.writes.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let gathering = traffic::begin_batch(std::mem::take(writes));
+        let gathering = traffic::begin_batch(std::mem::take(writes), device);
         prepare(self);
         if gathering {
             let writes = self.writes.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -79,6 +79,10 @@ impl Renderer3D {
     pub(super) fn submit_pending_writes(&self, device: &wgpu::Device, queue: &wgpu::Queue) {
         let mut writes = self.writes.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if writes.has_copies() {
+            // The command buffer is wgpu's, as a staging buffer of its own is
+            // (see `traffic`).
+            #[cfg(any(test, feature = "test-support"))]
+            let _wgpu = crate::three::test_alloc::unmarked();
             let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("frame writes"),
             });

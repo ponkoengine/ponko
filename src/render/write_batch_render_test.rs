@@ -1,8 +1,7 @@
 //! Offscreen: a frame's buffer writes gathered into one upload
 //! (`traffic::WriteBatch`) land as the same writes made one by one would,
-//! in the order they were made, with the writes that stay outside the batch
-//! (large ones, persistent instance batches') in their place too. Skips
-//! without a GPU.
+//! in the order they were made, large ones too, and the staging buffers they
+//! go through are used again. Skips without a GPU.
 use super::render_test_support::gpu;
 use super::traffic::{self, BATCHED_WRITE_BYTES, Counted, Upload, WriteBatch};
 
@@ -27,9 +26,9 @@ fn written(writes: &[Write], batched: bool) -> Option<Vec<Vec<u8>>> {
     let len = 4 * BATCHED_WRITE_BYTES as u64;
     let buffers: Vec<wgpu::Buffer> = (0..3).map(|_| buffer(device, len)).collect();
     if batched {
-        assert!(traffic::begin_batch(WriteBatch::default()));
+        assert!(traffic::begin_batch(WriteBatch::default(), device));
         // A second batch on the same thread leaves the writes to the first.
-        assert!(!traffic::begin_batch(WriteBatch::default()));
+        assert!(!traffic::begin_batch(WriteBatch::default(), device));
     }
     for (i, kind, offset, bytes) in writes {
         queue.uploading(*kind).write_buffer(&buffers[*i], *offset, bytes);
@@ -60,17 +59,16 @@ fn batched_writes_land_as_writes_made_one_by_one() {
         (0, Upload::Uniforms, 0, vec![1; 16]),
         (0, Upload::Uniforms, 16, vec![2; 16]),
         (0, Upload::Instances, 8, vec![3; 16]),
-        // Too big for the batch, into a buffer it has writes for: it joins
-        // them, so it still lands after them (over this one).
+        // Too big to gather with the others, into a buffer that has gathered
+        // writes: it still lands after them (over this one).
         (0, Upload::Uniforms, 64, vec![10; 16]),
         (0, Upload::Instances, 64, big(4)),
-        // Too big, into a buffer of its own: written on its own.
+        // Too big, into a buffer of its own.
         (1, Upload::Meshes, 64, big(5)),
         // After that big write, into the same buffer: lands over it.
         (1, Upload::Lights, 64, vec![6; 32]),
-        // Persistent instance batches are written on their own...
+        // Another kind, and a small write over it.
         (2, Upload::StaticBatches, 0, vec![7; 64]),
-        // ...and small writes after them land over them.
         (2, Upload::Other, 32, vec![8; 8]),
     ];
     let (Some(one_by_one), Some(batched)) = (written(&writes, false), written(&writes, true)) else {
@@ -85,6 +83,43 @@ fn batched_writes_land_as_writes_made_one_by_one() {
     reordered.swap(0, 2);
     let Some(other) = written(&reordered, true) else { return };
     assert_ne!(other[0], batched[0], "the order of overlapping writes shows");
+}
+
+#[test]
+fn frames_that_write_as_much_use_the_same_staging_buffers_again() {
+    let Some(gpu) = gpu() else { return };
+    let (device, queue) = (&gpu.device, &gpu.queue);
+    let len = 2 * BATCHED_WRITE_BYTES;
+    let target = buffer(device, len as u64 + 64);
+    let mut writes = WriteBatch::default();
+    // The staging buffers made by a frame that writes `bytes` and a little.
+    let mut frame = |value: u8, bytes: usize| {
+        assert!(traffic::begin_batch(std::mem::take(&mut writes), device));
+        queue
+            .uploading(Upload::Instances)
+            .write_buffer(&target, 64, &vec![value; bytes]);
+        queue.uploading(Upload::Uniforms).write_buffer(&target, 0, &[value; 64]);
+        writes = traffic::end_batch();
+        writes.upload(device, queue);
+        let mut encoder = device.create_command_encoder(&Default::default());
+        writes.record(&mut encoder);
+        queue.submit([encoder.finish()]);
+        let read = traffic::read_back(device, queue, &target, 0, 64 + bytes as u64);
+        assert!(read.iter().all(|&b| b == value), "frame {value} wrote all its bytes");
+        traffic::take().buffers_created
+    };
+    traffic::take();
+    assert_eq!(frame(1, len), 2, "the large write's, and the small ones'");
+    // (The first frame's are mapped again once the second one began.)
+    frame(2, len);
+    for value in 3..20 {
+        assert_eq!(frame(value, len - 256 * usize::from(value)), 0, "frame {value}");
+    }
+    // Long without a large write, its buffers are freed.
+    for i in 0..300 {
+        frame(20 + (i % 100) as u8, 64);
+    }
+    assert_eq!(frame(1, len), 1, "the large write's is made again");
 }
 
 #[test]
@@ -178,7 +213,7 @@ fn batched_texture_writes_land_as_writes_made_one_by_one() {
     let write = |batched: bool, overlap: u8| {
         let target = texture(device);
         if batched {
-            assert!(traffic::begin_batch(WriteBatch::default()));
+            assert!(traffic::begin_batch(WriteBatch::default(), device));
         }
         write_rows(queue, &target, 0, 8, &data, 16, 80);
         // Over rows 2 and 3: the later write wins.
@@ -233,7 +268,7 @@ fn two_frames(how: Frames) -> Option<[Vec<u8>; 2]> {
             queue.write_buffer(&uniform, 0, &[value; 64]);
             queue.write_buffer(&uniform, 256, &big);
         } else {
-            assert!(traffic::begin_batch(std::mem::take(&mut writes)));
+            assert!(traffic::begin_batch(std::mem::take(&mut writes), device));
             queue
                 .uploading(Upload::Uniforms)
                 .write_buffer(&uniform, 0, &[value; 64]);
@@ -313,7 +348,7 @@ fn a_buffer_grown_while_writes_are_gathered_keeps_them() {
         if held {
             traffic::hold(queue);
         }
-        assert!(traffic::begin_batch(WriteBatch::default()));
+        assert!(traffic::begin_batch(WriteBatch::default(), device));
         queue
             .uploading(Upload::StaticBatches)
             .write_buffer(&old, 0, &[5 + u8::from(held); 64]);
