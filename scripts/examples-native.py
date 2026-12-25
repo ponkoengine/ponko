@@ -155,6 +155,7 @@ EXAMPLES = {
     "video_player": {"keys": [], "picture": False},
     "water": {"keys": ["W", "Q", "Num1", "Num3", "R", "Space"]},
     "web_lifecycle": {"mode": "skip", "why": "a browser fixture (web/smoke/lifecycle.mjs)"},
+    "web_pixels": {"keys": []},
     "web_smoke": {"keys": []},
     "web_smoke_3d": {"keys": []},
     "web_spectrum": {"mode": "skip", "why": "a browser benchmark (web/smoke/spectrum.mjs)"},

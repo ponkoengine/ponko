@@ -96,6 +96,14 @@ fn every_texture_is_sharp_in_pixel_art_and_an_exception_stays_one() {
             ctx.gfx.set_texture_filter(portrait, TextureFilter::Linear);
             assert_eq!(ctx.gfx.load_texture("crab.png"), portrait);
             assert_eq!(ctx.gfx.texture_filter(portrait), TextureFilter::Linear);
+            // A file that was saved again keeps the filter it had.
+            let picture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/crab.png");
+            let portrait = ctx.gfx.reload_texture(portrait, &picture, "crab.png").unwrap();
+            assert_eq!(ctx.gfx.texture_filter(portrait), TextureFilter::Linear);
+            let made = ctx.gfx.create_texture(1, 1, &[255; 4]);
+            let larger = ctx.gfx.reload_texture(made, &picture, "crab.png").unwrap();
+            assert_eq!((larger.width(), larger.height()), (32, 32));
+            assert_eq!(ctx.gfx.texture_filter(larger), TextureFilter::Nearest);
         });
 }
 

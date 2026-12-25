@@ -173,6 +173,7 @@ build and drive; each file's first comment says how to build it.
 
 | Example | What it checks | Features |
 |---|---|---|
+| [web_pixels](web_pixels.rs) | Even pixels of a pixel art game, in any window (`web/smoke/pixel-art.mjs`) | – |
 | [web_smoke](web_smoke.rs) / [web_smoke_3d](web_smoke_3d.rs) | That a 2D or 3D web build starts and draws | – / `3d` |
 | [web_lifecycle](web_lifecycle.rs) | Hiding and showing the page, and sound the browser pauses | – |
 | [web_spectrum](web_spectrum.rs) | The sea's wave spectrum in the browser, as a benchmark | `3d` |
