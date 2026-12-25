@@ -275,6 +275,26 @@ fn ui_steps_on_one_tick_take_one_frame_each() {
 }
 
 #[test]
+fn a_run_does_not_pass_with_ui_steps_left() {
+    let steps = || {
+        InputScenario::new()
+            .type_text(2, "form.name", "a")
+            .type_text(2, "form.name", "b")
+            .click(3, "form.gone")
+    };
+    // It lasts until the third had its turn, on tick 4, and finds no such node.
+    assert_eq!(steps().ticks(), 5);
+    let (step, tick, message) = failure(steps());
+    assert_eq!((step, tick), (2, 3));
+    assert!(message.contains("no UI node is named `form.gone`"), "{message}");
+
+    // A set duration ends before the second one.
+    let (step, tick, message) = failure(steps().duration(3));
+    assert_eq!((step, tick), (1, 2));
+    assert!(message.contains("3 ticks were over"), "{message}");
+}
+
+#[test]
 fn ui_steps_and_checks_round_trip_through_json() {
     let scenario = InputScenario::new()
         .click(1, "menu.play")
