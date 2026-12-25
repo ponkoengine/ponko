@@ -834,6 +834,9 @@ impl crate::net::Runner for RollbackRunner<'_> {
         ctx.audio.replaying = false;
         ctx.ui.mute_toasts(false);
         ctx.advance_tick();
+        if again {
+            ctx.time.ran_again();
+        }
     }
 }
 

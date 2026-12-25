@@ -45,6 +45,7 @@
 mod arguments;
 mod calls;
 mod capabilities;
+mod docs;
 mod launches;
 
 use std::collections::HashMap;
@@ -135,8 +136,15 @@ fn ponko_home() -> Option<PathBuf> {
 /// assert_eq!(feature.as_deref(), Some("ponko/control-env")); // in the engine's own folder
 /// ```
 pub fn control_env_feature(cwd: &Path, package: Option<&str>) -> Option<String> {
+    let metadata = cargo_metadata(cwd, &["--no-deps"])?;
+    control_env_feature_in(&metadata, &cwd.canonicalize().ok()?, package)
+}
+
+/// What `cargo metadata` says in `cwd`.
+fn cargo_metadata(cwd: &Path, args: &[&str]) -> Option<Value> {
     let mut child = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
-        .args(["metadata", "--format-version", "1", "--no-deps"])
+        .args(["metadata", "--format-version", "1"])
+        .args(args)
         .current_dir(cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -170,13 +178,10 @@ pub fn control_env_feature(cwd: &Path, package: Option<&str>) -> Option<String> 
     // cargo is done; what it wrote is in the pipe already.
     let left = (started + METADATA_TIMEOUT).saturating_duration_since(Instant::now());
     let out = output.recv_timeout(left).ok()?.ok()?;
-    let metadata: Value = serde_json::from_slice(&out).ok()?;
-    let cwd = cwd.canonicalize().ok()?;
-    control_env_feature_in(&metadata, &cwd, package)
+    serde_json::from_slice(&out).ok()
 }
 
-/// How long [`control_env_feature`] waits for `cargo metadata` and its
-/// output, at most.
+/// How long [`cargo_metadata`] waits for cargo and its output, at most.
 const METADATA_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// [`control_env_feature`] from `cargo metadata` output.
@@ -597,6 +602,19 @@ struct Tool {
 
 const INSTANCE_DOC: &str = "Which game or editor: its id, pid, port or name from list_instances. Optional when only one that runs can do this.";
 
+const DOCS_CWD: &str =
+    "The game's folder, which says which engine version it uses (default: the folder this server runs in)";
+
+/// The tools that need no program that runs.
+const WITHOUT_INSTANCE: [&str; 6] = [
+    "search_docs",
+    "read_docs",
+    "list_instances",
+    "launch",
+    "launch_status",
+    "open_editor",
+];
+
 /// The tools that only the editor's window has something for.
 const EDITOR_TOOLS: &[&str] = &[
     "editor_batch",
@@ -611,6 +629,32 @@ fn no_params() -> Value {
 
 fn tools() -> Vec<Tool> {
     vec![
+        Tool {
+            name: "search_docs",
+            description: "Search Ponko's guide and API reference, those of the engine version the project uses. Look here before you guess a name, a signature or how a thing is done: the engine is newer than what you know. Works without a network and without a running game. Returns short passages, the best first, with signatures and links; `read_docs` reads one in full.",
+            writes: false,
+            params: || {
+                json!({
+                    "query": { "type": "string", "description": "A name (`FollowCamera`, `keep_seconds`) or a few words about what you want (`camera follows the player`, `save game slots`)" },
+                    "within": { "type": "string", "enum": ["guide", "rust", "cpp"], "description": "Only the guide (with the cookbook), only the Rust API or only the C++ API. Default: the guide and the Rust API" },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 30, "description": "Max results (default 8)" },
+                    "cwd": { "type": "string", "description": DOCS_CWD }
+                })
+            },
+            required: &["query"],
+        },
+        Tool {
+            name: "read_docs",
+            description: "Read a section of Ponko's guide with its examples, or an item of the API with its documentation, signature and members, for the engine version the project uses. Works without a network and without a running game.",
+            writes: false,
+            params: || {
+                json!({
+                    "at": { "type": "string", "description": "The `at` of a `search_docs` result: `guide/rewind#in-a-game`, `Rewind::back`, `d2::FollowCamera`. A chapter alone (`guide/rewind`) gives its beginning and lists the sections; `guide` lists the chapters" },
+                    "cwd": { "type": "string", "description": DOCS_CWD }
+                })
+            },
+            required: &["at"],
+        },
         Tool {
             name: "list_instances",
             description: "List running Ponko games that have the control endpoint on (started with PONKO_CONTROL=1 or launched with `launch`), and open Ponko editors that let scripts in (`open_editor`, or \"Scripts and agents\" in the editor's settings). `kind` says which is which: a `game` runs, the `editor` has the level that is being made. Shows id, name, pid, port, headless, cwd, start time, and whether this session launched it (`launched_here`).",
@@ -1433,7 +1477,8 @@ fn tools() -> Vec<Tool> {
 /// unknown tool; empty for tools that work without one (or fall back).
 fn tool_methods(name: &str) -> Option<&'static [&'static str]> {
     Some(match name {
-        "list_instances" | "launch" | "launch_status" | "open_editor" | "read_logs" | "compare_images" => &[],
+        "search_docs" | "read_docs" | "list_instances" | "launch" | "launch_status" | "open_editor" | "read_logs"
+        | "compare_images" => &[],
         "instance_info" => &["info"],
         "instance_capabilities" => &["capabilities"],
         "world_summary" => &["world.summary"],
@@ -1554,7 +1599,7 @@ fn tool_availability(methods: &[Value], read_only: bool) -> Vec<Value> {
 
 fn tool_schema(t: &Tool) -> Value {
     let mut props = (t.params)();
-    if !matches!(t.name, "list_instances" | "launch" | "launch_status" | "open_editor") {
+    if !WITHOUT_INSTANCE.contains(&t.name) {
         props.as_object_mut().unwrap().insert(
             "instance".into(),
             json!({ "type": ["string", "integer"], "description": INSTANCE_DOC }),
@@ -1607,6 +1652,8 @@ pub struct Server {
     launches: Launches,
     /// The connections to games, kept between tool calls.
     connections: Connections,
+    /// The guide and the API of the engines that were asked about.
+    library: docs::Library,
 }
 
 impl Server {
@@ -1617,6 +1664,7 @@ impl Server {
             config,
             launches: Launches::default(),
             connections: Connections::default(),
+            library: docs::Library::default(),
         }
     }
 
@@ -1660,7 +1708,7 @@ impl Server {
             "protocolVersion": version,
             "capabilities": { "tools": { "listChanged": false } },
             "serverInfo": { "name": "ponko-mcp", "version": env!("CARGO_PKG_VERSION") },
-            "instructions": "Tools for Ponko games and the Ponko editor. Start with list_instances; if none is running, use launch (headless and paused by default). Then world_summary and list_entities to look around, run_ticks to advance the simulation, and get_entity / set_component to check and change state. Game tools take `instance`, optional when only one that runs can do it. To make or change a level with a person, use open_editor (or the editor that list_instances shows): the scene tools then change the level that is open there, as steps the person sees and can undo, and editor_batch does many as one. A running game has other entities than the level in the editor, with ids of their own. compare_images can compare local files without a game. Components that derive Component, Serialize and Deserialize can be read and written as JSON; a generic type also needs world.reflect::<T>() in setup."
+            "instructions": "Tools for Ponko games and the Ponko editor. Before you write code for the engine, look things up with search_docs: it knows the guide and the API of the version the project uses. To work with a running game, start with list_instances; if none is running, use launch (headless and paused by default). Then world_summary and list_entities to look around, run_ticks to advance the simulation, and get_entity / set_component to check and change state. Game tools take `instance`, optional when only one that runs can do it. To make or change a level with a person, use open_editor (or the editor that list_instances shows): the scene tools then change the level that is open there, as steps the person sees and can undo, and editor_batch does many as one. A running game has other entities than the level in the editor, with ids of their own. compare_images can compare local files without a game. Components that derive Component, Serialize and Deserialize can be read and written as JSON; a generic type also needs world.reflect::<T>() in setup."
         })
     }
 
@@ -1779,6 +1827,8 @@ impl Server {
             Value::Object(m)
         };
         match name {
+            "search_docs" => self.library.search(args),
+            "read_docs" => self.library.read(args),
             "compare_images" => self.compare_images(args),
             "list_instances" => Ok(Value::Array(
                 discover(&self.config.instances_dir, &self.connections)
@@ -2117,7 +2167,7 @@ impl Server {
         let begun = Instant::now();
         let info = step_and_wait(&i, start..start + ticks, &(start..start + ticks), deadline, call)?;
         Ok(json!({
-            "ticks_run": info["tick"].as_u64().unwrap_or(0) - start,
+            "ticks_run": ran(&info) - start,
             "seconds": begun.elapsed().as_secs_f64(),
             "status": info,
         }))
@@ -2207,9 +2257,9 @@ impl Server {
         let (resources, count) = (names("resources")?, names("count")?);
         let deadline = deadline_after(args["timeout_secs"].as_u64().unwrap_or(300));
         let i = self.instance("watch", args)?;
-        let mut tick = paused_tick(&i)?;
-        let end = tick + ticks;
-        let whole = tick..end;
+        let mut done = paused_tick(&i)?;
+        let end = done + ticks;
+        let whole = done..end;
         let sample = |i: &Instance, info: &Value, ms_per_tick: Value| -> Result<Value, String> {
             let mut out =
                 json!({ "tick": info["tick"], "entities": info["entities"], "wall_ms_per_tick": ms_per_tick });
@@ -2231,13 +2281,13 @@ impl Server {
             Ok(out)
         };
         let mut samples = vec![sample(&i, &i.call("info", json!({}))?, Value::Null)?];
-        while tick < end {
-            let step = every.min(end - tick);
+        while done < end {
+            let step = every.min(end - done);
             let begun = Instant::now();
-            let info = step_and_wait(&i, tick..tick + step, &whole, deadline, call)?;
+            let info = step_and_wait(&i, done..done + step, &whole, deadline, call)?;
             // Wall time includes the polling round trips: an upper bound.
             let ms = begun.elapsed().as_secs_f64() * 1000.0 / step as f64;
-            tick = info["tick"].as_u64().unwrap_or(end);
+            done = ran(&info);
             samples.push(sample(&i, &info, json!((ms * 1000.0).round() / 1000.0))?);
         }
         Ok(json!({ "ticks_run": ticks, "every": every, "samples": samples }))
@@ -2420,14 +2470,21 @@ fn deadline_after(secs: u64) -> Instant {
 /// The longest scenario `run_input_scenario` accepts unless told otherwise.
 const MAX_SCENARIO_TICKS: u64 = 100_000;
 
-/// The current tick of a paused game; an error if it's running, since
-/// "exactly N ticks" can't hold then.
+/// How many ticks a game has run ([`ran`]) that is paused; an error if it's
+/// running, since "exactly N ticks" can't hold then.
 fn paused_tick(i: &Instance) -> Result<u64, String> {
     let info = i.call("info", json!({}))?;
     if info["paused"] != json!(true) {
         return Err("the simulation is running; call `pause` first so exactly N ticks run".into());
     }
-    Ok(info["tick"].as_u64().unwrap_or(0))
+    Ok(ran(&info))
+}
+
+/// How many ticks a game has run, from its `info` and the like. Unlike its
+/// tick that never goes down: a game may take itself back in time.
+fn ran(info: &Value) -> u64 {
+    // A game built with an engine before `ran` has only its tick.
+    info["ran"].as_u64().or(info["tick"].as_u64()).unwrap_or(0)
 }
 
 /// Runs the ticks `ticks` of a paused game and waits for them; returns its
@@ -2445,12 +2502,12 @@ fn step_and_wait(
     loop {
         let info = i.call_until("info", json!({}), deadline);
         let late = Instant::now() > deadline || call.is_cancelled();
-        let tick = info.as_ref().map_or(0, |i| i["tick"].as_u64().unwrap_or(0));
+        let now = info.as_ref().map_or(0, ran);
         match info {
-            Ok(info) if tick >= end => return Ok(info),
+            Ok(info) if now >= end => return Ok(info),
             _ if late => return stop_steps(i, start, end - start),
             Ok(_) => {
-                let ran = tick.saturating_sub(whole.start);
+                let ran = now.saturating_sub(whole.start);
                 call.progress(ran as f64, Some(total as f64), || format!("{ran} of {total} ticks"));
             }
             Err(e) => return Err(e),
@@ -2464,13 +2521,12 @@ fn step_and_wait(
 fn stop_steps(i: &Instance, start: u64, ticks: u64) -> Result<Value, String> {
     let end = start + ticks;
     match i.call_even_late("sim.cancel_steps", json!({ "until": end })) {
-        Ok(stopped) => match stopped["tick"].as_u64().unwrap_or(start) {
-            tick if tick >= end => i.call("info", json!({})),
-            tick => Err(format!(
-                "only {} of {ticks} ticks ran within the timeout; the game stopped at tick {tick} and runs no more of them",
-                tick - start
-            )),
-        },
+        Ok(stopped) if ran(&stopped) >= end => i.call("info", json!({})),
+        Ok(stopped) => Err(format!(
+            "only {} of {ticks} ticks ran within the timeout; the game stopped at tick {} and runs no more of them",
+            ran(&stopped).saturating_sub(start),
+            stopped["tick"]
+        )),
         Err(e) => Err(format!(
             "not all of {ticks} ticks ran within the timeout, and the game is still in one: it stops after that ({e})"
         )),

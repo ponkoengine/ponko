@@ -271,6 +271,26 @@ pub static TASKS: &[Task] = &[
         solution: include_str!("tasks/stuck-guard/solution.json"),
         controls: include_str!("tasks/stuck-guard/controls.json"),
     },
+    Task {
+        id: "undo-time",
+        title: "Add a power over time to a Rust game with a part of the engine no model has seen",
+        kind: "code",
+        goal: include_str!("tasks/undo-time/goal.md"),
+        files: task_files!("undo-time": "Cargo.toml", ".cargo/config.toml", "src/main.rs", "assets/run.json"),
+        game: Run::Crate { bin: "undo" },
+        leans_on: &["search_docs", "read_docs", "launch", "run_input_scenario"],
+        start: None,
+        checks: &[
+            "game builds",
+            "runs as before without R",
+            "time runs backwards",
+            "the score goes back",
+            "reaches back five seconds",
+        ],
+        check: check_undo_time,
+        solution: include_str!("tasks/undo-time/solution.json"),
+        controls: include_str!("tasks/undo-time/controls.json"),
+    },
 ];
 
 /// The player entity's id.
@@ -928,6 +948,78 @@ fn check_hold_the_gate(p: &mut Probe) -> Vec<Check> {
         })(),
     ));
     checks
+}
+
+// ------------------------------------------------------------------- undo-time
+
+const RUN: &str = include_str!("tasks/undo-time/files/assets/run.json");
+
+/// Where the runner is, how many coins lie there and the score.
+fn undo_state(p: &mut Probe) -> Result<(f64, u64, u64), String> {
+    let runner = p.call("list_entities", json!({ "with": ["Runner"] }))?;
+    let x = position(&runner["entities"][0]["components"]["Transform2D"])?.0;
+    let coins = p.call("list_entities", json!({ "with": ["Coin"] }))?["total"].as_u64();
+    let score = p.call("get_resource", json!({ "resource": "Score" }))?["coins"].as_u64();
+    Ok((x, coins.ok_or("no count")?, score.ok_or("no score")?))
+}
+
+fn check_undo_time(p: &mut Probe) -> Vec<Check> {
+    let built = p.build.clone().unwrap_or_else(|| Err("not a code task".into()));
+    // Four pixels a tick from x = 100; when "a tick" goes back is up to
+    // the solution, hence two ticks of tolerance.
+    let near = |x: f64, tick: u64| (x - (100.0 + 4.0 * tick as f64)).abs() <= 8.5;
+    let hold_r = |ticks: u64| json!({ "version": 1, "duration": ticks, "steps": [{ "tick": 0, "type": "key", "key": "R", "down": true }] });
+    let run = (|| {
+        built.clone()?;
+        let start = p.call("instance_info", json!({}))?["tick"].as_u64().ok_or("no tick")?;
+        p.call("run_ticks", json!({ "ticks": 60 - start }))?;
+        let before = undo_state(p)?;
+        p.scenario(hold_r(20))?;
+        let back = undo_state(p)?;
+        p.call("run_ticks", json!({ "ticks": 40 }))?;
+        let again = undo_state(p)?;
+        p.call("run_ticks", json!({ "ticks": 330 }))?;
+        p.scenario(hold_r(150))?;
+        let far = undo_state(p)?;
+        Ok::<_, String>([before, back, again, far])
+    })();
+    let is = |good: bool, what: String| if good { Ok(what) } else { Err(what) };
+    let unchanged = p.json_file("assets/run.json").and_then(|now| {
+        let before: Value = serde_json::from_str(RUN).unwrap();
+        is(now == before, format!("the file: {now}"))
+    });
+    vec![
+        Check::from("game builds", built),
+        Check::from(
+            "runs as before without R",
+            unchanged.and(run.clone()).and_then(|[(x, coins, score), ..]| {
+                let what = format!("after 60 ticks at x = {x} with {score} points, {coins} coins left");
+                is(near(x, 60) && (coins, score) == (1, 4), what)
+            }),
+        ),
+        Check::from(
+            "time runs backwards",
+            run.clone().and_then(|[_, (x, coins, _), (then, left, _), _]| {
+                let what = format!(
+                    "20 ticks of R took the runner back to x = {x} with {coins} coins there; 40 ticks later it was at {then} with {left}"
+                );
+                is(near(x, 20) && coins == 4 && near(then, 60) && left == 1, what)
+            }),
+        ),
+        Check::from(
+            "the score goes back",
+            run.clone().and_then(|[_, (.., back), (.., again), _]| {
+                let what = format!("{back} points after going back (1 is right), {again} when it got there again (4)");
+                is((back, again) == (1, 4), what)
+            }),
+        ),
+        Check::from(
+            "reaches back five seconds",
+            run.and_then(|[.., (x, ..)]| {
+                is(near(x, 90), format!("150 ticks of R from tick 390 took the runner to x = {x} (460 is right)"))
+            }),
+        ),
+    ]
 }
 
 // ------------------------------------------------------------------ stuck-guard

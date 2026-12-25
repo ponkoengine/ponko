@@ -1630,11 +1630,11 @@ pub(crate) const METHODS: &[(&str, &str)] = &[
     ("sim.resume", "resume simulation systems"),
     (
         "sim.step",
-        "run extra simulation ticks, one after the other; it answers at once, `info` says at which tick the game is; params: ticks? (default 1)",
+        "run extra simulation ticks, one after the other; it answers at once, `ran` in `info` says how many are done; params: ticks? (default 1)",
     ),
     (
         "sim.cancel_steps",
-        "take back ticks that `sim.step` queued and that did not run yet; params: until? (the tick that they would have led to; default: all). Returns dropped_ticks and tick",
+        "take back ticks that `sim.step` queued and that did not run yet; params: until? (the `ran` of `info` that they would have led to; default: all). Returns dropped_ticks, tick and ran",
     ),
     ("sim.speed", "set simulation speed; params: speed"),
     (
@@ -2253,6 +2253,7 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
             "pid": if cfg!(target_arch = "wasm32") { None } else { Some(std::process::id()) },
             "headless": ctx.headless,
             "tick": ctx.time.sim_tick(),
+            "ran": ctx.time.ticks_ran(),
             "sim_time": ctx.time.sim_time(),
             "paused": ctx.time.is_paused(),
             "speed": ctx.time.speed(),
@@ -2520,14 +2521,14 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
             json!({ "queued_ticks": ticks, "tick": ctx.time.sim_tick() })
         }
         "sim.cancel_steps" => {
-            let tick = ctx.time.sim_tick();
+            let ran = ctx.time.ticks_ran();
             let until = usize_param(params, "until", usize::MAX)? as u64;
             let own = ctx.input.scenario_steps();
             let dropped = until
-                .saturating_sub(tick)
+                .saturating_sub(ran)
                 .min(ctx.time.queued_steps().saturating_sub(own));
             ctx.time.drop_pending_steps(dropped);
-            json!({ "dropped_ticks": dropped, "tick": tick })
+            json!({ "dropped_ticks": dropped, "tick": ctx.time.sim_tick(), "ran": ran })
         }
         "sim.speed" => {
             let speed = param(params, "speed")?
@@ -3252,6 +3253,10 @@ mod tests {
                 let tick = ctx.time.sim_tick();
                 let mut ticks = ticks.lock().unwrap();
                 ticks.push(tick);
+                let ran = handle(ctx, "info", &json!({})).unwrap()["ran"].clone();
+                // The two frames that go back run no tick and take none away.
+                let gone_back = ticks.len().saturating_sub(20).min(2);
+                assert_eq!(ran, ticks.len() - gone_back);
                 match ticks.len() {
                     1 => {
                         let off = handle(ctx, "sim.rewind", &json!({ "ticks": 1 })).unwrap_err();
@@ -3284,9 +3289,9 @@ mod tests {
         handle(&mut ctx, "sim.pause", &json!({})).unwrap();
         assert!(ctx.time.is_paused());
         handle(&mut ctx, "sim.step", &json!({ "ticks": 3 })).unwrap();
-        // Those that led to tick 2 or before are taken back, then all.
+        // Those up to the second tick to run are taken back, then all.
         let some = handle(&mut ctx, "sim.cancel_steps", &json!({ "until": 2 })).unwrap();
-        assert_eq!(some, json!({ "dropped_ticks": 2, "tick": 0 }));
+        assert_eq!(some, json!({ "dropped_ticks": 2, "tick": 0, "ran": 0 }));
         handle(&mut ctx, "sim.step", &json!({ "ticks": 4 })).unwrap();
         let paused = handle(&mut ctx, "sim.pause", &json!({})).unwrap();
         assert_eq!(

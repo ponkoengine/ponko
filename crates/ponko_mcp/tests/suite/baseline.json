@@ -488,6 +488,68 @@
         "passed": 5,
         "steps": 14
       }
+    },
+    {
+      "checks": [
+        "game builds",
+        "runs as before without R",
+        "time runs backwards",
+        "the score goes back",
+        "reaches back five seconds"
+      ],
+      "controls": [
+        {
+          "failed": [
+            "time runs backwards",
+            "the score goes back",
+            "reaches back five seconds"
+          ],
+          "name": "nothing"
+        },
+        {
+          "failed": [
+            "time runs backwards",
+            "the score goes back",
+            "reaches back five seconds"
+          ],
+          "name": "not Clone"
+        },
+        {
+          "failed": [
+            "the score goes back"
+          ],
+          "name": "forgotten score"
+        },
+        {
+          "failed": [
+            "time runs backwards",
+            "the score goes back"
+          ],
+          "name": "runner alone"
+        },
+        {
+          "failed": [
+            "reaches back five seconds"
+          ],
+          "name": "too short"
+        },
+        {
+          "failed": [
+            "game builds",
+            "runs as before without R",
+            "time runs backwards",
+            "the score goes back",
+            "reaches back five seconds"
+          ],
+          "name": "doesn't build"
+        }
+      ],
+      "id": "undo-time",
+      "kind": "code",
+      "solution": {
+        "passed": 5,
+        "steps": 13
+      }
     }
   ]
 }
