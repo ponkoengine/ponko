@@ -10,7 +10,7 @@ mod contents;
 pub mod controls;
 mod font;
 mod image;
-mod material;
+pub mod material;
 mod model;
 pub mod project;
 pub mod said;

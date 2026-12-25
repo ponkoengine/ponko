@@ -104,6 +104,12 @@ pub fn add_preset(level: &mut Level, catalog: &Catalog, preset: &Preset, place: 
     id
 }
 
+/// Whether `parts` are water that goes on to the horizon and has no place of
+/// its own.
+pub fn is_sea(water: Option<&Value>) -> bool {
+    water.and_then(|w| w.pointer("/desc/follow_camera")) == Some(&json!(true))
+}
+
 /// Adds `preset` to the level in front, at `place` or where the view looks,
 /// and has its name typed.
 pub fn add_from_menu(editor: &mut Editor, preset: &Preset, place: Option<Place>) {
@@ -114,7 +120,7 @@ pub fn add_from_menu(editor: &mut Editor, preset: &Preset, place: Option<Place>)
     let parts = (preset.components)();
     let (map, path) = (parts.get("TileMapFile").is_some(), parts.get("Path").is_some());
     let blocks = parts.get(crate::blocks::NAME).is_some();
-    let sea = parts.pointer("/Water/desc/follow_camera") == Some(&json!(true));
+    let sea = is_sea(parts.get("Water"));
     if path && place.is_none() {
         // The first click says where it starts.
         level.selection.clear();

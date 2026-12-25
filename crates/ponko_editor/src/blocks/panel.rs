@@ -1,5 +1,6 @@
 //! The Blocks panel: what to build with, and which model file it is from.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use eframe::egui::{
@@ -62,6 +63,8 @@ const ABOUT: [(&str, &str); 12] = [
 struct BlocksPanel {
     /// The names in the file of the set, and when that was saved.
     names: Option<(PathBuf, Option<std::time::SystemTime>, Vec<String>)>,
+    /// The color of each material file, and when that was saved.
+    colors: HashMap<PathBuf, (Option<std::time::SystemTime>, Option<Color32>)>,
 }
 
 impl Panel for BlocksPanel {
@@ -214,6 +217,18 @@ impl BlocksPanel {
         self.names.as_ref().map_or(&[], |(.., names)| names)
     }
 
+    /// The color of what stands in `slot` of the map, a material file.
+    fn color(&mut self, editor: &Editor, slot: &str) -> Option<Color32> {
+        let project = editor.project.as_ref().filter(|_| !slot.is_empty())?;
+        let path = project.assets_folder().join(slot);
+        let saved = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+        if self.colors.get(&path).is_none_or(|(s, _)| *s != saved) {
+            let color = crate::editors::material::from_afar(&project.assets_folder(), slot);
+            self.colors.insert(path.clone(), (saved, color));
+        }
+        self.colors.get(&path)?.1
+    }
+
     fn palette(&mut self, ui: &mut Ui, editor: &mut Editor, target: &Target) {
         let file = target.map.set_file().to_string();
         let grey = GREY_BLOCKS.map(str::to_string);
@@ -229,6 +244,9 @@ impl BlocksPanel {
             .map(|name| (name.clone(), own.iter().find(|o| o.eq_ignore_ascii_case(name)).cloned()))
             .chain(more.map(|name| (name.clone(), Some(name.clone()))))
             .collect();
+        // Those of the walls, the floors and the slopes.
+        let map = &target.map;
+        let colors = [&map.walls, &map.floor, &map.slopes].map(|file| self.color(editor, file));
         let gap = 5.0;
         let columns = ((ui.available_width() + gap) / (TILE.x + gap)).floor().max(1.0);
         let wide = ((ui.available_width() + gap) / columns - gap).floor();
@@ -239,7 +257,7 @@ impl BlocksPanel {
                 if !ui.is_rect_visible(rect) {
                     continue;
                 }
-                self.tile(ui, editor, target, name, of_file.as_deref(), rect, &response);
+                self.tile(ui, editor, target, name, of_file.as_deref(), colors, rect, &response);
                 let about = ABOUT.iter().find(|(n, _)| n == name).map(|(_, about)| *about);
                 if response.clicked() {
                     super::with(|b| b.take(name));
@@ -260,6 +278,7 @@ impl BlocksPanel {
         target: &Target,
         name: &str,
         of_file: Option<&str>,
+        [walls, floor, slopes]: [Option<Color32>; 3],
         rect: Rect,
         response: &egui::Response,
     ) {
@@ -290,11 +309,14 @@ impl BlocksPanel {
                 size = vec3(size.x, size.y * 0.5, size.z);
             }
             // Grey, light enough to see its sides in either theme.
-            let color = if t.mode == theme::Mode::Dark {
+            let grey = if t.mode == theme::Mode::Dark {
                 t.text_dim
             } else {
                 t.text_faint
             };
+            let walls = if plan::is_floor(name) { floor } else { walls };
+            let tops = if plan::is_slope(name) { slopes } else { walls };
+            let color = |normal: Vec3| if normal.y > 0.01 { tops } else { walls }.unwrap_or(grey);
             look::draw(ui.painter(), room, &piece.mesh, size, color);
         } else if let Some(project) = &editor.project {
             let picture = format!("{}#{}", target.map.set_file(), of_file.unwrap_or(name));

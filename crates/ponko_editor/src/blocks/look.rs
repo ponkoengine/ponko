@@ -10,8 +10,9 @@ use ponko::render::MeshData;
 /// The most triangles that are drawn here; more take the engine.
 pub const MOST: usize = 3000;
 
-/// Draws `mesh`, which stands in a cell of `size`, into `room`.
-pub fn draw(painter: &Painter, room: Rect, mesh: &MeshData, size: Vec3, color: Color32) {
+/// Draws `mesh`, which stands in a cell of `size`, into `room`; `color` says
+/// which a side has that faces along its normal.
+pub fn draw(painter: &Painter, room: Rect, mesh: &MeshData, size: Vec3, color: impl Fn(Vec3) -> Color32) {
     let eye = vec3(0.55, 0.62, 0.78).normalize();
     let right = Vec3::Y.cross(eye).normalize();
     let up = eye.cross(right);
@@ -53,9 +54,9 @@ pub fn draw(painter: &Painter, room: Rect, mesh: &MeshData, size: Vec3, color: C
         faces.push((corners.iter().map(|p| p.dot(eye)).sum(), corners, normal));
     }
     faces.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let [r, g, b, _] = color.to_array();
     for (_, corners, normal) in faces {
         let facing = IVec3::from_array(normal).as_vec3() / 1000.0;
+        let [r, g, b, _] = color(facing).to_array();
         let bright = 0.42 + 0.58 * facing.dot(light).max(0.0);
         let of = |c: u8| (f32::from(c) * bright) as u8;
         let color = Color32::from_rgb(of(r), of(g), of(b));

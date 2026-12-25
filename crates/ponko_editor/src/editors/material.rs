@@ -3,9 +3,11 @@
 //! material in an open level changes with it.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::Path;
 
 use eframe::egui::{
-    self, Align, CornerRadius, DragAndDrop, Layout, Popup, Rect, RichText, ScrollArea, Stroke, StrokeKind, Ui, Vec2,
+    self, Align, Color32, CornerRadius, DragAndDrop, Layout, Popup, Rect, RichText, ScrollArea, Stroke, StrokeKind, Ui,
+    Vec2,
 };
 use ponko::assets::MaterialFile;
 use ponko::look::LevelLook;
@@ -166,6 +168,24 @@ fn filled(keys: &Map<String, Value>) -> Value {
     }
     let read = MaterialFile::parse(&text.to_string());
     read.map(|(file, _)| file.filled().to_json()).unwrap_or_default()
+}
+
+/// The color material `name` in the assets `folder` has from afar: its own, times the
+/// middle of its image.
+pub fn from_afar(folder: &Path, name: &str) -> Option<Color32> {
+    let read = |name: &str| std::fs::read_to_string(folder.join(name)).ok();
+    let json = serde_json::from_str(&read(name)?).ok()?;
+    let whole = Values::new(name, &json, read).whole;
+    let own = whole.get("base_color").and_then(Value::as_str);
+    let own = own
+        .and_then(|text| Color32::from_hex(text).ok())
+        .unwrap_or(Color32::WHITE);
+    let image = whole.get("base_color_texture").and_then(Value::as_str);
+    let image = image.and_then(|image| crate::thumbnails::open_image(&folder.join(image)).ok());
+    let Some(image) = image else { return Some(own) };
+    let image::Rgba([r, g, b, _]) = *image::imageops::thumbnail(&image, 1, 1).get_pixel(0, 0);
+    let both = |a: u8, b: u8| (u32::from(a) * u32::from(b) / 255) as u8;
+    Some(Color32::from_rgb(both(own.r(), r), both(own.g(), g), both(own.b(), b)))
 }
 
 /// The settings of material `name` in `json`, with its files as assets.
@@ -839,6 +859,27 @@ mod tests {
         Values::new("mats/wet.json", &json, |of| {
             (of == "art/stone.json").then(|| stone.to_string())
         })
+    }
+
+    #[test]
+    fn from_afar_a_material_is_its_color_times_the_middle_of_its_image() {
+        let folder = std::env::temp_dir().join(format!("ponko-afar-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let put = |name: &str, json: Value| std::fs::write(folder.join(name), json.to_string());
+        put(
+            "plain.json",
+            json!({ "format": OF, "version": 1, "base_color": "#ff8000" }),
+        )
+        .unwrap();
+        let image = json!({ "format": OF, "version": 1, "base_color": "#ff8000", "base_color_texture": "half.png" });
+        put("image.json", image).unwrap();
+        image::RgbaImage::from_pixel(4, 4, image::Rgba([128, 128, 128, 255]))
+            .save(folder.join("half.png"))
+            .unwrap();
+        assert_eq!(from_afar(&folder, "plain.json"), Some(Color32::from_rgb(255, 128, 0)));
+        assert_eq!(from_afar(&folder, "image.json"), Some(Color32::from_rgb(128, 64, 0)));
+        assert_eq!(from_afar(&folder, "none.json"), None);
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

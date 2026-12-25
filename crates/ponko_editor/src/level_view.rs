@@ -10,7 +10,7 @@ use eframe::egui::{
 };
 use ponko::prelude::*;
 
-use crate::document::{Document, Id};
+use crate::document::Id;
 use crate::editor::{Editor, Request};
 use crate::import::Target;
 use crate::level::{Level, Parts};
@@ -217,9 +217,7 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
     let camera = level.camera;
     let window_size = Vec2::from(window.unwrap_or([800.0, 600.0]));
     let sees = level.selection.is_empty() && options.camera && !level.doc.is_prefab() && !builds;
-    let inset = sees
-        .then(|| start_camera(&level.doc, rect, window_size, camera.kind))
-        .flatten();
+    let inset = sees.then(|| start_camera(level, rect, window_size)).flatten();
     // Fire and sparks add their light, which only shows on something dark.
     let night = effects::is_effect(&level.doc);
     let back = if night { theme::Theme::DARK } else { t };
@@ -754,8 +752,14 @@ fn grid(view: &View) {
 
 /// The small picture of what the game's camera sees when it starts, where
 /// the level says that: its place, and what the stage draws there.
-fn start_camera(doc: &Document, rect: Rect, window: Vec2, kind: Kind) -> Option<(Rect, Inset)> {
-    let look = doc.resources().get("LevelLook")?;
+fn start_camera(level: &mut Level, rect: Rect, window: Vec2) -> Option<(Rect, Inset)> {
+    let kind = level.camera.kind;
+    let follows = if kind == Kind::Solid {
+        level.at_hand().stage?.follows()
+    } else {
+        None
+    };
+    let look = level.doc.resources().get("LevelLook");
     let wide = (rect.width() * 0.26).clamp(150.0, 320.0);
     let size = egui::vec2(wide, wide * window.y / window.x.max(1.0));
     if rect.width() < 420.0 || size.y > rect.height() * 0.5 {
@@ -765,14 +769,17 @@ fn start_camera(doc: &Document, rect: Rect, window: Vec2, kind: Kind) -> Option<
     let place = Rect::from_min_max(corner - size, corner);
     let eye = match kind {
         Kind::Flat => {
-            let (center, zoom) = dots::start_2d(look, window)?;
+            let (center, zoom) = dots::start_2d(look?, window)?;
             let zoom = zoom * wide / window.x.max(1.0);
             Eye::Flat { center, zoom }
         }
-        Kind::Solid => {
-            let (position, turn, view) = dots::start_3d(look)?;
-            Eye::Solid { position, turn, view }
-        }
+        Kind::Solid => match follows {
+            Some(eye) => eye,
+            None => {
+                let (position, turn, view) = dots::start_3d(look?)?;
+                Eye::Solid { position, turn, view }
+            }
+        },
     };
     let at = (place.min - rect.min) / rect.size();
     let part = size / rect.size();
