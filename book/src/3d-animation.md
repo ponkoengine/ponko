@@ -634,7 +634,8 @@ which joint plays each `HumanBone` (hips, spine, chest, neck, head, arms,
 legs, toes, fingers). `HumanoidMap::detect` reads the usual naming schemes:
 `Hips`/`pelvis`, `LeftUpLeg`/`thigh_l`/`UpperLeg.L`/`L Thigh`, `calf`, `shin`,
 `clavicle`, `forearm`, finger names with numbers, and prefixes such as
-`name:`. When it gets something wrong, fix it with `set`. A `Retargeter`
+`name:`, so the rigs of Mixamo, Unreal, VRM, Unity's asset packs, Character
+Creator, Daz, 3ds Max's Biped (without its fingers) and Blender's Rigify. When it gets something wrong, fix it with `set`. A `Retargeter`
 made for a pair of skeletons then turns each clip into an ordinary clip for
 the target. Do that once, at load:
 
@@ -679,6 +680,11 @@ How it works, and what it handles:
   turned from its rest pose. So joint names and joint axes may differ, and
   so may the joints in between: a target with an extra spine joint or twist
   bones keeps them at rest.
+- One rig may rest in a T-pose and the other in an A-pose: the arms then point
+  where the source's do, not that much lower or higher. The legs should stand
+  alike.
+- The rigs may face different ways, or one may have Z up: the turn between them
+  is told from where the hips, the head and the legs are.
 - The hips (and a root joint above them, if both rigs have one) move by the
   source's movement times `scale()`, the ratio of the leg lengths. Strides
   and root motion fit the target's size; set the `Animator`'s `root_joint`

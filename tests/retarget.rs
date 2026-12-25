@@ -575,6 +575,233 @@ fn common_naming_schemes_are_detected() {
 
 use HumanBone as B;
 
+/// A humanoid of `names`, each with the joint it hangs from.
+fn named(names: &[(&str, &str)]) -> Skeleton {
+    let find = |name: &str| names.iter().position(|(n, _)| *n == name);
+    let joints = names.iter().map(|(n, parent)| SkeletonJoint::new(*n, find(parent)));
+    Skeleton::new(joints.collect())
+}
+
+/// Checks that `s` has every bone that is needed, and `bones` by these names.
+fn detects(s: &Skeleton, bones: &[(HumanBone, &str)]) {
+    let map = HumanoidMap::detect(s);
+    let missing: Vec<_> = map.missing().collect();
+    assert!(missing.is_empty(), "{missing:?} not found");
+    for &(bone, name) in bones {
+        let found = map.get(bone).map(|j| s.joints()[j].name.as_str());
+        assert_eq!(found, Some(name), "{bone:?}");
+    }
+}
+
+#[test]
+fn rigify_s_spine_has_the_hips_and_the_head_in_it() {
+    let mut names = vec![("DEF-spine", "")];
+    for (name, parent) in [
+        ("001", ""),
+        ("002", ".001"),
+        ("003", ".002"),
+        ("004", ".003"),
+        ("005", ".004"),
+        ("006", ".005"),
+    ] {
+        names.push((leak(format!("DEF-spine.{name}")), leak(format!("DEF-spine{parent}"))));
+    }
+    for side in ["L", "R"] {
+        for (name, parent) in [
+            ("shoulder", "spine.003"),
+            ("upper_arm", "shoulder"),
+            ("forearm", "upper_arm"),
+            ("hand", "forearm"),
+            ("f_index.01", "hand"),
+            ("thigh", "spine"),
+            ("shin", "thigh"),
+            ("foot", "shin"),
+            ("toe", "foot"),
+        ] {
+            let parent = if parent.starts_with("spine") {
+                parent.to_owned()
+            } else {
+                format!("{parent}.{side}")
+            };
+            names.push((leak(format!("DEF-{name}.{side}")), leak(format!("DEF-{parent}"))));
+        }
+    }
+    detects(
+        &named(&names),
+        &[
+            (B::Hips, "DEF-spine"),
+            (B::Spine, "DEF-spine.001"),
+            (B::Chest, "DEF-spine.002"),
+            (B::UpperChest, "DEF-spine.003"),
+            (B::Neck, "DEF-spine.004"),
+            (B::Head, "DEF-spine.006"),
+            (B::LeftShoulder, "DEF-shoulder.L"),
+            (B::RightIndexProximal, "DEF-f_index.01.R"),
+        ],
+    );
+}
+
+fn leak(name: String) -> &'static str {
+    Box::leak(name.into_boxed_str())
+}
+
+#[test]
+fn rigs_that_call_the_upper_arm_a_shoulder_are_detected() {
+    // Hips, spine, head, then for each side the arm and the leg.
+    let rig = |body: [&'static str; 3], limbs: &[&str], arm: usize| {
+        let mut names = vec![(body[0], ""), (body[1], body[0]), (body[2], body[1])];
+        for side in ["L", "R"] {
+            let long = if side == "L" { "left" } else { "right" };
+            let mut above = body[1];
+            for (i, limb) in limbs.iter().enumerate() {
+                if i == arm {
+                    above = body[0];
+                }
+                let name = leak(limb.replace("{}", side).replace("{long}", long));
+                names.push((name, above));
+                above = name;
+            }
+        }
+        named(&names)
+    };
+    let pack = [
+        "Clavicle_{}",
+        "Shoulder_{}",
+        "Elbow_{}",
+        "Hand_{}",
+        "UpperLeg_{}",
+        "LowerLeg_{}",
+        "Ankle_{}",
+        "Ball_{}",
+    ];
+    detects(
+        &rig(["Hips", "Spine_01", "Head"], &pack, 4),
+        &[
+            (B::LeftShoulder, "Clavicle_L"),
+            (B::LeftUpperArm, "Shoulder_L"),
+            (B::RightLowerArm, "Elbow_R"),
+            (B::LeftFoot, "Ankle_L"),
+            (B::LeftToes, "Ball_L"),
+        ],
+    );
+    let body = [
+        "{long}_shoulder",
+        "{long}_elbow",
+        "{long}_wrist",
+        "{long}_hip",
+        "{long}_knee",
+        "{long}_ankle",
+    ];
+    detects(
+        &rig(["pelvis", "spine1", "head"], &body, 3),
+        &[(B::LeftUpperArm, "left_shoulder"), (B::RightHand, "right_wrist")],
+    );
+    let creator = [
+        "CC_Base_{}_Clavicle",
+        "CC_Base_{}_Upperarm",
+        "CC_Base_{}_Forearm",
+        "CC_Base_{}_Hand",
+        "CC_Base_{}_Thigh",
+        "CC_Base_{}_Calf",
+        "CC_Base_{}_Foot",
+        "CC_Base_{}_ToeBase",
+    ];
+    detects(
+        &rig(["CC_Base_Hip", "CC_Base_Spine01", "CC_Base_Head"], &creator, 4),
+        &[(B::Hips, "CC_Base_Hip"), (B::LeftToes, "CC_Base_L_ToeBase")],
+    );
+    let low_poly = [
+        "Shoulder.{}",
+        "UpperArm.{}",
+        "LowerArm.{}",
+        "Palm.{}",
+        "UpperLeg.{}",
+        "LowerLeg.{}",
+        "Foot.{}",
+    ];
+    detects(
+        &rig(["Hips", "Torso", "Head"], &low_poly, 4),
+        &[
+            (B::Spine, "Torso"),
+            (B::LeftShoulder, "Shoulder.L"),
+            (B::RightHand, "Palm.R"),
+        ],
+    );
+}
+
+/// `s` with the arms 50 degrees down, as a rig in an A-pose rests.
+fn arms_down(s: &Skeleton) -> Skeleton {
+    let mut joints = s.joints().to_vec();
+    for (name, down) in [("upperarm_l", -50f32), ("upperarm_r", 50.0)] {
+        let j = s.find(name).unwrap();
+        let of = |j: usize| s.joint_matrix(j).to_scale_rotation_translation().1;
+        let parent = of(s.joints()[j].parent.unwrap());
+        joints[j].rest.rotation = parent.inverse() * Quat::from_rotation_z(down.to_radians()) * of(j);
+    }
+    Skeleton::new(joints)
+}
+
+/// `s` with everything turned about the origin, as its file was exported.
+fn turned(s: &Skeleton, by: Quat) -> Skeleton {
+    let mut joints = s.joints().to_vec();
+    for joint in joints.iter_mut().filter(|j| j.parent.is_none()) {
+        joint.rest.position = by * joint.rest.position;
+        joint.rest.rotation = by * joint.rest.rotation;
+    }
+    Skeleton::new(joints)
+}
+
+#[test]
+fn rigs_that_rest_or_face_differently_move_alike() {
+    let (a, b, mut plain) = retargeter();
+    let clip = walk(&a);
+    let expected = plain.retarget(&clip);
+    let z_up = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
+    let cases = [
+        ("an A-pose", arms_down(&b), Quat::IDENTITY),
+        (
+            "facing back",
+            turned(&b, Quat::from_rotation_y(PI)),
+            Quat::from_rotation_y(PI),
+        ),
+        ("Z up, in an A-pose", turned(&arms_down(&b), z_up), z_up),
+    ];
+    for (what, target, by) in cases {
+        let maps = (HumanoidMap::detect(&a), HumanoidMap::detect(&target));
+        let mut r = Retargeter::new(&a, &maps.0, &target, &maps.1).unwrap();
+        let theirs = r.retarget(&clip);
+        let (mut like, mut s) = (b.clone(), target.clone());
+        for t in [0.0, 0.3, 0.9, 1.4] {
+            expected.sample(t, &mut like);
+            theirs.sample(t, &mut s);
+            for name in [
+                "pelvis",
+                "head",
+                "lowerarm_l",
+                "hand_l",
+                "hand_r",
+                "calf_l",
+                "foot_l",
+                "foot_r",
+            ] {
+                let j = b.find(name).unwrap();
+                let (is, should) = (at(&s, j), by * at(&like, j));
+                assert!(is.distance(should) < 5e-3, "{what}, {name} at {t}: {is}, not {should}");
+            }
+        }
+        // And the other way round, back onto the first rig.
+        let mut back = Retargeter::new(&target, &maps.1, &a, &maps.0).unwrap();
+        let again = back.retarget(&theirs);
+        let (mut like, mut s) = (a.clone(), a.clone());
+        for name in ["mixamorig:LeftHand", "mixamorig:RightHand", "mixamorig:LeftFoot"] {
+            let j = a.find(name).unwrap();
+            clip.sample(0.9, &mut like);
+            again.sample(0.9, &mut s);
+            assert!(at(&s, j).distance(at(&like, j)) < 5e-3, "{what} and back, {name}");
+        }
+    }
+}
+
 #[test]
 fn maps_can_be_edited_and_incomplete_maps_are_refused() {
     let (a, b) = (source(), target());

@@ -934,6 +934,12 @@ impl Brain {
                 started: false,
             }));
             self.wake = memory.wake;
+            for (name, value) in &memory.heard {
+                let signal = BlackboardKey::named(name);
+                if !self.signals.iter().any(|(k, _)| *k == signal) {
+                    self.signals.push((signal, *value));
+                }
+            }
         }
         self.bound = Some(tree);
     }
@@ -959,6 +965,7 @@ impl Brain {
             status: self.status(),
             also: self.actions.iter().skip(1).map(|a| (a.node, a.report)).collect(),
             wake: self.wake,
+            heard: self.signals.iter().map(|(k, v)| (k.name().into(), *v)).collect(),
             nodes,
         })
     }
@@ -1024,6 +1031,7 @@ impl Serialize for Brain {
         BrainJson {
             tree: self.tree_name.to_owned(),
             period: self.period,
+            seed: self.seed,
             action: self.action().map(|k| k.name().to_owned()),
             actions: if self.actions.len() > 1 {
                 self.actions().map(|k| k.name().to_owned()).collect()
@@ -1040,7 +1048,7 @@ impl Serialize for Brain {
 impl<'de> Deserialize<'de> for Brain {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Brain, D::Error> {
         let json = BrainJson::deserialize(d)?;
-        let mut brain = Brain::new(&json.tree).with_period(json.period);
+        let mut brain = Brain::new(&json.tree).with_period(json.period).with_seed(json.seed);
         brain.restore = json.memory.map(Box::new);
         Ok(brain)
     }
@@ -1054,6 +1062,9 @@ struct BrainJson {
     #[field(range = 1.0..=60.0, unit = "ticks")]
     #[serde(default = "one")]
     period: u32,
+    #[field(read_only)]
+    #[serde(default = "default_seed", skip_serializing_if = "is_default_seed")]
+    seed: u64,
     /// What it is doing.
     #[field(read_only)]
     #[serde(default)]
@@ -1094,6 +1105,9 @@ struct Memory {
     also: Vec<(u16, Status)>,
     #[serde(default)]
     wake: bool,
+    /// Signals it hasn't thought about yet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    heard: Vec<(String, Option<Value>)>,
     /// `[node, think last ticked in, status, tick or bits]` for every node
     /// with something to remember.
     nodes: Vec<(u16, u32, Status, u64)>,
@@ -1215,6 +1229,16 @@ pub fn forward<T: 'static>(map: impl Fn(&T) -> Option<Signal> + 'static) -> impl
 
 fn one() -> u32 {
     1
+}
+
+fn default_seed() -> u64 {
+    crate::random::DEFAULT_SEED
+}
+
+// By reference: that is how serde asks.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_default_seed(seed: &u64) -> bool {
+    *seed == crate::random::DEFAULT_SEED
 }
 
 /// The sim system that runs every due [`Brain`] on its entity's

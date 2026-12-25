@@ -151,6 +151,26 @@ fn stopping_removes_the_bodies_and_starting_checks_its_bones() {
 }
 
 #[test]
+fn a_bone_stays_as_it_was_when_the_game_removes_its_body() {
+    let mut figure_entity = None;
+    let mut world = Game::new("t", 1, 1).physics3d(Vec3::ZERO).run_headless_with(20, |ctx| {
+        let e = ctx.world.spawn((Transform::at(vec3(50.0, 2.0, 0.0)), figure()));
+        ctx.start_ragdoll(e, &bones()).unwrap();
+        for joint in [2, 0] {
+            let body = ctx.world.get::<Ragdoll>(e).unwrap().body(joint).unwrap();
+            ctx.world.despawn(body);
+        }
+        figure_entity = Some(e);
+    });
+    let e = figure_entity.unwrap();
+    for (joint, rest) in [(0, 1.0), (1, 1.6), (2, 2.0)] {
+        let at = joint_world(&mut world, e, joint);
+        let was = vec3(50.0, 2.0 + rest, 0.0);
+        assert!(at.distance(was) < 0.05, "joint {joint} went from {was} to {at}");
+    }
+}
+
+#[test]
 fn a_ragdoll_goes_with_its_character_and_stays_out_of_saves() {
     let parts = |world: &mut World| {
         world.query::<&Collider>().iter().count() + world.query::<&ponko::d3::Joint>().iter().count()

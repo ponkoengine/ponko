@@ -1615,3 +1615,35 @@ fn a_compiled_tree_is_not_empty_and_counts_its_nodes() {
     assert!(!three.is_empty());
     assert_eq!(three.len(), 3, "the sequence and its two children");
 }
+
+/// The save holds the seed of a brain the game runs itself, and a signal
+/// that came after it last thought.
+#[test]
+fn a_saved_brain_keeps_its_seed_and_the_signals_it_has_not_heard() {
+    let tree = |json: &str| std::sync::Arc::new(BehaviorTree::from_json(json).unwrap());
+    let dice = tree(r#"{"root": {"random": [{"do": "a"}, {"do": "b"}, {"do": "c"}, {"do": "d"}]}}"#);
+    let again = |brain: &Brain| -> Brain { serde_json::from_str(&serde_json::to_string(brain).unwrap()).unwrap() };
+    let choices = |mut brain: Brain| -> Vec<_> {
+        let think = |tick| {
+            let mut bb = Blackboard::new();
+            brain.think(&dice, &mut bb, tick, 1.0 / 60.0);
+            let action = brain.action();
+            brain.fail();
+            action
+        };
+        (0..32).map(think).collect()
+    };
+    let brain = Brain::new("dice").with_seed(7);
+    assert_ne!(choices(brain.clone()), choices(Brain::new("dice")));
+    assert_eq!(choices(again(&brain)), choices(brain));
+
+    let guard = tree(r#"{"root": {"sequence": [{"wait_for": "noise", "store": "how_loud"}, {"do": "look"}]}}"#);
+    let mut brain = Brain::new("guard");
+    let mut bb = Blackboard::new();
+    brain.think(&guard, &mut bb, 0, 1.0 / 60.0);
+    brain.signal_with(BlackboardKey::named("noise"), 0.5);
+    let mut loaded = again(&brain);
+    loaded.think(&guard, &mut bb, 1, 1.0 / 60.0);
+    assert!(loaded.doing(BlackboardKey::named("look")));
+    assert_eq!(bb.num(BlackboardKey::named("how_loud")), 0.5);
+}

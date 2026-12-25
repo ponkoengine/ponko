@@ -2,7 +2,7 @@
 //! another with different proportions, joint names and joint axes.
 use std::fmt;
 
-use glam::{Mat4, Quat, Vec3, Vec4};
+use glam::{Mat3, Mat4, Quat, Vec3, Vec4};
 
 use super::{AnimationClip, AnimationTrack, Interpolation, JointAnimation, Skeleton, Transform3D, two_bone_ik};
 
@@ -244,6 +244,13 @@ fn classify(name: &str) -> Option<Class> {
         "armature",
         "sk",
         "org",
+        "f",
+        "cc",
+        "base",
+        "bend",
+        "character",
+        "valve",
+        "biped",
     ];
     let mut side = None;
     let mut key = String::new();
@@ -270,19 +277,19 @@ fn classify(name: &str) -> Option<Class> {
         return match key.as_str() {
             "root" => Some(Class::Root),
             "hips" | "hip" | "pelvis" => Some(Class::Hips),
-            "spine" => Some(Class::Spine),
-            "chest" => Some(Class::Chest),
-            "upperchest" => Some(Class::UpperChest),
-            "neck" => Some(Class::Neck),
+            "spine" | "abdomen" | "abdomenlower" | "abdomenupper" => Some(Class::Spine),
+            "chest" | "chestlower" | "torso" => Some(Class::Chest),
+            "upperchest" | "chestupper" => Some(Class::UpperChest),
+            "neck" | "necklower" => Some(Class::Neck),
             "head" => Some(Class::Head),
             _ => None,
         };
     };
     let limb = match key.as_str() {
         "shoulder" | "clavicle" | "clav" | "collar" | "collarbone" => Some(0),
-        "upperarm" | "uparm" | "arm" => Some(1),
+        "upperarm" | "uparm" | "arm" | "shldr" => Some(1),
         "lowerarm" | "lowarm" | "forearm" | "elbow" => Some(2),
-        "hand" | "wrist" => Some(3),
+        "hand" | "wrist" | "palm" => Some(3),
         "upperleg" | "upleg" | "thigh" | "hip" => Some(4),
         "lowerleg" | "lowleg" | "leg" | "calf" | "shin" | "knee" => Some(5),
         "foot" | "ankle" => Some(6),
@@ -304,7 +311,7 @@ fn classify(name: &str) -> Option<Class> {
     let finger = match finger.as_str() {
         "thumb" => 0,
         "index" => 1,
-        "middle" => 2,
+        "middle" | "mid" => 2,
         "ring" => 3,
         "little" | "pinky" | "pinkie" => 4,
         _ => return None,
@@ -334,7 +341,10 @@ impl HumanoidMap {
     /// `clavicle`/`shoulder`, `forearm`/`lower arm`, finger names with
     /// segment numbers; sides as `left`/`right` or a separate `l`/`r`
     /// (`LeftUpLeg`, `leftupleg`, `thigh_l`, `UpperLeg.L`, `L Thigh`); and prefixes such
-    /// as `name:` or `armature|`. When several joints match, the one
+    /// as `name:` or `armature|`. That covers Mixamo, Unreal, VRM, Unity's
+    /// asset packs, Character Creator, Daz, 3ds Max's Biped (without
+    /// fingers) and Blender's Rigify, whose spine starts with the hips and
+    /// ends with the head. When several joints match, the one
     /// nearest the top of the hierarchy wins. A chain of plain `spine`
     /// joints maps its first to [`Spine`](HumanBone::Spine), and with three
     /// or more, its last to [`UpperChest`](HumanBone::UpperChest) and its
@@ -369,7 +379,13 @@ impl HumanoidMap {
         found.sort_by_key(|&(d, i, _)| (d, i));
         let first = |class: Class| found.iter().find(|f| f.2 == class).map(|f| f.1);
         let mut map = Self::default();
-        let hips = first(Class::Hips);
+        // Rigify's spine starts with the hips: the joint the legs hang from.
+        let hips = first(Class::Hips).or_else(|| {
+            let legs = [first(Class::Limb(0, 4))?, first(Class::Limb(1, 4))?];
+            let holds = |j: usize| legs.iter().all(|&leg| is_ancestor(skeleton, j, leg));
+            let spines = found.iter().filter(|f| f.2 == Class::Spine && holds(f.1));
+            spines.map(|f| f.1).next_back()
+        });
         map.set(B::Hips, hips);
         if let (Some(root), Some(hips)) = (first(Class::Root), hips)
             && is_ancestor(skeleton, root, hips)
@@ -378,13 +394,44 @@ impl HumanoidMap {
         }
         let below_hips = |j: usize| hips.is_none_or(|h| is_ancestor(skeleton, h, j));
         let pick = |class: Class| found.iter().find(|f| f.2 == class && below_hips(f.1)).map(|f| f.1);
-        let spines: Vec<usize> = found
+        let mut spines: Vec<usize> = found
             .iter()
             .filter(|f| f.2 == Class::Spine && below_hips(f.1))
             .map(|f| f.1)
             .collect();
-        map.set(B::Spine, spines.first().copied());
-        let (chest, upper) = (pick(Class::Chest), pick(Class::UpperChest));
+        for side in 0..2 {
+            for (limb, bone) in LIMBS[side].iter().enumerate() {
+                let class = Class::Limb(side, limb);
+                map.set(*bone, pick(class).or_else(|| first(class).filter(|_| loose)));
+            }
+            // A "shoulder" is the collarbone, but where no other joint is
+            // the upper arm, it's that one (`Clavicle_L`, `Shoulder_L`,
+            // `Elbow_L`).
+            let [collar, upper, lower, ..] = LIMBS[side];
+            if let (None, Some(elbow)) = (map.get(upper), map.get(lower)) {
+                let shoulders = found.iter().filter(|f| f.2 == Class::Limb(side, 0));
+                let mut above = shoulders.map(|f| f.1).filter(|&j| is_ancestor(skeleton, j, elbow));
+                let arm = above.next_back();
+                map.set(upper, arm);
+                map.set(collar, above.next());
+            }
+        }
+        // And Rigify's ends with the neck and the head, above the arms.
+        let mut head = pick(Class::Head);
+        let mut neck = pick(Class::Neck);
+        if let (None, Some(arm)) = (head, map.get(B::LeftUpperArm))
+            && let Some(chest) = spines.iter().rposition(|&j| is_ancestor(skeleton, j, arm))
+        {
+            let above = spines.split_off(chest + 1);
+            head = above.last().copied();
+            neck = neck.or(above.first().copied().filter(|_| above.len() > 1));
+        }
+        map.set(B::Neck, neck);
+        map.set(B::Head, head);
+        let (mut chest, mut upper) = (pick(Class::Chest), pick(Class::UpperChest));
+        // One joint between the hips and the neck is the spine, whatever its name.
+        let spine = spines.first().copied();
+        map.set(B::Spine, spine.or_else(|| chest.take()).or_else(|| upper.take()));
         if chest.is_some() || upper.is_some() {
             map.set(B::Chest, chest);
             map.set(B::UpperChest, upper);
@@ -394,13 +441,7 @@ impl HumanoidMap {
             map.set(B::Chest, Some(spines[spines.len() / 2]));
             map.set(B::UpperChest, spines.last().copied());
         }
-        map.set(B::Neck, pick(Class::Neck));
-        map.set(B::Head, pick(Class::Head));
         for side in 0..2 {
-            for (limb, bone) in LIMBS[side].iter().enumerate() {
-                let class = Class::Limb(side, limb);
-                map.set(*bone, pick(class).or_else(|| first(class).filter(|_| loose)));
-            }
             for (finger, segments) in FINGERS[side].iter().enumerate() {
                 let chain = found.iter().filter(|f| f.2 == Class::Finger(side, finger)).map(|f| f.1);
                 for (bone, joint) in segments.iter().zip(chain) {
@@ -501,7 +542,9 @@ struct Pair {
     target: usize,
     /// Inverse of the source joint's rest rotation in model space.
     source_rest_inverse: Quat,
-    /// The target joint's rest rotation in model space.
+    /// The target joint's rotation in model space when the source rests:
+    /// its rest rotation, with the arms the way the source's point. As seen
+    /// from the source's side (before [`Retargeter::turn`]).
     target_rest: Quat,
     /// Hips and root also follow the source's (scaled) movement.
     translate: bool,
@@ -529,9 +572,11 @@ struct Leg {
 /// [`retarget_pose`](Self::retarget_pose) every frame to copy a live pose.
 ///
 /// Each mapped bone turns, in model space, by as much as the source bone
-/// turned from its rest pose; both skeletons' rest poses should therefore
-/// be the same reference pose (both T-poses, or the same A-pose), with the
-/// same up and forward axes in model space. The hips (and the root, if both
+/// turned from its rest pose. The rest poses may differ in the arms (one
+/// rig in a T-pose, the other in an A-pose): the target's arms are taken as
+/// if they pointed where the source's do. The legs should stand alike. The
+/// rigs may face different ways or have another axis up: that is told from
+/// where the hips, the head and the legs are. The hips (and the root, if both
 /// have one) move by the source's movement times [`scale`](Self::scale),
 /// the ratio of the leg lengths, so strides and root motion fit the target.
 /// With [`foot_ik`](Self::foot_ik), each foot is then placed by two-bone IK
@@ -569,6 +614,8 @@ pub struct Retargeter {
     target_pair: Vec<Option<usize>>,
     legs: Vec<Leg>,
     scale: f32,
+    /// From the source's up and front to the target's.
+    turn: Quat,
     /// Place the feet with two-bone IK where the scaled source feet are.
     /// On by default.
     pub foot_ik: bool,
@@ -609,6 +656,55 @@ fn leg_length(rest: &[Mat4], map: &HumanoidMap) -> f32 {
     0.5 * (leg(B::LeftUpperLeg, B::LeftLowerLeg, B::LeftFoot) + leg(B::RightUpperLeg, B::RightLowerLeg, B::RightFoot))
 }
 
+/// Which way the rig's left, its up and its front point, from where its
+/// joints rest.
+fn facing(rest: &[Mat4], map: &HumanoidMap) -> Option<Mat3> {
+    let at = |b: HumanBone| map.get(b).map(|j| position(&rest[j]));
+    let up = (at(B::Head)? - at(B::Hips)?).try_normalize()?;
+    let left = at(B::LeftUpperLeg)? - at(B::RightUpperLeg)?;
+    let left = (left - up * left.dot(up)).try_normalize()?;
+    Some(Mat3::from_cols(left, up, left.cross(up)))
+}
+
+/// The quarter turns that bring the source's front and up to the target's.
+/// Smaller differences are how the characters stand, and stay.
+fn quarter_turns(from: Mat3, to: Mat3) -> Quat {
+    let turn = to * from.transpose();
+    let nearest = |v: Vec3, taken: Vec3| {
+        let v = v * (Vec3::ONE - taken.abs());
+        let axis = Vec3::AXES
+            .into_iter()
+            .max_by(|a, b| v.dot(*a).abs().total_cmp(&v.dot(*b).abs()));
+        axis.map_or(Vec3::X, |a| a * v.dot(a).signum())
+    };
+    let x = nearest(turn.x_axis, Vec3::ZERO);
+    let y = nearest(turn.y_axis, x);
+    Quat::from_mat3(&Mat3::from_cols(x, y, x.cross(y))).normalize()
+}
+
+/// How each bone of the target turns, from its rest, for its arms to point
+/// where the source's do.
+fn arms_alike(source: (&[Mat4], &HumanoidMap), target: (&[Mat4], &HumanoidMap), turn: Quat) -> Vec<Quat> {
+    let mut out = vec![Quat::IDENTITY; HumanBone::ALL.len()];
+    for side in 0..2 {
+        let [_, upper, lower, hand, ..] = LIMBS[side];
+        let mut turned = Quat::IDENTITY;
+        for (bone, next) in [(upper, lower), (lower, hand), (hand, FINGERS[side][2][0])] {
+            let along = |(rest, map): (&[Mat4], &HumanoidMap)| {
+                (position(&rest[map.get(next)?]) - position(&rest[map.get(bone)?])).try_normalize()
+            };
+            if let (Some(s), Some(t)) = (along(source), along(target)) {
+                turned = (Quat::from_rotation_arc(turned * t, turn * s) * turned).normalize();
+            }
+            out[bone as usize] = turned;
+        }
+        for &finger in FINGERS[side].iter().flatten() {
+            out[finger as usize] = turned;
+        }
+    }
+    out
+}
+
 impl Retargeter {
     /// Prepares retargeting from `source` to `target`, each with its map.
     /// Bones mapped on only one side are left alone.
@@ -627,6 +723,11 @@ impl Retargeter {
         target_map.check(target, false)?;
         let source_rest = rest_globals(source);
         let target_rest = rest_globals(target);
+        let turn = match (facing(&source_rest, source_map), facing(&target_rest, target_map)) {
+            (Some(from), Some(to)) => quarter_turns(from, to),
+            _ => Quat::IDENTITY,
+        };
+        let arms = arms_alike((&source_rest, source_map), (&target_rest, target_map), turn);
         let mut pairs: Vec<(HumanBone, Pair)> = HumanBone::ALL
             .iter()
             .filter_map(|&bone| {
@@ -637,7 +738,7 @@ impl Retargeter {
                         source: s,
                         target: t,
                         source_rest_inverse: rotation(&source_rest[s]).inverse(),
-                        target_rest: rotation(&target_rest[t]),
+                        target_rest: turn.inverse() * arms[bone as usize] * rotation(&target_rest[t]),
                         translate: matches!(bone, B::Root | B::Hips),
                         source_rest_position: position(&source_rest[s]),
                         target_rest_position: position(&target_rest[t]),
@@ -684,6 +785,7 @@ impl Retargeter {
             target_pair,
             legs,
             scale,
+            turn,
             foot_ik: true,
             sample_rate: 30.0,
             source_globals: Vec::new(),
@@ -732,11 +834,12 @@ impl Retargeter {
             if let Some(k) = self.target_pair[i] {
                 let pair = &self.pairs[k];
                 let from = &self.source_globals[pair.source];
-                let desired = (rotation(from) * pair.source_rest_inverse * pair.target_rest).normalize();
+                let desired = (self.turn * rotation(from) * pair.source_rest_inverse * pair.target_rest).normalize();
                 self.desired[k] = desired;
                 target.pose[i].rotation = (rotation(&parent).inverse() * desired).normalize();
                 if pair.translate && parent.determinant().abs() > 1e-12 {
-                    let at = pair.target_rest_position + (position(from) - pair.source_rest_position) * self.scale;
+                    let moved = self.turn * (position(from) - pair.source_rest_position);
+                    let at = pair.target_rest_position + moved * self.scale;
                     target.pose[i].position = parent.inverse().transform_point3(at);
                 }
             }
@@ -747,8 +850,8 @@ impl Retargeter {
         }
         for leg in &self.legs {
             let [upper, lower, foot] = leg.chain;
-            let goal =
-                leg.target_rest + (position(&self.source_globals[leg.source_foot]) - leg.source_rest) * self.scale;
+            let moved = self.turn * (position(&self.source_globals[leg.source_foot]) - leg.source_rest);
+            let goal = leg.target_rest + moved * self.scale;
             let hip = position(&target.joint_matrix(upper));
             let knee = position(&target.joint_matrix(lower));
             let reach = (goal - hip).normalize_or_zero();
