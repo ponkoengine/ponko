@@ -13,7 +13,7 @@ pub use projection::MapProjection;
 
 use crate::color::Color;
 use crate::ctx::Ctx;
-use crate::render::{Blend, Material, MaterialDesc};
+use crate::render::{Blend, Material, MaterialDesc, Shader};
 use glam::Vec4;
 
 /// The planet surface shader: the day colour lit by the sun (the vertex
@@ -40,36 +40,8 @@ fn surface(s: Surface) -> Surface {
 }
 ";
 
-/// The air around a planet: a shell drawn additively, brightest just over
-/// the limb and fading out to the shell's edge and over the disc, lit on
-/// the day side and reddened toward the terminator.
-pub(crate) const ATMOSPHERE_SHADER: &str = "
-fn surface(s: Surface) -> Surface {
-    var out = s;
-    let up = normalize(s.normal);
-    let facing = clamp(abs(dot(up, s.view)), 0.0, 1.0);
-    // How close the view ray passes to the centre, as a share of the
-    // shell's radius; the ground's edge is at material.custom[1].x.
-    let reach = sqrt(max(1.0 - facing * facing, 0.0));
-    let ground = material.custom[1].x;
-    let above = (reach - ground) / max(1.0 - ground, 1e-4);
-    var density = 0.0;
-    if above >= 0.0 {
-        density = (1.0 - above) * (1.0 - above);
-    } else {
-        density = exp(above * material.custom[1].y);
-    }
-    let sun = dot(up, frame.sun_dir.xyz);
-    let day = smoothstep(-0.25, 0.3, sun);
-    let dusk = 1.0 - smoothstep(-0.1, 0.45, sun);
-    let tint = mix(material.custom[0].rgb, vec3<f32>(1.0, 0.45, 0.2), dusk * 0.6);
-    out.unlit = true;
-    out.albedo = vec3<f32>(0.0);
-    out.emissive = tint * (material.custom[0].w * day) * frame.sun_color.rgb;
-    out.alpha = clamp(density, 0.0, 1.0);
-    return out;
-}
-";
+/// The air around a planet, over everything the camera sees through it.
+pub(crate) const AIR_SHADER: &str = include_str!("air.wgsl");
 
 /// How the ready-made planet material looks: see [`planet_material`].
 ///
@@ -151,19 +123,25 @@ pub fn planet_material(ctx: &mut Ctx, look: PlanetLook) -> Material {
     )
 }
 
-/// The atmosphere material: an additive, unlit shell.
-pub(crate) fn atmosphere_material(ctx: &mut Ctx, air: &PlanetAtmosphere, ground_share: f32) -> Material {
-    let shader = ctx.gfx.create_shader("ponko planet air", ATMOSPHERE_SHADER);
+/// The atmosphere's material, for a planet of `radius` with its
+/// air up to `top`.
+pub(crate) fn atmosphere_material(ctx: &mut Ctx, air: &PlanetAtmosphere, (radius, top): (f32, f32)) -> Material {
+    let shader = ctx.gfx.create_shader("ponko planet air", AIR_SHADER);
+    ctx.gfx.create_material(atmosphere_desc(shader, air, (radius, top)))
+}
+
+/// That material, with [`AIR_SHADER`] made already.
+pub(crate) fn atmosphere_desc(shader: Shader, air: &PlanetAtmosphere, (radius, top): (f32, f32)) -> MaterialDesc {
     let color = crate::three::linear(air.color);
-    ctx.gfx.create_material(
-        MaterialDesc::color(Color::WHITE)
-            .with_blend(Blend::Additive)
-            .with_shader(shader)
-            .with_custom([
-                Vec4::new(color[0], color[1], color[2], air.strength),
-                Vec4::new(ground_share, air.falloff, 0.0, 0.0),
-                Vec4::ZERO,
-                Vec4::ZERO,
-            ]),
-    )
+    MaterialDesc::color(Color::WHITE)
+        .with_blend(Blend::Transparent)
+        // Its inside is seen from within the air.
+        .with_double_sided(true)
+        .with_shader(shader)
+        .with_custom([
+            Vec4::new(color[0], color[1], color[2], air.strength.max(0.0)),
+            Vec4::new(radius, air.thickness.max(0.0), top, 0.0),
+            Vec4::ZERO,
+            Vec4::ZERO,
+        ])
 }

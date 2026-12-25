@@ -1,7 +1,7 @@
 //! A procedural planet the size of the Earth, seen from orbit, that hands
 //! over to a flat map up close. The globe is a `Planet` (noise heights,
 //! coloured by height and latitude, city lights on its night side, a glint
-//! on its seas and a rim of air); the flat map is a `LargeTerrain` 400 km
+//! on its seas and its air); the flat map is a `LargeTerrain` 400 km
 //! across over the same ground, laid out by a Lambert conformal conic
 //! projection. A `GlobeCamera` spins and zooms; between 120 km and 40 km up
 //! the `Handover` cross-fades from the globe to the map, the place in the
