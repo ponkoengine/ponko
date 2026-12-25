@@ -389,35 +389,38 @@ pub struct PatchSamples<'a> {
     pub water: &'a mut [f32],
 }
 
-/// The air around a [`Planet`]: a shell a little larger than the sphere,
-/// glowing over the limb on the day side, from
-/// [`Planet::set_atmosphere`]. A cheap rim, not a scattering model: give it
-/// the colour of the scene's sky (the sky kit's zenith, say) so the two
-/// agree, and draw the sky itself from near the ground.
+/// The air around a [`Planet`], from [`Planet::set_atmosphere`]: it glows
+/// over the limb on the day side, reddens toward the terminator, and lies as
+/// a haze over the ground, thicker toward the horizon. It is drawn from
+/// outside and from within. Give it the colour of the scene's sky (the sky
+/// kit's zenith, say) so the two agree, and draw the sky itself from near
+/// the ground.
 ///
 /// New fields may be added in any release: start from
 /// [`PlanetAtmosphere::default`] and the `with_*` methods.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PlanetAtmosphere {
-    /// How high the air reaches, as a share of the radius. Default 0.025
-    /// (160 km on an Earth-sized planet: the glow, not the air's real
-    /// height).
+    /// How high the air reaches, as a share of the radius. It thins out on
+    /// the way: at a sixth of it by a factor of e. Default 0.02 (127 km on
+    /// an Earth-sized planet, twice as thick as the real air).
     pub height: f32,
     /// The air's colour lit by a white sun (sRGB). Default a clear sky blue.
     pub color: Color,
-    /// How bright it glows. Default 1.5.
+    /// How bright it glows. Default 0.4.
     pub strength: f32,
-    /// How quickly the glow fades from the limb in over the disc. Default 10.
-    pub falloff: f32,
+    /// How much air there is: how much of its colour's light it scatters
+    /// straight overhead (its optical depth). Toward the horizon it is many
+    /// times that. Default 0.12.
+    pub thickness: f32,
 }
 
 impl Default for PlanetAtmosphere {
     fn default() -> Self {
         Self {
-            height: 0.025,
+            height: 0.02,
             color: Color::rgb(0.38, 0.62, 1.0),
-            strength: 1.5,
-            falloff: 10.0,
+            strength: 0.4,
+            thickness: 0.12,
         }
     }
 }
@@ -430,8 +433,8 @@ impl PlanetAtmosphere {
         color: Color => with_color;
         /// Sets [`strength`](Self::strength).
         strength: f32 => with_strength;
-        /// Sets [`falloff`](Self::falloff).
-        falloff: f32 => with_falloff;
+        /// Sets [`thickness`](Self::thickness).
+        thickness: f32 => with_thickness;
     }
 }
 
@@ -729,7 +732,7 @@ const KEEP_CHILDREN_ABOVE: f32 = 0.5;
 /// **Look.** Any material draws it: the vertex colours are the day colour,
 /// lit by the scene's sun, so the night side is dark. The ready-made
 /// [`planet_material`](super::planet_material) adds the night lights and a
-/// glint on water, and [`set_atmosphere`](Self::set_atmosphere) a rim of
+/// glint on water, and [`set_atmosphere`](Self::set_atmosphere) the
 /// air. The planet writes its centre (in the game's coordinates) and radius
 /// into its material's `custom[3]` at its first update and whenever the
 /// origin moves, for the planet material's shader (or a game's own) to
@@ -1543,15 +1546,15 @@ impl Planet {
         self.pick(origin, dir.as_dvec3())
     }
 
-    /// Gives the planet a rim of air ([`PlanetAtmosphere`]), or takes it
-    /// away with `None`: a shell around the sphere on the planet's layers,
-    /// drawn additively after the solid scene, without shadows.
+    /// Gives the planet its air ([`PlanetAtmosphere`]), or takes it away
+    /// with `None`: a sphere on the planet's layers, blended over the solid
+    /// scene, without shadows.
     ///
     /// ```
     /// # use ponko::prelude::*;
     /// # fn f(ctx: &mut Ctx, planet: &mut ponko::planet::Planet) {
     /// use ponko::planet::PlanetAtmosphere;
-    /// planet.set_atmosphere(ctx, Some(PlanetAtmosphere::default().with_strength(2.0)));
+    /// planet.set_atmosphere(ctx, Some(PlanetAtmosphere::default().with_strength(0.5)));
     /// # }
     /// ```
     pub fn set_atmosphere(&mut self, ctx: &mut Ctx, atmosphere: Option<PlanetAtmosphere>) {
@@ -1567,7 +1570,7 @@ impl Planet {
         let Some(desc) = atmosphere else { return };
         let height = f64::from(desc.height.max(1e-4));
         let shell = (self.desc.radius * (1.0 + height)) as f32;
-        let material = super::atmosphere_material(ctx, &desc, (1.0 / (1.0 + height)) as f32);
+        let material = super::atmosphere_material(ctx, &desc, (self.desc.radius as f32, shell));
         let mesh = ctx.gfx.create_mesh(&MeshData::sphere(shell, 160), material);
         let entity = Some(self.spawn_air(ctx, mesh));
         self.air = Some(Air { entity, mesh, material });

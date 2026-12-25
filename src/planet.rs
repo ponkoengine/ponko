@@ -29,7 +29,7 @@
 //!   levels of detail by screen error, skirts against cracks and `f64`
 //!   placement. [`planet_material`] lights it by the scene's sun with a
 //!   night side, city lights and a glint on water;
-//!   [`Planet::set_atmosphere`] adds a rim of air.
+//!   [`Planet::set_atmosphere`] adds the air.
 //! - [`LatLon`] places, and [`PlanetDesc`] converts them to world positions
 //!   and back and picks them with rays ([`Planet::pick_screen`] under the
 //!   mouse).

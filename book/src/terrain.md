@@ -857,7 +857,9 @@ module has the pieces; the `planet` example puts them together.
 - `planet_material` lights it by the scene's sun, with a night side whose
   `night` samples glow (city lights), and water smooth enough for the sun to
   glint on. `planet.set_atmosphere(ctx, Some(PlanetAtmosphere::default()))`
-  adds a rim of air over the limb; give it the colour of your sky.
+  adds the air: a glow over the limb, red toward the terminator, and a haze
+  over the ground, seen from orbit and from within. Give it the colour of
+  your sky; `thickness` is how much of it there is.
 - `PlanetDesc` converts between places and world positions (`point`,
   `lat_lon`) and picks places with rays; `planet.pick_screen(ctx, mouse)`
   picks under the mouse, on the loaded ground's heights.

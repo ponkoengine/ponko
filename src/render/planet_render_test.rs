@@ -789,3 +789,73 @@ fn a_planet_with_shadows_casts_them_on_its_own_ground() {
     );
     assert!(left < right * 0.6, "the shadow side: {left} vs {right}");
 }
+
+// ---- Air --------------------------------------------------------------------
+
+/// A dark ball of radius 1000 lit from +X, with its air or without, seen
+/// from `height` over the ground, `pitch` degrees from level: the mean
+/// colour in the middle. `side`: 1 is over the middle of the day, -1 of the
+/// night.
+fn through_the_air(with_air: bool, height: f32, side: f32, pitch: f32) -> Option<[f32; 3]> {
+    use super::regression_stage::{Stage, mean_color};
+    const GROUND: f32 = 1000.0;
+    let mut stage = Stage::new()?;
+    let ball = stage.mesh(
+        &MeshData::sphere(GROUND, 256),
+        MaterialDesc::color(Color::rgb(0.2, 0.2, 0.2)).with_roughness(1.0),
+    );
+    stage
+        .ctx
+        .world
+        .spawn((crate::d3::Transform::default(), Model::new(ball)));
+    if with_air {
+        let (shader, _) = stage.shader("air", crate::three::planet::AIR_SHADER);
+        let air = crate::planet::PlanetAtmosphere::default();
+        let top = GROUND * (1.0 + air.height);
+        let desc = crate::three::planet::atmosphere_desc(shader, &air, (GROUND, top));
+        let shell = stage.mesh(&MeshData::sphere(top, 160), desc);
+        stage
+            .ctx
+            .world
+            .spawn((crate::d3::Transform::default(), Model::new(shell)));
+    }
+    let scene = &mut stage.ctx.scene3d;
+    scene.lighting.sun_direction = Vec3::NEG_X;
+    scene.lighting.shadows = false;
+    let camera = &mut scene.camera;
+    camera.position = Vec3::X * side * (GROUND + height);
+    (camera.near, camera.far) = (1.0, 5000.0);
+    let p = pitch.to_radians();
+    camera.look_at(camera.position + Vec3::Y * p.cos() + Vec3::X * side * p.sin());
+    let image = stage.image();
+    let color = mean_color(&image, stage.size.0 / 2, stage.size.1 / 2, 2);
+    stage.finish();
+    Some(color)
+}
+
+#[test]
+fn a_planets_air_shows_from_outside_and_from_within() {
+    // The air reaches 20 up. From 100 up the ground ends 24.6 degrees below
+    // level and the air 22 degrees; from 5 up the camera is in it.
+    for (what, height, side, pitch) in [
+        ("over the limb", 100.0, 1.0, -24.0),
+        ("the sky from within", 5.0, 1.0, 8.0),
+        ("the ground's haze", 100.0, 1.0, -35.0),
+        ("just over the air", 20.5, 1.0, -9.0),
+        ("the night's limb", 100.0, -1.0, -24.0),
+    ] {
+        let (Some(air), Some(none)) = (
+            through_the_air(true, height, side, pitch),
+            through_the_air(false, height, side, pitch),
+        ) else {
+            return;
+        };
+        println!("{what}: {air:.0?}, without the air {none:.0?}");
+        if side < 0.0 {
+            assert!(air.iter().all(|&c| c < 4.0), "no sun, no glow: {air:?}");
+            continue;
+        }
+        assert!(air[2] > none[2] + 20.0, "{what} glows: {air:?} vs {none:?}");
+        assert!(air[2] > air[0], "{what} is blue: {air:?}");
+    }
+}
