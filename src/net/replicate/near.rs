@@ -10,7 +10,7 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use glam::{Quat, Vec3};
-use ponko_ecs::{Component, Entity, World};
+use ponko_ecs::{Component, ComponentId, Entity, World};
 
 #[allow(unused_imports)] // for the documentation
 use super::Replication;
@@ -49,18 +49,43 @@ struct Loose;
 /// One declared kind of thing.
 pub(crate) struct Reach {
     pub(super) radius: f32,
-    list: fn(&mut World, &mut Vec<Entity>),
+    list: List,
 }
+
+/// Finds the things of one kind that another machine owns.
+type List = Box<dyn Fn(&mut World, &mut Vec<Entity>) + Send + Sync>;
 
 impl Reach {
     pub(super) fn of<T: Component>(radius: f32) -> Self {
         Self {
             radius,
-            list: |world, out| {
+            list: Box::new(|world, out| {
                 world
                     .query::<(Entity, &T, &Replica)>()
                     .for_each(|(e, _, r)| out.extend((!r.is_mine()).then_some(e)));
-            },
+            }),
+        }
+    }
+
+    /// The things with a component registered at run time.
+    pub(super) fn of_raw(id: ComponentId, radius: f32) -> Self {
+        Self {
+            radius,
+            list: Box::new(move |world, out| {
+                let from = out.len();
+                world
+                    .query::<(Entity, &Replica)>()
+                    .for_each(|(e, r)| out.extend((!r.is_mine()).then_some(e)));
+                let raw = world.raw_ref();
+                let mut kept = from;
+                for i in from..out.len() {
+                    if raw.get_dynamic(out[i], id).is_some() {
+                        out[kept] = out[i];
+                        kept += 1;
+                    }
+                }
+                out.truncate(kept);
+            }),
         }
     }
 }
@@ -702,6 +727,31 @@ mod tests {
             dt: 1.0 / 60.0,
         }
     }
+    #[test]
+    fn a_kind_from_c_lists_the_same_things_as_one_from_rust() {
+        #[derive(Component, Clone, Copy)]
+        #[component(no_reflect)]
+        struct Barrel(#[allow(dead_code)] u32);
+        let mut world = World::new();
+        let replica = |id, mine| Replica {
+            id: NetId::from_index(id),
+            owner: None,
+            epoch: 0,
+            mine,
+        };
+        let barrel = world.spawn((Barrel(1), replica(1, false)));
+        world.spawn((Barrel(2), replica(2, true)));
+        world.spawn((replica(3, false),));
+        world.spawn((Barrel(4),));
+        let id = world.register::<Barrel>();
+        for reach in [Reach::of::<Barrel>(1.0), Reach::of_raw(id, 1.0)] {
+            // What another kind listed before stays.
+            let mut list = vec![Entity::from_bits(0)];
+            (reach.list)(&mut world, &mut list);
+            assert_eq!(list[1..], [barrel]);
+        }
+    }
+
     /// A thing that went 0.1 a tick for 30 ticks.
     fn rolled() -> Trace {
         let mut trace = Trace::new(1.5);

@@ -106,6 +106,75 @@ pub unsafe extern "C" fn ponko_game_lockstep_join(game: *mut PonkoGame, addr: *c
     unsafe { session(game, net, status) }
 }
 
+/// Lets players in a browser into the session of `ponko_game_lockstep_host`
+/// too (Rust `Lockstep::accept_web`): they join over WebSocket on `addr`
+/// (TCP, "0.0.0.0:7778"; port 0 picks one, written to `*out_port` if not
+/// null) with `ponko_game_lockstep_join_web`, and count towards the same
+/// players. Plain ws://: a page on https needs wss://, so put a TLS proxy in
+/// front of the port for one. If the port can't be opened, the session is as
+/// it was.
+/// # Safety
+/// Live game; `addr` NUL-terminated; `out_port` null or writable.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_game_lockstep_accept_web(std::ptr::null_mut(), c"127.0.0.1:0".as_ptr(), std::ptr::null_mut()) } as u32, 1);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_game_lockstep_accept_web(
+    game: *mut PonkoGame,
+    addr: *const c_char,
+    out_port: *mut u16,
+) -> PonkoStatus {
+    let mut port = 0;
+    // SAFETY: forwarded caller contract.
+    let status = unsafe {
+        build(game, |mut g| {
+            let addr = match text(addr) {
+                Ok(addr) => addr,
+                Err(e) => return (g, Err(e)),
+            };
+            let said = match g.lockstep_mut() {
+                None => Err(invalid("host first, with ponko_game_lockstep_host")),
+                Some(net) => {
+                    let opened = net.open_web(addr).map_err(failed);
+                    port = net.web_addr().map_or(0, |a| a.port());
+                    opened
+                }
+            };
+            (g, said)
+        })
+    };
+    if status == PonkoStatus::PONKO_OK && !out_port.is_null() {
+        // SAFETY: checked non-null; caller supplies writable storage.
+        unsafe { out_port.write(port) };
+    }
+    status
+}
+
+/// Joins the session hosted at `url` over WebSocket, the host's
+/// `ponko_game_lockstep_accept_web` address ("ws://192.168.1.20:7778"): how
+/// a game in a browser joins (Rust `Lockstep::join_web`). A page on https
+/// needs a wss:// URL. Otherwise as `ponko_game_lockstep_join`.
+/// # Safety
+/// Live game; `url` NUL-terminated.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_game_lockstep_join_web(std::ptr::null_mut(), c"ws://127.0.0.1:7778".as_ptr()) } as u32, 1);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_game_lockstep_join_web(game: *mut PonkoGame, url: *const c_char) -> PonkoStatus {
+    let mut net = None;
+    let status = boundary(|| {
+        if game.is_null() {
+            return Err(invalid("game is null"));
+        }
+        // SAFETY: forwarded caller contract.
+        let url = unsafe { text(url)? };
+        net = Some(Lockstep::join_web(url).map_err(failed)?);
+        Ok(())
+    });
+    // SAFETY: forwarded caller contract.
+    unsafe { session(game, net, status) }
+}
+
 fn failed(e: ponko::prelude::Error) -> Failure {
     crate::invalid_owned(ponko::prelude::Error::new(
         e.kind(),

@@ -6,7 +6,7 @@
 //!
 //! The C and C++ standard libraries come from the WASI SDK and call a few
 //! WASI functions; the ones a game needs in a browser are defined below
-//! (console output, clocks, random bytes; no files and no sleeping, which
+//! (console output, the page's address as arguments, clocks, random bytes; no files and no sleeping, which
 //! fail as they would with nothing to open), so the module imports
 //! nothing but the engine's own browser calls. `web/build-cpp.sh` stops with
 //! the names of any other WASI function the game's code calls.
@@ -61,6 +61,10 @@ mod wasi {
         fn performance_now() -> f64;
         #[wasm_bindgen(js_namespace = crypto, js_name = getRandomValues)]
         fn get_random_values(bytes: &mut [u8]);
+        #[wasm_bindgen(js_namespace = location, js_name = search, thread_local_v2)]
+        static SEARCH: String;
+        #[wasm_bindgen(js_name = decodeURIComponent, catch)]
+        fn decode_uri_component(text: &str) -> Result<String, JsValue>;
     }
 
     thread_local! {
@@ -254,29 +258,66 @@ mod wasi {
         ENOTSUP
     }
 
-    /// No arguments and no environment variables.
+    thread_local! {
+        /// The program's name and arguments, each with its NUL.
+        static ARGS: Vec<Vec<u8>> = arguments();
+    }
+
+    /// What the page's address says after the `?`: `?server=ws://host&room=4`
+    /// is the arguments `server=ws://host` and `room=4`, percent-decoded.
+    fn arguments() -> Vec<Vec<u8>> {
+        let search = SEARCH.with(String::clone);
+        let given = search.trim_start_matches('?').split('&').filter(|a| !a.is_empty());
+        let decoded = given.map(|a| decode_uri_component(a).unwrap_or_else(|_| a.to_string()));
+        std::iter::once("game".to_string())
+            .chain(decoded)
+            // An argument ends at its first NUL.
+            .map(|a| a.bytes().take_while(|&b| b != 0).chain([0]).collect())
+            .collect()
+    }
+
     #[unsafe(no_mangle)]
     unsafe extern "C" fn __imported_wasi_snapshot_preview1_args_sizes_get(count: *mut usize, size: *mut usize) -> i32 {
-        // SAFETY: the C library passes two writable counts.
-        unsafe {
-            count.write(0);
-            size.write(0);
-        }
+        ARGS.with(|args| {
+            // SAFETY: the C library passes two writable counts.
+            unsafe {
+                count.write(args.len());
+                size.write(args.iter().map(Vec::len).sum());
+            }
+        });
         SUCCESS
     }
 
     #[unsafe(no_mangle)]
-    extern "C" fn __imported_wasi_snapshot_preview1_args_get(_argv: *mut *mut u8, _buffer: *mut u8) -> i32 {
+    unsafe extern "C" fn __imported_wasi_snapshot_preview1_args_get(argv: *mut *mut u8, buffer: *mut u8) -> i32 {
+        ARGS.with(|args| {
+            let mut at = buffer;
+            for (i, arg) in args.iter().enumerate() {
+                // SAFETY: the C library passes room for as many pointers and
+                // bytes as args_sizes_get said.
+                unsafe {
+                    argv.add(i).write(at);
+                    at.copy_from_nonoverlapping(arg.as_ptr(), arg.len());
+                    at = at.add(arg.len());
+                }
+            }
+        });
         SUCCESS
     }
+
+    /// No environment variables.
 
     #[unsafe(no_mangle)]
     unsafe extern "C" fn __imported_wasi_snapshot_preview1_environ_sizes_get(
         count: *mut usize,
         size: *mut usize,
     ) -> i32 {
-        // SAFETY: as in args_sizes_get.
-        unsafe { __imported_wasi_snapshot_preview1_args_sizes_get(count, size) }
+        // SAFETY: the C library passes two writable counts.
+        unsafe {
+            count.write(0);
+            size.write(0);
+        }
+        SUCCESS
     }
 
     #[unsafe(no_mangle)]

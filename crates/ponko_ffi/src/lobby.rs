@@ -313,6 +313,35 @@ pub unsafe extern "C" fn ponko_lobby_join(addr: *const c_char, out_lobby: *mut *
     })
 }
 
+/// Starts connecting to a lobby server's WebSocket port (`LOBBY_WEB`) at
+/// `url` ("ws://lobby.example.com:7701", or wss:// from a page on https), as
+/// a game in a browser must (Rust `LobbyClient::join_web`). Otherwise as
+/// `ponko_lobby_join`.
+///
+/// Ownership: on success `out_lobby` receives an owned lobby client, the
+/// caller's; free it with ponko_lobby_free.
+///
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_lobby_join_web(c"ws://127.0.0.1:7701".as_ptr(), std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `url` a NUL-terminated string; `out_lobby` writable (null on failure).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_lobby_join_web(url: *const c_char, out_lobby: *mut *mut PonkoLobby) -> PonkoStatus {
+    boundary(|| {
+        if out_lobby.is_null() {
+            return Err(invalid("output is null"));
+        }
+        // SAFETY: checked non-null above.
+        unsafe { out_lobby.write(std::ptr::null_mut()) };
+        // SAFETY: forwarded caller contract.
+        let url = unsafe { text(url) }?;
+        let client = LobbyClient::join_web(url).map_err(failed)?;
+        // SAFETY: checked non-null above.
+        unsafe { out(out_lobby, wrap(client)) }
+    })
+}
+
 /// Frees a lobby client (null does nothing). The server notices it is gone
 /// after its timeout; call `ponko_lobby_disconnect` first to tell it at once.
 /// ```

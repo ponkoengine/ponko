@@ -5135,6 +5135,17 @@ public:
     static net_messages join(const char* addr) {
         PonkoNetMessages* m = nullptr; detail::check(ponko_net_messages_join(addr, &m)); return net_messages(m);
     }
+    /// Also lets players in a browser join this host (Rust `NetMessages::accept_web`): over WebSocket on
+    /// `addr` ("0.0.0.0:7778"; port 0 picks one), next to UDP clients. Returns the port. Pages on https need a TLS
+    /// proxy in front of it. Throws if this isn't a host() or the port can't be opened, and stays as it was.
+    std::uint16_t accept_web(const char* addr) {
+        std::uint16_t port = 0; detail::check(ponko_net_messages_accept_web(raw_, addr, &port)); return port;
+    }
+    /// Joins a host's accept_web address over WebSocket ("ws://192.168.1.20:7778"): how a game in a browser
+    /// joins (Rust `NetMessages::join_web`).
+    static net_messages join_web(const char* url) {
+        PonkoNetMessages* m = nullptr; detail::check(ponko_net_messages_join_web(url, &m)); return net_messages(m);
+    }
     /// `players` endpoints joined in memory (the first hosts), for tests.
     static std::vector<net_messages> loopback(std::size_t players) {
         std::vector<PonkoNetMessages*> raw(players);
@@ -5284,6 +5295,47 @@ struct lobby_event {
     std::uint64_t dropped;
 };
 
+/// A TURN server, which relays between players who can't reach each other: its "turn:host:port" URL and the
+/// account on it.
+struct turn_server {
+    /// "turn:host:port"; "turns:" servers are used in browsers only.
+    std::string url;
+    /// The account's name.
+    std::string username;
+    /// Its password.
+    std::string credential;
+};
+
+/// How WebRTC peers find each other (Rust `RtcConfig`), for lobby::rtc_host and lobby::rtc_join. As it is, it
+/// reaches players on the same network and hosts with a public address.
+/// Unstable: experimental (the guide's "Peer to peer over WebRTC"); may change in any release.
+struct rtc_config {
+    /// STUN servers, space-separated "stun:host:port" URLs: they get players behind home routers together.
+    std::string stun_urls;
+    /// TURN servers, for the players STUN can't help.
+    std::vector<turn_server> turn_servers;
+    /// Connect through the TURN servers only, so the other side never learns this machine's address.
+    bool relay_only = false;
+    /// The UDP socket's address ("0.0.0.0:7800"); empty for any port. Ignored in a browser.
+    std::string bind;
+    /// An IP address to offer as this machine's own, for a server behind port forwarding; empty finds one.
+    std::string host_address;
+
+    /// Calls `f` with the C settings, which live until it returns.
+    template<class F> void with_raw(F f) const {
+        std::vector<PonkoTurnServer> turn;
+        for (const auto& t : turn_servers) turn.push_back({t.url.c_str(), t.username.c_str(), t.credential.c_str()});
+        PonkoRtcConfig c = ponko_rtc_config_default();
+        c.stun_urls = stun_urls.c_str();
+        c.turn_servers = turn.data();
+        c.turn_server_count = turn.size();
+        c.relay_only = relay_only;
+        if (!bind.empty()) c.bind = bind.c_str();
+        if (!host_address.empty()) c.host_address = host_address.c_str();
+        f(&c);
+    }
+};
+
 /// A client of a lobby server (Rust `ponko::net::lobby::LobbyClient`, the `ponko-lobby` program): rooms with
 /// six-character codes, matchmaking queues, host migration, and a relay for players who can't connect directly.
 /// Poll it every frame and read next_event until empty. Requests made before the server answered are sent once it
@@ -5305,6 +5357,11 @@ public:
     /// Starts connecting to a lobby server over UDP ("lobby.example.com:7700").
     static lobby join(const char* addr) {
         PonkoLobby* l = nullptr; detail::check(ponko_lobby_join(addr, &l)); return lobby(l);
+    }
+    /// Starts connecting to a lobby server's WebSocket port ("ws://lobby.example.com:7701", or wss:// from a page
+    /// on https), as a game in a browser must (Rust `LobbyClient::join_web`).
+    static lobby join_web(const char* url) {
+        PonkoLobby* l = nullptr; detail::check(ponko_lobby_join_web(url, &l)); return lobby(l);
     }
     /// Sends what's queued and turns what arrived into events.
     void poll() { detail::check(ponko_lobby_poll(raw_)); }
@@ -5340,19 +5397,19 @@ public:
     /// Closes the connection, telling the server.
     void disconnect() { detail::check(ponko_lobby_disconnect(raw_)); }
     /// A message endpoint that hosts up to `max_clients` room members over WebRTC (browser players too), signaled
-    /// through this client's room. `stun_urls`: space-separated "stun:host:port" URLs, or null; `bind`: the UDP
-    /// socket's address, or null for any port. Keep polling this client. Throws ponko::error without the `webrtc`
-    /// feature.
+    /// through this client's room. Keep polling this client. Throws ponko::error without the `webrtc` feature.
     /// Unstable: experimental (the guide's "Peer to peer over WebRTC"); may change in any release.
-    net_messages rtc_host(const char* stun_urls, std::size_t max_clients, const char* bind = nullptr) {
-        PonkoNetMessages* m = nullptr; detail::check(ponko_net_messages_rtc_host(raw_, stun_urls, bind, max_clients, &m));
+    net_messages rtc_host(std::size_t max_clients, const rtc_config& config = {}) {
+        PonkoNetMessages* m = nullptr;
+        config.with_raw([&](const PonkoRtcConfig* c) { detail::check(ponko_net_messages_rtc_host(raw_, c, max_clients, &m)); });
         return net_messages(m);
     }
     /// A message endpoint joining the host that member `host` (the room's host) runs, over WebRTC signaled
-    /// through this client. Settings as rtc_host.
+    /// through this client.
     /// Unstable: experimental (the guide's "Peer to peer over WebRTC"); may change in any release.
-    net_messages rtc_join(std::uint32_t host, const char* stun_urls, const char* bind = nullptr) {
-        PonkoNetMessages* m = nullptr; detail::check(ponko_net_messages_rtc_join(raw_, host, stun_urls, bind, &m));
+    net_messages rtc_join(std::uint32_t host, const rtc_config& config = {}) {
+        PonkoNetMessages* m = nullptr;
+        config.with_raw([&](const PonkoRtcConfig* c) { detail::check(ponko_net_messages_rtc_join(raw_, host, c, &m)); });
         return net_messages(m);
     }
     /// The client's state now.
@@ -9299,6 +9356,15 @@ inline PonkoConsoleValue console_to_c(const console_value& value) {
 
 /// Someone in the game: id, ping_ms, is_host, is_me and a C string, name (Rust `NetPlayer`).
 using net_player = PonkoNetPlayer;
+/// A game on the local network: players, max_players, ping_ms, same_version, can_join and two C strings, address
+/// (for ctx::net_join) and name, its host's (Rust `NearbyGame`).
+using nearby_game = PonkoNearbyGame;
+/// Another player hosts now (Rust `HostChanged`): `was`, the id the new host had until now (it is 0 from here
+/// on), and a C string, name.
+struct host_changed : PonkoHostChanged {
+    /// The id now of the player who had `id` until the host changed: what a game keeps by id moves along with it.
+    std::uint64_t id_now(std::uint64_t id) const { return ponko_host_changed_id_now(this, id); }
+};
 /// What ctx::net_status says (Rust `NetStatus`).
 struct net_status_info {
     /// Offline, connecting, online or failed.
@@ -9744,6 +9810,30 @@ public:
         detail::check(ponko_ctx_net_spawn_players(raw_, &p, &n));
         return n ? std::vector<net_player>(p, p + n) : std::vector<net_player>{};
     }
+    /// Starts or stops looking for games on the local network, for net_games_nearby() (Rust
+    /// `ctx.net.look_for_games`). On while the list is shown: it asks everybody once a second. Throws in a browser.
+    void net_look_for_games(bool on) { detail::check(ponko_ctx_net_look_for_games(raw_, on)); }
+    /// The games of this title that others host on the local network, while this machine looks for them (Rust
+    /// `ctx.net.games_nearby`).
+    std::vector<nearby_game> net_games_nearby() const {
+        std::vector<nearby_game> out;
+        std::size_t n = 0;
+        do {
+            out.resize(n);
+            detail::check(ponko_ctx_net_games_nearby(raw_, out.data(), out.size(), &n));
+        } while (n > out.size());
+        out.resize(n);
+        return out;
+    }
+    /// When the host left and another player hosts since this system last ran, on every machine (Rust
+    /// `HostChanged`): see replication_when_the_host_leaves().
+    std::vector<host_changed> net_host_changed() {
+        const PonkoHostChanged* p = nullptr; std::size_t n = 0;
+        detail::check(ponko_ctx_net_host_changed(raw_, &p, &n));
+        std::vector<host_changed> out;
+        for (std::size_t i = 0; i < n; i++) out.push_back(host_changed{p[i]});
+        return out;
+    }
     /// The players who came since this system last ran, this one and the host included (Rust `PlayerJoined`).
     std::vector<net_player> net_joined() {
         const PonkoNetPlayer* p = nullptr; std::size_t n = 0;
@@ -9900,6 +9990,18 @@ public:
     /// The fastest client the server takes, in ticks a second (Rust `Replication::max_client_hz`). The default
     /// follows the tick rate. After replication(), in setup.
     void replication_max_client_hz(double hz) { detail::check(ponko_ctx_replication_max_client_hz(raw_, hz)); }
+    /// What becomes of the game when the host leaves or is lost (Rust `Replication::when_the_host_leaves`): with
+    /// PONKO_HOST_LEFT_NEXT_PLAYER_HOSTS another player hosts and all go on; net_host_changed() says when. For a
+    /// game with a code, or by address on one local network. After replication(), in setup.
+    void replication_when_the_host_leaves(PonkoHostLeft then) {
+        detail::check(ponko_ctx_replication_when_the_host_leaves(raw_, then));
+    }
+    /// Things a player pushes and throws (Rust `Replication::predicted_near`): what has the component replicated as
+    /// `component` and is moved by physics moves at once within `radius` of this player's own things. Clients need
+    /// its body: spawn it with spawn_replicated(). After replication() and replication_input(), in setup.
+    void replication_predicted_near(const char* component, float radius) {
+        detail::check(ponko_ctx_replication_predicted_near(raw_, component, radius));
+    }
     /// This side (server or client), whether it joined, its peer id, the newest server tick.
     PonkoReplicationStatus replication_status() const {
         PonkoReplicationStatus s{}; detail::check(ponko_ctx_replication_status(raw_, &s)); return s;
@@ -15615,12 +15717,22 @@ class game {
         }
     }
 
+    // In a catch block: keeps what a system threw for run() to throw, and ends the game. In a browser run() never
+    // returns, so there the page says it.
+    static void failed(shared_state& st, PonkoCtx* raw) noexcept {
+        st.error.capture();
+        try { throw; }
+        catch (const std::exception& e) { (void)ponko_page_failed(e.what()); }
+        catch (...) { (void)ponko_page_failed("a system threw something that is not a std::exception"); }
+        (void)ponko_ctx_quit(raw);
+    }
+
     // A loading state's group builder: adds nothing once the game has failed.
     static void group_trampoline(PonkoCtx* raw, PonkoAssetGroup* group, void* user) noexcept {
         auto& h = *static_cast<group_holder*>(user);
         if (h.st->error.set.load()) return;
         try { ctx c(raw, h.st->owner); asset_group g = asset_group::borrowed(group); h.fn(c, g); }
-        catch (...) { h.st->error.capture(); (void)ponko_ctx_quit(raw); }
+        catch (...) { failed(*h.st, raw); }
     }
 
     // What a level's object becomes: nothing once the game has failed. What it leaves for after the system runs
@@ -15629,7 +15741,7 @@ class game {
         auto& h = *static_cast<class_holder*>(user);
         if (h.st->error.set.load()) return;
         try { ctx c(raw, h.st->owner); h.fn(c, e, class_object(object)); }
-        catch (...) { h.st->error.capture(); (void)ponko_ctx_quit(raw); }
+        catch (...) { failed(*h.st, raw); }
     }
 
     // A state screen's builder: an empty screen once the game has failed.
@@ -15641,7 +15753,7 @@ class game {
             if (h.st->owner->hook_error.set.load()) std::rethrow_exception(h.st->owner->hook_error.error);
             return root;
         }
-        catch (...) { h.st->error.capture(); (void)ponko_ctx_quit(raw); return PONKO_UI_NONE; }
+        catch (...) { failed(*h.st, raw); return PONKO_UI_NONE; }
     }
 
     // A run condition: false (the system doesn't run) once the game has failed.
@@ -15649,7 +15761,7 @@ class game {
         auto& h = *static_cast<condition_holder*>(user);
         if (h.st->error.set.load()) return false;
         try { ctx c(raw, h.st->owner); return h.fn(c); }
-        catch (...) { h.st->error.capture(); (void)ponko_ctx_quit(raw); return false; }
+        catch (...) { failed(*h.st, raw); return false; }
     }
     condition_holder* keep_condition(std::function<bool(ctx&)> fn) {
         conditions_.push_back(std::make_unique<condition_holder>(condition_holder{std::move(fn), state_.get()}));
@@ -15663,7 +15775,7 @@ class game {
             ctx c(raw, h.st->owner); h.fn(c); c.run_after_system();
             if (h.st->owner->hook_error.set.load()) std::rethrow_exception(h.st->owner->hook_error.error);
         }
-        catch (...) { h.st->error.capture(); (void)ponko_ctx_quit(raw); }
+        catch (...) { failed(*h.st, raw); }
     }
     holder* keep(std::function<void(ctx&)> fn) {
         systems_.push_back(std::make_unique<holder>(holder{std::move(fn), state_.get()}));
@@ -15850,6 +15962,14 @@ public:
     }
     /// Joins the lockstep session hosted at `addr` ("192.168.1.20:7777").
     game& lockstep_join(const char* addr) { return check(ponko_game_lockstep_join(raw_, addr)); }
+    /// Lets players in a browser into the session of lockstep_host too (Rust `Lockstep::accept_web`): over WebSocket
+    /// on `addr` ("0.0.0.0:7778"; port 0 picks one, written to `*port`). Pages on https need a TLS proxy in front.
+    game& lockstep_accept_web(const char* addr, std::uint16_t* port = nullptr) {
+        return check(ponko_game_lockstep_accept_web(raw_, addr, port));
+    }
+    /// Joins a host's lockstep_accept_web address over WebSocket ("ws://192.168.1.20:7778"): how a game in a
+    /// browser joins (Rust `Lockstep::join_web`).
+    game& lockstep_join_web(const char* url) { return check(ponko_game_lockstep_join_web(raw_, url)); }
     /// The lobby server that gives games a code to join with (Rust `Game::lobby`): "host:port", or a ws:// or
     /// wss:// URL.
     game& lobby(const char* addr) { return check(ponko_game_lobby(raw_, addr)); }

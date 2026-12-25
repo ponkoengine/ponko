@@ -451,15 +451,21 @@ impl Lockstep {
     /// `Invalid` unless this is a UDP host; `Unsupported` in a browser
     /// (it can't listen); the socket's error if `addr` can't be bound.
     pub fn accept_web(mut self, addr: impl ToSocketAddrs) -> Result<Lockstep, Error> {
+        self.open_web(addr)?;
+        Ok(self)
+    }
+
+    /// [`accept_web`](Self::accept_web) on a session that stays as it was if
+    /// the port can't be opened.
+    #[doc(hidden)]
+    pub fn open_web(&mut self, addr: impl ToSocketAddrs) -> Result<(), Error> {
         if let Some(served::Served::Server(server)) = self.served.as_mut() {
-            server.transport.accept_web(&bind::resolve(addr)?)?;
-            return Ok(self);
+            return server.transport.accept_web(&bind::resolve(addr)?);
         }
         let Some(session) = self.session.as_deref_mut().filter(|s| matches!(s.role, Role::Host)) else {
             return Err(Error::new(ErrorKind::Invalid, "only a host accepts browser players"));
         };
-        session.transport.accept_web(&bind::resolve(addr)?)?;
-        Ok(self)
+        session.transport.accept_web(&bind::resolve(addr)?)
     }
 
     /// Joins the session hosted at `url` over WebSocket, such as

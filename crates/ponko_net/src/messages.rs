@@ -1355,6 +1355,13 @@ impl NetMessages {
     /// browser clients); `Unsupported` in a browser; the socket's error if
     /// `addr` can't be bound.
     pub fn accept_web(mut self, addr: impl ToSocketAddrs) -> Result<Self, Error> {
+        self.open_web(addr)?;
+        Ok(self)
+    }
+    /// [`accept_web`](Self::accept_web) on an endpoint that stays as it was
+    /// if the port can't be opened.
+    #[doc(hidden)]
+    pub fn open_web(&mut self, addr: impl ToSocketAddrs) -> Result<(), Error> {
         #[cfg(not(target_arch = "wasm32"))]
         {
             if !self.hosting || !matches!(self.wire, Wire::Udp(_)) {
@@ -1365,11 +1372,11 @@ impl NetMessages {
                 Wire::Udp(socket) => Wire::UdpWeb(socket, Box::new(web), false),
                 other => other,
             };
-            Ok(self)
+            Ok(())
         }
         #[cfg(target_arch = "wasm32")]
         {
-            let _ = (&mut self, addr);
+            let _ = addr;
             Err(Error::new(ErrorKind::Unsupported, "a browser can't accept connections"))
         }
     }

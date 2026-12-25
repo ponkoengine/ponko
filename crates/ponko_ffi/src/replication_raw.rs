@@ -6,7 +6,7 @@
 //! same on the server and every client.
 use std::ffi::{c_char, c_void};
 
-use ponko::net::{NetEvent, PeerId, RawEvent, RawType, Replication, ReplicationRole, SnapshotConfig};
+use ponko::net::{HostLeft, NetEvent, PeerId, RawEvent, RawType, Replication, ReplicationRole, SnapshotConfig};
 use ponko::prelude::Vec3;
 use ponko_ecs::ComponentId;
 
@@ -341,6 +341,100 @@ pub unsafe extern "C" fn ponko_ctx_replication_max_client_hz(ctx: *mut PonkoCtx,
                 Ok(())
             },
             |r, ()| r.max_client_hz(hz),
+        )
+    }
+}
+
+/// What becomes of the game when its host leaves or is lost (Rust
+/// `HostLeft`).
+/// ```
+/// assert_eq!(ponko_ffi::PonkoHostLeft::PONKO_HOST_LEFT_GAME_ENDS as u32, 0);
+/// ```
+#[repr(C)]
+#[allow(non_camel_case_types)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PonkoHostLeft {
+    /// It is over for everybody. The default.
+    PONKO_HOST_LEFT_GAME_ENDS,
+    /// Another player's machine is the server from then on.
+    PONKO_HOST_LEFT_NEXT_PLAYER_HOSTS,
+}
+
+/// What becomes of the game when the host leaves or is lost (Rust
+/// `Replication::when_the_host_leaves`). With
+/// `PONKO_HOST_LEFT_NEXT_PLAYER_HOSTS` one of the others hosts, and all go on
+/// in the same level with everything that is replicated. What only the server
+/// had is gone: make it anew when `ponko_ctx_net_host_changed` says so. It
+/// works for a game with a code, and for one by address among players on one
+/// local network. Call in setup, after `ponko_ctx_replication`.
+/// ```
+/// use ponko_ffi::PonkoHostLeft::PONKO_HOST_LEFT_NEXT_PLAYER_HOSTS;
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_replication_when_the_host_leaves(std::ptr::null_mut(), PONKO_HOST_LEFT_NEXT_PLAYER_HOSTS) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_replication_when_the_host_leaves(
+    ctx: *mut PonkoCtx,
+    then: PonkoHostLeft,
+) -> PonkoStatus {
+    let then = match then {
+        PonkoHostLeft::PONKO_HOST_LEFT_GAME_ENDS => HostLeft::GameEnds,
+        PonkoHostLeft::PONKO_HOST_LEFT_NEXT_PLAYER_HOSTS => HostLeft::NextPlayerHosts,
+    };
+    // SAFETY: forwarded caller contract.
+    unsafe { declare(ctx, |_, _| Ok(()), |r, ()| r.when_the_host_leaves(then)) }
+}
+
+/// Things a player pushes and throws (Rust `Replication::predicted_near`):
+/// whatever has the component declared as `component` and is moved by physics
+/// on the server moves at once on a client too while it is within `radius` of
+/// this player's own things, and ends where the server has it. The client's
+/// copy needs its body and collider: spawn it from a prefab
+/// (`ponko_ctx_replication_prefab`). Needs an input
+/// (`ponko_ctx_replication_input`) and the game's physics. Call in setup,
+/// after `ponko_ctx_replication`.
+///
+/// Ownership: `component` is read during the call only.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_replication_predicted_near(std::ptr::null_mut(), c"Barrel".as_ptr(), 1.5) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `component` a C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_replication_predicted_near(
+    ctx: *mut PonkoCtx,
+    component: *const c_char,
+    radius: f32,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        declare(
+            ctx,
+            |_, r| {
+                let component = text(component)?;
+                if !(radius > 0.0 && radius.is_finite()) {
+                    return Err(invalid("radius reaches nothing: give one above 0"));
+                }
+                if r.raw_fields(component).is_none() {
+                    return Err(invalid_owned(format!(
+                        "no component `{component}` was declared with ponko_ctx_replication"
+                    )));
+                }
+                if cfg!(not(any(feature = "physics", feature = "physics3d"))) {
+                    return Err(invalid("ponko_ffi was built without physics"));
+                }
+                Ok(component)
+            },
+            |r, component| {
+                #[cfg(any(feature = "physics", feature = "physics3d"))]
+                return r.raw_predicted_near(component, radius);
+                #[cfg(not(any(feature = "physics", feature = "physics3d")))]
+                {
+                    let _ = component;
+                    r
+                }
+            },
         )
     }
 }

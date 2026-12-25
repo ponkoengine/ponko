@@ -435,9 +435,14 @@ and the opaque payload), over the engine's message endpoint.
 `ponko_lobby_join`, `_poll`, `_next_event`, `_create_room`, `_join_room`,
 `_leave_room`, `_queue`, `_cancel_queue`, `_set_meta`, `_relay`, `_state`,
 `_members`, `_room_meta`, `_disconnect` and `_free`, and `ponko::lobby` in
-C++, are the client. A native game joins over UDP only:
-`LobbyClient::join_web` is Rust-only, so a C or C++ game built for the
-web has no lobby client. Relay sessions (`Lockstep::host_relay`, `join_relay`,
+C++, are the client. A game built for the web joins the server's WebSocket
+port with `ponko_lobby_join_web` (`lobby::join_web`):
+
+```cpp
+{{#include ../../examples/cpp/multiplayer.cpp:lobby_web}}
+```
+
+Relay sessions (`Lockstep::host_relay`, `join_relay`,
 `NetMessages::host_relay`, `join_relay`) are Rust-only for now: a C or
 C++ game relays its own packets with `ponko_lobby_relay`. The server is
 Rust: a native game talks to `ponko-lobby` as it is.

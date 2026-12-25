@@ -374,6 +374,9 @@ it starts as a game played alone.
 Nobody likes to type `192.168.1.20`. A Join screen shows the games on the local
 network instead:
 
+<div class="lang-pair">
+<div>
+
 ```rust
 # use ponko::net::NetStatus;
 fn join_screen(ctx: &mut Ctx) {
@@ -396,9 +399,19 @@ fn join_screen(ctx: &mut Ctx) {
 # let _ = join_screen;
 ```
 
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:nearby}}
+```
+
+</div>
+</div>
+
 - **A host is found** within a second, and gone from the list three or four
   seconds after it stopped. A game hosted with `ctx.net.host` is found by itself;
-  `HostOptions::nearby(false)` keeps it off the lists. One with a
+  `HostOptions::nearby(false)` (`PONKO_NEARBY_HIDDEN` in C and C++) keeps it off the lists. One with a
   [code](#a-code-instead-of-an-address) is found only with `nearby(true)`:
   whoever is on the network can join it then without the code.
 - **Only this game** is listed: hosts are told apart by
@@ -621,6 +634,9 @@ left.
 **What the new host has to do** is up to your game. Every machine gets the event
 `HostChanged`, and on the new host `ctx.net.is_server()` is true from then on:
 
+<div class="lang-pair">
+<div>
+
 ```rust
 use ponko::net::HostChanged;
 use std::collections::HashMap;
@@ -643,6 +659,16 @@ fn new_host(ctx: &mut Ctx) {
 # let _ = Game::new("t", 1, 1).sim_system(new_host);
 ```
 
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:next_host}}
+```
+
+</div>
+</div>
+
 What the next host must know, such as those coins, has to be replicated or kept
 on every machine; a component on the player's character does it.
 
@@ -664,6 +690,9 @@ others again as usual.
 hosts this way ([Dedicated servers](servers.md)), and it is how a game runs
 over [Steam](lockstep.md#over-steam) or [WebRTC](webrtc.md):
 
+<div class="lang-pair">
+<div>
+
 ```rust
 use ponko::net::{NetMessages, Replication};
 
@@ -676,6 +705,16 @@ let server = Game::new("Arena", 800, 600)
 # Ok(())
 # }
 ```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/multiplayer.cpp:replicate_web}}
+```
+
+</div>
+</div>
 
 For a tool that needs more, `ctx.net.replication` has `role()`, `me()`,
 `clients()`, `is_joined()` and `server_tick()`, the newest server tick this
@@ -1694,6 +1733,8 @@ after `ponko_ctx_replication` in setup and the same on every side:
 | `ponko_ctx_replication_predicted` | `ctx.replication_predicted<S, I>()` | `Replication::predicted` |
 | `ponko_ctx_replication_interpolated` | `ctx.replication_interpolated()` | `Replication::interpolated_with` |
 | `ponko_ctx_replication_event` | `ctx.replication_event()` | `Replication::raw_event` |
+| `ponko_ctx_replication_when_the_host_leaves`, `ponko_ctx_net_host_changed` | `ctx.replication_when_the_host_leaves()`, `ctx.net_host_changed()` | [`Replication::when_the_host_leaves`](#when-the-host-leaves), `HostChanged` |
+| `ponko_ctx_replication_predicted_near` | `ctx.replication_predicted_near()` | [`Replication::predicted_near`](#things-a-player-pushes-and-throws) |
 | `ponko_ctx_replication_position` | `ctx.replication_position<T>()` | `Replication::position` |
 | `ponko_ctx_set_replication_input`, `ponko_ctx_replication_input_of` | `ctx.set_replication_input()`, `ctx.replication_input_of<I>()` | `set_input`, `input_of` |
 | `ponko_ctx_replication_send` | `ctx.replication_send()` | `to_server_raw`, `to_client_raw`, `to_clients_raw` |

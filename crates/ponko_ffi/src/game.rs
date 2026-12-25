@@ -1134,6 +1134,33 @@ pub unsafe extern "C" fn ponko_game_run(game: *mut PonkoGame, setup: PonkoSystem
     })
 }
 
+/// Stops a game that plays in a browser with an error, the way a panic in
+/// Rust does: `message` goes to the console and, for the player, onto the
+/// page (Rust `ponko::web::on_failure` has it too), and nothing of the game
+/// runs any more. `ponko.hpp` calls it when a system throws, since
+/// `ponko_game_run` never returns there to throw it from. On the desktop it
+/// does nothing: quit, and handle the error after the run.
+/// # Safety
+/// `message` null or NUL-terminated.
+/// ```
+/// # #[cfg(not(target_arch = "wasm32"))]
+/// assert_eq!(unsafe { ponko_ffi::ponko_page_failed(c"no such crab".as_ptr()) } as u32, 0);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_page_failed(message: *const c_char) -> PonkoStatus {
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+    {
+        // SAFETY: forwarded caller contract.
+        let said = unsafe { crate::ctx::text(message) }.unwrap_or("the game stopped with an error");
+        panic!("{said}");
+    }
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    {
+        let _ = message;
+        PonkoStatus::PONKO_OK
+    }
+}
+
 /// Runs up to `ticks` simulation ticks with no window, GPU or audio, as fast
 /// as possible, then frees `game` and gives you the world in `*out_world`
 /// (free it with `ponko_world_free`). `setup` runs once first; frame systems

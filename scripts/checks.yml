@@ -1627,6 +1627,14 @@ jobs:
         timeout-minutes: 30
         if: ${{ !cancelled() }}
         run: node web/smoke/cpp.mjs --build
+      # A C++ page and a C++ desktop host play together three ways
+      # (web/smoke/cpp-multiplayer.mjs): lockstep and replication over
+      # WebSocket, and a lobby room over WebRTC.
+      - name: Chromium, C++ games that play together
+        local-requires: [env:WASI_SDK_PATH]
+        timeout-minutes: 30
+        if: ${{ !cancelled() }}
+        run: node web/smoke/cpp-multiplayer.mjs --build
       # Threads on the web (web/smoke/threads.mjs, the guide's "Threads on the
       # web"): examples/web_threads built with `web/build.sh --threads`
       # (nightly Rust rebuilding std with atomics, hence rust-src). Served with

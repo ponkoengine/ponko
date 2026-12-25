@@ -143,7 +143,7 @@ Chapters: 0 proven, 116 tested, 20 experimental.
 | [Parts for your own protocol](net-parts.md) | **experimental** | none | a game that writes its own protocol with them |
 | [Dedicated servers](servers.md) | **tested** | none | a reference game and a deployed server |
 | [Lobbies, matchmaking and relays](lobby.md) | **tested** | none | a reference game and a public deployment |
-| [Peer to peer over WebRTC](webrtc.md) | **experimental** | none | the browser side never ran in a browser, and no real NAT, public STUN or TURN server was used (the chapter's "Not checked") |
+| [Peer to peer over WebRTC](webrtc.md) | **experimental** | none | two browsers with each other, a browser other than Chromium, and a real NAT, public STUN or TURN server (the chapter's "Not checked") |
 | [Putting a game online](online.md) | **tested** | none | a reference game and a public deployment |
 | [The `ponko` command](cli.md) | **tested** | Coin Dash and Ember Hop are packaged with it | — |
 | [The inspector: look inside a running game](inspector.md) | **tested** | none | a recorded run of the overlay in a window |

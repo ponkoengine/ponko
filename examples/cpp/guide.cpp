@@ -4180,9 +4180,10 @@ static void webrtc_snippet() {
         // ANCHOR: webrtc
         // In a lobby room (ponko_ffi built with `--features webrtc`): the room's
         // host hosts, every other member joins it, peer to peer.
-        const char* stun = "stun:127.0.0.1:3478"; // the lobby's LOBBY_STUN port
+        ponko::rtc_config rtc;
+        rtc.stun_urls = "stun:127.0.0.1:3478"; // the lobby's LOBBY_STUN port
         auto state = lobby.state();
-        auto endpoint = state.is_host ? lobby.rtc_host(stun, 8) : lobby.rtc_join(state.host, stun);
+        auto endpoint = state.is_host ? lobby.rtc_host(8, rtc) : lobby.rtc_join(state.host, rtc);
         // Every frame: poll the lobby (it carries the signaling) and the endpoint.
         lobby.poll();
         endpoint.poll();
@@ -6215,6 +6216,59 @@ static void replicated_prefabs() {
     game.run_headless(3);
 }
 
+// ANCHOR: nearby
+static void join_screen(ponko::ctx& ctx) {
+    ctx.net_look_for_games(true); // only while the list is shown
+    const auto games = ctx.net_games_nearby();
+    float y = 0;
+    for (const ponko::nearby_game& game : games) {
+        std::string line = std::string(game.name) + "  " + std::to_string(game.players) + "/" + std::to_string(game.max_players);
+        if (!game.same_version) line += "  (another version)";
+        ctx.draw_text(line.c_str(), {0, y}, 16, ponko::colors::white);
+        y += 20;
+    }
+    if (!ctx.key_pressed(PONKO_KEY_ENTER)) return;
+    for (const ponko::nearby_game& game : games) {
+        if (!game.can_join) continue;
+        ctx.net_join(game.address, "Jo");
+        ctx.net_look_for_games(false);
+        return;
+    }
+}
+// ANCHOR_END: nearby
+
+// ANCHOR: next_host
+struct NextWave { float seconds; };
+// Which player has how many coins, by their id.
+static std::map<std::uint64_t, std::uint32_t> coins;
+
+static void new_host(ponko::ctx& ctx) {
+    for (const ponko::host_changed& changed : ctx.net_host_changed()) {
+        std::printf("%s hosts now\n", changed.name);
+        // The host's id is always the same, so two players changed places.
+        std::map<std::uint64_t, std::uint32_t> moved;
+        for (const auto& [id, n] : coins) moved[changed.id_now(id)] = n;
+        coins = moved;
+        // Only the last host knew when the next one was due.
+        if (ctx.is_server()) ctx.world().spawn(NextWave{20});
+    }
+}
+// ANCHOR_END: next_host
+static void nearby_and_next_host() {
+    ponko::game game("Next host", 1, 1);
+    game.setup([](ponko::ctx& ctx) {
+        declare_replication(ctx);
+        ctx.replication_when_the_host_leaves(PONKO_HOST_LEFT_NEXT_PLAYER_HOSTS);
+    });
+    game.sim_system(new_host);
+    game.system([](ponko::ctx& ctx) {
+        try {
+            join_screen(ctx);
+        } catch (const ponko::error&) { /* a machine without a network */ }
+    });
+    game.run_headless(2);
+}
+
 // ANCHOR: replication_inputs
 struct Stick { float dx = 0, dy = 0; };   // the input: every control in one struct
 struct Pacer { float x = 0, y = 0; };    // a component the input moves
@@ -6487,6 +6541,7 @@ int main() {
     builder_setup_runs_headless();
     replication_runs();
     replicated_prefabs();
+    nearby_and_next_host();
     replication_inputs_run();
     bad_network_runs();
     baked_runs();

@@ -55,6 +55,8 @@ ponko_native(ponko_cpp_guide guide.cpp)
 ponko_native(ponko_cpp_first_game first_game.cpp)
 ponko_native(ponko_cpp_cookbook cookbook.cpp)
 ponko_native(ponko_cpp_battle battle.cpp)
+# Hosts players in a browser (web/smoke/cpp-multiplayer.mjs builds and runs it).
+ponko_native(ponko_cpp_multiplayer multiplayer.cpp)
 enable_testing()
 add_test(NAME c_example COMMAND ponko_c_example)
 add_test(NAME cpp_example COMMAND ponko_cpp_example)

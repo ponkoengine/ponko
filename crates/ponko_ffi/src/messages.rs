@@ -178,6 +178,67 @@ pub unsafe extern "C" fn ponko_net_messages_host(
     })
 }
 
+/// Lets players in a browser join this host too (Rust
+/// `NetMessages::accept_web`): over WebSocket on `addr` (TCP, "0.0.0.0:7778";
+/// port 0 picks one, written to `*out_port` if not null) with
+/// `ponko_net_messages_join_web`, next to UDP clients and within the same
+/// `max_clients`. Only for an endpoint of `ponko_net_messages_host`, once.
+/// Plain ws://: put a TLS proxy in front for pages on https. If the port
+/// can't be opened, the endpoint is as it was.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_net_messages_accept_web(std::ptr::null_mut(), c"127.0.0.1:0".as_ptr(), std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `endpoint` null or live; `addr` NUL-terminated; `out_port` null or
+/// writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_net_messages_accept_web(
+    endpoint: *mut PonkoNetMessages,
+    addr: *const c_char,
+    out_port: *mut u16,
+) -> PonkoStatus {
+    boundary(|| {
+        let m = live(endpoint)?;
+        // SAFETY: forwarded caller contract.
+        let addr = unsafe { text(addr)? };
+        m.net.open_web(addr).map_err(failed)?;
+        if !out_port.is_null() {
+            // SAFETY: checked non-null; caller supplies writable storage.
+            unsafe { out_port.write(m.net.web_addr().map_or(0, |a| a.port())) };
+        }
+        Ok(())
+    })
+}
+
+/// Joins a host over WebSocket at `url`, its `ponko_net_messages_accept_web`
+/// address ("ws://192.168.1.20:7778"): how a game in a browser joins (Rust
+/// `NetMessages::join_web`). A page on https needs wss://. Otherwise as
+/// `ponko_net_messages_join`.
+///
+/// Ownership: on success `out_endpoint` receives an owned endpoint, the
+/// caller's; free it with ponko_net_messages_free. (or give it to
+/// ponko_game_messages, which takes it over).
+///
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_net_messages_join_web(c"ws://127.0.0.1:7778".as_ptr(), std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `url` NUL-terminated; `out_endpoint` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_net_messages_join_web(
+    url: *const c_char,
+    out_endpoint: *mut *mut PonkoNetMessages,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let url = text(url)?;
+        if out_endpoint.is_null() {
+            return Err(invalid("output is null"));
+        }
+        out(out_endpoint, wrap(NetMessages::join_web(url).map_err(failed)?))
+    })
+}
+
 /// Joins a host at `addr` (e.g. "192.168.1.5:7777"). `PONKO_MESSAGE_CONNECTED`
 /// for peer 0 (the host) arrives once it answers.
 ///

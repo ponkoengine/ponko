@@ -92,9 +92,43 @@ fn c_games_play_in_lockstep_over_udp() {
 }
 
 #[test]
+fn a_c_game_joins_a_c_host_over_websocket() {
+    let mut port = 0;
+    let host = unsafe {
+        let g = ponko_game_new(c"host".as_ptr(), 1, 1);
+        let addr = c"127.0.0.1:0".as_ptr();
+        assert_eq!(ponko_game_lockstep_host(g, addr, 2, 2, 30, null_mut()), PONKO_OK);
+        assert_eq!(ponko_game_lockstep_accept_web(g, addr, &mut port), PONKO_OK);
+        g as usize
+    };
+    assert_ne!(port, 0);
+    let host = std::thread::spawn(move || play(host as *mut PonkoGame));
+    let url = CString::new(format!("ws://127.0.0.1:{port}")).unwrap();
+    let guest = unsafe {
+        let g = ponko_game_new(c"guest".as_ptr(), 1, 1);
+        assert_eq!(ponko_game_lockstep_join_web(g, url.as_ptr()), PONKO_OK);
+        play(g)
+    };
+    let host = host.join().unwrap();
+    assert_eq!((host.player, guest.player, guest.players), (0, 1, 2));
+    assert_eq!(host.sum, guest.sum, "same inputs on both sides");
+    assert!(host.others > 250 && guest.others > 250);
+    assert!(!host.desync && !guest.desync);
+}
+
+#[test]
 fn bad_sessions_are_errors() {
     unsafe {
         let g = ponko_game_new(c"t".as_ptr(), 1, 1);
+        let mut port = 0;
+        let web = |addr: &std::ffi::CStr, port| ponko_game_lockstep_accept_web(g, addr.as_ptr(), port);
+        assert_eq!(web(c"127.0.0.1:0", &mut port), PONKO_INVALID_ARGUMENT, "nothing hosted");
+        assert_eq!(port, 0);
+        assert_eq!(
+            ponko_game_lockstep_join_web(g, c"127.0.0.1:7778".as_ptr()),
+            PONKO_INVALID_ARGUMENT,
+            "not a ws:// URL"
+        );
         let host =
             |players, delay| ponko_game_lockstep_host(g, c"127.0.0.1:0".as_ptr(), players, delay, 60, null_mut());
         assert_eq!(host(1, 3), PONKO_INVALID_ARGUMENT, "at least 2 players");
@@ -120,5 +154,15 @@ fn steam_calls_say_the_feature_is_off() {
         let mut lobby = 1;
         assert_eq!(ponko_steam_lobby_from_args(&mut lobby), PONKO_INVALID_ARGUMENT);
         ponko_game_free(g);
+    }
+}
+
+#[test]
+fn a_failed_page_is_only_reported_in_a_browser() {
+    // On the desktop the exception reaches the caller of `run` instead; the
+    // page's side runs in web/smoke/cpp-multiplayer.mjs ("throw").
+    unsafe {
+        ponko_page_failed(c"the level is missing".as_ptr());
+        ponko_page_failed(std::ptr::null());
     }
 }
