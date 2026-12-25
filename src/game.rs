@@ -52,6 +52,10 @@ const OCCLUDED_POLL: Duration = Duration::from_millis(100);
 /// Time a frame spends at most running the ticks a lockstep joiner missed.
 const CATCH_UP_PER_FRAME: Duration = Duration::from_millis(8);
 
+/// How long a frame runs steps that a tool asked for: the window goes on
+/// drawing and answering between the parts of a long request.
+const ASKED_PER_FRAME: Duration = Duration::from_millis(50);
+
 /// Execution buckets, ordered independently of builder call order.
 ///
 /// `Input` through `SimLast` run once per fixed tick (also headlessly).
@@ -4015,8 +4019,10 @@ impl Game {
     /// `Draw`. Commands are applied after every system (after every batch
     /// with `parallel_systems`).
     ///
-    /// The steps that were asked for ([`Time::asked_steps`]) all run; the
-    /// clock's run while they take less than `max_sim_time`.
+    /// The steps that were asked for ([`Time::asked_steps`]) all run, a part
+    /// of them in the next frames if they take long
+    /// ([`ASKED_PER_FRAME`]); the clock's run while they take less than
+    /// `max_sim_time`, which without an end lets everything run at once.
     fn run_systems_within(&mut self, ctx: &mut Ctx, fixed_steps: u32, max_sim_time: Duration) {
         self.ensure_schedule();
         poll_network(ctx);
@@ -4036,7 +4042,15 @@ impl Game {
         let due = fixed_steps - asked;
         let started = Instant::now();
         let mut ran = run_due(due, max_sim_time, speed, || started.elapsed(), || tick(ctx));
-        ran += run_due(asked, Duration::MAX, speed, || Duration::ZERO, || tick(ctx));
+        let at_once = if max_sim_time == Duration::MAX {
+            max_sim_time
+        } else {
+            ASKED_PER_FRAME
+        };
+        let started = Instant::now();
+        let done = run_due(asked, at_once, 1.0, || started.elapsed(), || tick(ctx));
+        ctx.time.queue_steps(u64::from(asked - done));
+        ran += done;
         ctx.time.set_fixed_steps(ran);
         // A player who joined a running session runs the ticks the others
         // ran since, for up to half of a 60 Hz frame each frame.
@@ -5722,6 +5736,31 @@ mod tests {
             .map(|_| frame_timing(&mut clock, &mut ctx, frame).fixed_steps)
             .sum();
         assert!((239..=240).contains(&steps), "4x speed for one second, got {steps}");
+    }
+
+    #[test]
+    fn a_long_request_for_ticks_runs_in_parts() {
+        let mut game = Game::new("t", 1, 1).sim_system(|_: &mut Ctx| std::thread::sleep(Duration::from_millis(20)));
+        let mut ctx = ctx();
+        let mut clock = Clock::new(60);
+        ctx.time.pause();
+        ctx.time.step_by(10);
+        let mut frame = |ctx: &mut Ctx, limit| {
+            let timing = frame_timing(&mut clock, ctx, 1.0 / 60.0);
+            ctx.begin_frame(timing);
+            game.run_systems_within(ctx, timing.fixed_steps, limit);
+            ctx.time.sim_tick()
+        };
+        let limit = crate::time::MAX_SIM_TIME_PER_FRAME;
+        let first = frame(&mut ctx, limit);
+        assert!((1..=3).contains(&first), "{first} ticks of 20 ms in one frame");
+        assert_eq!(ctx.time.queued_steps(), 10 - first);
+        let second = frame(&mut ctx, limit);
+        assert!(second > first, "it goes on");
+        // Without a limit, as in a benchmark, all at once.
+        assert_eq!(frame(&mut ctx, Duration::MAX), 10);
+        assert_eq!(ctx.time.queued_steps(), 0);
+        assert_eq!(frame(&mut ctx, limit), 10);
     }
 
     #[test]

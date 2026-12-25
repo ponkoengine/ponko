@@ -1493,9 +1493,19 @@ pub(crate) const METHODS: &[(&str, &str)] = &[
         "live.look",
         "what a tool shows of a running game, cheap enough to ask ten times a second: tick, paused, speed, level (its scene file), loads (goes up with each), network (lockstep, client or null); params: rows? {first, count, open: [entity ids and group names], search} (a page of the hierarchy: what the level has first, then after {made: n} what the game made, equal names as one {group, count}; with `total`), entity? (its name, components, those `closed` to reflection, and `from`: the level or the prefab and part it was loaded from), watch? [[entity, component, path]] (`watched`: those numbers), pick? (bool: the next click in the window picks an entity and pauses, as Alt+click does with PONKO_PLAY_KEYS=1), pick_at? [x, y] (as such a click there). `picks` counts them, `picked` is the last",
     ),
-    ("sim.pause", "pause simulation systems"),
+    (
+        "sim.pause",
+        "pause simulation systems; ticks that `sim.step` queued and that did not run yet are dropped (`dropped_ticks`), those a running input scenario queued for itself stay (`queued_ticks`)",
+    ),
     ("sim.resume", "resume simulation systems"),
-    ("sim.step", "run extra simulation ticks; params: ticks? (default 1)"),
+    (
+        "sim.step",
+        "run extra simulation ticks, one after the other; it answers at once, `info` says at which tick the game is; params: ticks? (default 1)",
+    ),
+    (
+        "sim.cancel_steps",
+        "take back ticks that `sim.step` queued and that did not run yet; params: until? (the tick that they would have led to; default: all). Returns dropped_ticks and tick",
+    ),
     ("sim.speed", "set simulation speed; params: speed"),
     (
         "texts.language",
@@ -2295,7 +2305,17 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
         }
         "sim.pause" => {
             ctx.time.pause();
-            json!({ "paused": true, "tick": ctx.time.sim_tick() })
+            // Paused means still: only a scenario goes on, with the ticks it
+            // queued for itself.
+            let own = ctx.input.scenario_steps();
+            let dropped = ctx.time.queued_steps().saturating_sub(own);
+            ctx.time.drop_pending_steps(dropped);
+            json!({
+                "paused": true,
+                "tick": ctx.time.sim_tick(),
+                "dropped_ticks": dropped,
+                "queued_ticks": ctx.time.queued_steps(),
+            })
         }
         "sim.resume" => {
             ctx.time.resume();
@@ -2306,6 +2326,16 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
             let ticks = u32::try_from(ticks).map_err(|_| "`ticks` is too large")?;
             ctx.time.step_by(ticks);
             json!({ "queued_ticks": ticks, "tick": ctx.time.sim_tick() })
+        }
+        "sim.cancel_steps" => {
+            let tick = ctx.time.sim_tick();
+            let until = usize_param(params, "until", usize::MAX)? as u64;
+            let own = ctx.input.scenario_steps();
+            let dropped = until
+                .saturating_sub(tick)
+                .min(ctx.time.queued_steps().saturating_sub(own));
+            ctx.time.drop_pending_steps(dropped);
+            json!({ "dropped_ticks": dropped, "tick": tick })
         }
         "sim.speed" => {
             let speed = param(params, "speed")?
@@ -3025,7 +3055,16 @@ mod tests {
         handle(&mut ctx, "sim.pause", &json!({})).unwrap();
         assert!(ctx.time.is_paused());
         handle(&mut ctx, "sim.step", &json!({ "ticks": 3 })).unwrap();
-        assert_eq!(ctx.take_pending_steps(), 3);
+        // Those that led to tick 2 or before are taken back, then all.
+        let some = handle(&mut ctx, "sim.cancel_steps", &json!({ "until": 2 })).unwrap();
+        assert_eq!(some, json!({ "dropped_ticks": 2, "tick": 0 }));
+        handle(&mut ctx, "sim.step", &json!({ "ticks": 4 })).unwrap();
+        let paused = handle(&mut ctx, "sim.pause", &json!({})).unwrap();
+        assert_eq!(
+            (&paused["dropped_ticks"], &paused["queued_ticks"]),
+            (&json!(5), &json!(0))
+        );
+        assert_eq!(ctx.take_pending_steps(), 0);
         assert!(handle(&mut ctx, "texts.language", &json!({})).is_err());
         let mut strings = crate::locale::Strings::default();
         strings.insert(crate::locale::StringTable::new("en"));

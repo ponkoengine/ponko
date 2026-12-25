@@ -36,7 +36,12 @@ fn regen(ctx: &mut Ctx) {
         .for_each(|h| h.current = (h.current + 1.0).min(h.max));
     let tick = ctx.time.sim_tick();
     ctx.events.send(Regen { tick });
-    ctx.world.resource_mut::<Rules>().round += 1;
+    let rules = ctx.world.resource_mut::<Rules>();
+    rules.round += 1;
+    // A slow game, for the tests of what runs out of time.
+    if rules.regen < 0.0 {
+        thread::sleep(Duration::from_millis(30));
+    }
 }
 
 /// Starts a paused headless game; returns its port and the thread.
@@ -800,12 +805,46 @@ fn agents_drive_several_games_through_mcp() {
     pad.join().unwrap();
 
     console_tools_share_headless_game_state_and_enforce_read_only(&mut agent, &dir);
+    ticks_that_ran_out_of_time_are_taken_back(&mut agent);
     agent.tool("quit_instance", json!({ "instance": "alpha" })).unwrap();
     agent.tool("quit_instance", json!({ "instance": b })).unwrap();
     game_a.join().unwrap();
     game_b.join().unwrap();
     assert_eq!(agent.tool("list_instances", json!({})).unwrap(), json!([]));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn ticks_that_ran_out_of_time_are_taken_back(agent: &mut Agent) {
+    let tick = |agent: &mut Agent| {
+        let info = agent.tool("instance_info", json!({ "instance": "alpha" })).unwrap();
+        assert_eq!(info["paused"], true);
+        info["tick"].as_u64().unwrap()
+    };
+    let slow = json!({ "instance": "alpha", "resource": "Rules", "value": { "regen": -1.0 } });
+    agent.tool("set_resource", slow).unwrap();
+    let before = tick(agent);
+    for (tool, args) in [
+        (
+            "run_ticks",
+            json!({ "instance": "alpha", "ticks": 1000, "timeout_secs": 1 }),
+        ),
+        (
+            "watch",
+            json!({ "instance": "alpha", "ticks": 1000, "every": 500, "timeout_secs": 1 }),
+        ),
+    ] {
+        let error = agent.tool(tool, args).unwrap_err();
+        let at = tick(agent);
+        assert!(at > before && at < before + 200, "{at} after {before}");
+        assert!(
+            error.contains(&format!("stopped at tick {at} and runs no more")),
+            "{error}"
+        );
+        thread::sleep(Duration::from_millis(150));
+        assert_eq!(tick(agent), at, "{tool}: the game stands still");
+    }
+    let fast = json!({ "instance": "alpha", "resource": "Rules", "value": { "regen": 1.0 } });
+    agent.tool("set_resource", fast).unwrap();
 }
 
 fn console_tools_share_headless_game_state_and_enforce_read_only(agent: &mut Agent, dir: &Path) {

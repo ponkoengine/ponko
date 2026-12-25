@@ -912,7 +912,7 @@ fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "run_ticks",
-            description: "Run exactly N simulation ticks (the game should be paused) and wait for them to finish. Returns the new status. Use it to advance a simulation step by step and check results.",
+            description: "Run exactly N simulation ticks (the game should be paused) and wait for them to finish. Returns the new status. On a timeout the ticks that did not run are taken back, and the error says at which tick the game stopped. Use it to advance a simulation step by step and check results.",
             writes: true,
             params: || {
                 json!({
@@ -963,7 +963,7 @@ fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "pause",
-            description: "Pause the simulation (rendering and input keep running in windowed games).",
+            description: "Pause the simulation (rendering and input keep running in windowed games). Ticks that were still queued are dropped (`dropped_ticks`).",
             writes: true,
             params: no_params,
             required: &[],
@@ -2203,15 +2203,33 @@ fn paused_tick(i: &Instance) -> Result<u64, String> {
 fn step_and_wait(i: &Instance, start: u64, ticks: u64, deadline: Instant) -> Result<Value, String> {
     i.call_until("sim.step", json!({ "ticks": ticks }), deadline)?;
     loop {
-        let info = i.call_until("info", json!({}), deadline)?;
-        let now = info["tick"].as_u64().unwrap_or(0);
-        if now >= start + ticks {
-            return Ok(info);
-        }
-        if Instant::now() > deadline {
-            return Err(format!("only {} of {ticks} ticks ran within the timeout", now - start));
+        let info = i.call_until("info", json!({}), deadline);
+        let late = Instant::now() > deadline;
+        match info {
+            Ok(info) if info["tick"].as_u64().unwrap_or(0) >= start + ticks => return Ok(info),
+            _ if late => return stop_steps(i, start, ticks),
+            Ok(_) => {}
+            Err(e) => return Err(e),
         }
         std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// Out of time: takes back the ticks that did not run, so that the game stands
+/// still for whoever looks at it next.
+fn stop_steps(i: &Instance, start: u64, ticks: u64) -> Result<Value, String> {
+    let end = start + ticks;
+    match i.call_even_late("sim.cancel_steps", json!({ "until": end })) {
+        Ok(stopped) => match stopped["tick"].as_u64().unwrap_or(start) {
+            tick if tick >= end => i.call("info", json!({})),
+            tick => Err(format!(
+                "only {} of {ticks} ticks ran within the timeout; the game stopped at tick {tick} and runs no more of them",
+                tick - start
+            )),
+        },
+        Err(e) => Err(format!(
+            "not all of {ticks} ticks ran within the timeout, and the game is still in one: it stops after that ({e})"
+        )),
     }
 }
 

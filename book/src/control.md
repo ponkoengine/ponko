@@ -229,8 +229,10 @@ when the game gets to it. `logs.get` is answered at once, also then.
 | `prefab.despawn` | `entity` | despawns a prefab's root and its parts; how many entities went |
 | `editor.*` | see [below](#editing-from-an-agent) | editing the running world: picking, moving, parenting, placing assets, undo and redo, saving |
 | `live.look` | `rows?` `{first, count, open, search}`, `entity?`, `watch?`, `pick?`, `pick_at?` | what a tool shows of a running game, in one cheap answer ([below](#looking-into-a-running-game)) |
-| `sim.pause` / `sim.resume` | | |
-| `sim.step` | `ticks?` (1) | ticks queued |
+| `sim.pause` | | `tick`, and `dropped_ticks`: those that `sim.step` queued and that did not run yet are dropped |
+| `sim.resume` | | |
+| `sim.step` | `ticks?` (1) | ticks queued. It answers at once; `info` says at which tick the game is. A window runs a long request in parts and goes on drawing and answering |
+| `sim.cancel_steps` | `until?` (the tick they would have led to) | takes back queued ticks: `dropped_ticks`, `tick` |
 | `sim.speed` | `speed` | |
 | `texts.language` | `language?` | The language the game shows, and those it has. With `language` it shows that one from the next frame on: a code, `en-XA` for the original in longer words or `ar-XB` for it from right to left. |
 | `ui.values` | | The [UI files](ui-files.md) on the screen with the values the game gave them: `[{file, values}]`. A list is an array of its rows, 500 at most. |

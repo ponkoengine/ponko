@@ -357,8 +357,8 @@ impl Time {
         self.playtime = played.as_secs_f64();
     }
 
-    /// Engine side: how many of this frame's steps were asked for: they
-    /// all run, whatever they take.
+    /// Engine side: how many of this frame's steps were asked for: those
+    /// that take too long for one frame run in the next ones.
     pub(crate) fn asked_steps(&self) -> u32 {
         self.sim.asked
     }
@@ -399,6 +399,11 @@ impl Time {
     pub(crate) fn queue_steps(&mut self, n: u64) {
         let n = u32::try_from(n).unwrap_or(u32::MAX);
         self.sim.pending_steps = self.sim.pending_steps.saturating_add(n);
+    }
+
+    /// Steps that are queued.
+    pub(crate) fn queued_steps(&self) -> u64 {
+        u64::from(self.sim.pending_steps)
     }
 
     /// Takes back up to `n` queued steps.
