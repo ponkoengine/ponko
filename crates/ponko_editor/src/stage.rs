@@ -804,6 +804,25 @@ impl Stage {
             .filter_map(|id| self.spots.get(&id))
     }
 
+    /// Where the game's camera is when a level starts whose camera follows
+    /// an entity, and how it looks: behind that one, as the level's own
+    /// third-person camera says or else the usual one.
+    pub fn follows(&mut self) -> Option<Eye> {
+        let ctx = self.game.ctx();
+        let mut target = ctx.world.query::<&d3::Transform>().filter::<With<CameraTarget>>();
+        let target = target.iter().next()?.position;
+        let rig = ctx.world.get_resource::<d3::ThirdPersonCamera>();
+        let mut rig = rig.copied().unwrap_or_default();
+        rig.snap();
+        let mut camera = d3::Camera::new(Vec2::ONE);
+        rig.update(&mut camera, target, 0.0);
+        Some(Eye::Solid {
+            position: camera.position,
+            turn: camera.rotation,
+            view: camera.fov_y.to_degrees(),
+        })
+    }
+
     /// Reads material `name` again, for all that have it. One that is
     /// broken for a moment stays as it was.
     pub fn material_changed(&mut self, name: &str) {

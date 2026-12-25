@@ -111,7 +111,9 @@ fn wanted(level: &mut crate::level::Parts, kind: Kind, options: &Options) -> Vec
             || stage.has_picture(id, entity, picture)
             || stage.has_picture(id, entity, text)
             || (kind == Kind::Solid
-                && (entity.has(crate::blocks::NAME) || entity.has("TerrainFile") || entity.has("ScatterFile")))
+                && (entity.has(crate::blocks::NAME) || entity.has("TerrainFile") || entity.has("ScatterFile")
+                    // It would lie on the middle of the land.
+                    || entities::is_sea(entity.get("Water"))))
             || level.hidden.contains(&id)
         {
             continue;

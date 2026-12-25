@@ -30,6 +30,12 @@ pub fn is_wall(name: &str) -> bool {
     !name.contains("corner") && ["wall", "door", "window"].iter().any(|part| name.contains(part))
 }
 
+/// Whether its upper side has the material for slopes.
+pub fn is_slope(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name.contains("ramp") || name == "stairs"
+}
+
 /// What `map` has there.
 pub fn there(map: &BlockMap, floor: bool, cell: IVec3) -> Option<Block> {
     if floor { map.floor(cell) } else { map.get(cell) }

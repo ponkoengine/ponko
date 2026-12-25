@@ -656,6 +656,11 @@ impl Level {
         // Its pieces are elsewhere: see `Stage::scatter_box`.
         let mut all = self.with_descendants(ids);
         all.retain(|&id| !crate::scatter::is_scatter(&self.doc, id));
+        // The sea is everywhere: only by itself has it a place.
+        let sea = |id: &Id| crate::entities::is_sea(self.doc.component(*id, "Water"));
+        if !all.iter().all(sea) {
+            all.retain(|id| !sea(id));
+        }
         for spot in stage.shown(all) {
             match kind {
                 Kind::Flat => match (&spot.quad, &spot.flat) {
