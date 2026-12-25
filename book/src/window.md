@@ -193,7 +193,7 @@ Game::new("Play", 800, 600).run_headless_with(0, |ctx| {
   that come too early, so a rate the display's divides by (60 or 30 on a 60 Hz
   one) is the even one.
 - On macOS in fullscreen on a variable refresh display, adaptive vsync also
-  paces frames at the limit, see [Rendering in 3D](3d.md).
+  paces frames at the limit, see [Frame generation](3d-quality.md#frame-generation).
 - [Player settings](player-settings.md) keep the player's choice of it
   (`ctx.settings.set_frame_limit`); `ctx.window.save_settings` doesn't.
 - C and C++ have no call for it yet.
@@ -342,7 +342,7 @@ one, because the system downsamples both by that much. It is multiplied into
 the authored 3D render scale, so a scale of 1 draws at the panel's density and
 lower scales still reduce the work. On a monitor that is not in a scaled mode
 the factor is 1 and nothing changes. Scales above 1 supersample relative to that cap.
-The [upscaler](3d.md#temporal-upscaling) brings the 3D view up to the backing
+The [upscaler](3d-picture.md#temporal-upscaling) brings the 3D view up to the backing
 size. The UI draws at the full backing resolution.
 The log and performance HUD show the backing, panel and effective main 3D
 view sizes.

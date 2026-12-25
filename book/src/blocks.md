@@ -166,7 +166,7 @@ Blocks of 16 × 16 × 16 cells become one mesh and one collider, without the sid
 nobody can see. On a laptop (Apple silicon, a development build) 55,200 blocks
 took 50 ms to build, and one changed cell 0.5 ms.
 
-Not made for this: smooth hills ([terrain](3d.md) does that), and a world of
+Not made for this: smooth hills ([terrain](terrain.md) does that), and a world of
 millions of blocks that is dug up all over.
 
 The C and C++ API doesn't have block maps yet.

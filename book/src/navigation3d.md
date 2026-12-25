@@ -119,7 +119,7 @@ and which setting to change. Bake time grows with the number of cells
 `cell_height` (for example 0.5 and 0.25) for the largest levels. Smaller tiles
 make carving cheaper, which is why the default is not larger.
 
-A world that shifts its origin ([Large worlds](3d.md#large-worlds)) keeps its
+A world that shifts its origin ([Large worlds](terrain.md#large-worlds)) keeps its
 navmesh: `ponko::origin::shift` moves the agents' destinations and paths and
 the obstacles with everything else, and the `NavMesh` resource turns each
 position at the way in and out, so agents walk on without planning again. A

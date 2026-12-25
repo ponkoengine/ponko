@@ -155,7 +155,7 @@ also lists them ([Plugins for other crates](plugins.md#debug-toggles)).
 Debug drawing is on the default layer (layer 0), so every camera that shows
 that layer shows it: the main camera, each view of a split screen (see
 [Viewports](viewports.md#debug-drawing)), and each target camera drawing
-into a [render target](3d.md#render-targets) that draws particles (a
+into a [render target](3d-shaders.md#render-targets) that draws particles (a
 mirror or a monitor shows the 3D lines and the depth-tested labels, a
 reflection probe's capture doesn't).
 

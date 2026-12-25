@@ -76,17 +76,29 @@
 
 # 3D
 
-- [3D: meshes, materials and the sun](3d.md)
-- [Materials as files](materials.md)
+- [3D: the first scene](3d.md)
+- [Models and materials](3d-models.md)
+  - [Materials as files](materials.md)
+- [Animated characters](3d-animation.md)
+  - [Crowds: thousands of animated characters](crowds.md)
+- [Light and shadows](3d-light.md)
+  - [Global illumination and baking](3d-bake.md)
+- [Sky, fog and weather](3d-sky.md)
+- [The 3D camera](3d-camera.md)
+- [The picture: exposure, colour, glow](3d-picture.md)
+- [Graphics quality and cost](3d-quality.md)
+- [Particles, trails, decals and text](3d-effects.md)
+- [Terrain and big worlds](terrain.md)
+  - [Grass and flowers](grass.md)
+- [Thousands of things](3d-crowds.md)
+- [Shaders of your own](3d-shaders.md)
 - [The project file](project.md)
 - [The look of a level](looks.md)
 - [Drawn and retro styles](styles.md)
 - [3D physics: bodies, terrain, characters and vehicles](physics3d.md)
 - [Block maps: levels to walk in, built of blocks](blocks.md)
 - [3D navigation meshes](navigation3d.md)
-- [Crowds: thousands of animated characters](crowds.md)
 - [Water: lakes, rivers and seas](water.md)
-- [Grass and flowers](grass.md)
 - [VR and XR: where the engine stands](xr.md)
 
 # Sound and video

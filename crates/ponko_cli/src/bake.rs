@@ -28,7 +28,7 @@ Options:
   --release                  Build with optimizations: faster for large levels
   --manifest-path <path>     The package's Cargo.toml
 
-Guide: https://ponko.dev/guide/3d.html#bake-a-level";
+Guide: https://ponko.dev/guide/3d-bake.html#bake-a-level";
 
 /// What `ponko bake` was asked for.
 #[derive(Debug, Default, PartialEq)]

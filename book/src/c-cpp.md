@@ -501,7 +501,7 @@ to it. The full rule is in
 | `PonkoColliderEx` | `ponko_set_collider_ex`, `ponko_collider_ex` | a 2D collider's collision groups and polygon corners, in one call |
 | `PonkoQueryFilterEx` | the `ponko_ctx_*_ex` 2D and 3D queries | one filter for both, collision groups included |
 | `PonkoPostEx` | `ponko_ctx_post_ex`, `ponko_ctx_set_post_ex`, `ponko_post_ex_lerp`, `ponko_post_blend_volumes` | split toning, depth of field and the sample count (`msaa`); version 2: `ssr_thin_objects` (thin things whole in reflections); version 3: `upscaler` (a `PonkoUpscaler`: temporal, the default, or the stretch); version 4: `auto_exposure` and its `auto_exposure_*` settings; version 5: `ssr_transparent` (reflections on transparent surfaces); version 6: auto exposure neutral band, correction and proportional speed; blending two looks, and post volumes (`PonkoPostVolume` boxes) |
-| `PonkoParticleSettings3DEx` | `ponko_particle_settings3d_ex_defaults`, `ponko_ctx_set_particle_emitter3d_ex` | `softness`: soft particles; version 2 (not in 0.2.0: on `main`, for 0.3.0): `direction` (a `PonkoParticleDirection3D`), `direction_axis` and `turbulence_*` ([ambient effects](3d.md#ambient-effects-directions-turbulence-and-live-changes)); `ponko_ctx_particle_set_rate`, `_set_gravity`, `_set_color_keys` and `_set_turbulence` change a live emitter |
+| `PonkoParticleSettings3DEx` | `ponko_particle_settings3d_ex_defaults`, `ponko_ctx_set_particle_emitter3d_ex` | `softness`: soft particles; version 2 (not in 0.2.0: on `main`, for 0.3.0): `direction` (a `PonkoParticleDirection3D`), `direction_axis` and `turbulence_*` ([ambient effects](3d-effects.md#ambient-effects-directions-turbulence-and-live-changes)); `ponko_ctx_particle_set_rate`, `_set_gravity`, `_set_color_keys` and `_set_turbulence` change a live emitter |
 | `PonkoCamera3DEx` | `ponko_ctx_camera3d_ex`, `ponko_ctx_set_camera3d_ex`, `ponko_camera3d_ex_from` | `occlusion_culling` and `particles` (whether it draws particles, trails and lines) |
 | `PonkoTargetCameraEx` | `ponko_ctx_set_target_cameras_ex`, `ponko_ctx_target_camera_ex`, `ponko_target_camera_ex_from` | `particles`, `debug_draw`, culling box and background (version 3), per target camera |
 | `PonkoDrawParams`, `PonkoTextParams` | `ponko_draw_params_defaults`, `ponko_ctx_draw_ex`, `ponko_ctx_draw_styled`; `ponko_text_params_defaults`, `ponko_ctx_draw_text_ex` | the options of drawing a texture and a text (no plain struct) |
@@ -516,8 +516,8 @@ to it. The full rule is in
 | `PonkoWaterDesc` version 5 | `ponko_ctx_spawn_water` | (not in 0.2.0: on `main`, for 0.3.0) `bottom_shows`: how deep the [bottom can be seen](water.md#from-c-and-c) |
 | `PonkoLoopbackLink` | `ponko_loopback_link_defaults`, `ponko_net_messages_loopback_link` | new in this release: an in-memory link that [loses and delays datagrams](replication.md#test-it), for native tests |
 | `PonkoBuoyancyDesc` | `ponko_buoyancy_desc_box`, `_sphere`, `_points`, `ponko_ctx_set_buoyancy`, `ponko_ctx_buoyancy` | new in this release: a [floating body's](water.md#from-c-and-c) sample points, the water's density, drag and the ripple switch |
-| `PonkoSweepOptions` | `ponko_mesh_sweep_defaults`, `ponko_mesh_data_sweep` | (not in 0.2.0: on `main`, for 0.3.0) the [mesh sweep's](3d.md#sweep-a-road-over-terrain) options (C++: `sweep_options`, which sets its own header) |
-| `PonkoTerrainHeightMapDesc` | `ponko_terrain_height_map_desc`, `ponko_ctx_create_terrain_height_map` | (not in 0.2.0: on `main`, for 0.3.0) what a [terrain height map](3d.md#terrain-height-in-a-shader) covers (C++: `terrain_height_map_of`) |
+| `PonkoSweepOptions` | `ponko_mesh_sweep_defaults`, `ponko_mesh_data_sweep` | (not in 0.2.0: on `main`, for 0.3.0) the [mesh sweep's](3d-models.md#sweep-a-road-over-terrain) options (C++: `sweep_options`, which sets its own header) |
+| `PonkoTerrainHeightMapDesc` | `ponko_terrain_height_map_desc`, `ponko_ctx_create_terrain_height_map` | (not in 0.2.0: on `main`, for 0.3.0) what a [terrain height map](terrain.md#terrain-height-in-a-shader) covers (C++: `terrain_height_map_of`) |
 | `PonkoUploadStatsEx` | `ponko_ctx_upload_stats_ex` | the upload counters with the GPU's own time for [made textures](loading.md#c-and-c) (`gpu_created_ms`) and for the latest upload step (`gpu_upload_ms`) |
 
 In C++ the same types are `ponko::material_desc_ex`,
@@ -535,8 +535,8 @@ query methods keep taking `filter2d` and `filter3d`, which carry the
 collision groups already, and `particle_settings` has `softness`, `direction`, `direction_along` and `turbulence` (its
 `ctx::set_particle_emitter3d` calls the versioned entry point). The 3D picture's
 descriptors are shown in [3D: split toning and depth of
-field](3d.md#split-toning-and-depth-of-field), [soft particles](3d.md#soft-particles) and
-[render targets](3d.md#render-targets):
+field](3d-picture.md#split-toning-and-depth-of-field), [soft particles](3d-effects.md#soft-particles) and
+[render targets](3d-shaders.md#render-targets):
 
 ```c
 {{#include ../../examples/cpp/guide.c:versioned_post}}
@@ -730,7 +730,7 @@ bound nor listed here:
 
 | Rust feature | Where | From C and C++ |
 |---|---|---|
-| `MeshData::sweep_chunks` | [Sweep a road over terrain](3d.md#sweep-a-road-over-terrain) | Native callers can build one mesh with `ponko_mesh_data_sweep` or `ponko::mesh_data::sweep` |
+| `MeshData::sweep_chunks` | [Sweep a road over terrain](3d-models.md#sweep-a-road-over-terrain) | Native callers can build one mesh with `ponko_mesh_data_sweep` or `ponko::mesh_data::sweep` |
 | `Console::run` | [Developer console](control.md#c-and-c) | The retained console and the control endpoint run registered native commands outside a borrowed native context |
 | `Assets::scene_asset_field` | [Asset sources](asset-sources.md) | C components have no text fields to name an asset in; load what a scene needs before `load_scene` |
 | `Assets::image_limit_sources` | [Image size limits](security.md#tighter-limits-for-a-source-you-dont-trust) | C and C++ read the limits of a source whose id they know (`ponko_ctx_source_image_limits`); the control endpoint's `assets.image_limits` lists every source that has limits |
@@ -744,16 +744,16 @@ bound nor listed here:
 | `SaveFormat`, `Ctx::save_world_in_background` | [Saves and settings](storage.md#large-worlds) | Not bound yet: save slots are JSON, written on the game's thread by `ponko_ctx_save_world`; `ponko_ctx_load_world` reads binary slots too |
 | `UiAccessAdapter::for_ns_view` | [Retained game UI](ui.md#the-screen-reader-adapter) | It needs a Rust `Ui`; the engine's own window gets the adapter, and `ponko_ui_access_*` give a snapshot for one of your own |
 | `NavObstacleShape` | [3D navigation meshes](navigation3d.md#obstacle-shapes) | Obstacles are unturned boxes: `ponko_ctx_set_nav_obstacle` and `ponko_ctx_set_nav_carve_obstacle` |
-| `SkyShader` | [A sky of your own](3d.md#a-sky-of-your-own) | The built-in atmosphere or the flat sky (`PonkoSky`); sky shaders have no C binding yet |
-| `Graphics::stream_instance_cell` | [Streaming instance cells](3d.md#streaming-instance-cells) | Build a cell's matrices on your own threads, then `ponko_ctx_add_instance_cell` (`ctx::add_instance_cell`) on the game's |
-| `InstanceCellData` | [Streaming instance cells](3d.md#streaming-instance-cells) | The same: matrices and colours go straight to `ponko_ctx_add_instance_cell` |
+| `SkyShader` | [A sky of your own](3d-sky.md#a-sky-of-your-own) | The built-in atmosphere or the flat sky (`PonkoSky`); sky shaders have no C binding yet |
+| `Graphics::stream_instance_cell` | [Streaming instance cells](3d-crowds.md#streaming-instance-cells) | Build a cell's matrices on your own threads, then `ponko_ctx_add_instance_cell` (`ctx::add_instance_cell`) on the game's |
+| `InstanceCellData` | [Streaming instance cells](3d-crowds.md#streaming-instance-cells) | The same: matrices and colours go straight to `ponko_ctx_add_instance_cell` |
 | `GamepadBackend` | [Backends and tests](controllers.md#backends-and-tests) | Native games use the built-in gamepad backend |
 | `FakeSteam` | [Shipping on Steam](steam.md#testing-a-games-steam-logic) | C and C++ tests run against an absent Steam (every `ponko_steam_*` call does nothing); the fake is for Rust tests |
 | `NetMessages::steam_host_with`, `SteamLobby::invite_user` | [Networking](messages.md) | Not bound yet: a Messages host's lobby is friends-only (`ponko_net_messages_steam_host`; a Sockets host takes the visibility), and invites go through the overlay (`ponko_steam_lobby_invite`) |
 | `FakeGamepads` | [Backends and tests](controllers.md#backends-and-tests) | Native tests feed `ponko_ctx_feed_input` (kind 8 connects a pad) and `ponko_ctx_feed_gamepad_motion` |
 | `KeyLabels::text` | [Key labels follow the keyboard layout](controllers.md#key-labels-follow-the-keyboard-layout) | Join the labels of `ponko_ctx_glyph_label` (`ctx::layout_glyph_label`) with `/`; the player's labels themselves are `ponko_ctx_key_label` |
 | `InputScenario::connect_gamepad` | [Backends and tests](controllers.md#backends-and-tests) | Scenarios are JSON in C and C++: a `gamepad_connected` step takes the same `info` object |
-| `Graphics::instance_cell_state` | [Streaming instance cells](3d.md#streaming-instance-cells) | The same: a cell added from C is on the GPU at once |
+| `Graphics::instance_cell_state` | [Streaming instance cells](3d-crowds.md#streaming-instance-cells) | The same: a cell added from C is on the GPU at once |
 | `Bag`, `Items`, `Ui::bags` | [A bag with slots](cookbook/systems.md#a-bag-with-slots) | Components hold no lists there: the recipe's bag has an entity for each slot, to copy and change |
 | `Ui::table`, `UiEvent::Sorted` | [Widget gallery](ui-widgets.md#tables-and-charts) | Not bound yet: a list (`add_list`) whose rows hold a label for each column, with a button for each header; the game sorts its data either way |
 | `Ui::line_chart`, `Ui::bar_chart`, `Ui::sparkline` | [Widget gallery](ui-widgets.md#tables-and-charts) | Not bound yet: draw a chart's lines and bars with the immediate UI's rectangles |
@@ -762,8 +762,8 @@ bound nor listed here:
 | `Settings::set_press_once` | [Player settings](player-settings.md) | Not bound yet: keep whether the action goes on, and change it at each press |
 | `Ctx::open_options`, `Ctx::close_options`, `Ctx::options_open`, `OptionsPage` | [Options page](options-page.md) | Not bound yet: a page of your own, from a [menu file](ui-files.md) or widgets |
 | `Ctx::level_layer`, `Ctx::level_shape`, `Ctx::level_cell_at`, `Ctx::level_cell_center`, `Ctx::level_tile`, `Ctx::level_tile_info`, `Ctx::set_level_tile`, `Ctx::set_level_tiles` | [Maps](tiles.md#tiles-that-change-while-the-game-runs) | Not bound yet: change the `TileMap` itself (`ponko_tilemap_paint_autotile`, `world.tilemap`); the level doesn't remember that |
-| `Ctx::edit_terrain`, `Ctx::reload_terrain` | [Ground from terrain files](3d.md#ground-from-terrain-files) | Not bound yet: `ponko_ctx_terrain_tile_spawn_from_file` shows such ground as it is in its file |
-| `Ctx::scatter`, `Ctx::scatter_near`, `Ctx::scatter_piece`, `Ctx::scatter_hit`, `Ctx::scatter_count`, `Ctx::remove_scatter`, `Ctx::edit_scatter`, `Ctx::reload_scatter` | [Forests, rocks and grass](3d.md#forests-rocks-and-grass) | Not bound yet: a scene or prefab with a `ScatterFile` shows its pieces, and they are solid; an id added to its `removed` takes one away |
+| `Ctx::edit_terrain`, `Ctx::reload_terrain` | [Ground from terrain files](terrain.md#ground-from-terrain-files) | Not bound yet: `ponko_ctx_terrain_tile_spawn_from_file` shows such ground as it is in its file |
+| `Ctx::scatter`, `Ctx::scatter_near`, `Ctx::scatter_piece`, `Ctx::scatter_hit`, `Ctx::scatter_count`, `Ctx::remove_scatter`, `Ctx::edit_scatter`, `Ctx::reload_scatter` | [Forests, rocks and grass](terrain.md#forests-rocks-and-grass) | Not bound yet: a scene or prefab with a `ScatterFile` shows its pieces, and they are solid; an id added to its `removed` takes one away |
 | `Ctx::level_terrain`, `Ctx::paint_level_terrain` | [Maps](tiles.md#terrains) | Not bound yet: keep which tile is what ground yourself |
 | `Ctx::level_to_play` | [States](states.md) | Not bound yet: the editor's Play starts a C or C++ game at its own first level |
 | `Ctx::fill_look`, `Ctx::look_problems` | [Looks](looks.md) | Not bound yet: what is wrong in a look file is in the log |
@@ -785,18 +785,18 @@ bound nor listed here:
 | `GltfScene::nav_sources` | [From Blender to the game](blender.md#navigation-meshes) | Read the nodes and their places with `ponko_ctx_load_gltf_scene`, and bake from mesh data of your own (`ponko_nav_sources_add_mesh`, `ponko_ctx_bake_navmesh_ex`) |
 | `WaterGlint::low_sun` | [Water](water.md#a-low-sun) | Not bound yet: C and C++ glints are the same at every sun height (the default) |
 | `Lighting::toon`, `Post::outline`, `Post::retro`, `Material::toon`, `Material::outlined` | [Drawn and retro styles](styles.md) | Not bound yet: the `style` of a level's look switches them on in native games too, and a material file can leave its material without lines (`outlined`) |
-| `TargetCamera::cull_rect` | [3D](3d.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras cull with their whole view (the default) |
-| `TargetCamera::mesh_swaps` | [3D](3d.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras draw every model with its own mesh (the default) |
-| `TargetCamera::layer_reach` | [3D](3d.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras draw models out to their far plane (the default) |
-| `TargetCamera::collect_only` | [3D](3d.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras that are pushed are drawn (the default) |
-| `Icon::parts` | [3D](3d.md#item-icons) | Not bound yet: C and C++ icons draw one mesh with its part materials |
-| `LightBakeScene::add_world`, `LightBakeScene::add_gltf`, `Graphics::keep_bake_sources`, `Unbaked` | [Baked lighting](3d.md#baked-lighting) | C and C++ components can't be listed by mesh: add each model with `ponko_light_bake_scene_add` (`light_bake_scene::add`), and leave out the ones that shouldn't bake |
-| `Graphics::set_texture_mip_limit`, `Graphics::texture_mip_limit`, `Graphics::video_memory`, `Graphics::gpu_memory` | [3D](3d.md#video-memory-on-small-gpus) | No call limits mip levels or asks the system for the card's memory; the performance report's JSON has the engine's own count (`"gpu_memory"`), and a game can ship smaller textures for small GPUs |
-| `Ctx::bake_level` | [Bake a level](3d.md#bake-a-level) | The editor bakes the light of a level with a button; a level that names its baked light shows it in C and C++ games too |
-| `BakeTexture` | [Baked lighting](3d.md#baked-lighting) | Not bound yet: give a textured model its texture's average color as its albedo |
-| `AnimationClip::with_property_tracks` | [Animated visibility and materials](3d.md#animated-visibility-and-materials) | Not bound yet: clips loaded from files play their visibility and material tracks from C, but C can't build or read them |
-| `bake_lighting_gpu` | [Baked lighting](3d.md#baked-lighting) | Not bound yet: `ponko_bake_lighting` bakes the same light on the CPU |
-| `LightBakeSettings::compress` | [Baked lighting](3d.md#baked-lighting) | Not bound yet: C and C++ bakes are compressed, the default |
+| `TargetCamera::cull_rect` | [3D](3d-shaders.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras cull with their whole view (the default) |
+| `TargetCamera::mesh_swaps` | [3D](3d-shaders.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras draw every model with its own mesh (the default) |
+| `TargetCamera::layer_reach` | [3D](3d-shaders.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras draw models out to their far plane (the default) |
+| `TargetCamera::collect_only` | [3D](3d-shaders.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras that are pushed are drawn (the default) |
+| `Icon::parts` | [3D](3d-shaders.md#item-icons) | Not bound yet: C and C++ icons draw one mesh with its part materials |
+| `LightBakeScene::add_world`, `LightBakeScene::add_gltf`, `Graphics::keep_bake_sources`, `Unbaked` | [Baked lighting](3d-bake.md#baked-lighting) | C and C++ components can't be listed by mesh: add each model with `ponko_light_bake_scene_add` (`light_bake_scene::add`), and leave out the ones that shouldn't bake |
+| `Graphics::set_texture_mip_limit`, `Graphics::texture_mip_limit`, `Graphics::video_memory`, `Graphics::gpu_memory` | [3D](3d-quality.md#video-memory-on-small-gpus) | No call limits mip levels or asks the system for the card's memory; the performance report's JSON has the engine's own count (`"gpu_memory"`), and a game can ship smaller textures for small GPUs |
+| `Ctx::bake_level` | [Bake a level](3d-bake.md#bake-a-level) | The editor bakes the light of a level with a button; a level that names its baked light shows it in C and C++ games too |
+| `BakeTexture` | [Baked lighting](3d-bake.md#baked-lighting) | Not bound yet: give a textured model its texture's average color as its albedo |
+| `AnimationClip::with_property_tracks` | [Animated visibility and materials](3d-animation.md#animated-visibility-and-materials) | Not bound yet: clips loaded from files play their visibility and material tracks from C, but C can't build or read them |
+| `bake_lighting_gpu` | [Baked lighting](3d-bake.md#baked-lighting) | Not bound yet: `ponko_bake_lighting` bakes the same light on the CPU |
+| `LightBakeSettings::compress` | [Baked lighting](3d-bake.md#baked-lighting) | Not bound yet: C and C++ bakes are compressed, the default |
 | `Smoothing` | [Client prediction](net-parts.md#your-own-player-at-once-client-prediction) | Generic over what is drawn; prediction and the input queue are bound (`ponko::prediction`), so fade the correction offset (`reconciled::before`) yourself |
 | `Physics3D::move_character` | [3D physics](physics3d.md#a-walking-character) | Characters walk with the physics step only; one tick can't be replayed on its own |
 | `Lockstep::accept_web`, `Lockstep::join_web`, `Lockstep::web_addr`, `NetMessages::accept_web`, `NetMessages::join_web`, `NetMessages::web_addr` | [Multiplayer in the browser](lockstep.md#in-the-browser) | Not bound yet: C and C++ hosts take UDP players only, and C and C++ web games can't join over WebSocket |

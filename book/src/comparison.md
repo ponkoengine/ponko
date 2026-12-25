@@ -181,9 +181,9 @@ into subsystems that each own their pipelines, GPU objects and state, with
 [ARCHITECTURE.md](../../ARCHITECTURE.md)).
 Pipelines are cached per shader, variant, target format and device features,
 and GPU capability tiers have documented fallbacks (see
-[GPU tiers](3d.md#gpu-tiers)). A game can add its own GPU work at named
+[GPU tiers](3d-quality.md#gpu-tiers)). A game can add its own GPU work at named
 stages of a 3D frame: compute passes, target cameras, scene compute passes,
-target effects and screen effects (see [Custom passes](3d.md#custom-passes)).
+target effects and screen effects (see [Custom passes](3d-shaders.md#custom-passes)).
 Those stages are not a render graph, and the renderer's own passes are not
 replaceable through them; shader hooks are not full renderer replaceability.
 

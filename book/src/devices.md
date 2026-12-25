@@ -76,7 +76,7 @@ and whose part it is:
 | Text fields bring up a keyboard | [Steam's own](steam.md#steam-deck-and-big-picture-text-input) can be called | Call it where the player types |
 | 1280 × 800 is supported | Any window size works, and rules for [small windows](ui-files.md) | Look at every screen once with `PONKO_DEVICE=steam-deck` |
 | Letters are at least 9 pixels high there | The check measures them | Larger text, or a setting for its size |
-| It runs well from the start | [Graphics quality](3d.md#graphics-quality) picks a level for the graphics card | Play on a Deck: this mode doesn't show its speed |
+| It runs well from the start | [Graphics quality](3d-quality.md#graphics-quality) picks a level for the graphics card | Play on a Deck: this mode doesn't show its speed |
 | No launcher, or one that a controller works with | It has none | |
 | No message that the Deck isn't supported | It has none | Nor should the game |
 

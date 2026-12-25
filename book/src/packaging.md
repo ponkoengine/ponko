@@ -368,7 +368,7 @@ indices, and keep the corners' normals, texture coordinates, colors and
 skin weights, texture seams and the edges between a mesh's primitives
 closed. Each level records its error in the mesh's units (the extension
 `PONKO_lod`, listed as used but not required, so other tools draw the full
-mesh). [`load_mesh_levels`](3d.md#levels-made-from-the-mesh) loads them
+mesh). [`load_mesh_levels`](3d-quality.md#levels-made-from-the-mesh) loads them
 with switch distances worked out from those errors. A test ball of 2,208
 triangles in two materials cooks to levels of 1,104, 552 and 276
 (`tests/fixtures/cook-lods`, 56 KB source and 53 KB cooked). A model
@@ -727,7 +727,7 @@ release build) 99.9 s, 23.1 s and 6.6 s.
 
 wgpu compiles every pipeline's shaders with DXC again on every launch;
 the engine keeps the compiled shaders in the game's pipeline cache folder
-(`Graphics::open_pipeline_cache`, see the 3D chapter), so only the first
+(`Graphics::open_pipeline_cache`, see [Building pipelines before play](3d-shaders.md#building-pipelines-before-play)), so only the first
 launch, or the first after an engine, DXC or driver update, compiles them.
 Same machine, release `3d` example opening a cache folder
 (`PIPELINE_CACHE`), three runs each: 3.5–4.6 s with wgpu compiling as

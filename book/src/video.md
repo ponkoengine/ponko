@@ -61,7 +61,7 @@ Game::new("Intro", 1280, 720)
   skips straight to it. `advance(ctx, seconds)` steps by a given time
   instead (tests, slow motion).
 - `texture()` is a plain texture: draw it as a sprite, stretch it over the
-  screen, or give it to a [material](3d.md) as its base color for a screen
+  screen, or give it to a [material](3d-models.md) as its base color for a screen
   in the world. `frame_rgba()` has the same pixels on the CPU.
 - `finished()` turns true at the end of a video that doesn't loop; `play`
   then starts it over.

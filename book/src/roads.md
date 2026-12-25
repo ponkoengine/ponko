@@ -92,7 +92,7 @@ fn draw_roads(ctx: &mut Ctx) {
   bridge, and by how much earth is moved.
 
 The preview is an ordinary mesh with a [see-through
-material](3d.md#change-a-mesh-made-in-code).
+material](3d-models.md#change-a-mesh-made-in-code).
 
 The ground you give to `plan` is a function from a place (x and z) to a height:
 always the ground *without* roads. For water, houses and the edge of the map
@@ -139,7 +139,7 @@ load the ground is right by itself. Use it wherever the game asks for the
 ground: for the camera, for houses, for trees. `roads.beside(at)` says how far
 a road is, to keep trees off it.
 
-A [`LargeTerrain`](3d.md#large-terrain) is built on other
+A [`LargeTerrain`](terrain.md#large-terrain) is built on other
 threads. `RoadEarth` is what they read, and says where the ground has changed,
 so that only this is built again. `RoadView` draws the roads:
 

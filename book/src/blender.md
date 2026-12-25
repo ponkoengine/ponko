@@ -56,7 +56,7 @@ or a `d3::Transform`), and makes
   materials;
 - its **light**: a Blender point or spot light becomes a `PointLight` or
   `SpotLight` on the node's entity; a sun sets the scene's sun
-  ([Light and shadows](3d.md#light-and-shadows));
+  ([Light and shadows](3d-light.md#light-and-shadows));
 - its **clips**: a `GltfAnimation` on every node that an animation moves,
   and a skeleton on every skinned mesh ([Things that move](#things-that-move));
 - and what its `ponko:` **custom properties** ask for (below).
@@ -81,7 +81,7 @@ ponko: levels/yard.glb: not used: 2 cameras (read them with load_cameras)
 ```
 
 Cameras are read with `ctx.gfx.load_cameras(path)`
-([glTF extensions, lights and cameras](3d.md#gltf-extensions-lights-and-cameras)).
+([glTF extensions, lights and cameras](3d-models.md#gltf-extensions-lights-and-cameras)).
 
 ## The add-on
 
@@ -158,7 +158,7 @@ same keys, without the prefix, in one object under the key `ponko`
 | `ponko:hidden` | true / false | no `Model`: a collision or navigation stand-in |
 | `ponko:spawn` | a name, or true for the object's name | a `SpawnPoint` there instead of a model |
 | `ponko:prefab` | a prefab file | that [prefab](scenes.md) spawned in the node's place instead of its mesh |
-| `ponko:lod` | screen heights, most detailed first: `[0.3, 0.08, 0.02]` | a `LodGroup` whose levels are the object's children with meshes, by name (`Tree_LOD0`, `Tree_LOD1`, ...) ([Levels of detail](3d.md#levels-of-detail)); its collider comes from the first level; `load_mesh_levels` reads the same group as levels of the whole model |
+| `ponko:lod` | screen heights, most detailed first: `[0.3, 0.08, 0.02]` | a `LodGroup` whose levels are the object's children with meshes, by name (`Tree_LOD0`, `Tree_LOD1`, ...) ([Levels of detail](3d-quality.md#levels-of-detail)); its collider comes from the first level; `load_mesh_levels` reads the same group as levels of the whole model |
 | `ponko:navmesh` | true / false | whether its mesh is walkable ground for [navigation meshes](navigation3d.md). Not given: meshes of fixed bodies and of nodes without a body are, moving bodies, sensors, spawn points, prefabs and what a clip moves aren't |
 | `ponko:shadows` | true / false | whether its point or spot light casts shadows |
 | `ponko:play` | a clip's name, or true for the first | that clip playing over and over on it and what is below it ([Things that move](#things-that-move)) |
@@ -214,7 +214,7 @@ what stands in its way and carries what stands on it, as a lift does.
 name the action `idle`, and add `ponko:play` to the armature. The mesh is
 posed by its bones. What is parented to a bone in Blender, a lantern in his
 hand, moves with it. Characters that walk about and mix clips are better
-loaded with `load_mesh` and driven by an [`Animator`](3d.md#animation-clips);
+loaded with `load_mesh` and driven by an [`Animator`](3d-animation.md#animation-clips);
 a prefab (`ponko:prefab`) puts them in the level.
 
 `GltfAnimation` has `play`, `play_once`, `play_once_backwards`, `stop`,
@@ -384,7 +384,7 @@ spawned from it, a moment after the file changes:
 Painting over a picture the file uses (a `.png` next to a `.gltf`) updates
 the scenes too, without another export. Models the game loads by name from
 the same file, characters and their clips follow as well
-([Models while the game runs](3d.md#models-while-the-game-runs)).
+([Models while the game runs](3d-models.md#models-while-the-game-runs)).
 
 `ctx.assets.reloaded_files()` lists the file that frame. Renaming an
 object, or moving it under another parent, is a new node to the engine:
@@ -509,10 +509,10 @@ custom properties, mesh sizes and lights, and its spawn points. The schema
 
 - Spawns of one file share its meshes and collision shapes, but each
   spawn makes its own entities: for thousands of copies of one object,
-  [GPU-driven instances](3d.md#gpu-driven-instances) draw them cheaper.
+  [GPU-driven instances](3d-crowds.md#gpu-driven-instances) draw them cheaper.
 - A Transform keeps one scale per axis: a non-uniformly scaled parent with
   a rotated child is placed approximately.
 - Animated shape keys, animated materials and objects a clip shows and hides
   aren't played in a scene (the line about what isn't used names them); a
   model loaded with `load_mesh` plays them
-  ([Animated visibility and materials](3d.md#animated-visibility-and-materials)).
+  ([Animated visibility and materials](3d-animation.md#animated-visibility-and-materials)).

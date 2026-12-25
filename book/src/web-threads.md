@@ -19,7 +19,7 @@ Web Workers that share the game's memory, as it does on threads natively:
   skeletons on the web, 64 natively), 3D character moves (from 512
   characters on the web, 16 natively), the 3D renderer's
   culling (each model compared with its last frame and culled again for
-  the camera and the shadow views) and [light baking](3d.md#baked-lighting)
+  the camera and the shadow views) and [light baking](3d-bake.md#baked-lighting)
   (`bake_lighting`).
 
 [The engine's parallel loops](#the-engines-parallel-loops) lists every one,
@@ -299,7 +299,7 @@ the ones under half a millisecond are not.
 | 3D culling, retained (`three/shared_cull`) | 20,000 models | the frame pool | 0.36 | 0.90 |
 | 2D skeleton drawing (`skeleton2d/shared_draw`) | 1,024 skeletons of two sprites | the frame pool, from 512 skeletons (64 natively) | 0.26 | 0.30 |
 | 3D character moves (`physics3d/shared_characters`) | 600 characters walking | the frame pool, from 512 characters (16 natively) | 6.98 | 2.59 |
-| [Light baking](3d.md#baked-lighting) (`three/shared_bake`): gathering, smoothing, probes | a floor, a ball and a wall, 16 samples | the frame pool | 21.9 | 52.3 |
+| [Light baking](3d-bake.md#baked-lighting) (`three/shared_bake`): gathering, smoothing, probes | a floor, a ball and a wall, 16 samples | the frame pool | 21.9 | 52.3 |
 | Entities' JSON of a world save (`World::save`) | 40,000 entities, 4 MB of JSON | **the page's thread**: on the workers it took 17 times as long ([below](#one-heap-per-thread)) | 67.6 | 68.5 |
 | 3D command recording | | **the page's thread**, one encoder after another: WebGPU objects can't be sent to a worker | | |
 | Jobs (asset reads and decodes, streaming) | | the job workers | | |

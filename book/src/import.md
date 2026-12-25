@@ -94,7 +94,7 @@ can happen at a moment of it:
 
 The names `walk` and `attack` then work wherever a clip is named. The times
 of `events` are seconds in the clip; the game hears of them as of those made
-[in code](3d.md). Clips are found by name after the next export. One that is
+[in code](3d-animation.md#a-character-and-its-clips). Clips are found by name after the next export. One that is
 gone is reported, and what was said of it stays in the file.
 
 A file with many things in it can also be used one by one:

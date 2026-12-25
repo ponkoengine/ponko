@@ -9,7 +9,7 @@ Following the player, shaking the screen, zooming toward the cursor, pixel art a
 
 ## Follow the player
 
-A follow camera with a dead zone (the player can move a little without scrolling), a look-ahead and bounds so it never shows past the level's edge. Keep it as a resource (it holds the camera's state) and give the player the [`CameraTarget`](../camera-ui.md#following-something) part: every frame, after everything moved, the engine moves the camera to it, so there is no camera system to write. Something that runs after the camera was placed (a reading of where it is) goes in `Phase::Late`. The same works in 3D with the [3D rigs](../3d.md#camera-rigs).
+A follow camera with a dead zone (the player can move a little without scrolling), a look-ahead and bounds so it never shows past the level's edge. Keep it as a resource (it holds the camera's state) and give the player the [`CameraTarget`](../camera-ui.md#following-something) part: every frame, after everything moved, the engine moves the camera to it, so there is no camera system to write. Something that runs after the camera was placed (a reading of where it is) goes in `Phase::Late`. The same works in 3D with the [3D rigs](../3d-camera.md#camera-rigs).
 
 C and C++ keep the rig themselves and update it once a frame, after the player moved: `CameraTarget` is Rust-only for now.
 

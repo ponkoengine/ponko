@@ -349,7 +349,7 @@ fn the_engine_adds_only_reserved_names_to_game_shaders() {
         found.is_empty(),
         "names the engine put in scope of game shaders since v0.2.0-rc.1 without the reserved \
          `{RESERVED_PREFIX}` prefix: a game shader that declares one of them no longer compiles. \
-         Rename them to `{RESERVED_PREFIX}...` (see \"Names the engine reserves\" in book/src/3d.md):\n{}",
+         Rename them to `{RESERVED_PREFIX}...` (see \"Names the engine reserves\" in book/src/3d-shaders.md):\n{}",
         found.join("\n")
     );
 }

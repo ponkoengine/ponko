@@ -208,7 +208,7 @@ visited in the same order. So:
 
 The engine follows the same rule. What it makes by itself from other state is
 derived: the tiles, patches and colliders of [streamed
-ground](3d.md#large-terrain), a [water](water.md)'s surface, the effects of
+ground](terrain.md#large-terrain), a [water](water.md)'s surface, the effects of
 `play_effect`. At most 98,304 can be alive at once. There is no C or C++
 function for it yet.
 

@@ -55,7 +55,7 @@ on, or as the game has it.
 A [saved game](storage.md) has the look of its level in it too, but not the
 camera's place. How sharp shadows are and how far they reach isn't in a look:
 that is up to the player's
-[quality settings](3d.md#graphics-quality), whichever level it is.
+[quality settings](3d-quality.md#graphics-quality), whichever level it is.
 
 ## Ready-made looks, and your own
 
@@ -83,7 +83,7 @@ they are `ctx.show_look(ponko::look::evening)`; a level names them
 Give `sky.land` the colour of your ground, and the ground seems to go on to
 the horizon.
 
-A [day and night cycle](3d.md#the-sky-kit) goes through
+A [day and night cycle](3d-sky.md#the-sky-kit) goes through
 the night, the morning, the day and the evening by itself, exposure and all.
 `DayNight::looks` turns that off.
 
@@ -115,9 +115,9 @@ under the resource `LevelLook`. Angles are in degrees, colours are
 | `sky` | `kind`: `"clear"`, `"clouds"` or `"flat"`; `light`, `light_tint`, `haze`, `sun_size_degrees`, `stars`, `night_light`, `land`. With clouds: `clouds`, `cloud_height`, `cloud_wind`, `moon`. Flat: `above`, `around`, `below` |
 | `fog` | On the ground: `density`, `height`, `falloff`. In the distance: `start`, `end`. `color` (under a flat sky), `sun_glow`, `beams` |
 | `weather` | `kind`: `"dry"`, `"rain"` or `"snow"`; `strength`; `wind` and `gusts`, which bend the [grass](grass.md) in dry weather too |
-| `picture` | `exposure`, `auto_exposure`, `curve`, `glow`, `contrast`, `saturation`, `temperature`, `tint`, `vignette`, `grain`, `colors` (a [LUT](3d.md#post-processing)) |
+| `picture` | `exposure`, `auto_exposure`, `curve`, `glow`, `contrast`, `saturation`, `temperature`, `tint`, `vignette`, `grain`, `colors` (a [LUT](3d-picture.md#post-processing)) |
 | `style` | A [drawn or retro style](styles.md): `light_steps` and `rim`, `outline` and `outline_color`, `pixel_lines`, `pixel_colors`, `dither` and `wobble` |
-| `baked`, `baked_on` | The level's [baked light](3d.md#bake-a-level), and the best graphics quality that shows it |
+| `baked`, `baked_on` | The level's [baked light](3d-bake.md#bake-a-level), and the best graphics quality that shows it |
 | `camera` | `position`, `look_at`, `view` (the angle from top to bottom) |
 | `background` | The colour behind everything, in 2D and under a flat sky |
 | `light_2d` | The [light that is everywhere](drawing.md#2d-lights-and-shadows) in 2D |
@@ -207,4 +207,4 @@ In C++ the clock is `ctx.set_day_clock(clock)` and `ctx.day_clock()`, from
 and there is `ctx.set_tileset_picture("ground", "art/ground_winter.png")`.
 
 What else the engine can do with light and sky, code does:
-[Sky, fog and light shafts](3d.md#sky-and-fog).
+[Sky, fog and light shafts](3d-sky.md#sky-and-fog).

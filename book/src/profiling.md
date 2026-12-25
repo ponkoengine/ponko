@@ -477,7 +477,7 @@ and spawning thousands of entities at once show up the same way.
 
 **GPU bound** (GPU time close to the frame time, display wait large). The
 pass list says which pass. Shadows: fewer casters, a simpler
-[`ShadowMesh`](3d.md), `set_mesh_shadows(false)` for small things. Pixels:
+[`ShadowMesh`](3d-light.md), `set_mesh_shadows(false)` for small things. Pixels:
 `ctx.scene3d.post.msaa = 2`, fewer or smaller things drawn. Triangles: simpler meshes far
 away. Many draw calls: pack sprites into an atlas, share meshes and
 materials.

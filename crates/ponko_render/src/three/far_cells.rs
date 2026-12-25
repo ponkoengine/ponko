@@ -4,7 +4,7 @@
 //! clustering that simplifies it. Plain CPU work on [`MeshData`]: no GPU,
 //! no native library, the same on every platform and GPU tier.
 //!
-//! See the guide's "Far cells" (`book/src/3d.md`) and
+//! See the guide's "Far cells" (`book/src/3d-quality.md`) and
 //! `crates/ponko_bench/FAR_FIELD.md` for why this representation and how it
 //! compares with per-copy simplified levels and impostors.
 

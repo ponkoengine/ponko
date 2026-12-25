@@ -127,7 +127,7 @@ impl TerrainFile {
     }
 
     /// Spawns an entity with the ground of terrain file `path`, its corner
-    /// at `at`. See [Terrain files](https://ponko.dev/guide/3d.html) in the
+    /// at `at`. See [Terrain files](https://ponko.dev/guide/terrain.html#ground-from-terrain-files) in the
     /// guide for the format.
     ///
     /// # Errors

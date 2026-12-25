@@ -63,7 +63,7 @@ new menu entry.
 `src/lib.rs` lists one plugin a file. The player is a
 [`Character`](physics3d.md) that the physics moves: a system writes its
 velocity before the step. The camera is the engine's
-[third-person camera](3d.md), and `walk_direction` turns the stick
+[third-person camera](3d-camera.md#camera-rigs), and `walk_direction` turns the stick
 into a way over the ground.
 
 The skeletons find their way round walls and houses: `find_ways` bakes a

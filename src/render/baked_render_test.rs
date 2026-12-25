@@ -333,7 +333,7 @@ fn realtime_gi_settles_closer_to_the_path_traced_room_than_flat_ambient_light() 
 }
 
 /// The errors to the converged path-traced reference the guide quotes
-/// ("How close it comes" in `book/src/3d.md`, and the baked lighting
+/// ("How close it comes" in `book/src/3d-bake.md`, and the baked lighting
 /// section's comparison): the tests check the renderer still gets them
 /// (within [`QUOTED_WITHIN`]) and
 /// `the_guide_quotes_the_measured_errors_to_the_path_traced_reference`
@@ -354,7 +354,7 @@ fn assert_quoted(measured: f32, quoted: f32, what: &str) {
 
 #[test]
 fn the_guide_quotes_the_measured_errors_to_the_path_traced_reference() {
-    let guide = include_str!("../../book/src/3d.md");
+    let guide = include_str!("../../book/src/3d-bake.md");
     let guide = guide.split_whitespace().collect::<Vec<_>>().join(" ");
     for phrase in [
         format!(
@@ -364,7 +364,7 @@ fn the_guide_quotes_the_measured_errors_to_the_path_traced_reference() {
         ),
         format!("({ROOM_SETTLED_ERROR:.2} against that after 1500 frames, flat ambient light {ROOM_FLAT_ERROR:.2}"),
     ] {
-        assert!(guide.contains(&phrase), "book/src/3d.md should say: {phrase}");
+        assert!(guide.contains(&phrase), "book/src/3d-bake.md should say: {phrase}");
     }
 }
 

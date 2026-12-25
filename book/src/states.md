@@ -133,7 +133,7 @@ what isn't an entity, said right where it was started:
 
 An entity takes everything that came with it: its [children](hierarchy.md)
 and theirs, and if it is the root of a [level](tiles.md), a
-[prefab](scenes.md) or a [glTF scene](3d.md), all of that, with the levels
+[prefab](scenes.md) or a [glTF scene](3d-models.md#gltf-extensions-lights-and-cameras), all of that, with the levels
 and prefabs inside. So mark the root only.
 
 | What | How it ends with its state |

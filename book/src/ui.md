@@ -1011,7 +1011,7 @@ none or the player uses a touch screen. On a screen that belongs to one player
 tables](localization.md) and in the `text` of a [menu's file](ui-files.md) with
 `"rich": true`, and an action that doesn't exist is told in the log, with the
 one that was probably meant. A screen reader says "Space" or "A". Text drawn as
-[`d3::Text`](3d.md) has no markup; pin a label as above, or use a panel.
+[`d3::Text`](3d-effects.md#text-in-the-world-sdf) has no markup; pin a label as above, or use a panel.
 
 <div class="lang-pair">
 <div>

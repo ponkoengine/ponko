@@ -606,14 +606,14 @@ are per frame.
 | `gpu_timing` | `available`: the renderer has a GPU timer; `frames_timed`: frames whose GPU times came back (one in 16 outside profiling, see `ctx.perf.gpu_passes()` above; `perf.get` with `profiling: true` times every frame); `cadence`: what the game chose with [`set_gpu_timing`](#how-often-gpu-passes-are-timed), `auto`, `every` (with `every`: the number of frames) or `off`; `untimed`, only when the latest frame has no usable GPU time: why, one of the [reasons below](#no-gpu-time) (`no_gpu`, `no_timestamps`, `query_set_budget`, `off`, `not_ready`, `device_lost`). `cadence: "off"` with `available: true` is the game's choice, so no times are expected (`unavailable` says so); `available: false` is an adapter without timestamps or a timer the query-set budget refused, whatever the cadence (`untimed` tells them apart) |
 | `cpu_ms` | the renderer's CPU time: `total`, split into `extract` (culling, collecting models), `prepare` (uploading 3D data), `encode` (recording command buffers), `submit` and `other` (sprites, overlays) |
 | `gpu_ms` | `frame`, `passes` (`[{name, ms}]` in the order they run), smoothed, and `not_timed`: the names of the passes that ran in the latest timed frame but couldn't be timed (see [which passes can be timed](#which-passes-can-be-timed)), `[]` when every pass was timed. They are never in `passes` as 0 ms; the frame's `gpu_ms.frame` still covers them. `passes` and `not_timed` are `null` together (with the reason in `unavailable`) when nothing could be timed |
-| `counts` | `draw_calls`, `sprites`, `models`, `triangles`, `shadow_models`, `shadow_triangles`, `occluded_models`, `frustum_culled_models` (see below), `frustum_culled_other_models` (always `null`, see below), `pipelines_built`, and `instance_batches`: how the [static instance batches](3d.md#which-path-a-batch-takes) were culled (`batches`, `instances`, `gpu_driven`, `gpu_instances`, `cpu_small`, `cpu_no_compute`, `cpu_over_limit`, `dropped`, `pools`, `pages`, `pool_bytes`, `cull_dispatches`, `cull_jobs`, `views_skipped`) |
+| `counts` | `draw_calls`, `sprites`, `models`, `triangles`, `shadow_models`, `shadow_triangles`, `occluded_models`, `frustum_culled_models` (see below), `frustum_culled_other_models` (always `null`, see below), `pipelines_built`, and `instance_batches`: how the [static instance batches](3d-crowds.md#which-path-a-batch-takes) were culled (`batches`, `instances`, `gpu_driven`, `gpu_instances`, `cpu_small`, `cpu_no_compute`, `cpu_over_limit`, `dropped`, `pools`, `pages`, `pool_bytes`, `cull_dispatches`, `cull_jobs`, `views_skipped`) |
 | `upload_bytes` | bytes the renderer uploaded to the GPU in the last drawn frame (`render.uploads` in `perf.get` splits them by kind) |
 | `memory_estimate_bytes` | what the renderer's tables hold for the game: its `textures` (render-target textures included), `meshes`, its `gpu_buffers`, the `instance_pools` and their `total`. Not counted: the frame's own targets (scene color and depth, post-processing, ambient occlusion and temporal history), shadow maps, the light shadow atlas, skinning buffers and per-frame instance buffers. An estimate from what the engine allocated, not the driver's total; `gpu_memory_bytes` counts everything |
 | `gpu_memory_bytes` | every texture and buffer the engine holds on the GPU, each counted once, by class: `textures`, `meshes`, `gpu_buffers`, `frame_targets`, `shadows`, `atlases` (the lights' shadow atlas), `skinning`, `probes`, `instance_batches`, `other`, and their `total` (see [GPU memory](profiling.md#gpu-memory)); `adapter`: the platform's own figure where it reports one (Vulkan, DirectX 12, Metal), `null` elsewhere with the reason in `unavailable`, and `adapter_note` saying which. `null` without a GPU |
 | `gpu_allocations` | with `gpu_allocations: true` (or a count) in the request, every texture and buffer the engine holds (or that many of the largest), largest first: `class`, `label` (`3d color`, `3d depth`, `3d shadow map`, ...), `kind` (`texture`, `buffer`, `other`), `bytes`; textures add `size` (width, height, layers), `mips`, `samples` and `format`, buffers `usage` (`uniform`, `storage`, `vertex`, `index`, `indirect`, `staging`, `query`, `copy`); with `count`, `listed`, `unlisted_bytes` and `buffer_bytes_by_usage`. `null` when not asked for, or without a GPU (see [GPU memory](profiling.md#gpu-memory)) |
-| `adapter` | the GPU the renderer opened: `name`, `backend` (`vulkan`, `metal`, `dx12`, `gl`, `webgpu`), `device_type`, `driver`, `driver_info`, its [capability](3d.md) `tier` (`webgl2`, `baseline`, `desktop`) and `forced` (`true` when `PONKO_GPU_TIER` set the tier) |
+| `adapter` | the GPU the renderer opened: `name`, `backend` (`vulkan`, `metal`, `dx12`, `gl`, `webgpu`), `device_type`, `driver`, `driver_info`, its [capability](3d-quality.md#gpu-tiers) `tier` (`webgl2`, `baseline`, `desktop`) and `forced` (`true` when `PONKO_GPU_TIER` set the tier) |
 | `history` | with `history: N` in the request, the last N drawn frames one by one, oldest first: `frame`, `cpu_ms`, `gpu_smoothed_ms` (the smoothed GPU time as it stood after that frame), `gpu_latest_ms` and `gpu_latest_frames_ago` (the newest single frame's own GPU time that had come back by then, and how many drawn frames earlier that frame was: timestamps come back a few frames late, so a frame's own GPU time isn't known yet when it is kept), `draw_calls`, `models`, `triangles`, `shadow_triangles` and `upload_bytes`. The GPU fields are `null` when GPU time wasn't measured. Up to 120 frames are kept, in a ring of 88-byte entries allocated once at the first drawn frame; without the parameter it is `[]` |
-| `quality` | the active [graphics quality](3d.md#graphics-quality) `level` (`low` ... `ultra`, or `custom`) and every setting (3D builds) |
+| `quality` | the active [graphics quality](3d-quality.md#graphics-quality) `level` (`low` ... `ultra`, or `custom`) and every setting (3D builds) |
 | `unavailable` | a reason for every metric that is `null` |
 
 `counts.frustum_culled_models` counts plain models (entities with a
@@ -645,7 +645,7 @@ costs a frame nothing; the history is a fixed ring of 120 entries (about
 #### Measuring what a quality level costs
 
 `quality.set` (the MCP tool `set_graphics_quality`) switches the
-[graphics quality](3d.md#graphics-quality) preset of a running 3D game: `low`, `medium`,
+[graphics quality](3d-quality.md#graphics-quality) preset of a running 3D game: `low`, `medium`,
 `high`, `ultra`, or `recommended` (the engine's choice for the GPU).
 Nothing the GPU lacks is turned on: the preset is fitted to the adapter,
 and `fitted_to_gpu` says when it had to be (always `false` for
@@ -653,7 +653,7 @@ and `fitted_to_gpu` says when it had to be (always `false` for
 read `custom`. The answer has the settings before (`previous`) and after
 (`quality`). It changes only the picture, never the simulation, and pins
 render scale and shadow resolution against
-[automatic quality tuning](3d.md#optional-scene-quality-autotuning) so the
+[automatic quality tuning](3d-quality.md#optional-scene-quality-autotuning) so the
 comparison isn't undone; the pins stay until the game restarts. A headless
 game accepts it (the settings change and `perf.get` shows them) but draws
 nothing, and has no GPU to recommend for; neither has a windowed game
@@ -738,7 +738,7 @@ endpoint, and can read and change the quality level themselves with
   falls in, also behind the camera. Compare the camera's triangles with
   the shadows' in `render_stats`. Turn shadows off for small things
   (`set_mesh_shadows`), and give detailed models a simpler
-  [`ShadowMesh`](3d.md), especially far away.
+  [`ShadowMesh`](3d-light.md), especially far away.
 - **Distant detail**: swap far models for simpler meshes or billboards.
   `mesh_costs` shows which meshes cost the most.
 - **Pixels**: on a large Retina screen, `ctx.scene3d.post.msaa = 2` costs about a
@@ -774,7 +774,7 @@ and what it was collected from. A frame then pays for what changed:
 are still worked out every frame (what they draw depends on the camera or
 a pose), but keep their places in the lists as well. A skinned model that
 nobody sees isn't posed ([what characters
-cost](3d.md#what-many-characters-cost)).
+cost](3d-animation.md#what-many-characters-cost)).
 
 While more than half the models change every frame, comparing them costs
 more than it saves. The frame then works every model out from its

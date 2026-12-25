@@ -119,16 +119,28 @@ not measured again.
 | `physics.md` | — | | | | |
 | `viewports.md` | — | | | | |
 | `3d.md` | — | | | | |
+| `3d-models.md` | — | | | | |
 | `materials.md` | — | | | | |
+| `3d-animation.md` | — | | | | |
+| `crowds.md` | — | | | | |
+| `3d-light.md` | — | | | | |
+| `3d-bake.md` | — | | | | |
+| `3d-sky.md` | — | | | | |
+| `3d-camera.md` | — | | | | |
+| `3d-picture.md` | — | | | | |
+| `3d-quality.md` | — | | | | |
+| `3d-effects.md` | — | | | | |
+| `terrain.md` | — | | | | |
+| `grass.md` | — | | | | |
+| `3d-crowds.md` | — | | | | |
+| `3d-shaders.md` | — | | | | |
 | `project.md` | — | | | | |
 | `looks.md` | — | | | | |
 | `styles.md` | — | | | | |
 | `physics3d.md` | — | | | | |
 | `blocks.md` | — | | | | |
 | `navigation3d.md` | 0.2.1 | `9ea329d7` | an agent | defaults, tile limits (16,384 tiles, 8..=255 cells, 0.8/6.5 km), query caps (8192, 1M samples), endpoint tolerance, crowd (1.3 radius margin, 60 Hz/64 substeps, 16383 agents, 2.5 s horizon), carving detail every 6 cells, 16-gon cylinder, file magic/version message all match; bench numbers not re-measured |  |
-| `crowds.md` | — | | | | |
 | `water.md` | — | | | | |
-| `grass.md` | — | | | | |
 | `xr.md` | — | | | | |
 | `audio.md` | 0.2.1 | `9ea329d7` | an agent | effect defaults and clamps, voice limit 64 (1-256), priority 128, Ducking::MAX_KEYS 4, threshold 0.01, 64 MB decoded estimate match; "at most 1.6 MB more" streamed on the web not re-measured |  |
 | `video.md` | — | | | | |
@@ -212,5 +224,5 @@ from; the chapter's row stays `—` until all of it is read.
 | Chapter | Part | Reviewed for | Commit | Findings |
 |---|---|---|---|---|
 | `drawing.md` | "Sprites and animations from Aseprite" | 0.2.1 | `9ea329d7` | tileset links 8 files deep, the absolute-link error and the C calls match `ponko_aseprite` and the header |
-| `3d.md` | "Light and shadows" to "The shader contract", "Global illumination", "Baked lighting" | 0.2.1 | `9ea329d7` | sun shadow defaults and clamps (60 units, 1 to 4 cascades, 256 to 4096 texels, 64 MB, refresh 1 to 8, sun size 0.53°, up to 10), cutout at 0.5, the 32-entry see-through window, point and spot lights (16 x 9 x 24 clusters, 12 of 24 shadow views, tiles 64 to 2048, atlas 4096), the material-inputs layout (12 + 16 vectors, 256 bytes), the GI grid (17 x 9 x 17 probes, 1024² shadow map) and the bake defaults (`directional`, `compress`) match the sources; measurements are dated, not re-measured |
+| `3d.md`, before it became several pages | "Light and shadows" to "The shader contract", "Global illumination", "Baked lighting" | 0.2.1 | `9ea329d7` | sun shadow defaults and clamps (60 units, 1 to 4 cascades, 256 to 4096 texels, 64 MB, refresh 1 to 8, sun size 0.53°, up to 10), cutout at 0.5, the 32-entry see-through window, point and spot lights (16 x 9 x 24 clusters, 12 of 24 shadow views, tiles 64 to 2048, atlas 4096), the material-inputs layout (12 + 16 vectors, 256 bytes), the GI grid (17 x 9 x 17 probes, 1024² shadow map) and the bake defaults (`directional`, `compress`) match the sources; measurements are dated, not re-measured |
 

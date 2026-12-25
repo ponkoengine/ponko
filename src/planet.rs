@@ -1,7 +1,7 @@
 //! Planets: a globe seen from orbit that hands over to a flat map up close
 //! (feature `3d`).
 //!
-//! See [Planets](https://ponko.dev/guide/3d.html#planets) in the guide.
+//! See [Planets](https://ponko.dev/guide/terrain.html#planets) in the guide.
 //!
 //! **Maturity: tested**, no guide chapter. Game: none; the `planet` example. Tests:
 //! `tests/planet.rs`, `tests/planet_alloc.rs`, the unit tests in `src/three/planet` and

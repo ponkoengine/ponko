@@ -1,9 +1,9 @@
 //! The world origin: where the game's 3D coordinates sit in a larger world.
 //!
-//! See [Large worlds](https://ponko.dev/guide/3d.html#large-worlds) in the guide.
+//! See [Large worlds](https://ponko.dev/guide/terrain.html#large-worlds) in the guide.
 //!
-//! **Maturity: tested**, no guide chapter. The 3D chapter's "Large worlds" section shows it. Game:
-//! none. Tests: `tests/origin.rs`, the unit tests at the bottom of this file and
+//! **Maturity: tested**, no guide chapter. "Large worlds" in the chapter `terrain.md` shows it.
+//! Game: none. Tests: `tests/origin.rs`, the unit tests at the bottom of this file and
 //! `crates/ponko_ffi/tests/origin.rs`. Platforms: macOS, headless. Graphics: not involved. Missing:
 //! a reference game that shifts the origin.
 //!

@@ -59,7 +59,7 @@ fn main() {
 | [`languages`](localization.md) | `"de"` reads `lang/de.json`, or its column of [`lang/texts.csv`](localization.md#one-table-for-all-languages); the first is the one the game starts in |
 | `sound` | A [mixer](audio.md) file |
 | `theme` | A [theme file](ui-themes.md): the look of the menus |
-| `quality.desktop`, `.web`, `.phone` | The [picture quality](3d.md#graphics-quality) to start with: `"minimal"`, `"low"`, `"medium"`, `"high"` or `"ultra"`. Without it the engine chooses one the graphics card can draw |
+| `quality.desktop`, `.web`, `.phone` | The [picture quality](3d-quality.md#graphics-quality) to start with: `"minimal"`, `"low"`, `"medium"`, `"high"` or `"ultra"`. Without it the engine chooses one the graphics card can draw |
 | `z_layers` | Names for ranges of `z` in 2D: `{ "Background": -200, "Things": 0 }`. A sprite is in the layer whose number is nearest. The [editor](new-editor.md) lists what is in front of what under them; the game draws by `z` alone |
 | `game` | The game's [own settings](#settings-of-your-own) |
 | `package` | What [`ponko package`](packaging.md) puts in the download |

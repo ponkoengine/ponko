@@ -374,7 +374,7 @@ pub struct Material {
 /// A material shader written in WGSL: made with
 /// `Graphics::load_shader` or
 /// `Graphics::create_shader`; a cheap handle. See
-/// the 3D chapter of the guide for what a shader can do ("Custom shaders"
+/// the guide's "Shaders of your own" for what a shader can do ("Custom shaders"
 /// and "The shader contract").
 ///
 /// # The contract, in short

@@ -139,8 +139,8 @@ let hum = AmbientShape::from(path);
 # let _ = road;
 ```
 
-See [swept meshes](3d.md), [instances that follow
-paths](3d.md#instances-that-follow-paths) and [ambient
+See [swept meshes](3d-models.md#sweep-a-road-over-terrain), [instances that follow
+paths](3d-crowds.md#instances-that-follow-paths) and [ambient
 sounds](audio.md).
 
 ## Drawing one

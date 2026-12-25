@@ -20,11 +20,11 @@ cargo run --example builder --features 3d
 | The game needs | The engine has |
 |---|---|
 | a camera from the street to the whole map | [`MapCamera`](camera-ui.md) and its `ground_under(mouse)` |
-| ground that gives way to a road | [`LargeTerrain`](3d.md#large-terrain) and `refresh_region` |
+| ground that gives way to a road | [`LargeTerrain`](terrain.md#large-terrain) and `refresh_region` |
 | roads, rails, walls, fences | [`RoadNetwork`](roads.md) |
-| a forest of 10,000 trees | [instance batches](3d.md#gpu-driven-instances) with a cell for each square of the map |
+| a forest of 10,000 trees | [instance batches](3d-crowds.md#gpu-driven-instances) with a cell for each square of the map |
 | water, sky, day and night | [`Water`](water.md), `SkyKit`, `DayNight` |
-| a preview that follows the mouse | [`update_mesh`](3d.md#change-a-mesh-made-in-code) and a material that is [in front](3d.md#change-a-mesh-made-in-code) |
+| a preview that follows the mouse | [`update_mesh`](3d-models.md#change-a-mesh-made-in-code) and a material that is [in front](3d-models.md#change-a-mesh-made-in-code) |
 | a price beside it, names over towns | [`pin_to`, `pin_each`, `at_edges`](ui.md#names-and-bars-over-things) |
 | windows, tables, charts | [`ui.desk()`, `window`, `table`, `line_chart`](ui-widgets.md#floating-windows) |
 | vehicles that take part in no physics | one system and `SmoothMotion` |

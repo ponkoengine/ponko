@@ -499,7 +499,7 @@ roof. It keeps the heights that the model has then, so paint again after you mov
 
 The pieces are no entities: a forest is one line in the hierarchy, however many
 trees it has. A click on one of them selects it, and `F` shows all of it.
-[The game](3d.md#forests-rocks-and-grass) can ask for the pieces near a place and
+[The game](terrain.md#forests-rocks-and-grass) can ask for the pieces near a place and
 fell a tree, and a save remembers that.
 
 ## Light and sky
@@ -515,7 +515,7 @@ on it takes that back.
   back, or **Save as a Look**: a file in `looks/` that several levels can use.
   **Give Changes** puts what you changed in one level into that file, for all.
 - **Baked Light** works out how light goes on from wall to wall and keeps it in
-  a file beside the level, for [weak machines and the browser](3d.md#bake-a-level).
+  a file beside the level, for [weak machines and the browser](3d-bake.md#bake-a-level).
   **Bake the light** takes a moment and says how long; when the level changed
   since, it says so, and **Bake again** brings it up to date. **Up to quality**
   keeps it for the graphics qualities that have no better light.
@@ -626,7 +626,7 @@ moves by it: drag **speed** up and it walks, then runs; press **jump** and it ju
 **Put into the Level** puts the character there, moved by its graph; dragging the
 file into the view does the same. The graph inside the file of a
 [2D skeleton](skeleton2d.md#blending-and-the-state-machine) opens in the same page.
-For the code, see [Its graph](3d.md#its-graph).
+For the code, see [Its graph](3d-animation.md#its-graph).
 
 ## Shaders
 
@@ -645,7 +645,7 @@ code says line by line how.
 - **Values** are the numbers, colors and images that each material can set for itself.
   **+ Value** writes the line that declares one:
   `var<private> amount: f32 = 0.5; // value 0 to 1`. The slider under the picture
-  changes the default in the code. See [Values with names](3d.md#values-with-names).
+  changes the default in the code. See [Values with names](3d-shaders.md#values-with-names).
 - **Show as a Color**, for the word at the cursor, paints that value on the model,
   for a number from black to white. It is how one looks for a mistake.
 - While you type, the functions and inputs of the engine are offered with what they

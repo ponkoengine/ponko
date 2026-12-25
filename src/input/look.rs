@@ -2,7 +2,7 @@
 //! gyro turn a view by, and catching the mouse while the game is played.
 //!
 //! The camera rigs read it with
-//! [`FirstPersonCamera::look_input`](https://ponko.dev/guide/3d.html#camera-rigs).
+//! [`FirstPersonCamera::look_input`](https://ponko.dev/guide/3d-camera.html#camera-rigs).
 
 // Only the 3D camera rigs read it so far.
 #![cfg_attr(not(feature = "3d"), allow(dead_code))]

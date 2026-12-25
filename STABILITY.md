@@ -332,7 +332,7 @@ is one the game's code can't declare too, so the engine reserves the prefix
   and `custom_globals` (and with `+ textures`, `custom_texture2`,
   `custom_texture3` and `custom_array3`).
 
-The guide's [Names the engine reserves](book/src/3d.md#names-the-engine-reserves)
+The guide's [Names the engine reserves](book/src/3d-shaders.md#names-the-engine-reserves)
 has the details.
 
 ## Determinism

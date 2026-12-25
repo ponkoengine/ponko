@@ -66,7 +66,7 @@ An entity becomes a body with a `d3::Transform`, a `d3::RigidBody` and a
 `d3::Velocity` the spawn lacks, and a collider without a body brings
 `d3::RigidBody::fixed()` ([required components](ecs.md#required-components)).
 Terrain gets a **heightfield** made from the same
-heights, size and corner as its [terrain tile](3d.md), so what you walk on
+heights, size and corner as its [terrain tile](terrain.md), so what you walk on
 is what you see:
 
 <div class="lang-pair">
@@ -806,7 +806,7 @@ triggers stay as they were. Rays, the `cast_` queries, `overlap_sphere` and its
 like all work with `shots()`.
 
 `HitZones::humanoid()` finds the bones of a human by their names, as
-[animation retargeting](3d.md#retargeting-humanoid-animations) does, and takes the thickness from their length.
+[animation retargeting](3d-animation.md#retargeting-humanoid-animations) does, and takes the thickness from their length.
 A bone it can't find is left out and named once in the log. Other creatures get
 zones of your own, also next to the human ones:
 
