@@ -308,7 +308,7 @@ impl Graphics {
                 })
                 .map_err(|error| Error::decode(path, error))?;
                 let export =
-                    serde_json::from_value(sheet.export).map_err(|error| Error::decode(path, error.to_string()))?;
+                    ponko_base::floats::read(&sheet.export).map_err(|error| Error::decode(path, error.to_string()))?;
                 let image = Image {
                     width: sheet.width,
                     height: sheet.height,

@@ -759,7 +759,7 @@ fn bad_skeleton_files_are_errors_that_say_what_is_wrong() {
         ("named \"hip\"", Box::new(|v| v["bones"][1]["parent"] = "hip".into())),
         ("isn't a color", Box::new(|v| v["slots"][1]["color"] = "red".into())),
         (
-            "exactly one of",
+            "not several",
             Box::new(|v| v["graph"]["states"][1]["blend1d"] = serde_json::json!({ "parameter": "speed", "clips": [] })),
         ),
         (

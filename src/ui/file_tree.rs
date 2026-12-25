@@ -1582,7 +1582,7 @@ impl Ui {
         if let Some(pin) = word("pin") {
             l = match pin {
                 "fill" => l.pin(UiPin::TopLeft).fill_width().fill_height(),
-                pin => match serde_json::from_value(Value::from(pin)) {
+                pin => match ponko_base::floats::read(&Value::from(pin)) {
                     Ok(pin) => l.pin(pin),
                     Err(_) => l,
                 },
@@ -2546,5 +2546,5 @@ pub(super) fn sides(value: &Value) -> [f32; 4] {
 }
 
 fn align(word: &str) -> Option<UiAlign> {
-    serde_json::from_value(Value::from(word)).ok()
+    ponko_base::floats::read(&Value::from(word)).ok()
 }

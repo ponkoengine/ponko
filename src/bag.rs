@@ -98,7 +98,7 @@ impl Item {
     /// says nothing or something that isn't one.
     #[must_use]
     pub fn value<T: DeserializeOwned>(&self, name: &str) -> Option<T> {
-        T::deserialize(self.more.get(name)?).ok()
+        ponko_base::floats::read(self.more.get(name)?).ok()
     }
 }
 

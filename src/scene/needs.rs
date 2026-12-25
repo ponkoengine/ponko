@@ -228,7 +228,7 @@ impl Ctx {
             needs.push(Need::Character(c.clone()))
         });
         reflect::components_within(json, "TileMapFile", &mut |map| {
-            if let Ok(map) = serde_json::from_value::<TileMapFile>(map.clone())
+            if let Ok(map) = ponko_base::floats::read::<TileMapFile>(map)
                 && !map.path.is_empty()
             {
                 needs.push(Need::Map(map.path, Some(map.level).filter(|l| !l.is_empty())));

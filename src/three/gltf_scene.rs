@@ -1237,7 +1237,7 @@ impl Ctx {
         {
             scene.instances.clear();
             scene.overrides.clear();
-            scene.plays = serde_json::from_value(plays.clone()).unwrap_or_default();
+            scene.plays = ponko_base::floats::read(plays).unwrap_or_default();
         }
     }
 

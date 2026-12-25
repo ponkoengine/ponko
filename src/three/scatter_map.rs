@@ -516,19 +516,19 @@ impl ScatterMap {
         let mut take = |name: &str| rest.remove(name);
         let as_bad = |name: &str, e: serde_json::Error| bad(format!("\"{name}\": {e}"));
         if let Some(seed) = take("seed") {
-            out.seed = serde_json::from_value(seed).map_err(|e| as_bad("seed", e))?;
+            out.seed = ponko_base::floats::read(&seed).map_err(|e| as_bad("seed", e))?;
         }
         if let Some(placed) = take("placed") {
-            out.placed = serde_json::from_value(placed).map_err(|e| as_bad("placed", e))?;
+            out.placed = ponko_base::floats::read(&placed).map_err(|e| as_bad("placed", e))?;
         }
         if let Some(removed) = take("removed") {
-            out.removed = serde_json::from_value(removed).map_err(|e| as_bad("removed", e))?;
+            out.removed = ponko_base::floats::read(&removed).map_err(|e| as_bad("removed", e))?;
         }
         let painted: Option<Painted> = take("painted")
-            .map(serde_json::from_value)
+            .map(|painted| ponko_base::floats::read(&painted))
             .transpose()
             .map_err(|e| as_bad("painted", e))?;
-        out.rules = serde_json::from_value(serde_json::Value::Object(rest)).map_err(|e| bad(e.to_string()))?;
+        out.rules = ponko_base::floats::read(&serde_json::Value::Object(rest)).map_err(|e| bad(e.to_string()))?;
         out.check().map_err(bad)?;
         let Some(painted) = painted else { return Ok(out) };
         if !WIDE.contains(&painted.every) {

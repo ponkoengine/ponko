@@ -3,13 +3,11 @@
 //! `{"$float": "inf"}`, `"-inf"` or `"nan"`. A NaN with other bits than Rust's
 //! has them in hex (`"nan:ffc00000"`), so a loaded world still hashes the same.
 
-use serde::de::value::{SeqDeserializer, StringDeserializer};
-use serde::de::{
-    DeserializeOwned, DeserializeSeed, EnumAccess, IgnoredAny, IntoDeserializer, MapAccess, VariantAccess, Visitor,
-};
+use serde::de::DeserializeOwned;
 use serde::ser::{self, Serialize, Serializer};
-use serde::{Deserialize, Deserializer, forward_to_deserialize_any};
-use serde_json::{Error, Map, Value};
+use serde_json::{Map, Value};
+
+pub use crate::reading::read;
 
 /// The only key of a float JSON can't hold.
 const KEY: &str = "$float";
@@ -29,19 +27,13 @@ pub fn from_json<T: DeserializeOwned>(json: Value) -> Result<T, String> {
 /// [`from_json`] from a value to keep. The error starts with the field that
 /// doesn't fit, if one can be told.
 pub fn read_json<T: DeserializeOwned>(json: &Value) -> Result<T, String> {
-    read(json).map_err(|why| match misfit::<T>(json, &why) {
-        Some(field) => format!("`{field}`: {why}"),
-        None => why,
+    read(json).map_err(|err| {
+        let why = err.to_string();
+        match misfit::<T>(json, &why) {
+            Some(field) => format!("`{field}`: {why}"),
+            None => why,
+        }
     })
-}
-
-fn read<T: DeserializeOwned>(json: &Value) -> Result<T, String> {
-    let read = if has_special(json) {
-        T::deserialize(Reader(json.clone()))
-    } else {
-        T::deserialize(json)
-    };
-    read.map_err(|err| err.to_string())
 }
 
 /// The field (`one_way`, `shape.radius`) that makes `json` fail with `why`.
@@ -59,7 +51,7 @@ fn misfit<T: DeserializeOwned>(json: &Value, why: &str) -> Option<String> {
             if let Some(Value::Object(fields)) = without.pointer_mut(&at) {
                 fields.remove(name);
             }
-            let now = read::<T>(&without).err();
+            let now = read::<T>(&without).err().map(|err| err.to_string());
             // Required fields: which one is missing says nothing about this one.
             let missing = |why: &str| why.starts_with("missing field");
             if now.as_deref() == Some(why) || missing(why) && now.as_deref().is_some_and(missing) {
@@ -149,20 +141,20 @@ fn special_f64(v: f64) -> Option<String> {
 
 /// A float JSON can't hold, as wide as it was written.
 #[derive(Clone, Copy)]
-enum Special {
+pub(crate) enum Special {
     F32(f32),
     F64(f64),
 }
 
 impl Special {
-    fn wide(self) -> f64 {
+    pub(crate) fn wide(self) -> f64 {
         match self {
             Self::F32(v) => v.into(),
             Self::F64(v) => v,
         }
     }
 
-    fn narrow(self) -> f32 {
+    pub(crate) fn narrow(self) -> f32 {
         match self {
             Self::F32(v) => v,
             Self::F64(v) => v as f32,
@@ -170,7 +162,7 @@ impl Special {
     }
 }
 
-fn special(json: &Value) -> Option<Special> {
+pub(crate) fn special(json: &Value) -> Option<Special> {
     let map = json.as_object().filter(|m| m.len() == 1)?;
     let found = match map.get(KEY)?.as_str()? {
         "inf" => Special::F64(f64::INFINITY),
@@ -186,14 +178,6 @@ fn special(json: &Value) -> Option<Special> {
         }
     };
     (!found.wide().is_finite()).then_some(found)
-}
-
-fn has_special(json: &Value) -> bool {
-    match json {
-        Value::Array(list) => list.iter().any(has_special),
-        Value::Object(map) => special(json).is_some() || map.values().any(has_special),
-        _ => false,
-    }
 }
 
 // ---- Writing ---------------------------------------------------------------
@@ -376,173 +360,5 @@ impl<S: ser::SerializeMap> ser::SerializeMap for Floats<S> {
     }
     fn end(self) -> Result<S::Ok, S::Error> {
         self.0.end()
-    }
-}
-
-// ---- Reading ---------------------------------------------------------------
-
-/// Reads JSON as serde_json does, and the marked floats as floats, also
-/// where a type looks at the value before it knows what it is (`flatten`,
-/// untagged and tagged enums).
-struct Reader(Value);
-
-impl Reader {
-    fn map<'de, V: Visitor<'de>>(map: Map<String, Value>, visitor: V) -> Result<V::Value, Error> {
-        let mut entries = Entries {
-            rest: map.into_iter(),
-            value: Value::Null,
-        };
-        let out = visitor.visit_map(&mut entries)?;
-        match entries.rest.len() {
-            0 => Ok(out),
-            n => Err(serde::de::Error::invalid_length(n, &"fewer elements in map")),
-        }
-    }
-}
-
-impl<'de> Deserializer<'de> for Reader {
-    type Error = Error;
-
-    fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
-        match special(&self.0) {
-            Some(Special::F32(v)) => return visitor.visit_f32(v),
-            Some(Special::F64(v)) => return visitor.visit_f64(v),
-            None => {}
-        }
-        match self.0 {
-            Value::Object(map) => Self::map(map, visitor),
-            Value::Array(list) => {
-                let mut list = SeqDeserializer::new(list.into_iter().map(Reader));
-                let out = visitor.visit_seq(&mut list)?;
-                list.end()?;
-                Ok(out)
-            }
-            leaf => leaf.deserialize_any(visitor),
-        }
-    }
-
-    fn deserialize_f32<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
-        match special(&self.0) {
-            Some(v) => visitor.visit_f32(v.narrow()),
-            None => self.deserialize_any(visitor),
-        }
-    }
-
-    fn deserialize_option<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
-        match self.0 {
-            Value::Null => visitor.visit_none(),
-            _ => visitor.visit_some(self),
-        }
-    }
-
-    fn deserialize_newtype_struct<V: Visitor<'de>>(self, _: &'static str, visitor: V) -> Result<V::Value, Error> {
-        visitor.visit_newtype_struct(self)
-    }
-
-    fn deserialize_enum<V: Visitor<'de>>(
-        self,
-        name: &'static str,
-        variants: &'static [&'static str],
-        visitor: V,
-    ) -> Result<V::Value, Error> {
-        match self.0 {
-            Value::Object(map) if map.len() == 1 => {
-                let (variant, value) = map.into_iter().next().unwrap_or_default();
-                visitor.visit_enum(Variant { variant, value })
-            }
-            other => other.deserialize_enum(name, variants, visitor),
-        }
-    }
-
-    fn deserialize_ignored_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
-        visitor.visit_unit()
-    }
-
-    forward_to_deserialize_any! {
-        bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f64 char str string bytes byte_buf
-        unit unit_struct seq tuple tuple_struct map struct identifier
-    }
-}
-
-impl<'de> IntoDeserializer<'de, Error> for Reader {
-    type Deserializer = Self;
-    fn into_deserializer(self) -> Self {
-        self
-    }
-}
-
-struct Entries {
-    rest: serde_json::map::IntoIter,
-    value: Value,
-}
-
-impl<'de> MapAccess<'de> for Entries {
-    type Error = Error;
-
-    fn next_key_seed<K: DeserializeSeed<'de>>(&mut self, seed: K) -> Result<Option<K::Value>, Error> {
-        let Some((key, value)) = self.rest.next() else {
-            return Ok(None);
-        };
-        self.value = value;
-        // serde_json reads a key that is a number, a bool or an enum from
-        // its text, but only in a map of its own.
-        Value::Object(Map::from_iter([(key, Value::Null)])).deserialize_map(OnlyKey(seed))
-    }
-
-    fn next_value_seed<V: DeserializeSeed<'de>>(&mut self, seed: V) -> Result<V::Value, Error> {
-        seed.deserialize(Reader(self.value.take()))
-    }
-
-    fn size_hint(&self) -> Option<usize> {
-        Some(self.rest.len())
-    }
-}
-
-/// The key of a map with one entry.
-struct OnlyKey<K>(K);
-
-impl<'de, K: DeserializeSeed<'de>> Visitor<'de> for OnlyKey<K> {
-    type Value = Option<K::Value>;
-
-    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("a map with one entry")
-    }
-
-    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-        let key = map.next_key_seed(self.0)?;
-        map.next_value::<IgnoredAny>()?;
-        Ok(key)
-    }
-}
-
-struct Variant {
-    variant: String,
-    value: Value,
-}
-
-impl<'de> EnumAccess<'de> for Variant {
-    type Error = Error;
-    type Variant = Reader;
-
-    fn variant_seed<V: DeserializeSeed<'de>>(self, seed: V) -> Result<(V::Value, Reader), Error> {
-        let name: StringDeserializer<Error> = self.variant.into_deserializer();
-        Ok((seed.deserialize(name)?, Reader(self.value)))
-    }
-}
-
-impl<'de> VariantAccess<'de> for Reader {
-    type Error = Error;
-
-    fn unit_variant(self) -> Result<(), Error> {
-        <()>::deserialize(self)
-    }
-    fn newtype_variant_seed<T: DeserializeSeed<'de>>(self, seed: T) -> Result<T::Value, Error> {
-        seed.deserialize(self)
-    }
-    fn tuple_variant<V: Visitor<'de>>(self, _: usize, visitor: V) -> Result<V::Value, Error> {
-        self.deserialize_any(visitor)
-    }
-    fn struct_variant<V: Visitor<'de>>(self, _: &'static [&'static str], visitor: V) -> Result<V::Value, Error> {
-        self.deserialize_any(visitor)
     }
 }

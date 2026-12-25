@@ -761,7 +761,7 @@ impl InputScenario {
 
     /// Like [`from_json`](Self::from_json), from a parsed value.
     pub fn from_value(value: &Value) -> Result<Self, ScenarioError> {
-        let file: FileWire = serde_json::from_value(value.clone()).map_err(|e| ScenarioError(e.to_string()))?;
+        let file: FileWire = ponko_base::floats::read(value).map_err(|e| ScenarioError(e.to_string()))?;
         Self::from_file(file)
     }
 

@@ -42,7 +42,7 @@ impl Spot {
     fn carry(self, name: &str, value: Value, back: bool) -> Value {
         let carried = match name {
             "Transform2D" => self.d2.filter(|at| *at != T2::default()).and_then(|at| {
-                let t: T2 = serde_json::from_value(value.clone()).ok()?;
+                let t: T2 = ponko_base::floats::read(&value).ok()?;
                 let t = if back {
                     rounded2d(at.to_local(&t))
                 } else {
@@ -52,7 +52,7 @@ impl Spot {
             }),
             #[cfg(feature = "3d")]
             "Transform3D" => self.d3.filter(|at| *at != T3::default()).and_then(|at| {
-                let t: T3 = serde_json::from_value(value.clone()).ok()?;
+                let t: T3 = ponko_base::floats::read(&value).ok()?;
                 let t = match back {
                     true => rounded3d(crate::attach::relative3d(&at, &t)),
                     false => crate::attach::compose3d(&at, &t),

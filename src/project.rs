@@ -341,7 +341,7 @@ impl ProjectFile {
             for key in path.iter().rev() {
                 one = Value::Object(Map::from_iter([((*key).to_string(), one)]));
             }
-            let e = serde_json::from_value::<Self>(one).err()?.to_string();
+            let e = ponko_base::floats::read::<Self>(&one).err()?.to_string();
             let line = line_of(text, path).unwrap_or(1);
             let name = path.join(".");
             if e.starts_with("unknown field") {
@@ -373,7 +373,7 @@ impl ProjectFile {
                 }
             }
         }
-        let mut project: Self = serde_json::from_value(Value::Object(good))?;
+        let mut project: Self = ponko_base::floats::read(&Value::Object(good))?;
         project.unknown = unknown;
         let mut drop = |path: &[&str], why: &str| problems.push(at(text, path, why));
         if project.window.size.is_some_and(|s| s.min_element() == 0) {
@@ -512,7 +512,7 @@ fn near(path: &[&str]) -> String {
 /// The keys of `part`, from what an unknown one is told.
 fn known_in(part: &str) -> Vec<String> {
     let wrong = serde_json::json!({ part: { "?": 0 } });
-    let e = serde_json::from_value::<ProjectFile>(wrong)
+    let e = ponko_base::floats::read::<ProjectFile>(&wrong)
         .err()
         .map(|e| e.to_string());
     let e = e.unwrap_or_default();
