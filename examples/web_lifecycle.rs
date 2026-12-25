@@ -83,6 +83,6 @@ fn frame(ctx: &mut Ctx, ticks: u64) {
     );
     ctx.gfx.clear(Color::hex(0x1E2A38));
     ctx.gfx
-        .draw_text(&format!("{ticks}"), vec2(40.0, 40.0), 32.0, Color::WHITE);
+        .draw_text(format_args!("{ticks}"), vec2(40.0, 40.0), 32.0, Color::WHITE);
     ctx.world.insert_resource(f);
 }

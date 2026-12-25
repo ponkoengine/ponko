@@ -25,6 +25,14 @@ use glam::Vec2;
 
 use crate::color::Color;
 
+/// Makes `out` the text that `text` prints; `out`'s memory is used again.
+pub(crate) fn print_into(out: &mut String, text: impl std::fmt::Display) {
+    use std::fmt::Write;
+    out.clear();
+    // Only a `Display` of the game's own can fail; what it wrote is shown.
+    let _ = write!(out, "{text}");
+}
+
 mod atlas;
 mod edge;
 #[cfg(feature = "text-shaping")]

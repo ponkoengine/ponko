@@ -445,7 +445,7 @@ offsets put them ([Transforms](hierarchy.md#transforms)).
 # struct Score(u32);
 fn hud(ctx: &mut Ctx) {
     let score = ctx.world.resource::<Score>().0;
-    ctx.gfx.draw_text(&format!("Score: {score}"), vec2(16.0, 16.0), 24.0, Color::WHITE);
+    ctx.gfx.draw_text(format_args!("Score: {score}"), vec2(16.0, 16.0), 24.0, Color::WHITE);
 }
 
 let game = Game::new("Text", 800, 600).add(Phase::Draw, hud);

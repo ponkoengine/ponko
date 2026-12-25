@@ -1488,7 +1488,8 @@ fails a test instead of shipping:
 - `tests/steady_alloc_paths.rs`: calls a game makes every frame held to
   none, by the count of the system making them: filling a localized line
   with numbers and a plural (`Strings::format_into`), asking whether a save
-  is there (`Storage::exists`).
+  is there (`Storage::exists`), a HUD written with `format_args!`
+  (`Ui::set_text`, `Graphics::draw_text`).
 - `src/render/frame_alloc_render_test.rs` (the library's tests, with the
   `3d` feature): whole drawn frames offscreen with GPU timing off, the
   game's thread only. The bound is checked on Metal; other backends print
@@ -1504,6 +1505,9 @@ layout tree and locale state), `Strings::format_into` formatted each number
 into a temporary string and lowercased the language for each plural,
 `Storage::exists` uppercased each part of the name and joined a new path,
 and the renderer made a new list for the 3D passes' command buffers.
+The three walk-throughs were measured again on 25 December 2026, with the
+crowd's step on one thread and the games' HUDs written in place: "before"
+is `main` without those two changes.
 
 | Scene | Before | After | What is left |
 |---|---|---|---|
@@ -1517,9 +1521,9 @@ and the renderer made a new list for the 3D passes' command buffers.
 | Instance batches: four of a thousand cubes | 0.00 | 0.00 | |
 | Terrain: 5 x 5 tiles and a lake | 0.00 | 0.00 | |
 | Water: a lake, a river and the sea, crates floating | 5.94 | 5.94 | rapier's step: the bodies the buoyancy forces touch (its list of modified bodies is taken, not cleared, every step), its solver's stage sync and its debug-build checks |
-| Coin Dash walk-through | 13.04 | 7.98 | the HUD: its lines are `Strings::format`ted into new strings in a new list every frame |
-| Ember Hop walk-through | 36.68 | 36.66 | loading levels, saving at braziers, the HUD's strings, rapier |
-| Shard Grove walk-through | 64.67 | 54.66 | rapier's contact manifolds, `navmesh-rs` queries, the HUD's screens and notices cloned and formatted every frame |
+| Coin Dash walk-through | 28.29 | 7.37 | the status line and the menus: `Strings::format`ted into new strings in a new list every frame |
+| Ember Hop walk-through | 42.02 | 41.05 | loading levels, saving at braziers, the HUD's strings, rapier |
+| Shard Grove walk-through | 997.10 | 228.32 | `navmesh-rs`: the crowd's step (193) and queries; rapier's contact manifolds. The HUD: none |
 | Drawn 2D frame (sprites, tile map, particles, UI, text) | 106.30 | 106.30 | wgpu and Metal |
 | Drawn 3D frame (64 cubes, six skinned characters) | 65.02 | 64.02 | wgpu and Metal |
 
@@ -1544,14 +1548,18 @@ What can't go to zero, and why:
 - **Navigation queries.** Each path query builds `navmesh-rs` node pools:
   its query object borrows the mesh, so the engine can't keep one between
   calls. Its surface walks and tile lookups collect into vectors of their
-  own. A crawler that re-plans every frame pays that every frame.
+  own. A crawler that re-plans every frame pays that every frame. The step
+  of a crowd (agents with `avoidance`) makes such a query for each of its
+  stages, whatever the size of the crowd.
 - **Text arguments and `format`.** `Strings::format` returns a new
   `String`, and an `Arg` made from text owns a copy of it; numbers and
   plurals filled with `format_into` into a kept string allocate nothing.
-- **Game code.** Formatting a new `String` per line of HUD text, `clone()`
+- **Game code.** Making a new `String` per line of HUD text, `clone()`
   of resources holding vectors, and `remove_resource` followed by
-  `insert_resource` (which boxes the value again) each allocate. Write into
-  a string kept between frames (`write!`, [`Strings::format_into`](localization.md)),
+  `insert_resource` (which boxes the value again) each allocate. Give
+  `ui.set_text` and `ctx.gfx.draw_text` a `format_args!(..)` in place of a
+  `format!(..)`: it is written straight into the engine's own buffer. Keep a
+  string between frames for the rest (`write!`, [`Strings::format_into`](localization.md)),
   read in place, and lend a resource out of an `Option` slot or with
   `World::resource_scope`.
 

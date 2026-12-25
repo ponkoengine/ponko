@@ -264,7 +264,7 @@ fn walk(ctx: &mut Ctx) {
 fn hint(ctx: &mut Ctx) {
     // This player's own keys or buttons: "Space", "Enter", "A".
     let jump = ctx.input.player(1).action_glyphs("jump");
-    ctx.gfx.draw_text(&format!("{jump} jumps"), vec2(20.0, 20.0), 20.0, Color::WHITE);
+    ctx.gfx.draw_text(format_args!("{jump} jumps"), vec2(20.0, 20.0), 20.0, Color::WHITE);
 }
 # Game::new("t", 1, 1).setup(setup).system(join).sim_system(walk).system(hint).run_headless(1);
 ```

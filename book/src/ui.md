@@ -579,8 +579,8 @@ pub fn shop(ctx: &mut Ctx) {
         let clicked = ui.name(clicked).unwrap_or_default().to_owned();
         if let Some(item) = clicked.strip_prefix("item.") {
             ui.set_enabled(buy, true);
-            ui.set_text(buy, format!("Buy item {item}"));
-            ui.set_text(message, format!("Buy item {item}?"));
+            ui.set_text(buy, format_args!("Buy item {item}"));
+            ui.set_text(message, format_args!("Buy item {item}?"));
         } else if clicked == "buy" {
             ui.push_modal(dialog);
         } else if clicked == "confirm" || clicked == "cancel" {

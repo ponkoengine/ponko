@@ -50,21 +50,22 @@ pub fn run(b: &mut Bench) {
     }
 }
 
-/// 200 agents crossing a 100 m square of pillars while one obstacle moves
+/// 200 agents (and crowds of 8 and 1000) crossing a 100 m square of pillars while one obstacle moves
 /// each tick in a corner none of them goes to: what a tick costs, for the
 /// path followers and for the crowd, and the same with the obstacle still.
 pub fn moving_obstacle(b: &mut Bench) {
-    const AGENTS: usize = 200;
     let mut sources = vec![NavSource::from_mesh(&MeshData::plane(100.0), Transform3D::default())];
     for i in 0..100 {
         let at = vec3((i % 10) as f32 * 9.0 - 40.5, 1.0, (i / 10) as f32 * 9.0 - 40.5);
         sources.push(NavSource::from_mesh(&MeshData::cube(2.0), Transform3D::at(at)));
     }
-    for (name, avoidance, moves) in [
-        ("nav3d/200-agents-still-obstacle", false, false),
-        ("nav3d/200-agents-moving-obstacle", false, true),
-        ("nav3d/200-crowd-still-obstacle", true, false),
-        ("nav3d/200-crowd-moving-obstacle", true, true),
+    for (name, agents, avoidance, moves) in [
+        ("nav3d/200-agents-still-obstacle", 200, false, false),
+        ("nav3d/200-agents-moving-obstacle", 200, false, true),
+        ("nav3d/8-crowd-still-obstacle", 8_usize, true, false),
+        ("nav3d/200-crowd-still-obstacle", 200, true, false),
+        ("nav3d/1000-crowd-still-obstacle", 1_000, true, false),
+        ("nav3d/200-crowd-moving-obstacle", 200, true, true),
     ] {
         if b.skips(name) {
             continue;
@@ -94,11 +95,12 @@ pub fn moving_obstacle(b: &mut Bench) {
                 ctx.world.insert_resource(nav);
                 ctx.world
                     .spawn((NavObstacle::cuboid(vec3(48.0, 0.5, 40.0), vec3(1.0, 1.0, 1.0)),));
-                for i in 0..AGENTS {
-                    let (x, z) = ((i % 10) as f32, (i / 10) as f32);
+                let columns = agents.div_ceil(30).max(10);
+                for i in 0..agents {
+                    let (x, z) = ((i % columns) as f32, (i / columns) as f32);
                     let at = vec3(-46.0 + x * 0.9, 0.0, z * 3.0 - 45.0);
                     let agent = NavAgent3D {
-                        destination: Some(vec3(at.x + 80.0, 0.0, -at.z * 0.5 - 10.0)),
+                        destination: Some(vec3((at.x + 80.0).min(46.0), 0.0, -at.z * 0.5 - 10.0)),
                         avoidance,
                         ..Default::default()
                     };

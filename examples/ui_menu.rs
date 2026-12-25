@@ -98,7 +98,7 @@ pub fn react(ui: &mut Ui, menu: &Menu, event: UiEvent) -> bool {
     match event {
         UiEvent::Clicked(id) if id == menu.play => {
             let name = ui.text(menu.name).unwrap_or_default().to_owned();
-            ui.set_text(menu.status, format!("Started a run for {name}"));
+            ui.set_text(menu.status, format_args!("Started a run for {name}"));
         }
         UiEvent::Clicked(id) if id == menu.quit => ui.push_modal(menu.dialog),
         UiEvent::Clicked(id) if id == menu.no => {
@@ -109,7 +109,7 @@ pub fn react(ui: &mut Ui, menu: &Menu, event: UiEvent) -> bool {
         UiEvent::ScreenPopped(id) if id == menu.root => ui.push_modeless(menu.root),
         UiEvent::Changed(id) if id == menu.volume => {
             let percent = (ui.value(id).unwrap_or(0.0) * 100.0).round();
-            ui.set_text(menu.status, format!("Volume {percent}%"));
+            ui.set_text(menu.status, format_args!("Volume {percent}%"));
         }
         UiEvent::Changed(id) if id == menu.music => {
             let on = ui.value(id).unwrap_or(0.0) >= 0.5;

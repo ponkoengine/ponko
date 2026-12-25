@@ -982,7 +982,7 @@ impl UiBuilder<'_> {
     /// let name = ui.text_input(root).text("Player").id();
     /// assert_eq!(ui.text(name), Some("Player"));
     /// ```
-    pub fn text(self, text: impl AsRef<str>) -> Self {
+    pub fn text(self, text: impl std::fmt::Display) -> Self {
         self.ui.set_text(self.id, text);
         self
     }
@@ -1567,7 +1567,7 @@ impl Ui {
     /// let root = ui.root().id();
     /// let score = ui.label(root, "Score: 0").id();
     /// ```
-    pub fn label(&mut self, parent: UiId, text: impl AsRef<str>) -> UiBuilder<'_> {
+    pub fn label(&mut self, parent: UiId, text: impl std::fmt::Display) -> UiBuilder<'_> {
         self.build(parent, UiWidget::Label).text(text)
     }
     /// A title: a label in the theme's title color and size
@@ -1582,7 +1582,7 @@ impl Ui {
     /// let paint = ui.paint(lobby).unwrap();
     /// assert_eq!((paint.color, paint.font_size), (Color::YELLOW, 30.0));
     /// ```
-    pub fn title(&mut self, parent: UiId, text: impl AsRef<str>) -> UiBuilder<'_> {
+    pub fn title(&mut self, parent: UiId, text: impl std::fmt::Display) -> UiBuilder<'_> {
         let builder = self.build(parent, UiWidget::Label).text(text);
         if let Some(n) = builder.ui.node(builder.id) {
             let which = builder.ui.styles.which(n.look);
@@ -1603,7 +1603,7 @@ impl Ui {
     /// let root = ui.root().id();
     /// let play = ui.button(root, "Play").layout(ponko::ui::UiLayout::fixed(200.0, 40.0)).id();
     /// ```
-    pub fn button(&mut self, parent: UiId, text: impl AsRef<str>) -> UiBuilder<'_> {
+    pub fn button(&mut self, parent: UiId, text: impl std::fmt::Display) -> UiBuilder<'_> {
         self.build(parent, UiWidget::Button).text(text)
     }
     /// An image, stretched over the node: a [`Texture`], a
@@ -1646,7 +1646,7 @@ impl Ui {
     /// let root = ui.root().id();
     /// let music = ui.toggle(root, "Music").value(1.0).id();
     /// ```
-    pub fn toggle(&mut self, parent: UiId, text: impl AsRef<str>) -> UiBuilder<'_> {
+    pub fn toggle(&mut self, parent: UiId, text: impl std::fmt::Display) -> UiBuilder<'_> {
         self.build(parent, UiWidget::Toggle).text(text)
     }
     /// A 0..1 slider.

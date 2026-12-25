@@ -364,7 +364,7 @@ fn hud(ctx: &mut Ctx) {
         start_over(ctx);
     }
     let (lit, all) = lanterns_lit(&mut ctx.world);
-    ctx.ui.set_text(ids.count, format!("Lanterns lit: {lit} / {all}"));
+    ctx.ui.set_text(ids.count, format_args!("Lanterns lit: {lit} / {all}"));
     if lit == all && !ctx.ui.is_shown(ids.done) {
         ctx.ui.push_modal(ids.done);
     }

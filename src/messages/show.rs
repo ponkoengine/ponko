@@ -179,7 +179,7 @@ fn cut(gfx: &mut Graphics, text: &str, width: f32) -> String {
         return text.to_string();
     }
     let ends: Vec<usize> = text.char_indices().map(|(i, _)| i).collect();
-    let fits = ends.partition_point(|&end| gfx.measure_text(&format!("{}...", &text[..end]), SIZE).x <= width);
+    let fits = ends.partition_point(|&end| gfx.measure_text(format_args!("{}...", &text[..end]), SIZE).x <= width);
     format!("{}...", &text[..ends[fits.saturating_sub(1)]])
 }
 

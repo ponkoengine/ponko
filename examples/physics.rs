@@ -256,7 +256,7 @@ fn draw(ctx: &mut Ctx) {
     }
     let bodies = ctx.physics.body_count();
     ctx.gfx.draw_text(
-        &format!(
+        format_args!(
             "{bodies} bodies  |  left click: crate  right click: ball  middle click: rock  space: blast  R: reset"
         ),
         vec2(30.0, 30.0),

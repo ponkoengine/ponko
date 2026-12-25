@@ -582,7 +582,7 @@ impl Ui {
             return usize::MAX;
         };
         let label = self.add_child(legend, UiWidget::Label, UiLayout::auto());
-        self.set_text(label, name);
+        self.set_text(label, name.as_ref());
         // Room for the color swatch at either end (a right-to-left
         // language puts it at the right).
         let swatch = 14.0;

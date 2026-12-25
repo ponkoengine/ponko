@@ -298,7 +298,7 @@ fn count_down(ctx: &mut Ctx) {
 /// Everyone sees the time.
 fn show_time(ctx: &mut Ctx) {
     let left = ctx.world.resource::<Round>().seconds_left;
-    ctx.gfx.draw_text(&format!("{left:.0}"), vec2(0.0, 200.0), 24.0, Color::WHITE);
+    ctx.gfx.draw_text(format_args!("{left:.0}"), vec2(0.0, 200.0), 24.0, Color::WHITE);
 }
 
 let game = Game::new("Rounds", 800, 600)

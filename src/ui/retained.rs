@@ -1093,6 +1093,9 @@ pub struct Ui {
     pub(super) rich_assets: Marked<super::rich::RichAssets>,
     /// Scratch space for laying out rich text.
     pub(super) rich_layout: super::rich::RichLayout,
+    /// What [`Ui::set_text`] prints into, kept so that a text set every
+    /// frame allocates nothing.
+    printed: String,
     /// What the last layout was computed for, and how many ran.
     pub(super) layout_cache: super::retained_layout::LayoutCache,
     /// What need not be done again while nothing changes.
@@ -1212,6 +1215,7 @@ impl Default for Ui {
             adding: 0,
             rich_assets: Default::default(),
             rich_layout: Default::default(),
+            printed: String::new(),
             layout_cache: Default::default(),
             still: Default::default(),
             draw_cache: Default::default(),
@@ -1515,15 +1519,30 @@ impl Ui {
         self.nodes.set(id, |n| &mut n.own_background, true);
         self.nodes.set(id, |n| &mut n.own_color, own_color);
     }
-    /// Set label or input text. Input control characters are discarded.
-    /// A node that held a string table key ([`Ui::set_text_key`]) lets go of it.
+    /// Sets the text of a label, a button or an input: a string, a number,
+    /// anything that can be printed. A text that is made of parts is
+    /// `format_args!(..)`: written straight into the node, it allocates
+    /// nothing, so a HUD can set it every frame. The same text again
+    /// changes nothing.
+    ///
+    /// An input leaves control characters out. A node that held a string
+    /// table key ([`Ui::set_text_key`]) lets go of it.
     /// ```
     /// use ponko::prelude::*;
     /// let mut ui = ponko::ui::Ui::default(); let id = ui.add(ponko::ui::UiWidget::Label, ponko::ui::UiLayout::auto());
     /// ui.set_text(id, "Shop"); assert_eq!(ui.text(id), Some("Shop"));
+    /// let (health, most) = (3, 5);
+    /// ui.set_text(id, format_args!("Health {health} / {most}"));
+    /// assert_eq!(ui.text(id), Some("Health 3 / 5"));
     /// ```
-    pub fn set_text(&mut self, id: UiId, text: impl AsRef<str>) {
-        let text = text.as_ref();
+    pub fn set_text(&mut self, id: UiId, text: impl std::fmt::Display) {
+        let mut printed = std::mem::take(&mut self.printed);
+        crate::text::print_into(&mut printed, text);
+        self.put_text(id, &printed);
+        self.printed = printed;
+    }
+
+    fn put_text(&mut self, id: UiId, text: &str) {
         let shows = |n: &Node| n.key.is_none() && n.text == text && [n.caret, n.anchor] == [text.len(); 2];
         if self.node(id).is_none_or(shows) {
             return;

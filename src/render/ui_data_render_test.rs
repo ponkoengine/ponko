@@ -99,9 +99,9 @@ fn table_screen(painter: &Painter, sorted: bool, chosen: bool) -> (Screen, UiId,
     let ui = &mut screen.ctx.ui;
     for row in ui.table_shown(table) {
         let city = ui.table_cell(table, row, 0).unwrap();
-        ui.set_text(city, format!("City {row}"));
+        ui.set_text(city, format_args!("City {row}"));
         let people = ui.table_cell(table, row, 1).unwrap();
-        ui.set_text(people, format!("{}", 1000 - row));
+        ui.set_text(people, format_args!("{}", 1000 - row));
     }
     frame(&mut screen);
     let image = draw(painter, &mut screen);

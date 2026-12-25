@@ -96,7 +96,7 @@ fn main() {
             // Smaller on a narrow window (a phone's page), so it fits.
             let size = (ctx.camera.viewport().x / 15.0).clamp(12.0, 24.0);
             ctx.gfx.draw_text(
-                &format!("height at the centre: {centre:+.3}"),
+                format_args!("height at the centre: {centre:+.3}"),
                 Vec2::splat(size * 2.0 / 3.0),
                 size,
                 Color::WHITE,

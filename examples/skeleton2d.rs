@@ -280,7 +280,7 @@ fn controls(ctx: &mut Ctx) {
         }
     }
     ctx.gfx.draw_text(
-        &format!(
+        format_args!(
             "speed {:.2} (Left/Right)   Space: jump   hold mouse: reach   last event: {}",
             puppet.speed, puppet.last_event
         ),

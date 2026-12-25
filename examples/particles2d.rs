@@ -181,7 +181,7 @@ fn main() {
                     .query::<&ParticleEmitter>()
                     .for_each(|e| live += e.live_count());
                 ctx.gfx.draw_text(
-                    &format!("{live} particles - click for confetti"),
+                    format_args!("{live} particles - click for confetti"),
                     vec2(16.0, 16.0),
                     18.0,
                     Color::WHITE,

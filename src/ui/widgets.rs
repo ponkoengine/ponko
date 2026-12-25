@@ -555,7 +555,7 @@ impl Ui {
     /// ui.slider(audio).accessible_name("Music volume");
     /// assert_eq!(ui.tab_button(tabs, 0).and_then(|t| ui.text(t)), Some("Audio"));
     /// ```
-    pub fn tab(&mut self, tabs: UiId, title: impl AsRef<str>) -> UiBuilder<'_> {
+    pub fn tab(&mut self, tabs: UiId, title: impl std::fmt::Display) -> UiBuilder<'_> {
         let bar = self
             .node(tabs)
             .filter(|n| n.widget == UiWidget::Tabs)
@@ -677,7 +677,7 @@ impl Ui {
     /// let off = ui.radio(group, "Off").id();
     /// assert_eq!(ui.value(off), Some(1.0));
     /// ```
-    pub fn radio(&mut self, group: UiId, text: impl AsRef<str>) -> UiBuilder<'_> {
+    pub fn radio(&mut self, group: UiId, text: impl std::fmt::Display) -> UiBuilder<'_> {
         let index = self.extra(group).map_or(0, |e| e.parts.len());
         let chosen = self.extra(group).and_then(|e| e.selected) == Some(index);
         assert!(
