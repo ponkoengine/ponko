@@ -414,7 +414,7 @@ impl Ui {
     /// assert_eq!(ui.table_shown(cities), 0..11);
     /// for row in ui.table_shown(cities) {
     ///     let cell = ui.table_cell(cities, row, 0).unwrap();
-    ///     ui.set_text(cell, format!("City {row}"));
+    ///     ui.set_text(cell, format_args!("City {row}"));
     /// }
     /// ```
     pub fn table(&mut self, parent: UiId, columns: impl IntoIterator<Item = UiColumn>) -> UiBuilder<'_> {

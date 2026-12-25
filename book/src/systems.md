@@ -385,7 +385,7 @@ impl Plugin for Hud {
     fn build(&self, game: Game) -> Game {
         game.add(Phase::Draw, |ctx: &mut Ctx| {
             let score = ctx.world.resource::<Score>().0;
-            ctx.gfx.draw_text(&format!("{score}"), vec2(16.0, 16.0), 24.0, Color::WHITE);
+            ctx.gfx.draw_text(format_args!("{score}"), vec2(16.0, 16.0), 24.0, Color::WHITE);
         })
     }
     fn setup(&self, ctx: &mut Ctx) {

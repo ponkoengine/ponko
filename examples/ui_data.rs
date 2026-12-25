@@ -153,7 +153,7 @@ pub fn react(ui: &mut Ui, m: &mut Market, event: UiEvent) {
         // Enter, a double click or a gamepad's South on a row.
         UiEvent::Submitted(table) if table == m.table => {
             let row = ui.table_selection(table).start;
-            ui.set_text(m.status, format!("Buy {}", m.goods[row].name));
+            ui.set_text(m.status, format_args!("Buy {}", m.goods[row].name));
         }
         // Escape pops even the last screen; the market is the whole game here.
         UiEvent::ScreenPopped(id) if id == m.root => ui.push_modeless(m.root),

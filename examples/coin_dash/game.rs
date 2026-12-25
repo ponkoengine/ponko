@@ -339,8 +339,14 @@ pub fn show_hints(ctx: &mut Ctx) {
     let act = *ctx.world.resource::<Act>();
     ctx.input.set_touch_control_shown(act.pause, on == Screen::Playing);
     ctx.input.set_touch_control_shown(act.settings, on == Screen::Title);
+    let touch = ctx.input.touch_controls_shown();
+    if on == Screen::Playing {
+        // A round shows no key names: nothing to look up each frame.
+        ctx.world.resource_mut::<Hints>().touch = touch;
+        return;
+    }
     let hints = Hints {
-        touch: ctx.input.touch_controls_shown(),
+        touch,
         confirm: settings::key_name(ctx, "confirm"),
         settings: settings::key_name(ctx, "settings"),
         pause: settings::key_name(ctx, "pause"),
@@ -638,9 +644,10 @@ pub fn screen_lines(world: &World) -> Vec<Line> {
     let tr = strings(world);
     let hints = world.resource::<Hints>();
     let touch = hints.touch;
-    let best = if progress.rounds_played == 0 {
-        tr.get("title.no_rounds").into_owned()
-    } else {
+    let best = || {
+        if progress.rounds_played == 0 {
+            return tr.get("title.no_rounds").into_owned();
+        }
         let time = progress.best_time.map_or(tr.get("progress.none").into_owned(), |t| {
             tr.format("progress.seconds", &[("seconds", Arg::from(t))])
         });
@@ -667,7 +674,7 @@ pub fn screen_lines(world: &World) -> Vec<Line> {
             let mut lines = vec![
                 line(tr.get("title.name"), 56.0, gold),
                 line(tr.format("title.goal", &goal), 20.0, Color::WHITE),
-                line(best, 20.0, Color::WHITE),
+                line(best(), 20.0, Color::WHITE),
             ];
             if save.load == LoadStatus::Recovered {
                 lines.push(line(tr.get("title.progress_reset"), 20.0, red));
@@ -718,7 +725,7 @@ pub fn screen_lines(world: &World) -> Vec<Line> {
             if round.new_best {
                 lines.push(line(tr.get("result.new_best"), 24.0, gold));
             }
-            lines.push(line(best, 20.0, Color::WHITE));
+            lines.push(line(best(), 20.0, Color::WHITE));
             let keys = if touch {
                 tr.get("result.touch").into_owned()
             } else {
@@ -808,7 +815,7 @@ pub fn hud_text(ctx: &mut Ctx) -> Vec<fit2d::Placed> {
     let room = ctx.window.safe_area();
     let mut placed = Vec::new();
     if ctx.world.resource::<State<Screen>>().in_stack(&Screen::Playing) {
-        let round = ctx.world.resource::<Round>().clone();
+        let round = ctx.world.resource::<Round>();
         let status = strings(&ctx.world).format(
             "hud.status",
             &[

@@ -241,7 +241,7 @@ impl Overlay {
         if others.is_empty() {
             ui.set_text(
                 input,
-                format!("{head}{first}{}", if head.is_empty() { " " } else { "" }),
+                format_args!("{head}{first}{}", if head.is_empty() { " " } else { "" }),
             );
         } else {
             // Entry names are ASCII. Extend through the prefix they share and
@@ -254,7 +254,7 @@ impl Overlay {
                     .take_while(|(a, b)| a == b)
                     .count()
             });
-            ui.set_text(input, format!("{head}{}", &first[..common]));
+            ui.set_text(input, format_args!("{head}{}", &first[..common]));
             for name in std::iter::once(first).chain(others) {
                 self.append(name);
             }

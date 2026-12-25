@@ -1330,11 +1330,11 @@ pub fn hud_text(ctx: &mut Ctx) -> Vec<fit2d::Placed> {
         });
     };
     if matches!(screen, Screen::Playing | Screen::Paused | Screen::Dying) {
-        let run = ctx.world.resource::<Run>().clone();
-        let level = ctx.world.resource::<CurrentLevel>().title.clone();
+        let run = ctx.world.resource::<Run>();
+        let level = &ctx.world.resource::<CurrentLevel>().title;
         let status = format!(
-            "{}   Sparks {}/{}   {:.0} s",
-            level, run.level_sparks, run.level_total, run.time
+            "{level}   Sparks {}/{}   {:.0} s",
+            run.level_sparks, run.level_total, run.time
         );
         // The on-screen pause button sits in the top right corner (its rect
         // is in window pixels).

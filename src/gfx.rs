@@ -256,6 +256,8 @@ pub struct Graphics {
     pub(crate) selection_scratch: Vec<[f32; 2]>,
     /// Reused for the glyphs `draw_text_ex` lays out.
     glyph_scratch: Vec<GlyphQuad>,
+    /// What `draw_text` and `measure_text` print into.
+    printed: String,
     /// Texts too small for the device the game is played as.
     pub(crate) letters: crate::device::SmallLetters,
     /// The glyph atlas's pages (`Text::atlas_pages`), made as they are drawn from.
@@ -408,14 +410,17 @@ impl Graphics {
     /// pixels. `\n` starts a new line. Headless runs draw no text; measure
     /// it with [`measure_text`](Self::measure_text) instead.
     ///
+    /// The text is a string, a number, anything that can be printed;
+    /// `format_args!(..)` puts one together without allocating.
+    ///
     /// ```
     /// # use ponko::prelude::*;
     /// # fn hud(ctx: &mut Ctx) {
     /// let fps = ctx.time.fps();
-    /// ctx.gfx.draw_text(&format!("{fps:.0} FPS"), vec2(10.0, 10.0), 18.0, Color::WHITE);
+    /// ctx.gfx.draw_text(format_args!("{fps:.0} FPS"), vec2(10.0, 10.0), 18.0, Color::WHITE);
     /// # }
     /// ```
-    pub fn draw_text(&mut self, text: &str, pos: Vec2, size: f32, color: Color) {
+    pub fn draw_text(&mut self, text: impl std::fmt::Display, pos: Vec2, size: f32, color: Color) {
         self.draw_text_ex(
             text,
             pos,
@@ -436,7 +441,14 @@ impl Graphics {
     /// ctx.gfx.draw_text_ex("Colony", vec2(20.0, 20.0), params);
     /// # }
     /// ```
-    pub fn draw_text_ex(&mut self, text: &str, pos: Vec2, params: TextParams) {
+    pub fn draw_text_ex(&mut self, text: impl std::fmt::Display, pos: Vec2, params: TextParams) {
+        let mut printed = std::mem::take(&mut self.printed);
+        crate::text::print_into(&mut printed, text);
+        self.draw_str(&printed, pos, params);
+        self.printed = printed;
+    }
+
+    fn draw_str(&mut self, text: &str, pos: Vec2, params: TextParams) {
         self.letters.drawn(text, params.size);
         if self.headless || text.is_empty() {
             return;
@@ -460,7 +472,7 @@ impl Graphics {
     /// ctx.gfx.draw_text(label, at, 32.0, Color::WHITE);
     /// # }
     /// ```
-    pub fn measure_text(&mut self, text: &str, size: f32) -> Vec2 {
+    pub fn measure_text(&mut self, text: impl std::fmt::Display, size: f32) -> Vec2 {
         self.measure_text_ex(text, Font::DEFAULT, size)
     }
 
@@ -472,9 +484,10 @@ impl Graphics {
     /// let width = ctx.gfx.measure_text_ex("Colony", title, 40.0).x;
     /// # }
     /// ```
-    pub fn measure_text_ex(&mut self, text: &str, font: Font, size: f32) -> Vec2 {
+    pub fn measure_text_ex(&mut self, text: impl std::fmt::Display, font: Font, size: f32) -> Vec2 {
+        crate::text::print_into(&mut self.printed, text);
         let scale = self.scale_factor;
-        self.text.layout(text, font, size * scale, false) / scale
+        self.text.layout(&self.printed, font, size * scale, false) / scale
     }
 
     /// Where a caret stands in the one-line `text` drawn at `size`: how far
@@ -1790,6 +1803,7 @@ impl Graphics {
             text: Text::new(),
             selection_scratch: Vec::new(),
             glyph_scratch: Vec::new(),
+            printed: String::new(),
             letters: Default::default(),
             font_pages: Vec::new(),
             scale_factor: 1.0,

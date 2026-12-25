@@ -3056,7 +3056,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3dbfbc65df3899b7c443257c3cde86a313bb38fa4354e5c26352f0bc265dc530"
 dependencies = [
  "libm",
- "rayon",
  "sha2",
 ]
 

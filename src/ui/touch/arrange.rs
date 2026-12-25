@@ -301,7 +301,7 @@ impl Ctx {
             Some(true) => match self.input.save_touch_layout(&mut self.storage) {
                 Ok(()) => return self.close_touch_arrange(&screen, true),
                 Err(e) => {
-                    self.ui.set_text(screen.note, format!("Could not save: {e}"));
+                    self.ui.set_text(screen.note, format_args!("Could not save: {e}"));
                 }
             },
             None => {}

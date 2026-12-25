@@ -1465,62 +1465,49 @@ pub fn update_screens(ctx: &mut Ctx) {
         ctx.ui.hide_hud(ids.hud);
     }
 
-    let run = ctx.world.resource::<Run>().clone();
     let cooldown = warden(&mut ctx.world)
         .and_then(|(e, _)| ctx.world.get::<Warden>(e).map(|w| w.pulse.left(&ctx.time)))
         .unwrap_or(0.0);
     let has_save = has_save(&ctx.storage);
-    let records = ctx.world.resource::<Records>().clone();
     let settings = *ctx.world.resource::<Settings>();
     let quality = quality_name(ctx);
     // The key or button of what the player holds; a finger has its own button.
     let pulse_with = ctx.input.action_glyphs(ctx.world.resource::<Act>().pulse);
-    let pulse_ready = if ctx.input.touch_controls_shown() || pulse_with.is_empty() {
-        "Pulse ready".to_string()
-    } else {
-        format!("Pulse ready ({pulse_with})")
-    };
+    let run = ctx.world.resource::<Run>();
+    let records = ctx.world.resource::<Records>();
+    let (found, all) = (run.shards.len(), SHARD_SPOTS.len());
     let ui = &mut ctx.ui;
-    ui.set_text(ids.health, format!("Health {} / {MAX_HEALTH}", run.health));
-    ui.set_text(
-        ids.shards,
-        format!("Shards {} / {}", run.shards.len(), SHARD_SPOTS.len()),
-    );
-    ui.set_text(
-        ids.pulse,
-        if cooldown > 0.0 {
-            format!("Pulse in {cooldown:.1} s")
-        } else {
-            pulse_ready
-        },
-    );
-    ui.set_enabled(ids.continue_game, has_save);
-    ui.set_text(
-        ids.records,
-        match records.best_time {
-            Some(best) => format!("Best time {best:.1} s, {} wins", records.wins),
-            None => String::new(),
-        },
-    );
-    ui.set_text(ids.quality, format!("Quality: {quality}"));
-    ui.set_text(ids.volume, format!("Volume: {:.0}%", settings.volume * 100.0));
-    ui.set_text(
-        ids.frame_rate,
-        match settings.frame_rate {
-            Some(rate) => format!("Frame rate: {rate:.0}"),
-            None => "Frame rate: no limit".to_string(),
-        },
-    );
-    ui.set_text(ids.won_text, format!("{:.1} seconds", run.time));
-
-    let sign = if run.complete() {
-        "The gate is open".to_string()
+    ui.set_text(ids.health, format_args!("Health {} / {MAX_HEALTH}", run.health));
+    ui.set_text(ids.shards, format_args!("Shards {found} / {all}"));
+    if cooldown > 0.0 {
+        ui.set_text(ids.pulse, format_args!("Pulse in {cooldown:.1} s"));
+    } else if ctx.input.touch_controls_shown() || pulse_with.is_empty() {
+        ui.set_text(ids.pulse, "Pulse ready");
     } else {
-        format!("Shards {} / {}", run.shards.len(), SHARD_SPOTS.len())
-    };
+        ui.set_text(ids.pulse, format_args!("Pulse ready ({pulse_with})"));
+    }
+    ui.set_enabled(ids.continue_game, has_save);
+    match records.best_time {
+        Some(best) => ui.set_text(
+            ids.records,
+            format_args!("Best time {best:.1} s, {} wins", records.wins),
+        ),
+        None => ui.set_text(ids.records, ""),
+    }
+    ui.set_text(ids.quality, format_args!("Quality: {quality}"));
+    ui.set_text(ids.volume, format_args!("Volume: {:.0}%", settings.volume * 100.0));
+    match settings.frame_rate {
+        Some(rate) => ui.set_text(ids.frame_rate, format_args!("Frame rate: {rate:.0}")),
+        None => ui.set_text(ids.frame_rate, "Frame rate: no limit"),
+    }
+    ui.set_text(ids.won_text, format_args!("{:.1} seconds", run.time));
+
+    let complete = run.complete();
     ctx.world.query::<(&mut UiPanel, &GateSign)>().for_each(|(panel, s)| {
-        if panel.ui.text(s.text) != Some(sign.as_str()) {
-            panel.ui.set_text(s.text, &sign);
+        if complete {
+            panel.ui.set_text(s.text, "The gate is open");
+        } else {
+            panel.ui.set_text(s.text, format_args!("Shards {found} / {all}"));
         }
     });
 }

@@ -909,13 +909,19 @@ impl NavState {
             let (mesh, cache) = carve::bake_layers(&input, &s, &config, &grid, heights)?;
             (mesh, Some(cache))
         } else {
-            let mut baked =
-                bake::tiles_parallel(&input, &config, &mut Workspace::new()).map_err(|e| bake_error(&e, &s))?;
-            baked.params.max_tiles = slots(baked.params.max_tiles, false);
-            (
-                baked.into_navmesh(Limits::default()).map_err(|e| bake_error(&e, &s))?,
-                None,
-            )
+            let tiles = grid
+                .bake(&input, &config, &grid.keys(), heights)
+                .map_err(|e| bake_error(&e, &s))?;
+            let layout = grid.layout();
+            let mut mesh = detour::NavMesh::new(&detour::NavMeshParams {
+                max_tiles: slots(layout.max_tiles, false),
+                ..layout
+            })
+            .map_err(error)?;
+            for data in tiles.into_iter().filter_map(|t| t.data) {
+                mesh.add_tile(data).map_err(error)?;
+            }
+            (mesh, None)
         };
         Ok(Self::assemble(
             mesh,

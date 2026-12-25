@@ -104,8 +104,12 @@ impl TileGrid {
     fn pad(&self) -> f32 {
         self.border as f32 * self.tile_world / self.tile_size as f32
     }
-    /// Bakes the tiles `keys` of a mesh without layers, as the backend bakes
-    /// them all. `heights`: how far down and up the level goes.
+    /// Bakes the tiles `keys` of a mesh without layers, each on whichever core
+    /// is free. `heights`: how far down and up the level goes.
+    ///
+    /// The backend has a `parallel` feature for this, but with it a crowd's
+    /// step goes over threads as well and makes its searches again for each
+    /// piece: 4 times slower for 200 agents.
     pub(super) fn bake(
         &self,
         input: &bake::Input<'_>,
@@ -115,16 +119,27 @@ impl TileGrid {
     ) -> Result<Vec<bake::TileOutput>, bake::BakeError> {
         let origin = [self.origin[0], bottom, self.origin[2]];
         let layout = bake::GridLayout::new(origin, top, self.tiles[0], self.tiles[1], config)?;
-        let keys = keys.iter().map(|&(x, z)| bake::TileKey { x, z }).collect();
-        let mut job = bake::BakeJob::new(input, config, &layout, keys, bake::JobOptions::default())?;
-        job.run_parallel()?;
-        Ok(std::iter::from_fn(|| job.next_ready()).collect())
+        let level = input.indexed(&layout, &mut Workspace::new())?;
+        let tile = |&(x, z): &(i32, i32)| {
+            let key = vec![bake::TileKey { x, z }];
+            let mut job = bake::BakeJob::new(&level, config, &layout, key, bake::JobOptions::default())?;
+            job.run_parallel()?;
+            Ok(job.next_ready().expect("a job that is done has its tile"))
+        };
+        // All of them before the first error, so that it is always the same one.
+        let tiles: Vec<Result<_, bake::BakeError>> = keys.par_iter().map(tile).collect();
+        tiles.into_iter().collect()
     }
     /// Cap on one tile's navmesh bytes. A tile has at most `(size + 2 * border)^2`
     /// cells and a polygon mesh needs well under 64 bytes per cell.
     pub(super) fn max_tile_bytes(&self) -> usize {
         let side = (self.tile_size + 2 * self.border) as usize;
         (side * side * 64).max(1 << 20)
+    }
+    /// All its tiles, row after row.
+    pub(super) fn keys(&self) -> Vec<(i32, i32)> {
+        let [nx, nz] = self.tiles;
+        (0..nz).flat_map(|z| (0..nx).map(move |x| (x, z))).collect()
     }
     /// The navmesh layout the backend's tile baker would choose for this grid.
     pub(super) fn layout(&self) -> detour::NavMeshParams {
@@ -761,8 +776,7 @@ pub(super) fn bake_layers(
         ..layout
     })
     .map_err(error)?;
-    let [nx, nz] = grid.tiles;
-    let mut keys: Vec<_> = (0..nz).flat_map(|z| (0..nx).map(move |x| (x, z))).collect();
+    let mut keys = grid.keys();
     keys.sort_unstable_by_key(|&(x, z)| bake_order(x, z));
     let mut layers = Vec::new();
     for (layer, tile) in bake_tiles(input, settings, config, grid, &keys, heights)? {

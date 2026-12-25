@@ -105,11 +105,11 @@ pub fn react(ui: &mut Ui, g: &Gallery, event: UiEvent) {
     match event {
         UiEvent::Changed(id) if id == g.quality => {
             let choice = ui.selected(id).and_then(|i| ui.items(id)?.get(i).cloned());
-            ui.set_text(g.status, format!("Quality: {}", choice.unwrap_or_default()));
+            ui.set_text(g.status, format_args!("Quality: {}", choice.unwrap_or_default()));
         }
         UiEvent::Chosen(item, entry) => {
             let name = ui.text(item).unwrap_or_default().to_owned();
-            ui.set_text(g.status, format!("{name}: entry {entry}"));
+            ui.set_text(g.status, format_args!("{name}: entry {entry}"));
         }
         // The game decides whether a drop is allowed, and moves the node.
         UiEvent::Dropped(item, onto) if onto == g.bag || onto == g.chest => {

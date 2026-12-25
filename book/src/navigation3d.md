@@ -467,7 +467,7 @@ the system owns the obstacle list and replaces it from ECS components.
 With `avoidance: false`, no path queries or heap allocations occur in steady agent movement; replans build
 paths and sample their heights.
 With 200 agents crossing a 100 m level of 100 pillars while one obstacle moves
-every tick in a corner, the median tick took 0.012 ms, and 1.1 ms with
+every tick in a corner, the median tick took 0.012 ms, and 0.9 ms with
 avoidance (`cargo run -p ponko_bench -- nav3d/200`, Apple M4 Max). Bake large
 levels [on another thread](#baking-while-the-game-runs). Ordered source geometry,
 settings and updates are deterministic; the backend enables `libm` for consistent
@@ -718,7 +718,7 @@ It then follows its path exactly, walks through the others, and they through it.
 |---|---|---|
 | Other agents | walked around | ignored |
 | Arrives | within its radius of the destination | exactly on it |
-| 200 agents, one obstacle moving | 1.1 ms a tick | 0.012 ms a tick |
+| 200 agents, one obstacle moving | 0.9 ms a tick | 0.012 ms a tick |
 | Good for | enemies, units, townspeople | a single guard on patrol, hundreds of rats |
 
 (The numbers are from `cargo run -p ponko_bench -- nav3d/200` on an Apple M4 Max.)

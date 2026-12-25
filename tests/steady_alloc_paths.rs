@@ -89,3 +89,35 @@ fn asking_whether_a_file_exists_allocates_nothing() {
     let has_save = report.system("has_save").expect("the system ran");
     assert_eq!(has_save.allocs_per_frame, 0.0, "{report}");
 }
+
+/// The ids of a HUD's nodes: a line that changes every frame and one that
+/// stays.
+#[derive(Clone, Copy)]
+struct Panel {
+    time: ponko::ui::UiId,
+    health: ponko::ui::UiId,
+}
+
+/// Writes a HUD anew every frame, kept nodes and drawn text alike.
+fn write_hud(ctx: &mut Ctx) {
+    let panel = *ctx.world.resource::<Panel>();
+    let tick = 100 + ctx.time.sim_tick() % 800;
+    ctx.ui.set_text(panel.time, format_args!("{tick} s"));
+    ctx.ui.set_text(panel.health, format_args!("Health {} / {}", 3, 5));
+    let line = format_args!("Shards {tick} / {}", 900);
+    ctx.gfx.draw_text(line, vec2(10.0, 10.0), 18.0, Color::WHITE);
+}
+
+#[test]
+fn a_hud_written_with_format_args_every_frame_allocates_nothing() {
+    let game = Game::new("t", 320, 240).headless_frames(true).system(write_hud);
+    let (world, report) = game.profile_headless_with(30, 120, |ctx| {
+        use ponko::ui::{UiLayout, UiWidget};
+        let time = ctx.ui.add(UiWidget::Label, UiLayout::auto());
+        let health = ctx.ui.add(UiWidget::Label, UiLayout::auto());
+        ctx.world.insert_resource(Panel { time, health });
+    });
+    drop(world);
+    let hud = report.system("write_hud").expect("the system ran");
+    assert_eq!(hud.allocs_per_frame, 0.0, "{report}");
+}

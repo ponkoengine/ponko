@@ -355,7 +355,7 @@ impl Networking {
     /// use ponko::prelude::*;
     /// fn loading_screen(ctx: &mut Ctx) {
     ///     if let Some(ready) = ctx.net.level_loading() {
-    ///         ctx.gfx.draw_text(&format!("{:.0}%", ready * 100.0), Vec2::ZERO, 32.0, Color::WHITE);
+    ///         ctx.gfx.draw_text(format_args!("{:.0}%", ready * 100.0), Vec2::ZERO, 32.0, Color::WHITE);
     ///     }
     /// }
     /// # let _ = Game::new("t", 1, 1).system(loading_screen);

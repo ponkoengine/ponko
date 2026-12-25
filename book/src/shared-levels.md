@@ -147,10 +147,10 @@ is shared in it and isn't in the save counts as gone.
 ```rust
 fn loading_screen(ctx: &mut Ctx) {
     let Some(ready) = ctx.net.level_loading() else { return };
-    ctx.gfx.draw_text(&format!("{:.0}%", ready * 100.0), Vec2::ZERO, 32.0, Color::WHITE);
+    ctx.gfx.draw_text(format_args!("{:.0}%", ready * 100.0), Vec2::ZERO, 32.0, Color::WHITE);
     for (row, p) in ctx.net.players().iter().filter(|p| p.loading).enumerate() {
         let at = vec2(0.0, 40.0 + row as f32 * 20.0);
-        ctx.gfx.draw_text(&format!("waiting for {}", p.name), at, 16.0, Color::WHITE);
+        ctx.gfx.draw_text(format_args!("waiting for {}", p.name), at, 16.0, Color::WHITE);
     }
 }
 # let _ = loading_screen;
