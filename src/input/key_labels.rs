@@ -19,18 +19,18 @@ use super::{Input, Key};
 #[cfg(feature = "window")]
 pub(crate) mod watch;
 /// Labels from an xkb keymap (Linux and the BSDs); tested everywhere.
-#[cfg(all(feature = "window", not(target_arch = "wasm32")))]
-#[cfg_attr(
-    not(any(
+#[cfg(all(
+    feature = "window",
+    not(target_arch = "wasm32"),
+    any(
         test,
         target_os = "linux",
         target_os = "dragonfly",
         target_os = "freebsd",
         target_os = "netbsd",
         target_os = "openbsd"
-    )),
-    allow(dead_code)
-)]
+    )
+))]
 pub(crate) mod xkb;
 
 /// The keys whose label depends on the keyboard layout: the letters, the

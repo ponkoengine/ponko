@@ -2,11 +2,12 @@
 //! declaration order, with the quantization its `#[replicate(..)]` asks for.
 //! An enum without data travels as the number of its variant.
 
-use proc_macro_crate::{FoundCrate, crate_name};
 use proc_macro2::{Span, TokenStream as TokenStream2};
 use quote::{quote, quote_spanned};
 use syn::spanned::Spanned;
 use syn::{Data, DeriveInput, Expr, Fields, Ident, LitInt};
+
+use crate::manifest::{Found, crate_name};
 
 /// Bits of an angle when `#[replicate(angle)]` doesn't say.
 const ANGLE_BITS: u8 = 12;
@@ -189,9 +190,8 @@ fn options(field: &syn::Field, net: &TokenStream2) -> syn::Result<Option<TokenSt
 /// `component_trait` for how the name is found).
 fn net_path() -> TokenStream2 {
     let name = match crate_name("ponko") {
-        Ok(FoundCrate::Itself) => "ponko".to_string(),
-        Ok(FoundCrate::Name(name)) => name,
-        Err(_) => "ponko".to_string(),
+        Some(Found::Name(name)) => name,
+        Some(Found::Itself) | None => "ponko".to_string(),
     };
     let name = Ident::new(&name, Span::call_site());
     quote!(::#name::net)

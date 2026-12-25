@@ -173,10 +173,6 @@ gif = { version = "0.14.2", default-features = false, features = ["std"], option
 # Low-level bindings only; links the system's SDL 3 (pkg-config, vcpkg).
 sdl3-sys = { version = "0.7.3", optional = true }
 pollster = { version = "1.0.1", optional = true }
-# Key labels from an xkb keymap (Linux and the BSDs, feature `window`):
-# keysym names and their characters. Already in winit's tree there; built
-# on every desktop so the keymap reader is tested everywhere.
-xkeysym = { version = "0.2.1", optional = true }
 # AV1 pictures for `video`: rav1d, the Rust port of dav1d, 8-bit only, as
 # published by Rerun (`re_rav1d`, the same code and BSD-2-Clause license;
 # rav1d 1.1.0's own package lacks the header its arm64 assembly needs).
@@ -272,6 +268,9 @@ windows = { version = "0.62.2", optional = true, default-features = false, featu
 # Linux and the BSDs: AT-SPI over D-Bus (Orca). Pure Rust (zbus); it runs
 # its own small executor thread, so the engine needs no async runtime.
 [target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dependencies]
+# Key labels from an xkb keymap (feature `window`): keysym names and their
+# characters. Already in winit's tree here.
+xkeysym = { version = "0.2.1", optional = true }
 accesskit_unix = { version = "0.24.1", optional = true }
 # Key labels follow the active xkb layout (feature `window`): the X
 # server's XKB map and state on X11, a keyboard object of our own on the
@@ -306,6 +305,8 @@ orx-parallel-wasm-allocator = "0.2.1"
 # Every test build pays for these, whatever it tests: what takes long to
 # compile and few tests need belongs in a crate of its own.
 [dev-dependencies]
+# So that the reader of xkb keymaps is tested everywhere.
+xkeysym = "0.2.1"
 ponko_audio = { path = "crates/ponko_audio", version = "0.2.0", features = ["test-support"] }
 # The offscreen tests wait for the GPU.
 pollster = "1.0.1"

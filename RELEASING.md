@@ -69,6 +69,19 @@ release branch (`v0.1.1` on `release-0.1`, see
      compare crates/ponko_bench/releases/<previous>/$m crates/ponko_bench/releases/$v/$m
    ```
 
+   For every release, measure the build times and download sizes against
+   their budgets, on the same machine, idle (about ten minutes):
+
+   ```sh
+   python3 scripts/budgets.py measure --record "X.Y.Z"
+   ```
+
+   It writes the table in the guide's performance chapter. A number over its
+   budget is not recorded without `--reason "..."`: bring it down, or give the
+   reason there and in the release notes. Raising a budget in
+   `scripts/budgets.json` is its own pull request that says what the players or
+   the people making games get for it.
+
    Before a minor release, run the four-hour reference-game soaks in a
    real window on macOS, Windows and Linux. Run this from the release
    checkout on each machine (use a fresh output directory per revision):
