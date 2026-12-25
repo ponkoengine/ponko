@@ -442,6 +442,7 @@ relative to the file, sampled without smoothing).
 | `scale` | `[1, 1]` | Rest scale. |
 | `shear` | `[0, 0]` | Rest shear of its x and y axes, degrees. |
 | `length` | 0 | Its length along +x, for tools, IK, paths and physics. |
+| `inherit` | `"normal"` | What it takes over from its parent besides its place: `"normal"` (turn, size and mirroring), `"onlyTranslation"` (nothing), `"noRotationOrReflection"` (the size), `"noScale"` (the turn and mirroring) or `"noScaleOrReflection"` (the turn). |
 
 **`slots`**, in draw order (first drawn first):
 
@@ -449,7 +450,7 @@ relative to the file, sampled without smoothing).
 |---|---|---|
 | `name` | required | Unique. |
 | `bone` | required | The bone it follows. |
-| `attachment` | none | What it shows at rest, from the default skin. |
+| `attachment` | none | What it shows at rest: an attachment of the default skin, or one other skins have (it shows nothing in the rest). |
 | `color` | white | Tint, `#rrggbb` or `#rrggbbaa` (or `[r, g, b, a]`, 0 to 1 each, for a color those can't hold). |
 
 **`skins`**: `name` (the first skin is the default one; call it `default`)
@@ -508,7 +509,8 @@ transform, path and physics constraints, each in file order.
   time with its own key times: `translate_x`, `translate_y`, `scale_x`,
   `scale_y`, `shear_x` and `shear_y` (degrees), which replace that axis.
 - `slots`: `slot` and key lists `attachment` (a name, or `null` to hide it),
-  `visible` (`true`/`false`) and `color` (`#rrggbbaa`).
+  `visible` (`true`/`false`), `color` (`#rrggbbaa`) and `alpha` (0 to 1,
+  which replaces the color's).
 - `deform`: `slot`, `skin` (default `"default"`), `attachment` (a mesh, mask
   or path) and `keys`, each value a list of `[x, y]` offsets: one per
   vertex and bone, in the order the attachment lists its vertices and each
@@ -588,9 +590,10 @@ file, as `<attachment path or name>.png`. Editing the atlas or the export
 reloads every skeleton playing it. To read an export from memory, use
 `SpineAtlas::parse` and `SkeletonData::from_spine_json_with_atlas`.
 
-Read: bones (position, rotation, scale, shear, length), slots (rest
+Read: bones (position, rotation, scale, shear, length, inherit mode), slots (rest
 attachment, color), every skin's region, mesh, clipping and path
-attachments (weighted meshes keep each vertex's four strongest bones), IK
+attachments (weighted meshes keep each vertex's four strongest bones;
+linked meshes share another's shape, and its deforms if they ask to), IK
 constraints (with their mix and bend direction), transform constraints
 (world or local, absolute or relative, every mix and offset; 4.x and 3.x
 names), path constraints (every position, spacing and rotate mode) and
@@ -599,7 +602,7 @@ applied in their `order`, and animations' bone timelines (rotate, translate, sca
 `translatex`, `translatey`, `scalex`, `scaley`, `shearx` and `sheary`,
 each with its own key times), deform timelines (4.x under `attachments`,
 3.x under `deform`; offsets of weighted meshes stay with their bones),
-slot attachment and color timelines, IK, transform, path and physics
+slot attachment and color timelines (`rgba`, `rgb` and `alpha`), IK, transform, path and physics
 timelines (mixes, bend directions, positions, spacings, physics settings
 and resets), draw order and events, with their curves: linear, stepped and bezier, exactly as Spine evaluates them. 3.x
 rotations turn the shorter way between keys, as 3.x does.
@@ -609,17 +612,16 @@ regions and meshes alike, to any simple polygon. Deforms and constraint
 mixes blend across crossfades and 1D blends like bone poses do. Physics
 runs as Spine's does, mirrored to y-down: gravity pulls down the screen.
 
-Not read: inherit modes other than normal, skin-specific bones and
-constraints, dark colors, slot blend modes, hidden slots, sequences,
-linked meshes, bounding boxes, points, IK softness, compress, stretch and
+Not read: skin-specific bones and constraints, dark colors (a two-color
+timeline keys the light one alone), slot blend modes, hidden slots,
+sequences, bounding boxes, points, IK softness, compress, stretch and
 uniform scale (and their keys), physics settings marked global (an
 animation's physics keys for all constraints key every one), event
-values, and timelines for inherit, `rgb`, `alpha` and two-color tints and
-sequences. A file using any of them still loads, and each one it uses is
+values, and timelines for inherit modes and sequences. A file using any of them still loads, and each one it uses is
 a warning naming the feature, where it is and the file:
 
 ```text
-hero/hero.json: Spine inherit mode "noScale" (bone "arm") isn't read; the bone inherits its parent's rotation and scale as "normal" does
+hero/hero.json: Spine skin-required bones (bone "arm") isn't read; the bone is active in every skin
 ```
 
 `load_skeleton2d` prints the warnings (to the browser console on the web);

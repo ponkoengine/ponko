@@ -259,6 +259,27 @@ fn the_soundtrack_plays_through_the_mixer_from_the_video_time() {
     });
 }
 
+#[test]
+fn a_video_played_faster_takes_its_sound_with_it_at_the_end() {
+    with_ctx(|ctx| {
+        ctx.audio.open_offline(RATE);
+        let mut video = clip(ctx);
+        video.play(ctx);
+        let _ = ctx.audio.render_offline(0.5);
+        video.advance(ctx, 5.0).unwrap();
+        assert!(video.finished());
+        let mix = ctx.audio.render_offline(0.5);
+        assert!(loudness(&mix[4800..]) < 1e-3, "{}", loudness(&mix[4800..]));
+        // Played again it is heard from its start, once.
+        video.play(ctx);
+        let mix = ctx.audio.render_offline(0.5);
+        if cfg!(feature = "audio") {
+            let hz = pitch(&mix[2400..]);
+            assert!((hz - 440.0).abs() < 20.0, "{hz}");
+        }
+    });
+}
+
 /// Seconds into `mix` at which the tone turns from 440 Hz to 880 Hz (the
 /// clip's second second starting): the first upward zero crossing that
 /// comes sooner after the one before than a 660 Hz period would. Not in the

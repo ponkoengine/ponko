@@ -17,8 +17,8 @@ pub use clip::{
     SlotTrack, TransformTrack,
 };
 pub use data::{
-    Attachment, Bone, BonePose, ClipId, ClipRef, ClippingMask, IkConstraint, MeshVertex, SkeletonData, SkeletonError,
-    SkinnedMesh, Slot, SpritePart, TransformConstraint,
+    Attachment, Bone, BonePose, ClipId, ClipRef, ClippingMask, IkConstraint, Inherit, MeshVertex, SkeletonData,
+    SkeletonError, SkinnedMesh, Slot, SpritePart, TransformConstraint,
 };
 pub use graph::{SkeletonGraph, SkeletonMotion, SkeletonState};
 pub use path::{PathConstraint, PathPosition, PathRotate, PathShape, PathSpacing};

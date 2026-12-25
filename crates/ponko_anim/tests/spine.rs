@@ -334,11 +334,8 @@ fn every_spine_feature_not_read_warns_naming_it_and_the_file() {
         }),
         ("field \"audio2\" (the file)", |v| v["audio2"] = json!({})),
         // Bones.
-        ("inherit mode \"noScale\" (bone \"arm\")", |v| {
-            v["bones"][1]["inherit"] = json!("noScale")
-        }),
-        ("inherit mode \"onlyTranslation\" (bone \"arm\")", |v| {
-            v["bones"][1]["transform"] = json!("onlyTranslation")
+        ("inherit mode \"sideways\" (bone \"arm\")", |v| {
+            v["bones"][1]["inherit"] = json!("sideways")
         }),
         ("skin-required bones (bone \"arm\")", |v| {
             v["bones"][1]["skin"] = json!(true)
@@ -360,9 +357,6 @@ fn every_spine_feature_not_read_warns_naming_it_and_the_file() {
         }),
         ("sequence (attachment \"it\" in slot \"arm\")", |v| {
             v["skins"][0]["attachments"]["arm"]["it"] = json!({ "width": 1, "height": 1, "sequence": { "count": 3 } })
-        }),
-        ("linked mesh (attachment \"it\"", |v| {
-            v["skins"][0]["attachments"]["arm"]["it"] = json!({ "type": "linkedmesh", "parent": "x" })
         }),
         ("bounding box (attachment \"it\"", |v| {
             v["skins"][0]["attachments"]["arm"]["it"] = json!({ "type": "boundingbox", "vertexCount": 0 })
@@ -406,10 +400,13 @@ fn every_spine_feature_not_read_warns_naming_it_and_the_file() {
         ("\"inherit\" timeline (animation \"wave\", bone \"arm\")", |v| {
             v["animations"]["wave"]["bones"]["arm"]["inherit"] = json!([{ "inherit": "noScale" }])
         }),
-        ("\"rgba2\" timeline (animation \"wave\", slot \"arm\")", |v| {
-            v["animations"]["wave"]["slots"] =
-                json!({ "arm": { "rgba2": [{ "light": "ffffffff", "dark": "000000" }] } })
-        }),
+        (
+            "dark color of the \"rgba2\" timeline (animation \"wave\", slot \"arm\")",
+            |v| {
+                v["animations"]["wave"]["slots"] =
+                    json!({ "arm": { "rgba2": [{ "light": "ffffffff", "dark": "000000" }] } })
+            },
+        ),
         ("event values (animation \"wave\")", |v| {
             v["animations"]["wave"]["events"] = json!([{ "time": 0.5, "name": "step", "float": 2.5 }])
         }),
@@ -709,4 +706,216 @@ fn transform_constraints_built_in_code_check_their_bones() {
         data.add_transform_constraint(TransformConstraint::new("self", &[root], root));
     });
     assert!(r.is_err(), "a bone can't follow itself");
+}
+
+// ---- Inherit modes, linked meshes, tints ----------------------------------
+
+#[test]
+fn bones_inherit_what_their_mode_says() {
+    // The parent is turned up and 2 long along itself. Its child, 10 along
+    // it, is always at Spine (0, 20); the axes are by mode, in Ponko's
+    // y-down.
+    let turned = r#""rotation": 90, "scaleX": 2"#;
+    let mirrored = r#""scaleX": -2"#;
+    let (up, down, right, left) = (vec2(0.0, -1.0), vec2(0.0, 1.0), vec2(1.0, 0.0), vec2(-1.0, 0.0));
+    for (parent, mode, x, y) in [
+        (turned, "normal", up * 2.0, right),
+        (turned, "onlyTranslation", right, down),
+        // As long as it is up there: 1 wide, 2 high.
+        (turned, "noRotationOrReflection", right, down * 2.0),
+        (turned, "noScale", up, right),
+        (turned, "noScaleOrReflection", up, right),
+        (mirrored, "normal", left * 2.0, down),
+        (mirrored, "onlyTranslation", right, down),
+        (mirrored, "noRotationOrReflection", right * 2.0, down),
+        (mirrored, "noScale", left, down),
+        (mirrored, "noScaleOrReflection", left, up),
+    ] {
+        for key in ["inherit", "transform"] {
+            let s = load(&format!(
+                r#"{{ "skeleton": {{ "spine": "4.2.0" }}, "bones": [{{ "name": "root", {parent} }},
+                     {{ "name": "b", "parent": "root", "x": 10, "{key}": "{mode}" }}] }}"#
+            ));
+            let at = if parent == turned { up } else { left } * 20.0;
+            near2(s.bone_position(1), at);
+            near2(s.bone_point(1, vec2(1.0, 0.0)) - at, x);
+            near2(s.bone_point(1, vec2(0.0, 1.0)) - at, y);
+        }
+    }
+}
+
+#[test]
+fn constraints_reach_their_target_whatever_a_bone_inherits() {
+    for mode in [
+        "normal",
+        "onlyTranslation",
+        "noRotationOrReflection",
+        "noScale",
+        "noScaleOrReflection",
+    ] {
+        let s = load(&format!(
+            r#"{{ "skeleton": {{ "spine": "4.2.0" }},
+                 "bones": [{{ "name": "root" }}, {{ "name": "target", "parent": "root", "x": 7, "y": 3, "rotation": 35 }},
+                           {{ "name": "arm", "parent": "root", "rotation": 70, "scaleX": 2, "scaleY": 0.5 }},
+                           {{ "name": "hand", "parent": "arm", "x": 4, "rotation": 20, "inherit": "{mode}" }},
+                           {{ "name": "tip", "parent": "hand", "x": 1 }}],
+                 "transform": [{{ "name": "t", "bones": ["hand"], "target": "target" }}] }}"#
+        ));
+        let (target, hand) = (bone(&s, "target"), bone(&s, "hand"));
+        near2(s.bone_position(hand), s.bone_position(target));
+        near2(x_axis(&s, "hand"), x_axis(&s, "target"));
+        // Its pose says the same: the bone below it follows.
+        near2(s.bone_position(bone(&s, "tip")), s.bone_point(target, vec2(1.0, 0.0)));
+        let mut again = s.clone();
+        again.set_bone_pose(hand, s.bone_pose(hand));
+        near2(x_axis(&again, "hand"), x_axis(&s, "target"));
+    }
+}
+
+#[test]
+fn a_bone_without_a_size_leaves_no_nan_below_it() {
+    let s = load(
+        r#"{ "skeleton": { "spine": "4.2.0" },
+             "bones": [{ "name": "root" }, { "name": "gone", "parent": "root", "x": 5, "scaleX": 0, "scaleY": 0 },
+                       { "name": "a", "parent": "gone", "length": 10 },
+                       { "name": "b", "parent": "a", "x": 10, "length": 10, "inherit": "noScale" },
+                       { "name": "goal", "parent": "root", "x": 9 }],
+             "ik": [{ "name": "i", "bones": ["a", "b"], "target": "goal" }],
+             "transform": [{ "name": "t", "bones": ["b"], "target": "goal" }] }"#,
+    );
+    for b in 0..5 {
+        assert!(s.bone_position(b).is_finite() && s.bone_rotation(b).is_finite(), "{b}");
+        let pose = s.bone_pose(b);
+        assert!(pose.translation.is_finite() && pose.rotation.is_finite() && pose.scale.is_finite());
+    }
+}
+
+/// A flag whose rest attachment only the skins `red` and `blue` have, with
+/// `blue`'s linked to `red`'s, and one linked to that.
+const FLAG: &str = r#"{
+  "skeleton": { "spine": "4.2.0" },
+  "bones": [{ "name": "root" }],
+  "slots": [{ "name": "flag", "bone": "root", "attachment": "flag", "color": "ff000080" }],
+  "skins": [
+    { "name": "default" },
+    { "name": "blue", "attachments": { "flag": {
+      "flag": { "type": "linkedmesh", "skin": "red", "parent": "flag", "path": "blue", "color": "0000ffff" },
+      "still": { "type": "linkedmesh", "skin": "blue", "parent": "flag", "timelines": false } } } },
+    { "name": "red", "attachments": { "flag": {
+      "flag": { "type": "mesh", "path": "red", "uvs": [0, 0, 1, 0, 0.5, 1], "triangles": [0, 1, 2],
+        "vertices": [0, 0, 10, 0, 5, 10] } } } }
+  ],
+  "animations": { "wave": { "attachments": { "red": { "flag": { "flag": { "deform": [
+    { "vertices": [0, 0] }, { "time": 1, "offset": 2, "vertices": [4, 2] } ] } } } } } }
+}"#;
+
+#[test]
+fn linked_meshes_share_a_shape_and_its_deforms() {
+    let s = load(FLAG);
+    let data = s.data();
+    let mesh = |skin: &str, name: &str| match data.attachment(data.skin(skin).unwrap(), 0, name) {
+        Some(Attachment::Mesh(m)) => m.clone(),
+        other => panic!("{skin} {name}: {other:?}"),
+    };
+    let (red, blue, still) = (mesh("red", "flag"), mesh("blue", "flag"), mesh("blue", "still"));
+    assert_eq!((&blue.vertices, &blue.triangles), (&red.vertices, &red.triangles));
+    assert_eq!(still.vertices, red.vertices);
+    assert_eq!(blue.color, Color::rgb(0.0, 0.0, 1.0));
+    assert_eq!(data.images().len(), 3, "each its own image: {:?}", data.images());
+    let mut keyed: Vec<_> = data.clips()[0]
+        .deform
+        .iter()
+        .map(|d| {
+            let offsets = d.keys[1].value.iter().step_by(4).copied().collect::<Vec<_>>();
+            (&*data.skins()[d.skin], &*d.attachment, offsets)
+        })
+        .collect();
+    keyed.sort_by_key(|k| k.0.to_string());
+    let moved = vec![Vec2::ZERO, vec2(4.0, -2.0), Vec2::ZERO];
+    assert_eq!(keyed, [("blue", "flag", moved.clone()), ("red", "flag", moved)]);
+    // The slot shows it at rest in the skins that have it.
+    let mut s = s.clone();
+    assert_eq!(s.shown(0), None);
+    s.set_skin("blue");
+    let shown = s.shown(0);
+    assert!(shown.is_some());
+    s.set_skin("red");
+    assert!(s.shown(0).is_some() && s.shown(0) != shown);
+    // In an atlas each has its own place.
+    let atlas =
+        "a.png\nsize: 100, 100\nblue\nbounds: 0, 0, 10, 10\nred\nbounds: 50, 0, 10, 10\nstill\nbounds: 0, 50, 10, 10\n";
+    let atlas = SpineAtlas::parse(atlas, "a.atlas").unwrap();
+    let data = SkeletonData::from_spine_json_with_atlas(FLAG, "f.json", &atlas).unwrap();
+    for (skin, name, corner) in [
+        ("red", "flag", vec2(0.6, 0.0)),
+        ("blue", "flag", vec2(0.1, 0.0)),
+        ("blue", "still", vec2(0.1, 0.5)),
+    ] {
+        let Some(Attachment::Mesh(m)) = data.attachment(data.skin(skin).unwrap(), 0, name) else {
+            panic!("{skin} {name}");
+        };
+        near2(m.vertices[1].uv, corner);
+    }
+}
+
+#[test]
+fn a_linked_mesh_without_its_mesh_is_an_error() {
+    let file = FLAG.replace(
+        r#""skin": "red", "parent": "flag""#,
+        r#""skin": "red", "parent": "banner""#,
+    );
+    let e = SkeletonData::from_spine_json(&file, "f.json").unwrap_err().to_string();
+    assert!(e.contains("links to mesh \"banner\""), "{e}");
+    let file = FLAG.replace(r#""skin": "red""#, r#""skin": "green""#);
+    let e = SkeletonData::from_spine_json(&file, "f.json").unwrap_err().to_string();
+    assert!(e.contains("links to skin \"green\""), "{e}");
+}
+
+#[test]
+fn a_reloaded_skeleton_keeps_showing_its_skin() {
+    let file = FLAG.replace(
+        r#"{ "name": "default" }"#,
+        r#"{ "name": "default", "attachments": { "flag": { "flag": { "width": 1, "height": 1 } } } }"#,
+    );
+    let mut s = load(&file);
+    let plain = s.shown(0);
+    s.set_skin("red");
+    let red = s.shown(0);
+    assert_ne!(red, plain);
+    s.rebind(Arc::new(SkeletonData::from_spine_json(&file, "features.json").unwrap()));
+    assert_eq!((s.skin(), s.shown(0)), ("red", red));
+}
+
+#[test]
+fn tints_key_colors_alphas_or_both() {
+    let color = |timelines: &str| {
+        let file = FLAG.replace(
+            r#""animations": { "wave": {"#,
+            &format!(r#""animations": {{ "wave": {{ "slots": {{ "flag": {timelines} }}, "#),
+        );
+        let data = SkeletonData::from_spine_json(&file, "f.json").unwrap();
+        let mut s = Skeleton::new(Arc::new(data));
+        s.play("wave");
+        at(&mut s, 0.5).slot_color(0)
+    };
+    let close = |a: Color, b: Color| {
+        let off = [a.r - b.r, a.g - b.g, a.b - b.b, a.a - b.a];
+        assert!(off.iter().all(|d| d.abs() < 1e-4), "{a:?} != {b:?}");
+    };
+    let rest = 128.0 / 255.0;
+    // `rgb` leaves the slot's own alpha, `alpha` its own color.
+    let rgb = r#""rgb": [{ "color": "000000" }, { "time": 1, "color": "00ff00" }]"#;
+    let alpha = r#""alpha": [{ "value": 0 }, { "time": 1, "value": 0.5 }]"#;
+    close(color(&format!("{{ {rgb} }}")), Color::rgba(0.0, 0.5, 0.0, rest));
+    close(color(&format!("{{ {alpha} }}")), Color::rgba(1.0, 0.0, 0.0, 0.25));
+    close(
+        color(&format!("{{ {rgb}, {alpha} }}")),
+        Color::rgba(0.0, 0.5, 0.0, 0.25),
+    );
+    // Of two colors, the light one.
+    let two = r#"{ "rgba2": [{ "light": "00000000", "dark": "ff0000" }, { "time": 1, "light": "0000ffff", "dark": "ff0000" }] }"#;
+    close(color(two), Color::rgba(0.0, 0.0, 0.5, 0.5));
+    let two =
+        r#"{ "rgb2": [{ "light": "000000", "dark": "ff0000" }, { "time": 1, "light": "0000ff", "dark": "ff0000" }] }"#;
+    close(color(two), Color::rgba(0.0, 0.0, 0.5, rest));
 }
