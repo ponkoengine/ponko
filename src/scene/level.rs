@@ -663,6 +663,13 @@ fn link_entry(
         ..PrefabEntry::default()
     };
     let fresh = Fresh::spawn(scratch, files, bare.clone())?;
+    let gone: HashSet<&str> = instance.gone.iter().map(String::as_str).collect();
+    if !gone.is_empty() {
+        // Without them the others name what is above them.
+        let is_gone = |name: &str| part_name(&fresh.members[0].0, name).is_some_and(|part| gone.contains(part));
+        let there = fresh.members.iter().map(|m| m.1);
+        point_above(&mut scratch.world, there, &with_above(&fresh.members, is_gone))?;
+    }
     let old = before.as_ref().map(|b| b.entry);
     let mut out = PrefabEntry {
         extra: old.map(|b| b.extra.clone()).unwrap_or_default(),
@@ -703,7 +710,6 @@ fn link_entry(
     }
 
     let live: HashMap<&str, Entity> = instance.parts.iter().map(|(n, e)| (n.as_str(), *e)).collect();
-    let gone: HashSet<&str> = instance.gone.iter().map(String::as_str).collect();
     let mut parts: Vec<PartChange> = Vec::new();
     let mut seen = HashSet::new();
     for (name, e) in &fresh.members[1..] {
@@ -1276,6 +1282,7 @@ impl Ctx {
             Some(i.root) != skip && (prefab::uses(&before, &i.path, path) || prefab::uses(now, &i.path, path))
         });
         let mut plans = Vec::with_capacity(instances.len());
+        let mut bares: HashMap<String, Fresh> = HashMap::new();
         for instance in instances {
             let members = instance.members("0");
             let names = named(&members);
@@ -1283,13 +1290,32 @@ impl Ctx {
             let world = &self.world;
             let poses = Poses::of(world);
             let place = Place::World;
-            let entry = link_entry(world, &mut scratch, &before, &instance, id, &names, &poses, place, None)?;
+            let mut entry = link_entry(world, &mut scratch, &before, &instance, id, &names, &poses, place, None)?;
+            if !bares.contains_key(&instance.path) {
+                let bare = Fresh::spawn(&mut scratch, &self.assets.prefabs, bare(&instance.path))?;
+                bares.insert(instance.path.clone(), bare);
+            }
+            keep_whole(world, &names, &scratch.world, &bares[&instance.path], &mut entry)?;
             let after = scratch.spawn(&self.assets.prefabs, |spawner, world| {
                 let members = spawner.entries(world, std::slice::from_ref(&entry))?.remove(0);
                 Ok::<_, Error>(Fresh::of(members, &spawner.relative))
             })?;
             let record = instance_record(&instance.path, &self.assets.prefabs, &entry, &after.members)?;
             plans.push((instance, members, after, record));
+        }
+        let mut gone = Vec::new();
+        for (_, members, after, _) in &plans {
+            let goes = with_above(members, |name| after.names.get(name).is_none());
+            for &(part, _) in &goes {
+                self.world.despawn(part);
+            }
+            gone.extend(goes);
+        }
+        if !gone.is_empty() {
+            for world in [&mut self.world, &mut scratch.world] {
+                let all: Vec<Entity> = world.query::<Entity>().include_disabled().iter().collect();
+                point_above(world, all, &gone)?;
+            }
         }
         for (instance, members, after, record) in plans {
             self.bring_to(&scratch.world, &instance, members, &after, record)?;
@@ -1308,10 +1334,6 @@ impl Ctx {
         record: PrefabInstance,
     ) -> Result<(), Error> {
         let mut live: HashMap<&str, Entity> = members.iter().map(|(n, e)| (n.as_str(), *e)).collect();
-        let stays: HashSet<&str> = after.members.iter().map(|m| m.0.as_str()).collect();
-        for (_, e) in members.iter().filter(|(name, _)| !stays.contains(name.as_str())) {
-            self.world.despawn(*e);
-        }
         let mut new = Vec::new();
         for (name, _) in &after.members {
             live.entry(name.as_str()).or_insert_with(|| {
@@ -1328,14 +1350,20 @@ impl Ctx {
         let names = named(&now);
         let still = Poses::default();
         let poses = Poses::of(&self.world);
+        let mut places = HashMap::with_capacity(now.len());
         for ((name, from), &(_, e)) in after.members.iter().zip(&now) {
-            let to = content(scratch, *from, &after.names, &still, Place::World)?;
+            let mut to = content(scratch, *from, &after.names, &still, Place::World)?;
             let root = after.roots.get(name).map(|root| live[root.as_str()]);
             let have = content(&self.world, e, &names, &poses, root.map_or(Place::World, Place::PartOf))?;
             for gone in have.keys().filter(|name| !to.contains_key(*name)) {
                 self.world.remove_json(e, gone)?;
             }
-            let mut moved = false;
+            let mut at = Components::new();
+            for name in ["Transform2D", "Transform3D"] {
+                at.extend(to.remove_entry(name));
+            }
+            let (from, new) = (*from, new.contains(&e));
+            places.insert(e, Goes { from, root, at, new });
             for (component, value) in to {
                 if have
                     .get(&component)
@@ -1343,18 +1371,11 @@ impl Ctx {
                 {
                     continue;
                 }
-                if component == "Transform2D" || component == "Transform3D" {
-                    moved = true;
-                    continue;
-                }
                 Entity::with_names(&names, || reflect::put_json(&mut self.world, e, &component, value))?;
-            }
-            if moved || new.contains(&e) {
-                place(&mut self.world, scratch, *from, e, root);
             }
             self.world.remove::<Spawning>(e);
             // Included prefabs list their parts too.
-            let parts = scratch.get::<PrefabParts>(*from).map(|parts| {
+            let parts = scratch.get::<PrefabParts>(from).map(|parts| {
                 let part = |p: &Entity| after.names.name(*p).and_then(|n| live.get(n).copied());
                 PrefabParts(parts.0.iter().filter_map(part).collect())
             });
@@ -1364,10 +1385,25 @@ impl Ctx {
                 Some(_) => {}
             }
         }
+        // All components are there: what each hangs off is known.
+        let mut going = Going { scratch, places, poses };
+        for &(_, e) in &now {
+            going.put(&mut self.world, e)?;
+        }
         self.world.insert(instance.root, record);
         crate::hierarchy::list_in_order(&mut self.world, new.iter().copied());
         #[cfg(feature = "3d")]
         crate::three::give_terrain_tiles(self, &new)?;
+        // An instance of a level brings the level its new parts.
+        if let Some(&level) = self.world.get::<crate::level_memory::BelongsToLevel>(instance.root) {
+            let open = self.open_levels.iter().find(|open| open.root() == Some(level.0));
+            if open.is_some_and(|open| !open.is_whole()) {
+                for &e in &new {
+                    self.world.insert(e, level);
+                }
+            }
+            self.prefab_parts_changed(level.0, instance.root);
+        }
         Ok(())
     }
 
@@ -1400,25 +1436,144 @@ impl Ctx {
     }
 }
 
-/// Gives `e` the transforms of `from`, which are relative to those of `root`.
-fn place(world: &mut World, scratch: &World, from: Entity, e: Entity, root: Option<Entity>) {
-    // An attached entity stays where its parent puts it.
-    let kept = world
-        .get::<T2>(e)
-        .copied()
-        .filter(|_| world.has::<crate::attach::Attached>(e));
-    if let Some(&t) = scratch.get::<T2>(from) {
-        world.insert(e, t);
+/// `entry` says what an instance changed of its prefab's components. Of one
+/// that `prefab`, as it is now, doesn't have any more, it says all there is:
+/// a few fields alone are no component. `names` are those of the instance.
+fn keep_whole(
+    world: &World,
+    names: &Rc<EntityNames>,
+    scratch: &World,
+    prefab: &Fresh,
+    entry: &mut PrefabEntry,
+) -> Result<(), Error> {
+    let link = entry.name();
+    let parts = entry.parts.iter_mut().filter(|part| !part.gone);
+    let parts = parts.map(|part| (format!("{link}/{}", part.part), &mut part.components));
+    for (name, changed) in std::iter::once((link.clone(), &mut entry.components)).chain(parts) {
+        let (Some(from), Some(e)) = (prefab.names.get(&name), names.get(&name)) else {
+            continue;
+        };
+        for (component, value) in changed {
+            // Transforms are whole without some of their fields.
+            if !component.starts_with("Transform") && scratch.get_json(from, component).is_err() {
+                *value = Entity::with_names(names, || world.get_json(e, component))?;
+            }
+        }
     }
-    #[cfg(feature = "3d")]
-    if let Some(&t) = scratch.get::<T3>(from) {
-        world.insert(e, t);
+    Ok(())
+}
+
+/// The entities of an instance (`members`, its root first) that are `gone`,
+/// each with the nearest one above it that isn't.
+pub(super) fn with_above(members: &Members, gone: impl Fn(&str) -> bool) -> Vec<(Entity, Entity)> {
+    let live: HashMap<&str, Entity> = members.iter().map(|(name, e)| (name.as_str(), *e)).collect();
+    let goes = members[1..].iter().filter(|(name, _)| gone(name));
+    goes.map(|(name, e)| {
+        let above = std::iter::successors(name.rsplit_once('/'), |(name, _)| name.rsplit_once('/'));
+        let mut above = above.filter(|(name, _)| !gone(name));
+        let above = above.find_map(|(name, _)| live.get(name).copied());
+        (*e, above.unwrap_or(members[0].1))
+    })
+    .collect()
+}
+
+/// Where one of `entities` names a part that is gone, or hangs off it, it is
+/// what is above that part from now on, as a file is read that names one.
+/// `gone`: such parts, with what is above each ([`with_above`]).
+pub(super) fn point_above(
+    world: &mut World,
+    entities: impl IntoIterator<Item = Entity>,
+    gone: &[(Entity, Entity)],
+) -> Result<(), Error> {
+    if gone.is_empty() {
+        return Ok(());
     }
-    if let Some(root) = root {
-        super::compose(world, e, root);
+    fn names_one(value: &Value, names: &EntityNames) -> bool {
+        match value {
+            Value::String(text) => names.get(text).is_some(),
+            Value::Array(list) => list.iter().any(|value| names_one(value, names)),
+            Value::Object(map) => map.values().any(|value| names_one(value, names)),
+            _ => false,
+        }
     }
-    if let (Some(kept), Some(t)) = (kept, world.get_mut::<T2>(e)) {
-        (t.position, t.rotation) = (kept.position, kept.rotation);
+    let (mut was, mut now) = (EntityNames::default(), EntityNames::default());
+    for (i, (part, above)) in gone.iter().enumerate() {
+        was.insert(format!("part that is gone/{i}"), *part);
+        now.insert(format!("part that is gone/{i}"), *above);
+    }
+    let (was, now) = (Rc::new(was), Rc::new(now));
+    for e in entities {
+        let Value::Object(components) = Entity::with_names(&was, || world.entity_json(e))? else {
+            continue;
+        };
+        for (name, value) in components {
+            if !GIVEN.contains(&name.as_str()) && names_one(&value, &was) {
+                Entity::with_names(&now, || reflect::put_json(world, e, &name, value))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Where an entity of an instance goes.
+struct Goes {
+    /// Who has its transforms, in the scratch world.
+    from: Entity,
+    /// What they are relative to: none for the instance's root.
+    root: Option<Entity>,
+    /// They, as a file has them.
+    at: Components,
+    /// Whether it is nowhere yet.
+    new: bool,
+}
+
+/// The entities of an instance on their way to where its file puts them.
+struct Going<'a> {
+    scratch: &'a World,
+    places: HashMap<Entity, Goes>,
+    poses: Poses,
+}
+
+impl Going<'_> {
+    /// Puts `e` where it goes, after what that depends on.
+    fn put(&mut self, world: &mut World, e: Entity) -> Result<(), Error> {
+        let Some(goes) = self.places.remove(&e) else {
+            return Ok(());
+        };
+        for before in goes.root.into_iter().chain(super::attached_to(world, e)) {
+            self.put(world, before)?;
+        }
+        let mut have = Components::new();
+        match goes.root {
+            Some(root) => relative(world, e, root, &self.poses, &mut have),
+            None => {
+                if let Some(t) = self.poses.of2d(world, e) {
+                    have.insert("Transform2D".into(), reflect::to_json(&t).map_err(bad)?);
+                }
+                #[cfg(feature = "3d")]
+                if let Some(t) = self.poses.of3d(world, e) {
+                    have.insert("Transform3D".into(), reflect::to_json(&t).map_err(bad)?);
+                }
+            }
+        }
+        leave_out_placed(placed_by_parent(world, e), &mut have);
+        let there = |(name, to): (&String, &Value)| have.get(name).is_some_and(|have| same_component(name, have, to));
+        if goes.new || !goes.at.iter().all(there) {
+            if let Some(&t) = self.scratch.get::<T2>(goes.from) {
+                world.insert(e, t);
+                self.poses.d2.remove(&e);
+            }
+            #[cfg(feature = "3d")]
+            if let Some(&t) = self.scratch.get::<T3>(goes.from) {
+                world.insert(e, t);
+                self.poses.d3.remove(&e);
+            }
+            if let Some(root) = goes.root {
+                super::compose(world, e, root);
+            }
+        }
+        super::hang(world, e);
+        Ok(())
     }
 }
 

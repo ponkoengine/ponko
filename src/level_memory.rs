@@ -663,6 +663,35 @@ impl Ctx {
         self.world.insert(root, entered);
     }
 
+    /// The prefab that `object` of the [entered](Self::enter_level) level at
+    /// `root` is one of changed: notes its new parts as their file made them.
+    pub(crate) fn prefab_parts_changed(&mut self, root: Entity, object: Entity) {
+        let Some(mut entered) = self.world.get::<Entered>(root).cloned() else {
+            return;
+        };
+        let mut names = EntityNames::ids();
+        names.insert(ROOT, root);
+        for o in &entered.objects {
+            for (i, m) in members_of(&self.world, o.members[0].0).into_iter().enumerate() {
+                names.insert(name_of(&o.key, i), m);
+            }
+        }
+        let names = Rc::new(names);
+        let poses = Poses::of(&self.world);
+        let Some(o) = entered.objects.iter_mut().find(|o| o.members[0].0 == object) else {
+            return;
+        };
+        let mut known: HashMap<Entity, JsonMap> = std::mem::take(&mut o.members).into_iter().collect();
+        for m in members_of(&self.world, object) {
+            let state = known.remove(&m).unwrap_or_else(|| {
+                self.world.insert(m, NotSaved);
+                self.state_of(m, &names, &poses)
+            });
+            o.members.push((m, state));
+        }
+        self.world.insert(root, entered);
+    }
+
     /// The reflected components of `e` that are compared, naming what is in
     /// the level by `names`.
     fn state_of(&mut self, e: Entity, names: &Rc<EntityNames>, poses: &Poses) -> JsonMap {

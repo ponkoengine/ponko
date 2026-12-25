@@ -812,6 +812,39 @@ fn compose(world: &mut ponko_ecs::World, part: Entity, parent: Entity) {
     }
 }
 
+/// What `e` hangs off by its transform.
+fn attached_to(world: &ponko_ecs::World, e: Entity) -> impl Iterator<Item = Entity> + use<> {
+    let d2 = world.get::<crate::attach::Attached>(e).map(|on| on.to);
+    #[cfg(feature = "3d")]
+    let d3 = world.get::<crate::attach::Attached3D>(e).map(|on| on.to);
+    #[cfg(not(feature = "3d"))]
+    let d3 = None;
+    d2.into_iter().chain(d3)
+}
+
+/// Puts `e` where what it hangs off puts it, as the next tick would.
+fn hang(world: &mut ponko_ecs::World, e: Entity) {
+    use crate::d2::Transform as T2;
+    if let Some(&on) = world.get::<crate::attach::Attached>(e)
+        && let (Some(to), Some(&t)) = (world.get::<T2>(on.to), world.get::<T2>(e))
+    {
+        let at = on.place(to, t.scale);
+        // Only what moves counts as changed.
+        if at != t {
+            world.insert(e, at);
+        }
+    }
+    #[cfg(feature = "3d")]
+    if let Some(&on) = world.get::<crate::attach::Attached3D>(e)
+        && let (Some(to), Some(&t)) = (world.get(on.to), world.get::<crate::d3::Transform>(e))
+    {
+        let at = crate::attach::compose3d(to, &on.offset);
+        if at != t {
+            world.insert(e, at);
+        }
+    }
+}
+
 /// `t` relative to `r`: the inverse of [`compose`], exact unless a scale is
 /// zero, or non-uniform and rotated.
 fn relative2d(r: &crate::d2::Transform, t: &crate::d2::Transform) -> crate::d2::Transform {
