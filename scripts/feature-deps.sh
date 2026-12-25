@@ -35,6 +35,8 @@ WEBRTC="str0m"
 # default one (`image-jpeg`), so builds without defaults must not carry it.
 JPEG="zune-jpeg"
 OTHER_IMAGES="image-webp gif tiff qoi exr"
+# The default `clips` writes GIFs with the same crate.
+OTHER_IMAGES_CLIPS="image-webp tiff qoi exr"
 # The screen-reader adapter is opt-in (`accessibility`): AccessKit's macOS,
 # Windows (UI Automation) and Linux (AT-SPI over zbus) adapters. The
 # `accesskit` data types alone also come with the inspector's egui, so builds
@@ -53,7 +55,7 @@ ACCESS_ALL="$ACCESS accesskit"
 # tables, so builds that may have the inspector forbid only those (SHAPING);
 # builds without it forbid the shaper too (SHAPING_ALL). System fonts
 # (`system-fonts`) are opt-in on top.
-SHAPING="unicode-bidi unicode-linebreak unicode-script fontdb"
+SHAPING="unicode-bidi icu_segmenter unicode-script fontdb"
 SHAPING_ALL="$SHAPING harfrust read-fonts"
 
 # The engine features a project template asks for, as cargo arguments, read
@@ -81,7 +83,7 @@ CONTRACTS=(
   "window-only 2D|-p ponko --no-default-features --features window|$AUDIO $INSPECTOR $GAMEPAD $MODELS $PHYSICS $NAVMESH $TOOLS $STEAM $ACCESS $JPEG $OTHER_IMAGES $SHAPING_ALL $TEXTURES $WEBRTC"
   # A 2D game with JPEG backgrounds and WebP tiles: image decoders, no 3D.
   "2D with image formats|-p ponko --no-default-features --features window,image-jpeg,image-webp|$AUDIO $INSPECTOR $GAMEPAD $MODELS $PHYSICS $NAVMESH $TOOLS $STEAM $ACCESS $SHAPING_ALL $TEXTURES $WEBRTC"
-  "default|-p ponko|$MODELS $PHYSICS $NAVMESH $TOOLS $STEAM $ACCESS $OTHER_IMAGES $SHAPING $TEXTURES $WEBRTC"
+  "default|-p ponko|$MODELS $PHYSICS $NAVMESH $TOOLS $STEAM $ACCESS $OTHER_IMAGES_CLIPS $SHAPING $TEXTURES $WEBRTC"
   # A localized 2D game: the shaper and its Unicode tables, nothing else.
   # The adapters bring only themselves and their system bindings (zbus on
   # Linux), no other subsystem.

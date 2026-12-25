@@ -73,3 +73,67 @@ fn system_fonts_report_why_they_are_missing() {
         }
     });
 }
+
+/// Presses a key in a text field and lets it go.
+fn press(ui: &mut ponko::ui::Ui, key: ponko::ui::UiInput) {
+    let view = vec2(800.0, 600.0);
+    ui.frame(view, &key);
+    ui.frame(view, &ponko::ui::UiInput::default());
+}
+
+#[test]
+fn a_text_field_edits_whole_letters() {
+    use ponko::ui::{Ui, UiInput};
+    let left = || UiInput {
+        direction: vec2(-1.0, 0.0),
+        ..Default::default()
+    };
+    let backspace = || UiInput {
+        backspace: true,
+        ..Default::default()
+    };
+    let delete = || UiInput {
+        delete: true,
+        ..Default::default()
+    };
+    let field = |text: &str| {
+        let mut ui = Ui::default();
+        let root = ui.root().id();
+        let id = ui.text_input(root).id();
+        ui.push_modeless(root);
+        ui.set_focus(id);
+        press(
+            &mut ui,
+            UiInput {
+                text: text.into(),
+                ..Default::default()
+            },
+        );
+        (ui, id)
+    };
+    // An e and its accent, a family and a flag: one letter each.
+    for letter in [
+        "e\u{301}",
+        "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}",
+        "\u{1F1ED}\u{1F1F7}",
+    ] {
+        let text = format!("a{letter}b");
+        let (mut ui, id) = field(&text);
+        assert_eq!(ui.text(id), Some(text.as_str()));
+        press(&mut ui, left());
+        press(&mut ui, backspace());
+        assert_eq!(ui.text(id), Some("ab"), "Backspace takes all of {letter}");
+        let (mut ui, id) = field(&text);
+        press(&mut ui, left());
+        press(&mut ui, left());
+        press(&mut ui, delete());
+        assert_eq!(ui.text(id), Some("ab"), "Left and Delete go over all of {letter}");
+    }
+    // Thai vowels and tones are typed one by one, and taken back so.
+    let (mut ui, id) = field("ที่");
+    press(&mut ui, backspace());
+    assert_eq!(ui.text(id), Some("ที"));
+    press(&mut ui, left());
+    press(&mut ui, delete());
+    assert_eq!(ui.text(id), Some(""));
+}

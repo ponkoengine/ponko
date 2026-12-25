@@ -22,6 +22,7 @@
 use std::collections::HashMap;
 
 use glam::Vec2;
+use unicode_segmentation::UnicodeSegmentation;
 
 use crate::color::Color;
 
@@ -33,10 +34,39 @@ pub(crate) fn print_into(out: &mut String, text: impl std::fmt::Display) {
     let _ = write!(out, "{text}");
 }
 
+/// The end of the letter of `text` that starts at byte `at`: what a reader
+/// takes for one, with its marks (`é` written as two characters, a Thai
+/// consonant and its tone, a flag). `text.len()` past the last.
+pub(crate) fn next_letter(text: &str, at: usize) -> usize {
+    text[at..].graphemes(true).next().map_or(text.len(), |l| at + l.len())
+}
+
+/// The start of the letter of `text` that ends at byte `at`, 0 before the
+/// first.
+pub(crate) fn letter_before(text: &str, at: usize) -> usize {
+    text[..at].grapheme_indices(true).next_back().map_or(0, |(i, _)| i)
+}
+
+/// Where Backspace deletes from, with the caret at byte `at` of `text`: the
+/// start of the letter before it. In the scripts whose vowels and tones are
+/// typed after the consonant (Hebrew and Arabic to Burmese, Khmer) it takes
+/// the last of those off alone, as text fields elsewhere do.
+pub(crate) fn backspace_from(text: &str, at: usize) -> usize {
+    let start = letter_before(text, at);
+    match text[start..at].chars().next() {
+        Some(
+            '\u{590}'..='\u{109F}' | '\u{1700}'..='\u{1CFF}' | '\u{A800}'..='\u{ABFF}' | '\u{11000}'..='\u{11FFF}',
+        ) => text[..at].char_indices().next_back().map_or(0, |(i, _)| i),
+        _ => start,
+    }
+}
+
 mod atlas;
 mod edge;
 #[cfg(feature = "text-shaping")]
-mod shape;
+mod outline;
+#[cfg(feature = "text-shaping")]
+pub(crate) mod shape;
 #[cfg(all(feature = "system-fonts", not(target_arch = "wasm32")))]
 mod system;
 
@@ -505,6 +535,8 @@ pub(crate) struct Text {
     fallbacks: Vec<Vec<Font>>,
     /// Which strings are shaped (with `text-shaping`).
     shaping: TextShaping,
+    /// The direction lines are laid out in ([`Text::set_direction`]).
+    direction: Option<bool>,
     /// Shaping state: font data, shaped strings, glyphs by index.
     #[cfg(feature = "text-shaping")]
     shaper: shape::Shaper,
@@ -611,6 +643,7 @@ impl Text {
             sdf: SdfAtlas::default(),
             fallbacks: Vec::new(),
             shaping: TextShaping::Auto,
+            direction: None,
             #[cfg(feature = "text-shaping")]
             shaper: shape::Shaper::default(),
             revision: 0,
@@ -763,7 +796,22 @@ impl Text {
     /// Whether `text` goes through the shaper.
     #[cfg(feature = "text-shaping")]
     fn shaped_path(&self, text: &str) -> bool {
-        self.shaping == TextShaping::Always || !text.is_ascii()
+        self.shaping == TextShaping::Always || !text.is_ascii() || self.direction == Some(true)
+    }
+
+    /// Lays `line`, a piece of a longer paragraph, out from now on in the
+    /// paragraph's direction, right to left or not: a second line that
+    /// begins with a Latin name still belongs to its Arabic paragraph.
+    /// [`any_direction`](Self::any_direction) ends it.
+    pub fn set_direction(&mut self, line: &str, rtl: bool) {
+        // One that goes that way by itself is shaped once for both.
+        self.direction = (Self::is_rtl(line) != rtl).then_some(rtl);
+    }
+
+    /// Each line is laid out in its own direction again: that of its first
+    /// strong character.
+    pub fn any_direction(&mut self) {
+        self.direction = None;
     }
 
     /// Whether characters of `font` may be drawn with another font: it has
@@ -1167,8 +1215,8 @@ impl Text {
             return self.hit_shaped(text, font, px, x);
         }
         let mut prev = 0.0;
-        for (i, ch) in text.char_indices() {
-            let next = i + ch.len_utf8();
+        for (i, letter) in text.grapheme_indices(true) {
+            let next = i + letter.len();
             let width = self.layout(&text[..next], font, px, false).x;
             if x < (prev + width) * 0.5 {
                 return i;

@@ -153,11 +153,10 @@ impl Text {
             return None;
         }
         let drawn = if slanted { px * SLANT_SAMPLES as f32 } else { px };
-        let raster = self.font(font);
         let (m, coverage) = match id {
-            GlyphId::Char(c) => raster.rasterize(c, drawn),
+            GlyphId::Char(c) => self.font(font).rasterize(c, drawn),
             #[cfg(feature = "text-shaping")]
-            GlyphId::Index(i) => raster.rasterize_indexed(i, drawn),
+            GlyphId::Index(i) => self.coverage_indexed(font, i, drawn),
         };
         let (mut m, coverage) = if slanted {
             slant(&m, &coverage, self.italic_slant)

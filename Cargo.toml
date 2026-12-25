@@ -109,12 +109,17 @@ epaint_default_fonts = "0.37.0"
 # File names with accents are written two ways (`é`, or `e` and a mark), and
 # macOS mixes them: assets are looked up in one (NFC). std has no tables.
 unicode-normalization = "0.1.25"
+# What a reader takes for one letter (`e` and its accent, a flag): the caret
+# of a text field and a line broken inside a word don't split it.
+unicode-segmentation = "1.13"
 # Text shaping (feature `text-shaping`): the HarfBuzz project's Rust port
 # (the shaper egui's inspector already brings in), Unicode bidirectional
 # ordering, line-break opportunities and scripts. fontdue keeps rasterizing.
 harfrust = { version = "0.12.0", optional = true }
 unicode-bidi = { version = "0.3.18", optional = true }
-unicode-linebreak = { version = "0.1.5", optional = true }
+# Where a line may end, with the dictionaries that find the words of Thai,
+# Lao, Khmer and Burmese, which are written without spaces.
+icu_segmenter = { version = "2.4", default-features = false, features = ["compiled_data"], optional = true }
 unicode-script = { version = "0.5.9", optional = true }
 # Character coverage of system fonts (feature `system-fonts`); the font
 # parser harfrust is built on.
@@ -481,7 +486,7 @@ wasm-simd = ["rustfft?/wasm_simd"]
 # ASCII strings keep the per-character fast path unless
 # `Graphics::set_text_shaping(TextShaping::Always)`. Off: text is laid out
 # character by character, as before; font fallback chains still apply.
-text-shaping = ["dep:harfrust", "dep:unicode-bidi", "dep:unicode-linebreak", "dep:unicode-script"]
+text-shaping = ["dep:harfrust", "dep:unicode-bidi", "dep:icu_segmenter", "dep:unicode-script"]
 # The system's fonts on desktop: `Graphics::load_system_font` by family name
 # and `set_system_font_fallback`, which finds a system font for characters
 # no loaded font has. Off (and on the web): those calls report `Unsupported`.

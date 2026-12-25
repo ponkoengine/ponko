@@ -782,6 +782,7 @@ impl Shown {
     }
 
     /// The game stands still: so does it, where the tick left it.
+    #[cfg(feature = "physics3d")]
     fn hold(&mut self) {
         if let Some(now) = self.now.as_mut().filter(|now| now.step != 0.0) {
             now.step = 0.0;

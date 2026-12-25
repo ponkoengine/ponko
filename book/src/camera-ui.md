@@ -601,29 +601,36 @@ shaper in Rust:
 - **Bidirectional text**: each line is ordered with the Unicode
   bidirectional algorithm, so "Level 3: مرحبا!" keeps "Level 3:" on the
   left and draws the Arabic word right to left after it. Its direction
-  comes from its first strong letter.
+  comes from its first strong letter; the lines a paragraph wraps onto keep
+  the paragraph's, also one that begins with a Latin name.
 - **Fallback per run**: a line is split into runs of one script and one
-  font (walking the chain), and each run is shaped with its font.
+  font (walking the chain), and each run is shaped with its font. A letter
+  and its marks always come from one font, if any has them all.
+- **Language**: the fonts are told the language of the current string table
+  ([Localization](localization.md)), so one that draws a character
+  differently in Japanese and in Chinese picks the right form.
 - **Line breaks**: wrapped UI text breaks where Unicode's line-breaking
-  rules allow (UAX #14): at spaces, and between Japanese and Chinese
-  characters, which have none.
+  rules allow (UAX #14): at spaces, between Japanese and Chinese
+  characters, and between the words of Thai, Lao, Khmer and Burmese, which
+  a dictionary finds. A word too long for its line is broken between
+  letters, never between a letter and its marks.
 
 It reaches every text path: `draw_text` and `measure_text`, the retained
 UI's labels and buttons (a paragraph that reads right to left starts at
 the right with `text::TextAlign::Start`), the immediate widgets, text fields
 (the caret and the selection follow the visual order, so a selection that
 crosses a change of direction shows as two pieces; arrow keys move through
-the characters in reading order) and 3D text.
+the letters in reading order, each with its marks) and 3D text.
 
 **Cost.** ASCII strings keep the per-character path: the feature leaves
 their layout cost as it was (the `text/layout-ascii-400` benchmark).
 `TextShaping::Always` shapes them too, for ligatures and the font's
 OpenType kerning in Latin text. A shaped string is cached in font units,
 so drawing it again each frame costs a hash and a lookup per glyph; a new
-string is shaped once. The feature adds six crates and about 1.3 MB to a
-window-only release build (desktop and web alike); a build with the
-default features, whose inspector already links the shaper, grows by
-three crates and about 0.5 MB. Each loaded font's file also stays in
+string is shaped once. The feature adds 23 crates and about 2.4 MB to a
+window-only release build, 1.1 MB of it the dictionaries for line breaks; a
+build with the default features already links the shaper for its inspector
+and grows by 20 crates and about 1.6 MB. Each loaded font's file also stays in
 memory for the shaper.
 
 **System fonts.** The `system-fonts` feature (desktop only) adds
@@ -635,8 +642,7 @@ it finds to the chain. Without the feature, and on the web, they report
 
 **Not covered yet.** Color emoji: glyphs are rasterized as coverage masks,
 so an emoji font's color layers or bitmaps are not drawn (outline emoji
-fonts draw in one color). Thai, Lao and Khmer, which need a dictionary to
-find word breaks, wrap only at spaces. Vertical text is not laid out.
+fonts draw in one color). Vertical text is not laid out.
 Fonts' variation axes stay at their defaults.
 
 ## UI

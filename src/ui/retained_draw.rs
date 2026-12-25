@@ -171,6 +171,8 @@ impl Ctx {
             self.ui.localize(strings);
             return;
         }
+        #[cfg(feature = "text-shaping")]
+        self.gfx.text.set_language(strings.language());
         for (language, path) in strings.fonts_to_load() {
             strings.fonts_tried.push((language.clone(), path.clone()));
             match self.gfx.try_load_font(&path) {
@@ -1037,7 +1039,8 @@ impl Ctx {
         let pixels = self.gfx.scale_factor;
         let mut room = crate::text::WrapRoom::new(width * pixels);
         for paragraph in text.split('\n') {
-            let rtl = directional && crate::text::Text::is_rtl(paragraph);
+            let reads_rtl = crate::text::Text::is_rtl(paragraph);
+            let rtl = directional && reads_rtl;
             let mut rest = paragraph;
             loop {
                 let end = if wrap {
@@ -1047,7 +1050,9 @@ impl Ctx {
                 };
                 let line = &rest[..end];
                 let start = out.quads.len() as u32;
+                self.gfx.text.set_direction(line, reads_rtl);
                 let size = self.gfx.lay_out_glyphs(line, params, &mut out.quads);
+                self.gfx.text.any_direction();
                 out.lines.push(Line {
                     size,
                     rtl,
@@ -1119,7 +1124,9 @@ impl Ctx {
                     italic: rich.slanted(span, base),
                     ..params
                 };
+                self.gfx.text.set_direction(run, span.level % 2 == 1);
                 self.gfx.lay_out_glyphs(run, run_params, &mut out.quads);
+                self.gfx.text.any_direction();
             }
             out.items.push((*item, [start, out.quads.len() as u32]));
         }
@@ -2747,6 +2754,39 @@ mod tests {
     #[cfg(feature = "text-shaping")]
     fn fixture_font(name: &str) -> Vec<u8> {
         std::fs::read(format!("{}/assets/fonts/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()
+    }
+
+    #[cfg(feature = "text-shaping")]
+    #[test]
+    fn a_wrapped_line_keeps_its_paragraphs_direction() {
+        for (text, rich) in [("مرحبا مرحبا Ponko!", false), ("[b]مرحبا مرحبا Ponko![/b]", true)] {
+            let mut ctx = ctx();
+            let arabic = ctx.gfx.text.add_font(&fixture_font("NotoSansArabic-Subset.ttf"));
+            ctx.gfx.text.set_fallbacks(Font::DEFAULT, &[arabic.unwrap()]);
+            let menu = ctx.ui.root().layout(UiLayout::centered(300.0, 300.0)).id();
+            // As wide as one of its words: the name has a line of its own.
+            let mut label = ctx.ui.label(menu, text).wrap().layout(UiLayout::fixed(80.0, 100.0));
+            if rich {
+                label = label.rich();
+            }
+            let label = label.id();
+            ctx.ui.push_modeless(menu);
+            frame(&mut ctx, &UiInput::default());
+            let drawn = glyphs(&ctx, label);
+            let mut line: Vec<_> = if rich {
+                let top = drawn.items.iter().map(|(item, _)| item.top).fold(0.0, f32::max);
+                let last = drawn.items.iter().filter(|(item, _)| item.top == top);
+                last.flat_map(|(item, run)| drawn.run(*run).iter().map(|q| (item.at.x + q.pos.x, q.size[0])))
+                    .collect()
+            } else {
+                let last = drawn.lines.last().unwrap().glyphs;
+                drawn.run(last).iter().map(|q| (q.pos.x, q.size[0])).collect()
+            };
+            line.sort_by(|a, b| a.0.total_cmp(&b.0));
+            assert_eq!(line.len(), 6, "Ponko! {line:?}");
+            // The sentence ends on the left: the thin mark, then the P.
+            assert!(line[0].1 < line[1].1 * 0.6, "rich {rich}: {line:?}");
+        }
     }
 
     #[cfg(feature = "text-shaping")]
