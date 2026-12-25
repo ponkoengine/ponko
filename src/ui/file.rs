@@ -346,9 +346,9 @@ pub(super) const LAYOUT_KEYS: &[Key] = {
         "offset" Pair, false, placed, "How far from where it is pinned, right and down.";
         "width" Length, false, placed, "A number, `\"50%\"` of the parent, `fill` for what is left, `auto` for its content's.";
         "height" Length, false, placed, "The same, down.";
-        "min_width" Positive, false, placed, "It is never narrower.";
+        "min_width" Positive, false, placed, "It is never narrower. Beside a number as `width`, it can shrink down to this when there is too little room.";
         "max_width" Positive, false, placed, "It is never wider.";
-        "min_height" Positive, false, placed, "It is never lower.";
+        "min_height" Positive, false, placed, "It is never lower; beside a number as `height`, it can shrink down to this.";
         "max_height" Positive, false, placed, "It is never higher.";
         "aspect" Positive, false, placed, "Its width for each unit of its height: 1.78 for 16 by 9.";
         "grow" Positive, false, placed, "Its share of the room its siblings leave.";

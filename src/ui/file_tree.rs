@@ -1468,8 +1468,9 @@ impl Ui {
         let root = index == 0;
         let detached = root && self.parent(id).is_none();
         let mut layout = self.file_layout(b, root, detached, picture.map(|p| p.size()));
-        // A number is a promise, and what scrolls is as long as it is: only
-        // the rest gives way when there is too little room.
+        // A number is a promise unless a least size is said beside it, and
+        // what scrolls is as long as it is: only the rest gives way when
+        // there is too little room.
         if let Some(parent) = self.parent(id).and_then(|p| self.node(p)) {
             let across = self.tree.style(parent.layout).is_ok_and(|s| {
                 matches!(
@@ -1477,8 +1478,14 @@ impl Ui {
                     taffy::FlexDirection::Row | taffy::FlexDirection::RowReverse
                 )
             });
-            let along = if across { "width" } else { "height" };
-            if parent.widget == UiWidget::Scroll || b.node.layout.get(along).is_some_and(Value::is_number) {
+            let (along, least) = if across {
+                ("width", "min_width")
+            } else {
+                ("height", "min_height")
+            };
+            let said = &b.node.layout;
+            let kept = said.get(along).is_some_and(Value::is_number) && !said.contains_key(least);
+            if parent.widget == UiWidget::Scroll || kept {
                 layout.style.flex_shrink = 0.0;
             }
         }
@@ -1493,6 +1500,12 @@ impl Ui {
             self.styles.themes[usize::from(self.styles.which(l).theme)]
                 .tokens
                 .spacing
+        });
+        // How far the edge of its box reaches in: a line, or the frame of its
+        // picture.
+        let frame = self.node(b.id).map_or(0.0, |n| {
+            let picture = if n.paint.texture.is_some() { n.paint.slice } else { 0.0 };
+            n.paint.border_width.max(picture)
         });
         let word = |key: &str| node.layout.get(key).and_then(Value::as_str);
         let number = |key: &str| Some(node.layout.get(key)?.as_f64()? as f32);
@@ -1524,7 +1537,7 @@ impl Ui {
             _ => UiLayout::auto().vertical().gap(gap),
         };
         match node.kind {
-            Kind::Panel | Kind::Window => l = l.padding(2.0 * gap),
+            Kind::Panel | Kind::Window => l = l.padding((2.0 * gap).max(frame + gap)),
             Kind::Row | Kind::Column | Kind::Grid if detached => l = l.padding(2.0 * gap),
             Kind::Button if b.filled => l = l.padding(gap),
             Kind::Scroll => l = l.grow(1.0).min_height(0.0),

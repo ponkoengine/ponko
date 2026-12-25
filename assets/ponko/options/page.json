@@ -4,7 +4,7 @@
   "examples": { "title": "Options", "has_title": true, "defaults": "Defaults", "done": "Done" },
   "root": {
     "kind": "panel",
-    "layout": { "width": "94%", "max_width": 820, "height": "94%", "max_height": 620, "gap": 12 },
+    "layout": { "width": "94%", "min_width": 0, "max_width": 820, "height": "94%", "max_height": 620, "gap": 12 },
     "children": [
       { "kind": "title", "text": "{title}", "shown": "{has_title}" },
       { "kind": "column", "name": "tabs", "layout": { "height": "fill", "min_height": 0 } },
@@ -18,7 +18,7 @@
       },
       {
         "kind": "row",
-        "layout": { "gap": 10, "spread": "between" },
+        "layout": { "gap": 10, "spread": "between", "wrap": true },
         "children": [
           { "kind": "button", "name": "defaults", "text": "{defaults}", "action": "defaults" },
           {
@@ -27,7 +27,7 @@
             "text": "{done}",
             "style": "primary",
             "closes_screen": true,
-            "layout": { "min_width": 120 }
+            "layout": { "width": 120, "min_width": 0 }
           }
         ]
       }
