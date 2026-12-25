@@ -34,6 +34,11 @@ impl FieldPath {
         })
     }
 
+    /// The fields after the component.
+    pub(crate) fn fields(&self) -> &[String] {
+        &self.fields
+    }
+
     /// The value at this path in a component's JSON.
     pub(crate) fn get<'a>(&self, component: &'a Value) -> Option<&'a Value> {
         self.fields.iter().try_fold(component, |v, f| match v {

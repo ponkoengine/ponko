@@ -352,6 +352,34 @@ fn write_limit(schema: &mut Value, limit: (f64, f64)) {
     }
 }
 
+/// The path of `name` in what is `at`.
+fn inside(at: &str, name: &str) -> String {
+    if at.is_empty() {
+        name.to_string()
+    } else {
+        format!("{at}.{name}")
+    }
+}
+
+fn no_field(name: &str, at: &str, known: &[&str]) -> String {
+    let near = ponko_base::suggest::suggestions(name, known);
+    let near = near.first().map(|near| format!("; did you mean `{near}`?"));
+    let whole = if at.is_empty() {
+        "it".to_string()
+    } else {
+        format!("`{at}`")
+    };
+    format!(
+        "{whole} has no field `{name}`{} (it has: {})",
+        near.unwrap_or_default(),
+        if known.is_empty() {
+            "none".to_string()
+        } else {
+            known.join(", ")
+        }
+    )
+}
+
 impl ValueSchema {
     /// An object with these fields.
     pub fn object<N: Into<String>>(fields: impl IntoIterator<Item = (N, ValueSchema)>) -> Self {
@@ -438,23 +466,16 @@ impl ValueSchema {
     }
 
     fn check_limits_at(&self, value: &Value, at: &str, limit: Option<(f64, f64)>) -> Result<(), String> {
-        let inside = |name: &str| {
-            if at.is_empty() {
-                name.to_string()
-            } else {
-                format!("{at}.{name}")
-            }
-        };
         match (self, value) {
             (Self::Noted(shape, notes), _) => shape.check_limits_at(value, at, notes.limit.or(limit)),
             (Self::Optional(shape), _) if !value.is_null() => shape.check_limits_at(value, at, limit),
             (Self::Object(fields) | Self::StrictObject(fields), Value::Object(values)) => fields
                 .iter()
                 .filter_map(|(name, shape)| Some((name, shape, values.get(name)?)))
-                .try_for_each(|(name, shape, value)| shape.check_limits_at(value, &inside(name), None)),
+                .try_for_each(|(name, shape, value)| shape.check_limits_at(value, &inside(at, name), None)),
             (Self::Map(shape), Value::Object(values)) => values
                 .iter()
-                .try_for_each(|(name, value)| shape.check_limits_at(value, &inside(name), limit)),
+                .try_for_each(|(name, value)| shape.check_limits_at(value, &inside(at, name), limit)),
             (Self::Array(shape), Value::Array(values)) => {
                 values.iter().try_for_each(|v| shape.check_limits_at(v, at, limit))
             }
@@ -486,6 +507,123 @@ impl ValueSchema {
             }
             _ => Ok(()),
         }
+    }
+
+    /// Whether every key in the objects of `value` is a field this shape
+    /// has. `Err` names the first that isn't, and those there are.
+    #[doc(hidden)]
+    pub fn check_fields(&self, value: &Value) -> Result<(), String> {
+        self.check_fields_at(value, "", false)
+    }
+
+    /// `open`: the object may hold more than its fields.
+    fn check_fields_at(&self, value: &Value, at: &str, open: bool) -> Result<(), String> {
+        const COLOR: [&str; 4] = ["r", "g", "b", "a"];
+        let all_of = |known: &[&str], values: &serde_json::Map<String, Value>| {
+            let stranger = values.keys().find(|k| !known.contains(&k.as_str()));
+            stranger
+                .filter(|_| !open)
+                .map_or(Ok(()), |k| Err(no_field(k, at, known)))
+        };
+        match (self, value) {
+            (Self::Noted(shape, notes), _) => shape.check_fields_at(value, at, open || notes.open),
+            (Self::Optional(shape), _) => shape.check_fields_at(value, at, open),
+            (Self::Object(fields) | Self::StrictObject(fields), Value::Object(values)) => {
+                all_of(
+                    &fields.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(),
+                    values,
+                )?;
+                fields
+                    .iter()
+                    .filter_map(|(name, shape)| Some((name, shape, values.get(name)?)))
+                    .try_for_each(|(name, shape, value)| shape.check_fields_at(value, &inside(at, name), false))
+            }
+            (Self::Color, Value::Object(values)) => all_of(&COLOR, values),
+            (Self::Map(shape), Value::Object(values)) => values
+                .iter()
+                .try_for_each(|(name, value)| shape.check_fields_at(value, &inside(at, name), false)),
+            (Self::Array(shape), Value::Array(values)) => values
+                .iter()
+                .enumerate()
+                .try_for_each(|(i, v)| shape.check_fields_at(v, &inside(at, &i.to_string()), false)),
+            (Self::Tuple(shapes), Value::Array(values)) => shapes
+                .iter()
+                .zip(values)
+                .enumerate()
+                .try_for_each(|(i, (shape, v))| shape.check_fields_at(v, &inside(at, &i.to_string()), false)),
+            // Right if it is right for one of them; else what the one says
+            // that has the most of the keys.
+            (Self::AnyOf(options), Value::Object(_) | Value::Array(_)) => {
+                let mut nearest: Option<(usize, String)> = None;
+                for option in options.iter().filter(|o| o.can_be(value)) {
+                    let Err(why) = option.check_fields_at(value, at, open) else {
+                        return Ok(());
+                    };
+                    let known = option.count_keys_of(value);
+                    if nearest.as_ref().is_none_or(|(most, _)| known > *most) {
+                        nearest = Some((known, why));
+                    }
+                }
+                nearest.map_or(Ok(()), |(_, why)| Err(why))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Whether a list or an object could be of this shape at all.
+    fn can_be(&self, value: &Value) -> bool {
+        match self.shape() {
+            Self::Opaque | Self::AnyOf(_) => true,
+            Self::Optional(shape) => shape.can_be(value),
+            Self::Object(_) | Self::StrictObject(_) | Self::Map(_) | Self::Color | Self::CollisionLayer => {
+                value.is_object()
+            }
+            Self::Array(_) | Self::Tuple(_) | Self::Vec2 | Self::Vec3 => value.is_array(),
+            _ => false,
+        }
+    }
+
+    fn count_keys_of(&self, value: &Value) -> usize {
+        match (self.shape(), value) {
+            (Self::Object(fields) | Self::StrictObject(fields), Value::Object(values)) => {
+                fields.iter().filter(|(name, _)| values.contains_key(name)).count()
+            }
+            _ => 0,
+        }
+    }
+
+    /// Whether there can be something at `path` in a value of this shape.
+    #[doc(hidden)]
+    pub fn check_path(&self, path: &[String]) -> Result<(), String> {
+        let (mut shape, mut open) = (self, false);
+        for (i, step) in path.iter().enumerate() {
+            loop {
+                shape = match shape {
+                    Self::Noted(inner, notes) => {
+                        open |= notes.open;
+                        inner
+                    }
+                    Self::Optional(inner) => inner,
+                    _ => break,
+                };
+            }
+            shape = match shape {
+                Self::Object(fields) | Self::StrictObject(fields) => {
+                    match fields.iter().find(|(name, _)| name == step) {
+                        Some((_, inner)) => inner,
+                        None if open => return Ok(()),
+                        None => {
+                            let known: Vec<&str> = fields.iter().map(|(name, _)| name.as_str()).collect();
+                            return Err(no_field(step, &path[..i].join("."), &known));
+                        }
+                    }
+                }
+                Self::Array(inner) | Self::Map(inner) => inner,
+                _ => return Ok(()),
+            };
+            open = false;
+        }
+        Ok(())
     }
 
     fn names_the_keys_of(&self, value: &Value) -> bool {
@@ -690,6 +828,80 @@ mod tests {
         assert_eq!(j["properties"]["target"]["anyOf"][1]["type"], "null");
         assert_eq!(j["properties"]["team"]["enum"], json!(["Red", "Blue"]));
         assert_eq!(j["properties"]["extra"]["x-ponko-opaque"], true);
+    }
+
+    #[test]
+    fn a_field_the_shape_does_not_have_is_named_with_the_nearest() {
+        type S = ValueSchema;
+        let shape = S::object([
+            ("hp", S::Number),
+            ("tint", S::optional(S::Color)),
+            ("parts", S::array(S::object([("size", S::Vec2)]))),
+            ("by_name", S::map(S::strict_object([("on", S::Bool)]))),
+            (
+                "kind",
+                S::any_of([
+                    S::enum_of(["None"]),
+                    S::strict_object([("Ball", S::strict_object([("radius", S::Number)]))]),
+                    S::strict_object([("Box", S::strict_object([("size", S::Vec3)]))]),
+                ]),
+            ),
+            (
+                "rest",
+                S::object([("a", S::Number)]).with(FieldNotes {
+                    open: true,
+                    ..FieldNotes::new()
+                }),
+            ),
+            ("any", S::Opaque),
+        ]);
+        let good = json!({
+            "hp": 1, "tint": { "r": 1, "g": 1, "b": 1, "a": 1 }, "parts": [{ "size": [1, 2] }],
+            "by_name": { "x": { "on": true } }, "kind": { "Box": { "size": [1, 2, 3] } },
+            "rest": { "a": 1, "b": 2 }, "any": { "what": "ever" },
+        });
+        shape.check_fields(&good).unwrap();
+        shape
+            .check_fields(&json!({ "kind": "None", "tint": null, "hp": "wrong type" }))
+            .unwrap();
+        for (bad, says) in [
+            (
+                json!({ "ph": 1 }),
+                "it has no field `ph`; did you mean `hp`? (it has: hp, tint, ",
+            ),
+            (json!({ "tint": { "red": 1 } }), "`tint` has no field `red`"),
+            (
+                json!({ "parts": [{}, { "sise": 1 }] }),
+                "`parts.1` has no field `sise`; did you mean `size`?",
+            ),
+            (
+                json!({ "by_name": { "x": { "onn": 1 } } }),
+                "`by_name.x` has no field `onn`",
+            ),
+            (
+                json!({ "kind": { "Ball": { "radios": 1 } } }),
+                "`kind.Ball` has no field `radios`; did you mean `radius`?",
+            ),
+        ] {
+            let why = shape.check_fields(&bad).expect_err(&bad.to_string());
+            assert!(why.contains(says), "{bad}: {why}");
+        }
+        let path = |text: &str| shape.check_path(&text.split('.').map(str::to_string).collect::<Vec<_>>());
+        for good in [
+            "hp",
+            "parts.0.size.1",
+            "by_name.x.on",
+            "rest.b",
+            "any.what",
+            "kind.Ball",
+        ] {
+            path(good).unwrap();
+        }
+        assert!(
+            path("parts.0.sise")
+                .unwrap_err()
+                .contains("`parts.0` has no field `sise`")
+        );
     }
 
     #[test]

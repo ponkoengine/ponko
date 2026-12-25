@@ -1684,6 +1684,34 @@ pub fn check_limits(world: &World, name: &str, value: &Value) -> Result<(), Stri
     known_schema(reg.schemas.get(name), c.form).0.check_limits(value)
 }
 
+/// Checks that reflected component `name` has every field `value` sets, for
+/// a tool's edit: reading JSON leaves those it doesn't know out. `Err` names
+/// the field and those there are.
+#[doc(hidden)]
+pub fn check_fields(world: &World, name: &str, value: &Value) -> Result<(), String> {
+    component_shape(world, name).map_or(Ok(()), |shape| shape.check_fields(value))
+}
+
+/// [`check_fields`] of a resource.
+#[doc(hidden)]
+pub fn check_resource_fields(world: &World, name: &str, value: &Value) -> Result<(), String> {
+    let Some(reg) = registry(world) else { return Ok(()) };
+    let Some(r) = reg.resource_by_name.get(name).map(|&i| &reg.resources[i]) else {
+        return Ok(());
+    };
+    known_schema(reg.resource_schemas.get(name), r.form)
+        .0
+        .check_fields(value)
+}
+
+/// What the JSON of reflected component `name` looks like.
+#[doc(hidden)]
+pub fn component_shape(world: &World, name: &str) -> Option<ValueSchema> {
+    let reg = registry(world)?;
+    let form = reg.list[*reg.by_name.get(name)?].form;
+    Some(known_schema(reg.schemas.get(name), form).0)
+}
+
 /// One type as the schema file says it.
 #[doc(hidden)]
 pub fn schema_item(name: &str, shape: Option<&ValueSchema>, form: Option<Form>) -> Value {

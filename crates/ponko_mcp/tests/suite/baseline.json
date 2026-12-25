@@ -270,13 +270,6 @@
         },
         {
           "failed": [
-            "game uses the file",
-            "a run scores 5"
-          ],
-          "name": "level saved with the old radius"
-        },
-        {
-          "failed": [
             "level keeps its coins"
           ],
           "name": "coins moved"

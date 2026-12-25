@@ -723,6 +723,47 @@ impl<'a> Found<'a> {
     }
 }
 
+/// Checks that there are components of these names, reflected or not: a
+/// misspelled one would look like one that no entity has.
+fn check_components<'a>(world: &ponko_ecs::World, names: impl Iterator<Item = &'a str>) -> Result<(), String> {
+    let mut known: Vec<&str> = Vec::new();
+    for name in names {
+        if known.is_empty() {
+            known = world.reflected_components();
+            known.extend(world.components().iter().map(|c| short(c.name())));
+            known.sort_unstable();
+            known.dedup();
+        }
+        if known.binary_search(&name).is_err() {
+            let near = crate::suggest::suggestions(name, &known);
+            return Err(format!(
+                "this game has no component `{name}`{}",
+                if near.is_empty() {
+                    "; world_summary lists those there are, and one that isn't reflected is known once an entity had it"
+                        .to_string()
+                } else {
+                    format!("; did you mean `{}`?", near.join("` or `"))
+                }
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// `e` in words, with the names an unknown one was probably meant to be.
+fn reflect_error(world: &ponko_ecs::World, e: &crate::reflect::ReflectError) -> String {
+    use crate::reflect::ReflectError as R;
+    let near = match e {
+        R::UnknownComponent(name) => crate::suggest::suggestions(name, &world.reflected_components()),
+        R::UnknownResource(name) => crate::suggest::suggestions(name, &world.reflected_resources()),
+        _ => Vec::new(),
+    };
+    if near.is_empty() {
+        return e.to_string();
+    }
+    format!("{e}; did you mean `{}`?", near.join("` or `"))
+}
+
 /// Calls `f` for every entity that has the `with` components, the ones the
 /// `fields` name, and passes every `where` condition. `f` gets the entity,
 /// its archetype's component names, and a lookup of the JSON of the
@@ -738,7 +779,16 @@ fn for_each_matching(
         None | Some(Value::Null) => Vec::new(),
         Some(v) => serde_json::from_value(v.clone()).map_err(|_| "`with` must be a list of component names")?,
     };
+    check_components(world, with.iter().map(String::as_str))?;
     let conditions = query::list(params, "where", Condition::parse)?;
+    let paths = || conditions.iter().map(|c| &c.path).chain(fields);
+    check_components(world, paths().map(|p| p.component.as_str()))?;
+    for path in paths() {
+        if let Some(shape) = crate::reflect::component_shape(world, &path.component) {
+            let named = |why| format!("`{}`: {why}", path.text());
+            shape.check_path(path.fields()).map_err(named)?;
+        }
+    }
     // The components whose JSON is needed, each once.
     let mut needed: Vec<String> = Vec::new();
     for c in conditions.iter().map(|c| &c.path).chain(fields) {
@@ -2029,8 +2079,14 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
         }
         "entity.spawn" => {
             let components = param(params, "components")?.clone();
+            for (name, value) in components.as_object().into_iter().flatten() {
+                crate::reflect::check_fields(&ctx.world, name, value).map_err(|e| format!("{name}: {e}"))?;
+            }
             ctx.load_scene_assets(&components)?;
-            let e = ctx.world.spawn_json(components).map_err(err)?;
+            let e = ctx
+                .world
+                .spawn_json(components)
+                .map_err(|e| reflect_error(&ctx.world, &e))?;
             json!({ "entity": e.to_bits() })
         }
         "entity.despawn" => json!(ctx.world.despawn(entity_param(params)?)),
@@ -2039,13 +2095,17 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
             let name = str_param(params, "component")?;
             let value = param(params, "value")?.clone();
             crate::reflect::check_limits(&ctx.world, name, &value).map_err(|e| format!("{name}: {e}"))?;
+            crate::reflect::check_fields(&ctx.world, name, &value).map_err(|e| format!("{name}: {e}"))?;
             ctx.load_scene_assets(&json!({ name: &value }))?;
-            ctx.world.set_json(e, name, value).map_err(err)?;
+            ctx.world
+                .set_json(e, name, value)
+                .map_err(|e| reflect_error(&ctx.world, &e))?;
             ctx.world.get_json(e, name).map_err(err)?
         }
         "component.remove" => {
             let e = entity_param(params)?;
-            json!(ctx.world.remove_json(e, str_param(params, "component")?).map_err(err)?)
+            let removed = ctx.world.remove_json(e, str_param(params, "component")?);
+            json!(removed.map_err(|e| reflect_error(&ctx.world, &e))?)
         }
         "level.set_tiles" => {
             let (root, layer) = (entity_param(params)?, param(params, "layer")?.as_u64());
@@ -2071,12 +2131,17 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
             }
             Value::Object(out)
         }
-        "resource.get" => ctx.world.resource_json(str_param(params, "resource")?).map_err(err)?,
+        "resource.get" => {
+            let value = ctx.world.resource_json(str_param(params, "resource")?);
+            value.map_err(|e| reflect_error(&ctx.world, &e))?
+        }
         "resource.set" => {
             let name = str_param(params, "resource")?;
+            let value = param(params, "value")?.clone();
+            crate::reflect::check_resource_fields(&ctx.world, name, &value).map_err(|e| format!("{name}: {e}"))?;
             ctx.world
-                .set_resource_json(name, param(params, "value")?.clone())
-                .map_err(err)?;
+                .set_resource_json(name, value)
+                .map_err(|e| reflect_error(&ctx.world, &e))?;
             ctx.world.resource_json(name).map_err(err)?
         }
         "world.save" => {
@@ -2694,8 +2759,138 @@ mod tests {
         assert!(got[1]["components"].get("Transform2D").is_some());
         let hidden = handle(&mut ctx, "entities.list", &json!({ "with": ["Unlisted"] })).unwrap();
         assert_eq!(hidden["total"], 1, "filters accept unreflected names too");
-        let none = handle(&mut ctx, "entities.list", &json!({ "with": ["Nope"] })).unwrap();
-        assert_eq!(none["total"], 0);
+        let none = handle(&mut ctx, "entities.list", &json!({ "with": ["Sprite"] })).unwrap();
+        assert_eq!(none["total"], 0, "a component no entity has");
+    }
+
+    #[test]
+    fn misspelled_names_are_errors_that_say_what_was_meant() {
+        #[derive(Component, serde::Serialize, serde::Deserialize, Clone, Default)]
+        struct Unit {
+            hp: f32,
+            team: Option<String>,
+        }
+        #[derive(serde::Serialize, serde::Deserialize, Default)]
+        struct Score {
+            score: u32,
+        }
+        let mut ctx = ctx();
+        ctx.world.reflect::<Unit>();
+        ctx.world.reflect_resource::<Score>();
+        ctx.world.insert_resource(Score::default());
+        let e = ctx.world.spawn((Unit::default(), Transform2D::default())).to_bits();
+        let transform = json!({ "Transform2D": { "positoin": [1, 2] } });
+        for (method, params, says) in [
+            (
+                "entities.list",
+                json!({ "with": ["Unti"] }),
+                "no component `Unti`; did you mean `Unit`?",
+            ),
+            (
+                "entities.stats",
+                json!({ "with": ["Unit", "Zebra"] }),
+                "no component `Zebra`; world_summary",
+            ),
+            (
+                "entities.list",
+                json!({ "where": ["Unti.hp < 5"] }),
+                "did you mean `Unit`?",
+            ),
+            (
+                "entities.list",
+                json!({ "where": ["Unit.ph < 5"] }),
+                "it has no field `ph`; did you mean `hp`?",
+            ),
+            (
+                "entities.stats",
+                json!({ "fields": ["Unit.health"] }),
+                "no field `health` (it has: hp, team)",
+            ),
+            (
+                "component.set",
+                json!({ "entity": e, "component": "Unit", "value": { "health": 1.0 } }),
+                "Unit: it has no field `health` (it has: hp, team)",
+            ),
+            (
+                "component.set",
+                json!({ "entity": e, "component": "Unt", "value": {} }),
+                "did you mean `Unit`?",
+            ),
+            (
+                "component.remove",
+                json!({ "entity": e, "component": "Unt" }),
+                "did you mean `Unit`?",
+            ),
+            (
+                "entity.spawn",
+                json!({ "components": transform }),
+                "did you mean `position`?",
+            ),
+            (
+                "resource.set",
+                json!({ "resource": "Score", "value": { "scoer": 1 } }),
+                "did you mean `score`?",
+            ),
+            (
+                "resource.set",
+                json!({ "resource": "Scor", "value": {} }),
+                "did you mean `Score`?",
+            ),
+        ] {
+            let why = handle(&mut ctx, method, &params).expect_err(&params.to_string());
+            assert!(why.contains(says), "{method} {params}: {why}");
+        }
+        assert_eq!(ctx.world.len(), 1, "nothing was spawned");
+        let good = json!({ "with": ["Unit"], "where": ["Unit.hp < 5", "Transform2D.position.0 == 0"] });
+        assert_eq!(handle(&mut ctx, "entities.list", &good).unwrap()["total"], 1);
+        let set = json!({ "entity": e, "component": "Unit", "value": { "team": "Red" } });
+        assert_eq!(handle(&mut ctx, "component.set", &set).unwrap()["team"], "Red");
+    }
+
+    /// What the kits' levels and prefabs say is all known: a field the check
+    /// wrongly refuses would show here, and so would one that does nothing.
+    #[cfg(all(feature = "3d", feature = "physics", feature = "physics3d"))]
+    #[test]
+    fn the_fields_of_the_kits_files_are_all_known() {
+        fn components(ctx: &Ctx, at: &str, value: &Value, seen: &mut usize, wrong: &mut Vec<String>) {
+            match value {
+                Value::Object(all) => {
+                    if let Some(of) = all.get("components").and_then(Value::as_object) {
+                        for (name, value) in of {
+                            *seen += 1;
+                            if let Err(why) = crate::reflect::check_fields(&ctx.world, name, value) {
+                                wrong.push(format!("{at}: {name}: {why}"));
+                            }
+                        }
+                    }
+                    all.values().for_each(|v| components(ctx, at, v, seen, wrong));
+                }
+                Value::Array(all) => all.iter().for_each(|v| components(ctx, at, v, seen, wrong)),
+                _ => {}
+            }
+        }
+        fn files(folder: &Path, out: &mut Vec<PathBuf>) {
+            for file in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+                match file.path() {
+                    path if path.is_dir() => files(&path, out),
+                    path if path.extension().is_some_and(|e| e == "json") => out.push(path),
+                    _ => {}
+                }
+            }
+        }
+        let ctx = ctx();
+        let (mut all, mut seen, mut wrong) = (Vec::new(), 0, Vec::new());
+        for folder in ["crates/ponko_cli/templates", "examples", "assets", "tests"] {
+            files(&Path::new(env!("CARGO_MANIFEST_DIR")).join(folder), &mut all);
+        }
+        for path in all {
+            let text = std::fs::read_to_string(&path).unwrap_or_default();
+            if let Ok(value) = serde_json::from_str(&text) {
+                components(&ctx, &path.display().to_string(), &value, &mut seen, &mut wrong);
+            }
+        }
+        assert!(seen > 100, "{seen}");
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
     #[test]
