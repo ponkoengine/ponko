@@ -1191,7 +1191,8 @@ impl ThirdPersonCamera {
         let flat = Vec3::new(back.x, 0.0, back.z).normalize_or_zero();
         let mut want = 0.0;
         if cramped && obstacle(pivot, flat, near).is_some() {
-            want = self.over_head * (1.0 - self.current_distance / near);
+            // All the way at half of that: any lower the head fills the view.
+            want = self.over_head * (2.0 - 2.0 * self.current_distance / near).min(1.0);
             // Below the ceiling.
             want = obstacle(pivot, Vec3::Y, want).map_or(want, |d| d.clamp(0.0, want));
         }
