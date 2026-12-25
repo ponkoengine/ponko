@@ -203,7 +203,7 @@ headless game waits for requests and runs only the ticks you step.
 | `capabilities` | | what this instance can do ([details](#capabilities)) |
 | `info` | | pid, headless, tick, sim time, paused, speed, fps, entity count, render stats (sprites, draw calls, CPU and GPU ms) |
 | `world.summary` | | entity count, reflected components and resources, archetypes and sizes |
-| `entities.list` | `with?`, `where?`, `limit?` (100), `offset?` | entities with reflected components as JSON, names of the others; `left_out` ([below](#questions-about-many-entities)) |
+| `entities.list` | `with?`, `where?`, `limit?`, `offset?` | entities with reflected components as JSON, names of the others, in [pages](#long-lists); `left_out` ([below](#questions-about-many-entities)) |
 | `entities.stats` | `fields?`, `with?`, `where?` | `{entities, fields: {path: {count, min, max, mean} or {count, values}}}` (see below) |
 | `entity.get` | `entity` | `{component: value}` |
 | `entity.why_not_visible` | `entity` | `visible`, the `reasons` it isn't on the screen (`why`, `text`, `entity`), and where it is (`on_screen`), with a `note` of what may cover it |
@@ -304,7 +304,7 @@ and `center`, and `rotate` is one angle in degrees.
 | `editor.transform` | `entities`, `translate?` [x, y, z], `rotate?` [x, y, z] (degrees), `scale?` (a factor or [x, y, z]), `space?` (`world` or `local`), `snap?` (`true` or `{step, angle, scale}`) | moves, turns (about the entities' middle) and scales; attached entities keep their parent, and what hangs off them follows |
 | `editor.drag` | `entities`, `mode` (`translate`, `rotate`, `scale`), `handle` (`x`, `y`, `z`, `xy`, `xz`, `yz`, `center`), `from`, `to` (window points), `space?`, `snap?` | drags the handle of a gizmo in the middle of the entities, as a mouse would |
 | `editor.parent` | `entity`, `parent` (an id or `null`) | makes it follow the parent (`Attached3D` in 3D, `Attached` in 2D) without moving it, or follow nothing; refuses loops |
-| `editor.hierarchy` | | every entity as a tree: parent, link (`attached`, `attached3d`, `joint`, `skin`, `prefab_part`), depth, children, prefab root or not, component names |
+| `editor.hierarchy` | `entity?`, `depth?`, `limit?`, `offset?` | entities as a tree, all or one and what hangs off it, `depth` levels down, in [pages](#long-lists): parent, link (`attached`, `attached3d`, `joint`, `skin`, `prefab_part`), depth, how many hang off it, prefab root or not, component names |
 | `editor.assets` | | glTF meshes, prefabs and scenes in `assets/`, and the materials of the mesh files loaded so far |
 | `editor.place` | `path`, `at?` [x, y, z] (or [x, y] for a 2D prefab), `screen?` [x, y], `snap?` | spawns a mesh as a model, or a prefab, at a point or where a window point's ray meets the ground (default: the middle of the view); returns the entity and its prefab parts |
 | `editor.material` | `entity`, `mesh`, `material` (a name or a number) | paints a model with a material of a loaded mesh file |
@@ -426,14 +426,25 @@ A type that reads any JSON and sees what fits is `"status": "opaque"`; say its
 shape with `world.describe_component("Name", ValueSchema::..)`. The game itself
 can read the same answer with `ctx.capabilities_json()`.
 
-The MCP tool `instance_capabilities` returns this plus `mcp.tools`: each
-tool's availability for that game and server (a read-only server marks the
-tools that change games unavailable). Against an engine from before this
+All of it is long, so the MCP tool `instance_capabilities` answers in short:
+the features that are on, the subsystems, the tools that don't work with that
+game and server and why (a read-only server refuses the tools that change
+games), the methods the game added, and the names of what is reflected. Its
+`about` gives the details of one name (`Health`, `screenshot`, `renderer`), a
+whole part (`components`, `methods`, ...) or `everything`. Against an engine from before this
 method it reports `"supported": false` instead of guessing.
 
 Components of C and C++ get theirs from the fields they list, with the help and
 ranges given there. `ponko_ctx_capabilities_json` / `ctx.capabilities_json()`
 return the answer.
+
+## Long lists
+
+`entities.list` and `editor.hierarchy` answer in pages. `total` is how many
+there are, and `next_offset`, while there are more, the `offset` of the next
+page. Say how many you want with `limit` (at most 10,000; 0 only counts).
+Without it a page has 100, or fewer when they are long: it ends after about
+16,000 characters.
 
 ## Questions about many entities
 

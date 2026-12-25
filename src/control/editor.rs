@@ -127,31 +127,51 @@ pub(super) fn duplicate(ctx: &mut Ctx, params: &Value) -> Result<Value, String> 
     Ok(out)
 }
 
-pub(super) fn hierarchy(ctx: &Ctx) -> Value {
+pub(super) fn hierarchy(ctx: &Ctx, params: &Value) -> Result<Value, String> {
+    let mut page = super::page::Page::of(params)?;
+    let deepest = super::usize_param(params, "depth", usize::MAX)?;
+    let top = match params.get("entity") {
+        None | Some(Value::Null) => None,
+        Some(_) => {
+            let e = super::entity_param(params)?;
+            if !ctx.world.is_alive(e) {
+                return Err(format!("no entity {}", e.to_bits()));
+            }
+            Some(e)
+        }
+    };
     let nodes = crate::editor::hierarchy(&ctx.world);
+    // Of the entities at or below the top; the others aren't in it.
     let mut depth: std::collections::HashMap<Entity, usize> = std::collections::HashMap::new();
-    let list: Vec<Value> = nodes
-        .iter()
-        .map(|n| {
-            let d = n.parent.and_then(|(p, _)| depth.get(&p)).map_or(0, |d| d + 1);
-            depth.insert(n.entity, d);
+    for n in &nodes {
+        let above = n.parent.and_then(|(p, _)| depth.get(&p));
+        let d = match (above, top) {
+            (Some(above), _) => above + 1,
+            (None, Some(top)) if n.entity != top => continue,
+            (None, _) => 0,
+        };
+        depth.insert(n.entity, d);
+        if d > deepest {
+            continue;
+        }
+        page.next(|| {
             let components: Vec<String> = ctx
                 .world
                 .components_of(n.entity)
                 .map(|ids| ids.iter().map(|&id| crate::reflect::name_of(&ctx.world, id)).collect())
                 .unwrap_or_default();
-            json!({
+            Ok(json!({
                 "entity": n.entity.to_bits(),
                 "parent": n.parent.map(|(p, _)| p.to_bits()),
                 "link": n.parent.map(|(_, l)| l.name()),
                 "depth": d,
                 "prefab": n.prefab,
-                "children": n.children.iter().map(|c| c.to_bits()).collect::<Vec<_>>(),
+                "children": n.children.len(),
                 "components": components,
-            })
-        })
-        .collect();
-    json!({ "nodes": list })
+            }))
+        })?;
+    }
+    Ok(page.answer("nodes"))
 }
 
 pub(super) fn assets(ctx: &Ctx) -> Value {
@@ -715,6 +735,18 @@ mod tests {
         assert_eq!(tree["nodes"][1]["parent"], a);
         assert_eq!(tree["nodes"][1]["link"], "attached");
         assert_eq!(tree["nodes"][1]["depth"], 1);
+        assert_eq!((&tree["total"], &tree["nodes"][0]["children"]), (&json!(2), &json!(1)));
+        // Only the first level, one entity and what hangs off it, and pages.
+        let ids = |ctx: &mut Ctx, params: Value| -> Vec<u64> {
+            let tree = call(ctx, "editor.hierarchy", params);
+            let nodes = tree["nodes"].as_array().unwrap();
+            nodes.iter().map(|n| n["entity"].as_u64().unwrap()).collect()
+        };
+        assert_eq!(ids(&mut ctx, json!({ "depth": 0 })), [a]);
+        assert_eq!(ids(&mut ctx, json!({ "entity": a })), [a, b]);
+        assert_eq!(ids(&mut ctx, json!({ "entity": b })), [b]);
+        assert_eq!(ids(&mut ctx, json!({ "offset": 1, "limit": 1 })), [b]);
+        assert!(err(&mut ctx, "editor.hierarchy", json!({ "entity": 999 })).contains("no entity 999"));
         let copies = call(
             &mut ctx,
             "editor.duplicate",

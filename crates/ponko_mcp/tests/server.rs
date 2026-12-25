@@ -296,6 +296,26 @@ fn agents_drive_several_games_through_mcp() {
             .unwrap_or_else(|| panic!("{name} missing"))
             .clone()
     };
+    let why = caps["tools"]["unavailable"].as_object().unwrap();
+    let (why, _) = why
+        .iter()
+        .find(|(_, tools)| tools.as_array().unwrap().contains(&json!("screenshot")))
+        .unwrap();
+    assert!(why.contains("draws nothing"), "{why}");
+    assert!(caps["components"].as_array().unwrap().contains(&json!("Health")));
+    let health = agent
+        .tool(
+            "instance_capabilities",
+            json!({ "instance": "alpha", "about": "Health" }),
+        )
+        .unwrap();
+    assert_eq!(health["component"]["schema"]["status"], "described", "{health}");
+    let caps = agent
+        .tool(
+            "instance_capabilities",
+            json!({ "instance": "alpha", "about": "everything" }),
+        )
+        .unwrap();
     let shot = tool(&caps, "screenshot");
     assert_eq!(shot["available"], false);
     assert!(shot["reason"].as_str().unwrap().contains("draws nothing"), "{shot}");
@@ -465,7 +485,10 @@ fn agents_drive_several_games_through_mcp() {
     assert!(names.contains(&"list_entities".to_string()));
     assert!(names.contains(&"instance_capabilities".to_string()));
     let caps = viewer
-        .tool("instance_capabilities", json!({ "instance": port_a }))
+        .tool(
+            "instance_capabilities",
+            json!({ "instance": port_a, "about": "everything" }),
+        )
         .unwrap();
     assert_eq!(caps["mcp"]["read_only"], true);
     let spawn = caps["mcp"]["tools"]
@@ -501,7 +524,10 @@ fn agents_drive_several_games_through_mcp() {
     // Graphics quality: the tool follows what the game reports (this crate
     // can't see the engine's features), and a read-only server hides it.
     let tools = agent
-        .tool("instance_capabilities", json!({ "instance": port_a }))
+        .tool(
+            "instance_capabilities",
+            json!({ "instance": port_a, "about": "everything" }),
+        )
         .unwrap();
     let quality = tools["mcp"]["tools"]
         .as_array()

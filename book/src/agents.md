@@ -61,7 +61,7 @@ struct Health(f32);
 | `list_instances` | | find running games |
 | `launch` | ✓ | build and start a game or example, or start an already built executable (`program`, e.g. a C or C++ game); headless and paused by default; `offscreen: true` draws it without a window, for `screenshot`. Release builds it makes get the engine's `control-env` feature; a release `program` built without it can't be driven (see [Turning it on](control.md#turning-it-on)) |
 | `instance_info` | | tick, sim time, paused, speed, fps, entity count, render CPU/GPU ms |
-| `instance_capabilities` | | what this game can do before you try: headless or windowed, compiled features, subsystems and why one is off, which tools work on it (and why not), reflected types with their field schema ([details](control.md#capabilities)) |
+| `instance_capabilities` | | what this game can do before you try: headless or windowed, compiled features, subsystems and why one is off, which tools don't work on it and why, the names of reflected types; `about` gives the details of one, such as a component's fields ([details](control.md#capabilities)) |
 | `world_summary` | | archetypes, entity counts, reflected components |
 | `list_entities` | | entities with component values; filter by component names and `where` conditions (`Health.current < 5`), paged |
 | `get_entity` | | one entity's components |
@@ -98,7 +98,7 @@ struct Health(f32);
 | `spawn_prefab` / `save_prefab` | ✓ | place a [prefab](scenes.md) at a point (with its children), or save an entity as one |
 | `despawn_prefab` | ✓ | remove a placed prefab with its children |
 | `pick_entity` | | what is under a window point of a 3D game, as a click there would pick it, and where that point's ray meets the ground |
-| `scene_hierarchy` | | every entity as a tree: what it hangs off and how (attached, joint, skin, prefab part) |
+| `scene_hierarchy` | | entities as a tree: what each hangs off and how (attached, joint, skin, prefab part); all or one and what hangs off it, down to a `depth`, paged |
 | `list_assets` | | what can be placed: the meshes, prefabs and scenes in `assets/`, and materials |
 | `place_asset` | ✓ | drop a glTF mesh or a prefab into the scene at a point, or where a window point's ray meets the ground, optionally on the grid |
 | `transform_entities` | ✓ | move, turn and scale entities as an editor's gizmo does (world or local axes, snapping), as one undo step |
@@ -379,8 +379,8 @@ required. See [the project vision](../../PROJECT_VISION.md).
 
 ### Instance schemas and GPU details
 
-The read-only `capabilities` control request (and MCP `instance_capabilities` tool)
-reports this instance's mode, compiled features, operation availability, and
+The read-only `capabilities` control request (and the MCP tool
+`instance_capabilities`, in short unless asked `about` something) reports this instance's mode, compiled features, operation availability, and
 the schemas of reflected components, resources and events. In a windowed renderer,
 `subsystems.renderer.adapter` identifies the adapter/backend and
 `subsystems.renderer.gpu` contains the same limits and feature fallback reasons

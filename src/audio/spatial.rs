@@ -491,6 +491,7 @@ pub(crate) fn update_audio3d(ctx: &mut Ctx) {
     let velocity = spatial.motion.advance(moved, dt, step);
     spatial.listener = Some(listener);
     let turn = ctx.audio.around.turn(dt, true);
+    #[cfg_attr(not(feature = "physics3d"), allow(unused_mut))]
     let mut walls = ctx.audio.around.solid.take();
     #[allow(unused_mut)]
     let mut between: Option<&mut dyn Between> = None;

@@ -469,12 +469,8 @@ fn interact(
         "cwd": instance["cwd"],
     });
     if let Ok(capabilities) = mcp.tool("instance_capabilities", at(json!({}))) {
-        let features = capabilities["features"].as_object().map(|map| {
-            let mut on: Vec<String> = map
-                .iter()
-                .filter(|(_, v)| **v == json!(true))
-                .map(|(k, _)| k.clone())
-                .collect();
+        let features = capabilities["features"].as_array().map(|on| {
+            let mut on: Vec<String> = on.iter().filter_map(Value::as_str).map(String::from).collect();
             on.sort();
             on
         });

@@ -43,6 +43,7 @@
 #![deny(missing_docs)]
 
 mod arguments;
+mod capabilities;
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -561,9 +562,13 @@ fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "instance_capabilities",
-            description: "What one running game can do, before you call anything that changes it: engine version, headless or windowed, compiled features (window, audio, physics, 3d, ...), subsystems (renderer, physics, audio, networking, control) and why each is off, every endpoint method and MCP tool with available true/false and the reason, and reflected components/resources with their field schema (status `opaque` when the game didn't describe it). Read-only. Older engines without this report say so instead of guessing.",
+            description: "What one running game can do, before you call anything that changes it: engine version, headless or windowed, compiled features (window, audio, physics, 3d, ...), subsystems (renderer, physics, audio, networking, control) and why each is off, the tools that don't work here and why, the methods the game added, and the names of reflected components, resources and events. `about` gives the details of one of them, such as a component's field schema (status `opaque` when the game didn't describe it). Older engines without this report say so instead of guessing.",
             writes: false,
-            params: no_params,
+            params: || {
+                json!({
+                    "about": { "type": "string", "description": "Details of what has this name: a tool, method, feature, subsystem, component, resource or event (`Transform2D`, `screenshot`, `renderer`), or of a whole part: features, subsystems, methods, tools, components, resources, events, project. `everything` is the full report, which is long" }
+                })
+            },
             required: &[],
         },
         Tool {
@@ -575,13 +580,13 @@ fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "list_entities",
-            description: "List entities with their reflected components as JSON and the names of their other components. Filter with `with` (component names) and `where` (conditions on reflected fields); page with `limit`/`offset`. To summarize many entities, use entity_stats instead.",
+            description: "List entities with their reflected components as JSON and the names of their other components. Filter with `with` (component names) and `where` (conditions on reflected fields); page with `limit`/`offset`. To summarize many entities, use entity_stats instead. `total` is how many match; while there are more, `next_offset` is the `offset` of the next page.",
             writes: false,
             params: || {
                 json!({
                     "with": { "type": "array", "items": { "type": "string" }, "description": "Only entities that have all these components, e.g. [\"Transform2D\", \"Health\"]" },
                     "where": { "type": "array", "items": { "type": "string" }, "description": "Only entities passing all of these, e.g. [\"Health.current < 5\", \"Team == Red\", \"Transform2D.position.0 > 100\"]. Operators: == != < <= > >=" },
-                    "limit": { "type": "integer", "minimum": 0, "description": "Max entities to return (default 100, max 10000)" },
+                    "limit": { "type": "integer", "minimum": 0, "description": "Max entities to return (max 10000). Without it 100, or fewer when they are long" },
                     "offset": { "type": "integer", "minimum": 0, "description": "Skip this many matching entities first" }
                 })
             },
@@ -1107,9 +1112,16 @@ fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "scene_hierarchy",
-            description: "The scene as a tree, as the editor's hierarchy panel shows it: every entity with its parent and how it hangs off it (attached, attached3d, joint, skin, prefab_part), its depth and children, whether it is a prefab instance's root, and its component names.",
+            description: "The scene as a tree, as the editor's hierarchy panel shows it: each entity with its parent and how it hangs off it (attached, attached3d, joint, skin, prefab_part), its depth, how many hang off it (`children`), whether it is a prefab instance's root, and its component names, each followed by what hangs off it. In pages like list_entities; a big scene is easier to read from the top (`depth` 0) and then one `entity` at a time.",
             writes: false,
-            params: no_params,
+            params: || {
+                json!({
+                    "entity": { "type": "integer", "minimum": 0, "description": "Only this entity and what hangs off it" },
+                    "depth": { "type": "integer", "minimum": 0, "description": "How many levels to go down: 0 is only the roots (or `entity`), 1 also what hangs off them" },
+                    "limit": { "type": "integer", "minimum": 0, "description": "Max entities to return (max 10000). Without it 100, or fewer when they are long" },
+                    "offset": { "type": "integer", "minimum": 0, "description": "Skip this many first: `next_offset` of the page before" }
+                })
+            },
             required: &[],
         },
         Tool {
@@ -1337,7 +1349,18 @@ fn tool_availability(methods: &[Value], read_only: bool) -> Vec<Value> {
             };
             match refused {
                 Some(reason) => json!({ "name": t.name, "available": false, "reason": reason }),
-                None => json!({ "name": t.name, "available": true }),
+                None => {
+                    let mut tool = json!({ "name": t.name, "available": true });
+                    // Accepted, but with less effect than in a windowed game.
+                    let note = tool_methods(t.name)
+                        .unwrap_or(&[])
+                        .iter()
+                        .find_map(|m| methods.iter().find(|x| x["name"] == *m)?.get("limited"));
+                    if let Some(note) = note {
+                        tool["limited"] = note.clone();
+                    }
+                    tool
+                }
             }
         })
         .collect()
@@ -1478,7 +1501,7 @@ impl Server {
         };
         match result {
             Ok(v) => json!({
-                "content": [{ "type": "text", "text": serde_json::to_string_pretty(&v).unwrap() }],
+                "content": [{ "type": "text", "text": v.to_string() }],
                 "isError": false,
             }),
             Err(e) => json!({ "content": [{ "type": "text", "text": e }], "isError": true }),
@@ -1640,7 +1663,9 @@ impl Server {
                 pass(&["entities", "mode", "handle", "from", "to", "space", "snap"]),
             ),
             "set_parent" => self.instance(args)?.call("editor.parent", pass(&["entity", "parent"])),
-            "scene_hierarchy" => self.instance(args)?.call("editor.hierarchy", json!({})),
+            "scene_hierarchy" => self
+                .instance(args)?
+                .call("editor.hierarchy", pass(&["entity", "depth", "limit", "offset"])),
             "list_assets" => self.instance(args)?.call("editor.assets", json!({})),
             "image_limits" => self.instance(args)?.call("assets.image_limits", json!({})),
             "place_asset" => self
@@ -1668,7 +1693,7 @@ impl Server {
     }
 
     /// The `instance_capabilities` tool: the game's own report plus which
-    /// MCP tools it supports here. Engines older than the `capabilities`
+    /// MCP tools it supports here, in short or what it says of `about`. Engines older than the `capabilities`
     /// method get a report that says what can't be known.
     fn capabilities(&self, args: &Value) -> Result<Value, String> {
         let i = self.instance(args)?;
@@ -1714,7 +1739,10 @@ impl Server {
         }
         report["name"] = json!(i.name());
         report["mcp"] = json!({ "read_only": self.config.read_only, "tools": tools });
-        Ok(report)
+        match args["about"].as_str() {
+            Some(name) => capabilities::about(&report, name),
+            None => Ok(capabilities::summary(&report)),
+        }
     }
 
     fn compare_images(&self, args: &Value) -> Result<Value, String> {
@@ -2535,7 +2563,7 @@ mod tests {
             logs_dir: dir.join("logs"),
             read_only: false,
         });
-        let caps = server.capabilities(&json!({})).unwrap();
+        let caps = server.capabilities(&json!({ "about": "everything" })).unwrap();
         fake.join().unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(

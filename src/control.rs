@@ -38,6 +38,7 @@ mod editor;
 mod game_methods;
 mod inspector;
 pub(crate) mod live;
+mod page;
 mod query;
 #[cfg(all(target_arch = "wasm32", feature = "web-control"))]
 pub(crate) mod web;
@@ -86,9 +87,6 @@ const AUTH_TIMEOUT: Duration = Duration::from_secs(10);
 /// How many connections may be open at once. Each has a thread; past this
 /// a new connection is told why and closed.
 const MAX_CONNECTIONS: usize = 32;
-
-/// Upper bound for `entities.list`, so one request can't produce gigabytes.
-const MAX_LIST: usize = 10_000;
 
 pub(crate) fn env_flag(name: &str) -> bool {
     std::env::var(name).is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
@@ -1360,7 +1358,7 @@ pub(crate) const METHODS: &[(&str, &str)] = &[
     ),
     (
         "editor.hierarchy",
-        "every entity as a tree: each node's parent and how it hangs off it (attached, attached3d, joint, skin, prefab_part), depth, children, whether it is a prefab instance's root, and its component names; roots first, each followed by its subtree",
+        "entities as a tree: each node's parent and how it hangs off it (attached, attached3d, joint, skin, prefab_part), depth, how many hang off it, whether it is a prefab instance's root, and its component names; each followed by its subtree; params: entity? (only it and what hangs off it), depth? (levels below the first ones; 0: only those), limit?, offset?",
     ),
     (
         "assets.image_limits",
@@ -1804,7 +1802,7 @@ const MAX_DEPENDENCIES: usize = 1000;
 /// `ecs.diagnostics`: [`Ctx::ecs_diagnostics`] as JSON, with the
 /// archetype and dependency lists capped and an optional query match count.
 fn ecs_diagnostics_json(ctx: &Ctx, params: &Value) -> Result<Value, String> {
-    let limit = usize_param(params, "limit", 100)?.min(MAX_LIST);
+    let limit = usize_param(params, "limit", 100)?.min(page::MOST);
     let with: Option<Vec<String>> = match params.get("with") {
         None | Some(Value::Null) => None,
         Some(v) => Some(serde_json::from_value(v.clone()).map_err(|_| "`with` must be a list of component names")?),
@@ -2021,21 +2019,17 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
             })
         }
         "entities.list" => {
-            let limit = usize_param(params, "limit", 100)?.min(MAX_LIST);
-            let offset = usize_param(params, "offset", 0)?;
+            let mut page = page::Page::of(params)?;
             let world = &ctx.world;
             let reflected = world.reflected_components();
-            let (mut total, mut out) = (0, Vec::new());
             let left_out = for_each_matching(world, params, &[], |e, names, _| {
-                if total >= offset && out.len() < limit {
+                page.next(|| {
                     let components = world.entity_json(e).map_err(err)?;
                     let other: Vec<&str> = names.iter().copied().filter(|n| !reflected.contains(n)).collect();
-                    out.push(json!({ "entity": e.to_bits(), "components": components, "other_components": other }));
-                }
-                total += 1;
-                Ok(())
+                    Ok(json!({ "entity": e.to_bits(), "components": components, "other_components": other }))
+                })
             })?;
-            let mut answer = json!({ "total": total, "offset": offset, "entities": out });
+            let mut answer = page.answer("entities");
             left_out.tell(&mut answer);
             answer
         }
@@ -2196,7 +2190,7 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
         "editor.transform" => editor::transform(ctx, params)?,
         "editor.drag" => editor::drag(ctx, params)?,
         "editor.parent" => editor::parent(ctx, params)?,
-        "editor.hierarchy" => editor::hierarchy(ctx),
+        "editor.hierarchy" => editor::hierarchy(ctx, params)?,
         "live.look" => live::look(ctx, params)?,
         "assets.image_limits" => ctx.assets.image_limits_json(),
         "editor.assets" => editor::assets(ctx),

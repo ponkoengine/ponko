@@ -1416,6 +1416,7 @@ impl TerrainMap {
     }
 
     /// The heights in world units, not a number where there is a hole, of rows `rows`.
+    #[cfg(any(test, feature = "physics3d"))]
     pub(crate) fn world_heights(&self, rows: std::ops::Range<usize>) -> impl Iterator<Item = f32> + '_ {
         let (low, span) = (self.json.low, (self.json.high - self.json.low) / 65535.0);
         let range = rows.start * self.n..rows.end * self.n;
