@@ -28,6 +28,12 @@ impl Part {
     /// The track of `whole` seconds over `rect`. The wheel looks nearer,
     /// where the pointer is; the other button moves it.
     pub fn track(&mut self, ui: &Ui, response: &Response, rect: Rect, whole: f32) -> Track {
+        self.track_by(ui, response, rect, whole, true)
+    }
+
+    /// The same; without `wheel` that is for something else, unless Ctrl or
+    /// Cmd is held.
+    pub fn track_by(&mut self, ui: &Ui, response: &Response, rect: Rect, whole: f32, wheel: bool) -> Track {
         let whole = whole.max(1e-3);
         let mut to = self.to.unwrap_or(whole).min(whole);
         self.from = self.from.clamp(0.0, (to - 1e-3).max(0.0));
@@ -38,7 +44,7 @@ impl Part {
                 from: self.from,
                 to,
             };
-            let by = pinch * (scroll.y * 0.006).exp();
+            let by = pinch * if wheel { (scroll.y * 0.006).exp() } else { 1.0 };
             if (by - 1.0).abs() > 1e-4
                 && let Some(at) = ui.input(|i| i.pointer.hover_pos())
             {
@@ -76,20 +82,23 @@ impl Track {
         egui::remap(x, self.rect.x_range(), self.from..=self.to)
     }
 
-    /// The seconds of it, over the top of the rectangle.
-    pub fn ruler(self, ui: &Ui) {
-        let t = theme(ui);
-        let steps = [0.001, 0.002, 0.005];
-        let wide = (self.to - self.from) / self.rect.width() * 64.0;
-        let mut each = 1.0;
-        'found: for ten in [1.0, 10.0, 100.0, 1e3, 1e4, 1e5] {
-            for step in steps {
-                each = step * ten;
-                if each >= wide {
-                    break 'found;
+    /// The shortest round time that is at least `points` wide.
+    pub fn step(self, points: f32) -> f32 {
+        let wide = (self.to - self.from) / self.rect.width() * points;
+        for ten in [1.0, 10.0, 100.0, 1e3, 1e4, 1e5] {
+            for step in [0.001, 0.002, 0.005] {
+                if step * ten >= wide {
+                    return step * ten;
                 }
             }
         }
+        1e3
+    }
+
+    /// The seconds of it, over the top of the rectangle.
+    pub fn ruler(self, ui: &Ui) {
+        let t = theme(ui);
+        let each = self.step(64.0);
         let painter = ui.painter().with_clip_rect(self.rect);
         let mut n = (self.from / each).floor() as i64;
         while (n as f32) * each <= self.to {
@@ -177,8 +186,12 @@ impl Track {
 
     /// Where it is while it plays.
     pub fn cursor(self, ui: &Ui, time: f32) {
+        self.cursor_in(ui, time, theme(ui).text);
+    }
+
+    pub fn cursor_in(self, ui: &Ui, time: f32, color: Color32) {
         let painter = ui.painter().with_clip_rect(self.rect);
-        let line = Stroke::new(1.5, theme(ui).text);
+        let line = Stroke::new(1.5, color);
         painter.vline(self.x(time), self.rect.top() + 4.0..=self.rect.bottom(), line);
     }
 

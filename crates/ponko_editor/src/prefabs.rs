@@ -242,7 +242,12 @@ impl Prefabs {
     /// Says which file is missing or damaged.
     pub fn given(&mut self, path: &str, read: &dyn Fn(&str) -> Result<Vec<u8>, String>) -> Result<Given, String> {
         let mut parts = self.assemble(&link_to(path), read)?;
+        let names: Vec<String> = parts.iter().map(|part| part.name.clone()).collect();
         Ok(Given {
+            on: parts[1..]
+                .iter()
+                .map(|part| (part.name.clone(), names[part.on].clone()))
+                .collect(),
             parts: parts.drain(1..).map(|part| (part.name, part.components)).collect(),
             root: parts.swap_remove(0).components,
         })

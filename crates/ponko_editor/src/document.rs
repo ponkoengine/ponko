@@ -19,6 +19,7 @@ use serde_json::{Map, Value, json};
 
 use crate::ids::{ById, Ids};
 use crate::maps;
+use crate::posed::{self, Catches, Posed};
 use crate::references::Step as Way;
 
 /// An entity's id: the one it has in the file, and in the drawn world.
@@ -264,6 +265,8 @@ pub struct Given {
     /// By the name the prefab has for them: `2`, or `2/3` in another prefab
     /// that it includes.
     pub parts: BTreeMap<String, Map<String, Value>>,
+    /// The part each of them is on; the root has no name.
+    pub on: BTreeMap<String, String>,
 }
 
 /// An open level.
@@ -296,6 +299,8 @@ pub struct Document {
     maps: BTreeSet<PathBuf>,
     /// Steps are only taken back for a look at how it was: maps stay.
     looks: bool,
+    /// What is shown in place of some entities; `entities` has that.
+    posed: Posed,
     tree: std::cell::RefCell<Option<(u64, Arc<Tree>)>>,
 }
 
@@ -466,7 +471,7 @@ impl Document {
         let mut top = self.rest.extra.clone();
         let root = self.root();
         if let (Format::Prefab { short: true, .. }, [only]) = (self.rest.format, &**self.order)
-            && let Some(entity) = self.entities.get(only).filter(|e| e.extra.is_empty())
+            && let Some(entity) = self.own(*only).filter(|e| e.extra.is_empty())
         {
             top.insert("format".into(), json!("ponko-prefab"));
             top.insert("version".into(), json!(1));
@@ -477,7 +482,7 @@ impl Document {
         let entities: Vec<Value> = root
             .iter()
             .chain(others)
-            .filter_map(|id| Some((id, self.entities.get(id)?)))
+            .filter_map(|id| Some((id, self.own(*id)?)))
             .map(|(id, entity)| {
                 let mut entry = entity.extra.clone();
                 entry.insert("entity".into(), json!(id));
@@ -516,6 +521,84 @@ impl Document {
         self.entities.get(&id)
     }
 
+    /// Entity `id` as the level has it, whatever is shown of it now.
+    pub fn own(&self, id: Id) -> Option<&Arc<Entity>> {
+        self.posed.real(id).or_else(|| self.entities.get(&id))
+    }
+
+    /// Shows what `change` makes of the level's own entities, in place of
+    /// what was shown before. That is no change of the level: only later
+    /// ones are, without the values that `change` says it has.
+    pub fn pose(&mut self, change: impl FnOnce(&mut Tx) -> Catches) {
+        let was = self.put_back();
+        let mut tx = Tx::new(self);
+        let catches = change(&mut tx);
+        let before = std::mem::take(&mut tx.before);
+        let mut real = ById::default();
+        for (id, before) in before {
+            if let (Some(before), Some(now)) = (before, self.entities.get(&id))
+                && *before != **now
+            {
+                real.insert(id, before);
+            }
+        }
+        self.posed.put(real, catches);
+        self.shown_since(was);
+    }
+
+    /// Shows the level as it is again.
+    pub fn unpose(&mut self) {
+        if !self.posed.is_empty() {
+            let was = self.put_back();
+            self.shown_since(was);
+        }
+    }
+
+    pub fn is_posed(&self) -> bool {
+        !self.posed.is_empty()
+    }
+
+    pub fn posed_mut(&mut self) -> &mut Posed {
+        &mut self.posed
+    }
+
+    /// Puts the level's own entities back; what was shown of them.
+    fn put_back(&mut self) -> ById<Arc<Entity>> {
+        let real = self.posed.take();
+        let back = real
+            .into_iter()
+            .filter_map(|(id, own)| Some((id, self.entities.insert(id, own)?)));
+        back.collect()
+    }
+
+    /// Notes which entities look other than when `was` was shown.
+    fn shown_since(&mut self, was: ById<Arc<Entity>>) {
+        let (mut any, mut more, mut moved) = (false, false, false);
+        let mut ids = posed::all(&self.posed);
+        ids.extend(was.keys());
+        for id in ids {
+            let Some(now) = self.entities.get(&id) else { continue };
+            let Some(before) = was.get(&id).or_else(|| self.posed.real(id)) else {
+                continue;
+            };
+            if **before == **now {
+                continue;
+            }
+            let (names, place) = posed::differs(before, now);
+            (any, more, moved) = (true, more || names, moved || place);
+            self.dirty.insert(id);
+        }
+        if any {
+            self.revision += 1;
+            if more {
+                self.outline = self.revision;
+            }
+            if more || moved {
+                self.placed = self.revision;
+            }
+        }
+    }
+
     pub fn component(&self, id: Id, name: &str) -> Option<&Value> {
         self.entities.get(&id)?.get(name)
     }
@@ -529,6 +612,13 @@ impl Document {
     /// The same for the other parts of its prefab, by their name.
     pub fn given_parts(&self, id: Id) -> Option<&BTreeMap<String, Map<String, Value>>> {
         self.given.get(self.entity(id)?.prefab()?).map(|given| &given.parts)
+    }
+
+    /// The parts of link `id` that are on its part `on`.
+    pub fn parts_on(&self, id: Id, on: &str) -> Vec<String> {
+        let given = self.entity(id).and_then(|e| self.given.get(e.prefab()?));
+        let all = given.into_iter().flat_map(|given| &given.on);
+        all.filter(|(_, up)| *up == on).map(|(part, _)| part.clone()).collect()
     }
 
     /// Notes what prefab `file` gives; `None` once it changed.
@@ -673,6 +763,7 @@ impl Document {
     /// Makes it what `other` is, as one step to undo. Entities that are the
     /// same in both are left alone.
     pub fn replace(&mut self, label: impl Into<String>, other: Self) {
+        self.unpose();
         self.next_id = self.next_id.max(other.next_id);
         self.edit(label, |tx| {
             let gone: Vec<Id> = tx.doc.order.iter().copied().collect();
@@ -708,17 +799,7 @@ impl Document {
     }
 
     fn record<R>(&mut self, label: String, merge: Option<u64>, change: impl FnOnce(&mut Tx) -> R) -> R {
-        let mut tx = Tx {
-            order: self.order.clone(),
-            rest: None,
-            files: Vec::new(),
-            maps: Vec::new(),
-            before: Vec::new(),
-            seen: Ids::default(),
-            only_values: true,
-            moved: false,
-            doc: self,
-        };
+        let mut tx = Tx::new(self);
         let result = change(&mut tx);
         let Tx {
             order: order_before,
@@ -743,12 +824,28 @@ impl Document {
                     .insert("EntityName".into(), json!(name));
             }
         }
-        let entities: Vec<_> = before
-            .into_iter()
-            .map(|(id, before)| (id, before, self.entities.get(&id).cloned()))
+        let mut seen = Vec::new();
+        let posed = !self.posed.is_empty();
+        let mut entities = Vec::with_capacity(before.len());
+        for (id, mut before) in before {
+            let mut after = self.entities.get(&id).cloned();
+            if posed {
+                seen.push(id);
+                [before, after] = self.posed.changed(id, before, after);
+            }
             // A value is only set where it is another one.
-            .filter(|(_, before, after)| only_values || before != after)
-            .collect();
+            if (only_values && !posed) || before != after {
+                entities.push((id, before, after));
+            }
+        }
+        if !seen.is_empty() {
+            self.revision += 1;
+            self.placed = self.revision;
+            if !only_values {
+                self.outline = self.revision;
+            }
+            self.dirty.extend(seen);
+        }
         let order = (order_before != self.order).then(|| (order_before, self.order.clone()));
         let rest = rest_before
             .filter(|before| *before != self.rest)
@@ -844,16 +941,21 @@ impl Document {
         if self.undo.last().is_some_and(|step| step.merge == Some(merge)) {
             self.cancel();
         }
+        self.posed.cancelled |= !self.posed.is_empty();
     }
 
     /// Changes entity `id` as if the last step that touched it had made it
     /// so: for what is known only a moment later.
-    pub fn amend(&mut self, id: Id, change: impl FnOnce(&mut Entity)) {
+    pub fn amend(&mut self, id: Id, change: impl Fn(&mut Entity)) {
         let Some(entity) = self.entities.get_mut(&id) else {
             return;
         };
         change(Arc::make_mut(entity));
-        let now = entity.clone();
+        let mut now = entity.clone();
+        if let Some(real) = self.posed.real_mut(id) {
+            change(Arc::make_mut(real));
+            now = real.clone();
+        }
         let touched = |step: &'_ mut Step| step.entities.iter().position(|e| e.0 == id);
         for step in self.undo.iter_mut().rev() {
             if let Some(at) = touched(step) {
@@ -880,6 +982,7 @@ impl Document {
     /// Takes back the change that is still going on, as if it never was: the
     /// last step, if later edits could still have joined it.
     pub fn cancel(&mut self) {
+        self.posed.cancelled |= !self.posed.is_empty();
         if self.undo.last().is_some_and(|step| step.merge.is_some()) {
             let redo = std::mem::take(&mut self.set_aside);
             self.undo();
@@ -987,6 +1090,8 @@ impl Document {
 
     fn apply(&mut self, step: &Step, forwards: bool) -> Vec<Id> {
         for (id, before, after) in &step.entities {
+            // It is posed anew where it is still looked at.
+            self.posed.forget(*id);
             match if forwards { after } else { before } {
                 Some(entity) => {
                     self.entities.insert(*id, entity.clone());
@@ -1273,6 +1378,22 @@ pub struct Tx<'d> {
     only_values: bool,
     /// Something is at another place.
     moved: bool,
+}
+
+impl<'d> Tx<'d> {
+    fn new(doc: &'d mut Document) -> Self {
+        Self {
+            order: doc.order.clone(),
+            rest: None,
+            files: Vec::new(),
+            maps: Vec::new(),
+            before: Vec::new(),
+            seen: Ids::default(),
+            only_values: true,
+            moved: false,
+            doc,
+        }
+    }
 }
 
 impl Tx<'_> {

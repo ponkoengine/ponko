@@ -628,6 +628,62 @@ file into the view does the same. The graph inside the file of a
 [2D skeleton](skeleton2d.md#blending-and-the-state-machine) opens in the same page.
 For the code, see [Its graph](3d-animation.md#its-graph).
 
+## Animations and cutscenes
+
+A door that opens with a creak, a lamp that flickers, a lift, a whole cutscene: the
+**Animation** panel under the view makes them out of keys, which say what a value is
+at a moment.
+
+![A gate that opens, with its sounds and a caption](images/new-editor-animation.jpg)
+
+Select what is to move, give the animation a name and press **New Animation**. It
+records at once, with a red line around the view:
+
+1. Drag the cursor on the ruler to half a second.
+2. Move, turn or change anything: the entity itself, what hangs off it, a light, a
+   color, any field of the inspector, also of your own components. Each becomes a
+   key at the cursor, and a first key keeps what it was before.
+3. Press the red button to stop recording, and play it. In the panel, **Space** does
+   that, and the arrow keys move the cursor: up and down from key to key.
+
+The level stays as it is: what you see at the cursor is only shown, never saved into
+the level, and has no place in its undo. Closing the animation shows the level as
+it was.
+
+- **When it plays** is chosen on the right: as soon as it is there, when something
+  touches it, forward and back like a sliding door, when somebody uses it, or when
+  the code says so. That menu has the line of code to copy.
+- **Add** has everything that can have a row: values, sounds, captions, clips of a
+  character, the camera, events for the code, and other animations. Sounds and
+  animations can also be dragged in from the **Files** panel.
+- Drag keys to move them, with **Alt** to copy, or around them to pick several; the
+  line above those stretches them. They stick to round times and to each other;
+  **Ctrl** or **Cmd** turns that around for a drag. The usual keys copy, paste,
+  duplicate and delete.
+- A picked key is in the inspector: its time, its value, and the curve to the next
+  key, with handles to drag. The wave in the bar shows all values as lines.
+- While an animation is open, the fields of the inspector have a small diamond: a
+  click puts a key on it, or takes it away. **K** keys what is selected.
+- Without recording, a value that has keys can be tried out. It goes back when the
+  cursor moves, unless you press **K**.
+- When something was renamed or is gone, its rows are grey. Select what it is now
+  and click **find…**, or drag it there from the hierarchy.
+
+One animation can be used by many: drag its file onto something else in the view.
+Each plays it from where it stands, and in a prefab every instance has it.
+
+### A cutscene
+
+With nothing selected, the panel offers **New Cutscene**: an entity of its own that
+moves the others. **Add > Camera** makes a row of places for the camera. Pick one,
+and the inspector asks **From** which entity it looks: one with a **Camera Shot**, or
+any other. **Blend** is how long the camera takes to get there; with 0 it cuts. The
+picture in the corner of the view shows what the camera sees at the cursor, with the
+captions.
+
+`ctx.world.skip_timeline(it, "intro")` ends it as if it had played, for a player who
+has seen it. The chapter on [timelines](timelines.md) has the file and the code.
+
 ## Shaders
 
 A shader is a small program that says how a surface, a sprite or the whole picture

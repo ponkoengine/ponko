@@ -318,7 +318,7 @@ impl Scene {
         let time = if self.again { time + 1e-5 } else { time };
         let value = json!({ "file": name, "play": clip, "time": time, "fade": 0.0 });
         self.table.doc.amend(id, |entity| {
-            entity.components.insert("CharacterAnimator".into(), value);
+            entity.components.insert("CharacterAnimator".into(), value.clone());
         });
         self.table.stage.go_on(0.0);
     }

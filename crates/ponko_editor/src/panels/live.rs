@@ -478,7 +478,8 @@ fn section(ui: &mut Ui, editor: &mut Editor, name: &str, fixed: bool, search: &[
                 editor.show_in_files = Some(name);
                 editor.request(Request::Panel("files"));
             }
-            Ask::Hear(_) | Ask::Copy | Ask::Draw | Ask::Give(..) | Ask::Translate(..) | Ask::Text(_) => {}
+            Ask::Hear(_) | Ask::Copy | Ask::Draw | Ask::Give(..) | Ask::Key(..) | Ask::Translate(..) | Ask::Text(_) => {
+            }
         }
     }
 }

@@ -1073,10 +1073,7 @@ fn write_fields(
         let place = json
             .pointer_mut(field)
             .ok_or_else(|| format!("it has no `{}`", field[1..].replace('/', ".")))?;
-        match now {
-            KeyValue::Numbers(numbers) => tween::put_numbers(place, *numbers),
-            KeyValue::Other(other) => place.clone_from(other),
-        }
+        now.put_in(place);
     }
     world.set_json(part, &name, json).map_err(|e| e.to_string())
 }

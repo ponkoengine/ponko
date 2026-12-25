@@ -448,6 +448,7 @@ mod tests {
         let given = crate::document::Given {
             root: map(sprite(0.0)),
             parts: [("2".to_string(), map(sprite(1.0)))].into(),
+            ..Default::default()
         };
         level.doc.give("tree.json", Some(given));
         assert_eq!(of(&level.doc, id), Some(0.0));
