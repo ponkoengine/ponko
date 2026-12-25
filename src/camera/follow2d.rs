@@ -60,7 +60,9 @@ pub struct FollowCamera2D {
     /// sticks to the target. Default 0.126.
     pub smoothing: f32,
     /// The part of the world the camera may show, if any: it stops at the
-    /// edges, and centers on bounds smaller than the view. Default none.
+    /// edges, and centers on bounds smaller than the view. Default none. As a
+    /// resource it keeps to a [`CameraArea`](crate::d2::CameraArea) its target
+    /// is in instead.
     pub bounds: Option<Rect>,
     /// Pixel art: [`snap`](Self::snap) and [`update`](Self::update) apply
     /// it to the camera before placing it (the bounds depend on its zoom)

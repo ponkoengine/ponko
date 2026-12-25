@@ -22,6 +22,7 @@
 
 #![deny(missing_docs)]
 
+pub(crate) mod area2d;
 mod damp;
 pub(crate) mod feed;
 pub(crate) mod follow2d;

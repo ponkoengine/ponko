@@ -47,11 +47,14 @@ pub fn place(doc: &Document, id: Id, solid: bool) -> Option<Place> {
     })
 }
 
+/// A room for the camera.
+pub const AREA: &str = "CameraArea2D";
+
 type Row = (&'static str, fn(&Asked) -> Option<Vec<Form>>);
 
 /// Components whose marks don't say it all, and those that are as large
 /// whatever the scale of their entity is.
-pub const ROWS: [Row; 22] = [
+pub const ROWS: [Row; 23] = [
     ("Collider", |a| {
         let place = a.place()?;
         collider(a.value, place.frame, place.scale, false).filter(|_| !a.solid)
@@ -61,6 +64,10 @@ pub const ROWS: [Row; 22] = [
         collider(a.value, place.frame, place.scale, true).filter(|_| a.solid)
     }),
     ("Character3D", character),
+    (AREA, |a| {
+        let place = a.place().filter(|_| !a.solid)?;
+        camera_area(a.value, place).map(|form| vec![form])
+    }),
     ("PointLight2D", |a| a.around(&[("/range", "Range")])),
     ("PointLight3D", |a| a.around(&[("/range", "Range")])),
     ("Usable", |a| a.around(&[("/within", "Within")])),
@@ -177,6 +184,22 @@ pub fn sized(value: &Value, size: &str, offset: Option<&str>, middle: Vec3, scal
         }
     };
     sides(solid).map(dot).collect()
+}
+
+/// A room for the camera, upright however its entity is turned.
+pub fn camera_area(value: &Value, place: Place) -> Option<Form> {
+    let middle = vector(value, "/offset").unwrap_or_default() * place.scale;
+    let size = value.get("size").is_none().then_some(vec3(640.0, 360.0, 0.0));
+    let half = size.or_else(|| vector(value, "/size"))? * place.scale.abs() / 2.0;
+    Some(Form {
+        frame: Frame {
+            turn: Quat::IDENTITY,
+            ..place.frame
+        },
+        lines: cuboid(middle - half, middle + half, false),
+        dots: sized(value, "/size", Some("/offset"), middle, place.scale, false),
+        ring: false,
+    })
 }
 
 fn signed(scale: f32) -> f32 {

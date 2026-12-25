@@ -11000,6 +11000,10 @@ public:
     /// mark off: the engine moves each rig kept with its keep() to it every frame. Throws ponko::error
     /// for a dead entity.
     void set_camera_target(entity e, bool on = true) { detail::check(ponko_ctx_set_camera_target(raw_, e, on)); }
+    /// Makes `e` a room for the 2D follow camera (Rust `d2::CameraArea`): while the kept rig's target is in the area
+    /// of `size` around it, the camera shows nothing outside of it. It cuts to a room, or takes `glide` seconds. Of
+    /// areas inside each other the smallest counts; a size of 0 by 0 takes it away.
+    void set_camera_area(entity e, vec2 size, float glide = 0) { detail::check(ponko_ctx_set_camera_area(raw_, e, size, glide)); }
     /// Shakes the main camera, 2D and 3D: 0.2 for a bump, 0.5 for a hit, 1 for an explosion. It adds up and
     /// wears off by itself, and the camera stays where the game or a rig puts it.
     void shake_camera(float trauma) { detail::check(ponko_ctx_shake_camera(raw_, trauma)); }

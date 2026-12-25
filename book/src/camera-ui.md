@@ -191,6 +191,28 @@ rigs have the same pair (`_orbit_camera_rig`, `_first_person_camera_rig`,
 `_third_person_camera_rig`). C++ wraps them as the rig's `keep(ctx)`,
 `kept(ctx)` and `remove_kept(ctx)`, and `ctx.set_camera_target`.
 
+### Rooms
+
+For a house to walk into, a dungeon, or one-screen rooms joined by doors, place
+a camera area in each room: in the editor *Add > Camera Area*, whose edges you
+drag, or in the level file.
+
+```json
+{ "EntityName": "Shop", "Transform2D": { "position": [2624, 0] }, "CameraArea2D": { "size": [320, 180] } }
+```
+
+While the target is in the area, the camera shows nothing outside of it. When it
+comes into another one, through a door, after a load or because the game put it
+there, the camera cuts to that; with `"glide": 0.4` it takes so many seconds to
+come over, for rooms side by side. (A target that is put farther away than the
+view is wide is always cut to.) Of areas inside each other the smallest counts,
+and one smaller than the view is shown in its middle. Outside of all areas the
+camera has the rig's own bounds, or the level's. In code it is a
+[`d2::CameraArea`](https://docs.rs/ponko/latest/ponko/d2/struct.CameraArea.html);
+in C `ponko_ctx_set_camera_area`, in C++ `ctx.set_camera_area`.
+
+### A rig of your own
+
 A rig you keep yourself (a second camera, a split screen) you update
 yourself, once a frame, after the thing it follows moved:
 

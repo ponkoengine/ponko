@@ -118,6 +118,30 @@ fn a_kept_2d_rig_follows_the_marked_entity_with_no_camera_code() {
 }
 
 #[test]
+fn the_kept_rig_stays_in_the_room_of_the_marked_entity() {
+    let _one = TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let size = PonkoVec2 { x: 2000.0, y: 1000.0 };
+    let seen = frames(3, |ctx| unsafe {
+        let mut follow: PonkoFollowCamera2D = header(PONKO_FOLLOW_CAMERA2D_VERSION);
+        assert_eq!(ponko_follow_camera2d_defaults(&mut follow), PONKO_OK);
+        assert_eq!(ponko_ctx_set_follow_camera2d_rig(ctx, &follow), PONKO_OK);
+        let hero = spawn2d(ctx, 990.0, 200.0);
+        assert_eq!(ponko_ctx_set_camera_target(ctx, hero, true), PONKO_OK);
+        let room = spawn2d(ctx, 0.0, 0.0);
+        assert_eq!(ponko_ctx_set_camera_area(ctx, room, size, 0.5), PONKO_OK);
+        let gone = spawn2d(ctx, 990.0, 200.0);
+        let small = PonkoVec2 { x: 40.0, y: 40.0 };
+        assert_eq!(ponko_ctx_set_camera_area(ctx, gone, small, 0.0), PONKO_OK);
+        let none = PonkoVec2::default();
+        assert_eq!(ponko_ctx_set_camera_area(ctx, gone, none, 0.0), PONKO_OK);
+        assert_eq!(ponko_ctx_set_camera_area(ctx, room, size, -1.0), PONKO_INVALID_ARGUMENT);
+        assert_eq!(ponko_ctx_set_camera_area(ctx, u64::MAX, size, 0.0), PONKO_NOT_FOUND);
+    });
+    let center = seen.follow.expect("the rig is kept").center;
+    assert!(center.x < 990.0 && center.x > 0.0, "at the room's edge: {center:?}");
+}
+
+#[test]
 fn rigs_are_left_alone_while_no_entity_is_marked() {
     let _one = TESTS.lock().unwrap_or_else(|e| e.into_inner());
     let seen = frames(3, |ctx| unsafe {
