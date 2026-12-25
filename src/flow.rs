@@ -3,8 +3,9 @@
 //! See [Pathfinding](https://ponko.dev/guide/pathfinding.html) in the guide.
 //!
 //! **Maturity: tested**, from the guide chapter `pathfinding.md`. Game: none (the Legions showcase
-//! uses it). Tests: `tests/flow.rs`. Platforms: Linux, macOS and Windows, headless (the workspace
-//! tests in the list of checks). Graphics: not involved. Missing: a reference game that uses it.
+//! uses it). Tests: `tests/flow.rs`, `tests/nav_links2d.rs`. Platforms: Linux, macOS and Windows,
+//! headless (the workspace tests in the list of checks). Graphics: not involved. Missing: a
+//! reference game that uses it.
 //!
 //! A [`FlowField`] holds, for every cell of a [`NavGrid`], the way to the
 //! nearest goal. Computing it costs about as much as one pathfinding search
@@ -14,6 +15,7 @@
 pub use crate::formation::{Arrangement, Facing, Formation};
 pub use crate::orders::{GroupOrder, OrderId};
 use glam::{IVec2, UVec2, Vec2};
+use ponko_ecs::Entity;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -47,6 +49,21 @@ pub struct NavGrid {
     /// Another number after every change of the costs, for whoever keeps
     /// something that was worked out from them.
     stamp: u64,
+    /// The world's links as of the last step, both ways of those that go
+    /// both ways.
+    links: Vec<GridLink>,
+}
+
+/// One way of a [`NavLink2D`](crate::nav2d::NavLink2D) over a grid.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct GridLink {
+    pub link: Entity,
+    pub from: Vec2,
+    pub to: Vec2,
+    /// How long a way it counts as, in world units.
+    pub length: f32,
+    pub seconds: Option<f32>,
+    pub by_game: bool,
 }
 
 impl PartialEq for NavGrid {
@@ -93,6 +110,7 @@ impl NavGrid {
             origin: Vec2::ZERO,
             costs: vec![1; width as usize * height as usize],
             stamp: next_stamp(),
+            links: Vec::new(),
         }
     }
 
@@ -166,11 +184,49 @@ impl NavGrid {
             origin: Vec2::ZERO,
             costs: Vec::new(),
             stamp: 0,
+            links: Vec::new(),
         }
     }
 
     pub(crate) fn stamp(&self) -> u64 {
         self.stamp
+    }
+
+    pub(crate) fn has_links(&self) -> bool {
+        !self.links.is_empty()
+    }
+
+    /// Fields computed from now on lead over `links`.
+    pub(crate) fn set_links(&mut self, links: &[GridLink]) {
+        if self.links != links {
+            self.links.clear();
+            self.links.extend_from_slice(links);
+            self.stamp = next_stamp();
+        }
+    }
+
+    /// Where someone stands who is at the end `at` of a link: there, or in
+    /// the open cell next to it if that is on a wall, as a door in a house's
+    /// front is.
+    fn end_of_link(&self, at: Vec2) -> Option<(UVec2, Vec2)> {
+        const FAR: i32 = 2;
+        if let Some(cell) = self.cell_at(at).filter(|_| self.walkable(at)) {
+            return Some((cell, at));
+        }
+        let middle = self.cell_around(at);
+        let mut best: Option<(f32, UVec2, Vec2)> = None;
+        for y in -FAR..=FAR {
+            for x in -FAR..=FAR {
+                let center = self.middle_of(middle + IVec2::new(x, y));
+                let far = center.distance_squared(at);
+                if let Some(cell) = self.cell_at(center).filter(|_| self.walkable(center))
+                    && best.is_none_or(|(least, ..)| far < least)
+                {
+                    best = Some((far, cell, center));
+                }
+            }
+        }
+        best.map(|(_, cell, center)| (cell, center))
     }
 
     /// Width and height in cells.
@@ -340,7 +396,7 @@ fn cell_in(shape: TileShape, size: UVec2, cell: Vec2, point: Vec2) -> Option<UVe
 /// Neighbor offsets and unit directions, clockwise from east. Odd ones are diagonal.
 const STEPS: [(i32, i32); 8] = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)];
 const S: f32 = std::f32::consts::FRAC_1_SQRT_2;
-const DIRS: [Vec2; 9] = [
+const DIRS: [Vec2; 10] = [
     Vec2::new(1.0, 0.0),
     Vec2::new(S, S),
     Vec2::new(0.0, 1.0),
@@ -350,9 +406,12 @@ const DIRS: [Vec2; 9] = [
     Vec2::new(0.0, -1.0),
     Vec2::new(S, -S),
     Vec2::ZERO,
+    Vec2::ZERO,
 ];
 /// Direction index meaning "stay": at a goal, unreachable, or a wall.
 const NONE: u8 = 8;
+/// The way leads over a link that starts in this cell.
+const OVER_LINK: u8 = 9;
 /// The steps over a side: straight ones, or on the straight axes of
 /// hexagons all but 1 and 5.
 const OVER_SIDES: [&[usize]; 2] = [&[0, 2, 4, 6], &[0, 2, 3, 4, 6, 7]];
@@ -391,7 +450,7 @@ pub struct FlowField {
     /// The first cell on the straight axes.
     first: IVec2,
     /// What the directions are on the screen.
-    directions: [Vec2; 9],
+    directions: [Vec2; 10],
     origin: Vec2,
     /// Row length of the padded arrays: `size.x + 2` (a wall border all
     /// around, so neighbor lookups need no bounds checks).
@@ -414,6 +473,21 @@ pub struct FlowField {
     /// needed.
     region: Vec<u32>,
     regions: usize,
+    /// The grid's links.
+    ways: Vec<Way>,
+    /// Where one of them ends. Padded; empty without links.
+    exits: Vec<bool>,
+}
+
+/// A link of the grid in a field's padded arrays.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Way {
+    from: usize,
+    to: usize,
+    /// In tenths of a cell.
+    cost: u32,
+    /// The link, its ends where one can stand.
+    pub link: GridLink,
 }
 
 /// How a unit stands to its goal, from [`FlowField::status_at`].
@@ -444,12 +518,12 @@ fn steps(stride: usize) -> ([isize; 8], [(isize, isize); 8]) {
 
 /// [`DIRS`] on the screen, for cells of `size`: steps are along the straight
 /// axes of `shape`.
-fn directions(shape: TileShape, size: Vec2) -> [Vec2; 9] {
+fn directions(shape: TileShape, size: Vec2) -> [Vec2; 10] {
     if shape.is_square() && size.x == size.y {
         return DIRS;
     }
     let from = shape.center(shape.bent(IVec2::ZERO), size);
-    let mut all = [Vec2::ZERO; 9];
+    let mut all = [Vec2::ZERO; 10];
     for (to, (x, y)) in all.iter_mut().zip(STEPS) {
         *to = (shape.center(shape.bent(IVec2::new(x, y)), size) - from).normalize_or_zero();
     }
@@ -567,11 +641,47 @@ impl FlowField {
         self.dir.clear();
         self.dir.resize(n, NONE);
         self.near.clear();
-        // A power of two above the largest step (14 · 255), so slots are a mask.
-        let ring = ((DIAGONAL * 255 + 1) as usize).next_power_of_two();
-        if self.buckets.len() != ring {
+        // A power of two above the largest step (14 · 255, or a longer link),
+        // so slots are a mask.
+        self.find_ways(nav);
+        let longest = self.ways.iter().map(|w| w.cost).max().unwrap_or(0);
+        let ring = (longest.max(DIAGONAL * 255) + 1).next_power_of_two() as usize;
+        if self.buckets.len() < ring {
             self.buckets = (0..ring).map(|_| Vec::new()).collect();
         }
+    }
+
+    /// Takes over the grid's links.
+    fn find_ways(&mut self, nav: &NavGrid) {
+        /// In tenths of a cell: a link counts as no longer than this.
+        const LONGEST: f32 = 60_000.0;
+        self.ways.clear();
+        self.exits.clear();
+        for link in &nav.links {
+            let ends = nav.end_of_link(link.from).zip(nav.end_of_link(link.to));
+            let Some(((start, from), (end, to))) = ends.filter(|(a, b)| a.0 != b.0) else {
+                continue;
+            };
+            let cost = link.length / self.cell.x * STRAIGHT as f32;
+            let way = Way {
+                from: self.padded(start),
+                to: self.padded(end),
+                cost: cost.clamp(STRAIGHT as f32, LONGEST) as u32,
+                link: GridLink { from, to, ..*link },
+            };
+            self.exits.resize(self.costs.len(), false);
+            self.exits[way.to] = true;
+            self.ways.push(way);
+        }
+    }
+
+    /// The link that the way from cell `i` leads over.
+    fn way_from(&self, i: usize) -> Option<&Way> {
+        if self.dir[i] != OVER_LINK {
+            return None;
+        }
+        let ways = self.ways.iter().filter(|w| w.from == i);
+        ways.min_by_key(|w| self.dist[w.to].saturating_add(w.cost))
     }
 
     /// Starts the search at cell `i`.
@@ -648,6 +758,19 @@ impl FlowField {
                 let i = i as usize;
                 if dist[i] != d {
                     continue; // a shorter way was found after this entry was queued
+                }
+                if !self.exits.is_empty() && self.exits[i] {
+                    for way in self.ways.iter().filter(|w| w.to == i) {
+                        let nd = d + way.cost;
+                        if nd < dist[way.from] {
+                            dist[way.from] = nd;
+                            if near {
+                                self.near[way.from] = true;
+                            }
+                            self.buckets[nd as usize & mask].push(way.from as u32);
+                            pending += 1;
+                        }
+                    }
                 }
                 for k in 0..8 {
                     // In bounds: `i` is an inner cell, so every neighbor is in the padding at worst.
@@ -777,8 +900,9 @@ impl FlowField {
         const NOWHERE: (f32, usize) = (f32::INFINITY, 0);
         let regions = self.find_regions();
         let mut has_goal = vec![false; regions + 1];
+        // Over links a region is reached without a goal of its own.
         for (&region, &d) in self.region.iter().zip(&self.dist) {
-            has_goal[region as usize] |= d == 0;
+            has_goal[region as usize] |= d != UNREACHED;
         }
         let mut best = vec![NOWHERE; regions + 1];
         let size = self.cells.as_ivec2();
@@ -829,6 +953,11 @@ impl FlowField {
                 has_goal[region] = true;
                 self.seed(std::mem::replace(&mut best[region], NOWHERE).1);
             }
+        }
+        // Those with a link to one that leads there do, too.
+        let over = |w: &Way| (self.region[w.from] as usize, self.region[w.to] as usize);
+        while let Some((from, _)) = self.ways.iter().map(over).find(|&(a, b)| has_goal[b] && !has_goal[a]) {
+            has_goal[from] = true;
         }
         if has_goal[1..].iter().all(|&has| has) {
             return;
@@ -918,6 +1047,12 @@ impl FlowField {
                     }
                 });
         });
+        for way in &self.ways {
+            let there = self.dist[way.to].saturating_add(way.cost);
+            if there != UNREACHED && there == self.dist[way.from] {
+                self.dir[way.from] = OVER_LINK;
+            }
+        }
     }
 
     /// The field's raw arrays, for the C API's inline lookups.
@@ -950,6 +1085,20 @@ impl FlowField {
     pub fn direction_at(&self, world: Vec2) -> Vec2 {
         self.cell(world)
             .map_or(Vec2::ZERO, |i| self.directions[self.dir[i] as usize])
+    }
+
+    /// Where the [`NavLink`](crate::d2::NavLink) ends that the way from
+    /// `world` leads over next, once it is in the cell in which that starts.
+    /// [`direction_at`](Self::direction_at) is zero there, so a unit that
+    /// isn't a [`d2::NavAgent`](crate::d2::NavAgent) has to be put to the
+    /// other end by the game.
+    #[must_use]
+    pub fn link_at(&self, world: Vec2) -> Option<Vec2> {
+        self.way_at(world).map(|way| way.link.to)
+    }
+
+    pub(crate) fn way_at(&self, world: Vec2) -> Option<&Way> {
+        self.way_from(self.cell(world)?)
     }
 
     /// How a unit at `world` stands to its goal: on its way, there, or as
@@ -992,6 +1141,10 @@ impl FlowField {
         for _ in 0..self.dir.len() {
             match self.dir[i] {
                 NONE => break,
+                OVER_LINK => match self.way_from(i) {
+                    Some(way) => i = way.to,
+                    None => break,
+                },
                 k => i = (i as isize + off[k as usize]) as usize,
             }
         }
@@ -1028,7 +1181,7 @@ impl FlowField {
 #[doc(hidden)]
 pub struct RawFlowView<'a> {
     pub dir: &'a [u8],
-    pub directions: &'a [Vec2; 9],
+    pub directions: &'a [Vec2; 10],
     pub size: UVec2,
     pub stride: usize,
     pub origin: Vec2,

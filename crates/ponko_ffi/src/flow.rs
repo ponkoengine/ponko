@@ -30,7 +30,8 @@ pub struct PonkoFlowView {
     /// Per padded cell, an index into `directions`; cell (x, y) is at
     /// `(y + 1) * stride + x + 1`. Null before the first compute.
     pub cells: *const u8,
-    /// The 9 directions: 8 unit vectors and (index 8) zero.
+    /// The 10 directions: 8 unit vectors, zero (index 8: stay), and zero
+    /// (index 9: over a link, which only the Rust API has).
     pub directions: *const PonkoVec2,
     /// Cells across and down.
     pub width: u32,

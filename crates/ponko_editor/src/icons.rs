@@ -70,6 +70,7 @@ pub const CURSOR_CLICK: &str = "\u{e7c8}";
 pub const CYLINDER: &str = "\u{e8fc}";
 pub const DEVICE_MOBILE: &str = "\u{e1e0}";
 pub const DICE_FIVE: &str = "\u{e1ee}";
+pub const DOOR_OPEN: &str = "\u{e7e6}";
 pub const DOTS_SIX_VERTICAL: &str = "\u{eae2}";
 pub const DOTS_THREE: &str = "\u{e1fe}";
 pub const DOTS_THREE_VERTICAL: &str = "\u{e208}";

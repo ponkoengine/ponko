@@ -104,7 +104,9 @@ pub use crate::light2d::{
     SpotLight2D as SpotLight, TileShadows,
 };
 #[doc(inline)]
-pub use crate::nav2d::{NavAgent2D as NavAgent, NavAgent2DState as NavAgentState};
+pub use crate::nav2d::{
+    NavAgent2D as NavAgent, NavAgent2DState as NavAgentState, NavCrossing2D as NavCrossing, NavLink2D as NavLink,
+};
 #[doc(inline)]
 pub use crate::particles2d::{
     ParticleDirection2D as ParticleDirection, ParticleEmitter2D as ParticleEmitter,

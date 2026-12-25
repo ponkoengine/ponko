@@ -1,6 +1,7 @@
 //! [`d2::NavAgent`](crate::d2::NavAgent): units that walk over a
-//! [`NavGrid`] by themselves, around walls and each other, and
-//! `Ctx::order_move_2d`, which sends a group of them.
+//! [`NavGrid`] by themselves, around walls and each other,
+//! [`d2::NavLink`](crate::d2::NavLink): the doors and ladders on their way,
+//! and `Ctx::order_move_2d`, which sends a group of them.
 //!
 //! Agents that want to get to the same cell share one [`FlowField`]; whoever
 //! sees its place walks straight there. Everything an agent knows is in its
@@ -9,7 +10,7 @@
 
 use crate::ctx::Ctx;
 use crate::ecs::Transform2D;
-use crate::flow::{FlowField, FlowStatus, NavGrid};
+use crate::flow::{FlowField, FlowStatus, GridLink, NavGrid};
 use crate::formation::{self, Arrangement, Unit};
 use crate::orders::{self, GroupOrder, Groups, Part, Walking};
 use crate::spatial::SpatialGrid;
@@ -24,6 +25,138 @@ const KEEPS: u64 = 600;
 const LOOKS: f32 = 3.0;
 /// How far apart they like to be, in radii of both.
 const ROOM: f32 = 1.2;
+
+/// A way over the world's [`NavGrid`] that isn't walked: a door into another
+/// room, a ladder, a teleporter, a ferry. Spawn it as an entity, and
+/// [`d2::NavAgent`](crate::d2::NavAgent)s take it where that is the shorter
+/// way to their destination, also through several, one after the other.
+///
+/// ```
+/// use ponko::d2::{NavAgent, NavLink, Transform};
+/// use ponko::flow::{FlowStatus, NavGrid};
+/// use ponko::prelude::*;
+/// let mut world = Game::new("inn", 1, 1).run_headless_with(600, |ctx| {
+///     // The street on the left, the inn on the right, a wall between them.
+///     let mut nav = NavGrid::new(40, 10, 16.0);
+///     for y in 0..10 { nav.set_cost(20, y, NavGrid::WALL); }
+///     ctx.world.insert_resource(nav);
+///     ctx.world.spawn((NavLink::door(vec2(100.0, 8.0), vec2(500.0, 150.0)),));
+///     let guest = NavAgent { destination: Some(vec2(600.0, 20.0)), ..Default::default() };
+///     ctx.world.spawn((Transform::at(vec2(40.0, 100.0)), guest));
+/// });
+/// let guest = world.query::<&NavAgent>().iter().next().unwrap().clone();
+/// assert_eq!(guest.status(), Some(FlowStatus::Arrived));
+/// ```
+///
+/// With a [`d2::Transform`](crate::d2::Transform) on its entity, the two
+/// ends move, turn and scale with that: a house brings its door along.
+/// Without one they are places in the world. An end on a wall, as a door in
+/// the front of a house is, means the open cell next to it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Component)]
+#[serde(default)]
+pub struct NavLink2D {
+    /// Where it starts.
+    #[field(handle = "point")]
+    pub from: Vec2,
+    /// Where it leads.
+    #[field(handle = "point")]
+    pub to: Vec2,
+    /// It can be taken from [`to`](Self::to) to [`from`](Self::from) as well.
+    /// Default true.
+    pub both_ways: bool,
+    /// Set it to false to close it: a locked door, a shop at night. Agents
+    /// take another way or come as near as they can
+    /// ([`FlowStatus::AsNearAsPossible`]); one that is on it goes on.
+    /// Default true.
+    pub open: bool,
+    /// How long getting over it takes; 0 is at once. `None`, the default: as
+    /// long as an agent needs for the distance.
+    pub seconds: Option<f32>,
+    /// How long a way it counts as when agents look for the shortest one, in
+    /// world units. `None`, the default: the distance, or 100 for each of
+    /// its [`seconds`](Self::seconds); at least a cell.
+    pub length: Option<f32>,
+    /// Agents wait at its start until the game calls
+    /// [`finish_crossing`](NavAgent2D::finish_crossing): for a door that is
+    /// opened first, or a crossing the game animates. Default false.
+    pub by_game: bool,
+}
+
+impl Default for NavLink2D {
+    fn default() -> Self {
+        Self {
+            from: Vec2::ZERO,
+            to: Vec2::ZERO,
+            both_ways: true,
+            open: true,
+            seconds: None,
+            length: None,
+            by_game: false,
+        }
+    }
+}
+
+impl NavLink2D {
+    /// Who walks to one end comes out at the other, both ways: a door into a
+    /// room that is somewhere else on the map, a teleporter.
+    #[must_use]
+    pub fn door(from: Vec2, to: Vec2) -> Self {
+        Self {
+            seconds: Some(0.0),
+            ..Self::over(from, to)
+        }
+    }
+
+    /// Straight from one end to the other, at the agent's speed, whatever is
+    /// between them, both ways: a ladder, a plank over a gap.
+    #[must_use]
+    pub fn over(from: Vec2, to: Vec2) -> Self {
+        Self {
+            from,
+            to,
+            ..Self::default()
+        }
+    }
+
+    /// This one, only from its start to its end: a jump down.
+    #[must_use]
+    pub const fn one_way(mut self) -> Self {
+        self.both_ways = false;
+        self
+    }
+
+    /// This one, taking so many seconds: a ferry.
+    #[must_use]
+    pub const fn in_seconds(mut self, seconds: f32) -> Self {
+        self.seconds = Some(seconds);
+        self
+    }
+}
+
+/// The [`d2::NavLink`](crate::d2::NavLink) an agent is on:
+/// [`NavAgent::crossing`](NavAgent2D::crossing).
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct NavCrossing2D {
+    /// The link's entity.
+    pub link: Entity,
+    /// Where it began.
+    pub from: Vec2,
+    /// Where it leads.
+    pub to: Vec2,
+    /// How much of it is done, from 0 to 1.
+    pub progress: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+struct Crossing {
+    link: Entity,
+    from: Vec2,
+    to: Vec2,
+    seconds: f32,
+    gone: f32,
+    by_game: bool,
+}
 
 /// Walks its entity's [`d2::Transform`](crate::d2::Transform) to a
 /// [`destination`](Self::destination) over the world's [`NavGrid`], around
@@ -97,6 +230,9 @@ pub struct NavAgent2DState {
     /// The way of its order ends before its own place is in sight: it takes a
     /// way of its own.
     own_way: bool,
+    /// The link it is on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    crossing: Option<Crossing>,
     /// Where it goes in this step.
     #[serde(skip)]
     heading: Heading,
@@ -104,7 +240,7 @@ pub struct NavAgent2DState {
 
 impl NavAgent2DState {
     fn is_new(&self) -> bool {
-        self.planned.is_none() && self.order.is_none() && self.velocity == Vec2::ZERO
+        self.planned.is_none() && self.order.is_none() && self.crossing.is_none() && self.velocity == Vec2::ZERO
     }
 }
 
@@ -134,6 +270,32 @@ impl NavAgent2D {
         self.state.velocity
     }
 
+    /// The [`d2::NavLink`](crate::d2::NavLink) it is on or waits at: to play
+    /// the climbing, or to open the door. A door that is taken at once is
+    /// over in the same tick.
+    #[must_use]
+    pub fn crossing(&self) -> Option<NavCrossing2D> {
+        self.state.crossing.map(|c| NavCrossing2D {
+            link: c.link,
+            from: c.from,
+            to: c.to,
+            progress: if c.seconds > 0.0 {
+                (c.gone / c.seconds).clamp(0.0, 1.0)
+            } else {
+                0.0
+            },
+        })
+    }
+
+    /// Ends the crossing: in the next step the agent is at the end of the
+    /// link and goes on from there. For links that are
+    /// [`by_game`](NavLink2D::by_game).
+    pub fn finish_crossing(&mut self) {
+        if let Some(crossing) = &mut self.state.crossing {
+            (crossing.by_game, crossing.seconds) = (false, 0.0);
+        }
+    }
+
     /// Its part in an order, if it still follows it.
     pub(crate) fn part(&self) -> Option<&Part> {
         self.state
@@ -153,6 +315,35 @@ impl NavAgent2D {
             .all(|v| v.is_finite() && *v > 0.0)
             && self.radius.is_finite()
             && self.radius >= 0.0
+    }
+
+    /// Whether it is on a link, out of everybody's way.
+    fn is_between(&self) -> bool {
+        self.state.crossing.is_some_and(|c| !c.by_game)
+    }
+
+    /// Goes on over its link; false if it isn't on it any more.
+    fn cross(&mut self, position: &mut Vec2, dt: f32) -> bool {
+        let Some(c) = &mut self.state.crossing else {
+            return false;
+        };
+        let was = *position;
+        let share = if c.seconds > 0.0 { c.gone / c.seconds } else { 0.0 };
+        if was.distance(c.from.lerp(c.to, share.min(1.0))) > self.radius.max(1.0) {
+            // The game has put it somewhere else.
+            self.state.crossing = None;
+            return false;
+        }
+        c.gone += dt;
+        if c.gone >= c.seconds {
+            *position = c.to;
+            self.state.crossing = None;
+        } else {
+            *position = c.from.lerp(c.to, c.gone / c.seconds);
+        }
+        let went = (*position - was) / dt;
+        self.state.velocity = went.clamp_length_max(self.speed);
+        true
     }
 
     /// Where it wants to go in this step.
@@ -262,11 +453,56 @@ pub fn step_nav2d(ctx: &mut Ctx) {
     if ctx.physics.is_paused() {
         return;
     }
+    follow_links(&mut ctx.world);
     let dt = ctx.time.dt();
     if dt <= 0.0 || ctx.world.query::<&NavAgent2D>().iter().next().is_none() {
         return;
     }
     with_grid(&mut ctx.world, |world, nav, walkers| step(world, nav, walkers, dt));
+}
+
+/// Gives the grid the links as they are now.
+fn follow_links(world: &mut World) {
+    let some = world.query::<&NavLink2D>().iter().next().is_some();
+    if world
+        .get_resource::<NavGrid>()
+        .is_none_or(|nav| !some && !nav.has_links())
+    {
+        return;
+    }
+    let mut links = Vec::new();
+    for (link, l, t) in world.query::<(Entity, &NavLink2D, Option<&Transform2D>)>().iter() {
+        let place = |p: Vec2| match t {
+            Some(t) => t.position + Vec2::from_angle(t.rotation).rotate(p * t.scale),
+            None => p,
+        };
+        let (from, to) = (place(l.from), place(l.to));
+        if !l.open || !from.is_finite() || !to.is_finite() {
+            continue;
+        }
+        let seconds = l.seconds.filter(|s| s.is_finite()).map(|s| s.max(0.0));
+        let length = l.length.filter(|l| l.is_finite());
+        let length = length.unwrap_or_else(|| seconds.map_or(from.distance(to), |s| s * NavAgent2D::default().speed));
+        let one = GridLink {
+            link,
+            from,
+            to,
+            length,
+            seconds,
+            by_game: l.by_game,
+        };
+        links.push(one);
+        if l.both_ways {
+            links.push(GridLink {
+                from: to,
+                to: from,
+                ..one
+            });
+        }
+    }
+    // The same on every machine: which of two equal ways is taken.
+    links.sort_by_key(|l| l.link);
+    world.resource_mut::<NavGrid>().set_links(&links);
 }
 
 /// Runs `f` with the world's grid and what the agents share, which are out of
@@ -325,7 +561,7 @@ fn step(world: &mut World, nav: &NavGrid, walkers: &mut Walkers, dt: f32) {
         world
             .query::<(Entity, &Transform2D, &NavAgent2D)>()
             .iter()
-            .filter(|(_, t, a)| a.avoidance && a.can_walk() && t.position.is_finite())
+            .filter(|(_, t, a)| a.avoidance && a.can_walk() && t.position.is_finite() && !a.is_between())
             .map(|(e, t, a)| {
                 let body = Body {
                     radius: a.radius,
@@ -358,14 +594,60 @@ fn walk(
         a.state.velocity = Vec2::ZERO;
         return;
     }
+    if a.is_between() && a.cross(&mut t.position, dt) {
+        if a.destination.is_some() {
+            a.state.status = Some(FlowStatus::Moving);
+        }
+        return;
+    }
     let at = t.position;
     let mut speed = a.part().map_or(a.speed, |part| part.speed(a.speed));
     if let Some(cost) = nav.cell_at(at).and_then(|c| nav.cost(c.x, c.y)) {
         speed /= f32::from(cost.max(1));
     }
+    // The link that is next, once it is in the cell where that starts.
+    let way = match a.state.heading {
+        Heading::Field(cell) => walkers.made(cell).and_then(|flow| flow.way_at(at)).map(|w| w.link),
+        _ => None,
+    };
+    if let Some(way) = way {
+        a.state.status = Some(FlowStatus::Moving);
+        let waits = a.state.crossing.is_some_and(|c| c.link == way.link);
+        if !waits && at.distance(way.from) <= a.radius.max(speed * dt) {
+            a.state.crossing = Some(Crossing {
+                link: way.link,
+                from: at,
+                to: way.to,
+                seconds: way.seconds.unwrap_or(at.distance(way.to) / speed),
+                gone: 0.0,
+                by_game: way.by_game,
+            });
+            if a.is_between() {
+                a.cross(&mut t.position, dt);
+                return;
+            }
+        }
+    }
+    if a.state
+        .crossing
+        .is_some_and(|c| way.is_none_or(|way| way.link != c.link))
+    {
+        // It was closed before the game let it through, or the agent is
+        // wanted elsewhere.
+        a.state.crossing = None;
+    }
     // Where it would go if it were alone, and how far.
     let (ahead, left) = match a.state.heading {
         Heading::Stay => (Vec2::ZERO, 0.0),
+        // Up to the link, or waiting there.
+        Heading::Field(_) if let Some(way) = way => {
+            let left = if a.state.crossing.is_some() {
+                0.0
+            } else {
+                at.distance(way.from)
+            };
+            ((way.from - at).normalize_or_zero(), left)
+        }
         Heading::Straight(to) => {
             let left = at.distance(to);
             a.state.status = Some(if left <= a.radius.max(speed * dt) {
@@ -546,6 +828,7 @@ impl Ctx {
         arrangement: impl Into<Arrangement>,
     ) -> Option<GroupOrder<Vec2>> {
         let (tick, arrangement) = (self.time.sim_tick(), arrangement.into());
+        follow_links(&mut self.world);
         with_grid(&mut self.world, |world, nav, walkers| {
             give(world, nav, walkers, tick, units, target, &arrangement)
         })?

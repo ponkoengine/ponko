@@ -138,6 +138,18 @@ A cosine of the simulation clock gives the amount of light, 0 at midnight and 1 
 </div>
 </div>
 
+## A villager with a timetable
+
+Ida keeps the inn, sits on the bench in the afternoon and sleeps upstairs. The timetable only says where she is from which hour on; the `d2::NavAgent` finds the way there, through the [doors](../pathfinding.md#doors-ladders-and-ferries) between the rooms. When the game starts, after a load, or after a night that was slept through with `clock.skip_to(6.0)`, she is simply where she should be by then.
+
+```rust
+{{#include ../../../tests/cookbook_time.rs:timetable}}
+```
+
+- **More people.** Everybody has a `Timetable`; agents who go to the same place share the search for the way. The lists fit well in a [data file](../tables.md).
+- **Closed at night.** `open = false` on the `NavLink` locks the inn, and who is outside goes as near as they can: `agent.status()` is `AsNearAsPossible`.
+- **What she does there.** Once `agent.status()` is `Arrived`, play the animation of the place. `agent.velocity()` is for walking.
+
 ## Slow motion
 
 Hold a key and the simulation runs at a quarter speed. Each tick is as long as ever, only fewer of them run each second, so the game plays out exactly as it would at full speed, later. Animations and particles slow down with it ([what follows the clock](../sim-clock.md#what-a-pause-stops)).
