@@ -616,7 +616,7 @@ Features Bevy 0.20.1 has and Ponko does not:
 - **Sparse-set component storage.** Ponko stores every component in
   archetype tables.
 - **A render graph.** Ponko has [named stages for custom GPU
-  work](3d.md#custom-passes), not a graph of replaceable passes.
+  work](3d-shaders.md#custom-passes), not a graph of replaceable passes.
 - **Scenes as code** (`bsn!`). Ponko scenes are JSON files.
 - **Bevy's plugin ecosystem.** Bevy's
   [assets page](https://bevy.org/assets/) lists the community's crates;

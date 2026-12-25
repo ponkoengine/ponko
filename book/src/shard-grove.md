@@ -87,11 +87,11 @@ shrines and the gate, so a level edit that walls something off fails a test.
 The warden and the crawler are skinned glTF characters. A crawler has three
 clips and needs no more than `load_character` and one `play` per tick with
 what it should look like
-([A character and its clips](3d.md#a-character-and-its-clips)). The warden
+([A character and its clips](3d-animation.md#a-character-and-its-clips)). The warden
 shows the longer way, for a hero whose moves lead into each other:
 `load_mesh` draws it, `load_skeleton` gives it a skeleton to pose, and
 `load_clip` reads its clips. They are the states of an `AnimationGraph`
-([Animation state machines](3d.md#animation-state-machines)); the rules only set its
+([Animation state machines](3d-animation.md#animation-state-machines)); the rules only set its
 parameters, and the transitions pick the clip:
 
 ```rust
@@ -110,7 +110,7 @@ The warden is a [`Character`](physics3d.md) controller: the rules set its
 velocity from the stick, turned by the view's yaw so that "forward" is
 where the camera looks, and the physics step moves it along the walls and up
 the ramp. The camera follows from behind and above: a
-[`ThirdPersonCamera`](3d.md#camera-rigs) kept as a resource, with a
+[`ThirdPersonCamera`](3d-camera.md#camera-rigs) kept as a resource, with a
 `CameraTarget` on the warden, so the engine moves it every frame and brings
 it in front of the walls between it and the warden; the game only sets its
 `yaw` to the view's. On the title, with no warden, an `OrbitCamera` circles
@@ -155,7 +155,7 @@ counting the shards and saying when the gate is open.
 ## Quality presets and settings
 
 The settings menu cycles through "Auto", the five `GraphicsQuality` presets
-([Graphics quality](3d.md#graphics-quality)) and the volume, and keeps both in
+([Graphics quality](3d-quality.md#graphics-quality)) and the volume, and keeps both in
 `settings.json`. "Auto" is what the engine finds the GPU can draw:
 
 ```rust

@@ -893,7 +893,7 @@ ctx.audio.set_ambient_shape(engine, AmbientShape::point(at + DVec3::X));
   Doppler applies to points; an area's nearest point sliding along isn't
   motion.
 - Positions are absolute `DVec3`s. The listener is put among them
-  through the [world origin](3d.md#large-worlds), so a game that shifts
+  through the [world origin](terrain.md#large-worlds), so a game that shifts
   the origin moves nothing here. With the origin kept near the player,
   distances and directions stay exact to well under a millimetre 1,000 km
   out; without shifting, the listener's own `f32` position is 6 cm apart

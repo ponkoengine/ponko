@@ -278,7 +278,7 @@ ponko bake <level>... [--bin <name> | --example <name>] [-p <package>]
 ```
 
 Builds the game, runs it once for each level without a window, and writes the
-level's [baked light](3d.md#bake-a-level) beside it: `ponko bake
+level's [baked light](3d-bake.md#bake-a-level) beside it: `ponko bake
 levels/house.json` writes `assets/levels/house.lit`. The level shows it when its
 look names the file. The editor's **Bake the light** does the same.
 

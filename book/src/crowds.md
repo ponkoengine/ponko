@@ -13,7 +13,7 @@ be posed on the CPU, skinned on its own and drawn on its own: 10,000 of them
 take about 20,000 draw calls and most of a frame before anything else is drawn. A
 **crowd** draws them all in a handful of draws.
 
-A crowd is the skinned sibling of an [instance batch](3d.md#gpu-driven-instances):
+A crowd is the skinned sibling of an [instance batch](3d-crowds.md#gpu-driven-instances):
 one record per character, culled per view on the GPU, drawn by indirect
 draws in the normal depth, color, shadow and motion passes, in global
 illumination's probes and in window views, and left out where occlusion
@@ -23,7 +23,7 @@ each character's clips play on by themselves between updates: a crowd that
 only stands and cheers costs no upload at all.
 
 Use a crowd for many characters that act alike and aren't touched one by
-one. Keep a character an entity (a [skinned model](3d.md#skinned-meshes))
+one. Keep a character an entity (a [skinned model](3d-animation.md#skinned-meshes))
 when it needs what a crowd doesn't do: an animation state machine, IK or
 look-at, things attached to its joints, morph targets, root motion,
 physics, or a material of its own. (A crowd draws with its level mesh's
@@ -61,7 +61,7 @@ Each `CrowdLevel` draws its mesh for characters whose origin is in a band
 of distances from the view's eye (the camera, also for the sun's cascades;
 the light, for a point or spot light's shadows; a target camera):
 `min_distance` inclusive, `max_distance` exclusive, as for
-[instance batch levels](3d.md#distance-levels-and-colours). A crowd takes up
+[instance batch levels](3d-crowds.md#distance-levels-and-colours). A crowd takes up
 to 8 levels. A far level is a plainer mesh, and it can move each corner by
 fewer joints (`with_influences(1)` to `4`: the strongest ones, their
 weights scaled back to a whole). `with_camera(false)` makes a level that
@@ -205,10 +205,10 @@ never updated after they are made, and some change colour in place:
 A crowd casts sun, point-light and spot-light shadows from each level whose
 `shadows` is on, unless `CrowdOptions::with_cast_shadows(false)`. The
 characters move, so a shadow map that a crowd reaches is drawn anew every
-frame (the [shadow cache](3d.md#light-and-shadows) keeps only maps no crowd
+frame (the [shadow cache](3d-light.md#light-and-shadows) keeps only maps no crowd
 reaches).
 
-Under [temporal antialiasing](3d.md#temporal-antialiasing) a crowd writes
+Under [temporal antialiasing](3d-picture.md#temporal-antialiasing) a crowd writes
 motion vectors: each vertex is skinned twice, at the frame's time and the
 last frame's, so the animation itself moves the history, and an update that
 moves a character runs its motion from its last record (by its index in the
@@ -255,7 +255,7 @@ from a long-running clock), not seconds since the game began. At a day's
   vectors: one more cull dispatch on the GPU path, one more CPU cull on
   the CPU path. Crowds have no render layers: every view draws them.
 - **Occlusion culling.** With the camera's
-  [occlusion culling](3d.md#occlusion-culling) on, the camera's view
+  [occlusion culling](3d-quality.md#occlusion-culling) on, the camera's view
   leaves out the characters whose culling box (see below, as a box along
   the world's axes, grown by how far the camera moved since) lies behind
   the depth grid everywhere it covers. On the GPU path the cull pass reads the grid
@@ -344,7 +344,7 @@ crowd takes the **CPU path**:
 
 A device takes the GPU path where `ctx.gfx.gpu_capabilities()` says
 `compute_culling` is available (see
-[What this GPU can do](3d.md#what-this-gpu-can-do)). Both draw the same
+[What this GPU can do](3d-quality.md#what-this-gpu-can-do)). Both draw the same
 picture at the baked frames: a test draws a character of each path over the
 same mesh drawn as a skinned model in the same pose.
 

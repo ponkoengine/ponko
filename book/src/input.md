@@ -125,7 +125,7 @@ layout](controllers.md#key-labels-follow-the-keyboard-layout).
 ### Looking around
 
 A camera the player turns needs two lines: ask for the mouse once, and let the
-[camera rig](3d.md#camera-rigs) read whatever the player uses.
+[camera rig](3d-camera.md#camera-rigs) read whatever the player uses.
 
 ```rust
 use ponko::d3::FirstPersonCamera;

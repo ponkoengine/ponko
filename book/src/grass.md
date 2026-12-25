@@ -60,7 +60,7 @@ a floor made of boxes.
 | `shadows` | Whether it casts shadows (off; it always takes them) |
 
 For single tufts, bushes and trees that stand by rules, or that somebody paints
-one by one, use a [scatter file](3d.md#forests-rocks-and-grass).
+one by one, use a [scatter file](terrain.md#forests-rocks-and-grass).
 
 An entity has one kind of grass. For flowers in it, or a second kind, hang
 another entity off the terrain. This is how the `meadow` example makes a
@@ -103,7 +103,7 @@ the main camera bends.
 
 ## What it costs
 
-The player's [graphics quality](3d.md#graphics-quality) decides how many blades stand on
+The player's [graphics quality](3d-quality.md#graphics-quality) decides how many blades stand on
 a square metre. GPU time that grass and flowers add to the `meadow` example, in a
 picture of 1280 × 720 pixels on an Apple M4 Max:
 
@@ -122,7 +122,7 @@ If it is too much, lower `density` or `distance` before anything else.
 ## Ground of your own
 
 A `GrassField` is the same grass for ground that isn't a terrain file, such as a
-[large terrain](3d.md#large-terrain) or a planet's flat map. It asks a function what the ground
+[large terrain](terrain.md#large-terrain) or a planet's flat map. It asks a function what the ground
 is like:
 
 ```rust

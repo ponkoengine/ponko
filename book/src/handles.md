@@ -100,7 +100,7 @@ What loads by name is cached by name: loading the same file again returns
 the same handle and reads nothing. Freeing the handle also forgets the
 cache entry and stops hot reload watching the file, so the next load reads
 it afresh. Hot reload replaces an edited texture, sound, font, shader or
-[model](3d.md#models-while-the-game-runs) in place, under the same handle,
+[model](3d-models.md#models-while-the-game-runs) in place, under the same handle,
 without making anything new.
 
 A glTF model is more than its mesh. `load_mesh` also makes the file's

@@ -558,7 +558,7 @@ each state (`{ "idle": [140, 20], "Any state": [8, 8] }`), and a value's
 `range` is how far its slider goes. The game ignores both, and `to_json`
 leaves `layout` out.
 
-The graphs of [3D characters](3d.md#its-graph) are the same files and can do more:
+The graphs of [3D characters](3d-animation.md#its-graph) are the same files and can do more:
 layers, mixing by two values (`blend2d`), values that follow how the character
 moves (`from`), and events of a state. A 2D skeleton refuses those by name.
 

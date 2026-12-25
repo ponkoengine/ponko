@@ -112,7 +112,7 @@ nothing changes.
 | [`d2::MapCamera`](https://docs.rs/ponko/latest/ponko/d2/struct.MapCamera.html) | a map larger than the window, [steered by the player](#steering-over-a-map); `d3::MapCamera` is the same in 3D |
 | [`d2::PixelPerfect`](https://docs.rs/ponko/latest/ponko/d2/struct.PixelPerfect.html) | pixel art: a whole-number zoom, a camera on the pixel grid |
 | [`camera::CameraShake`](https://docs.rs/ponko/latest/ponko/camera/struct.CameraShake.html) | shake that grows with "trauma", in 2D and 3D |
-| `d3::OrbitCamera`, `d3::FirstPersonCamera`, `d3::ThirdPersonCamera` | 3D: see [Camera rigs in 3D](3d.md#camera-rigs) |
+| `d3::OrbitCamera`, `d3::FirstPersonCamera`, `d3::ThirdPersonCamera` | 3D: see [Camera rigs in 3D](3d-camera.md#camera-rigs) |
 
 ### Steering over a map
 
@@ -181,7 +181,7 @@ the target's `Transform` and moves `ctx.camera`. The first frame with a
 target, and whenever another entity becomes the target (a respawn, a new
 level), the camera cuts to it. With no target (a title screen) the rig
 leaves the camera alone, so the game can move it. The same works in 3D with
-the [3D rigs](3d.md#camera-rigs).
+the [3D rigs](3d-camera.md#camera-rigs).
 
 From C, `ponko_ctx_set_follow_camera2d_rig(ctx, &rig)` keeps the rig in
 the world (`NULL` takes it away; `ponko_ctx_follow_camera2d_rig` reads its

@@ -33,7 +33,7 @@
 //! `triangle_order_cpu_cost_benchmark` (in release).
 //! `PONKO_OIT_RESULTS=<dir>` saves every image the quality test compares
 //! (and a difference image per method). The numbers and the decision are in
-//! the guide's rendering notes (`book/src/3d.md`, "Order-independent
+//! the guide's rendering notes (`book/src/3d-models.md`, "Order-independent
 //! transparency"). Offscreen only, no window.
 use super::render_test_support::{self as support, Image, TestGpu};
 use crate::random::Rng;

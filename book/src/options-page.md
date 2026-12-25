@@ -36,7 +36,7 @@ Only what does something here:
 | Tab | Rows |
 |---|---|
 | Sound | Everything, and each [bus](audio.md) of the game |
-| Video | The [graphics quality](3d.md) where something 3D is drawn; full screen and V-sync where there is a window; the frame rate |
+| Video | The [graphics quality](3d-quality.md) where something 3D is drawn; full screen and V-sync where there is a window; the frame rate |
 | Controls | Speed and inversion for looking around, in a game that [looks around](actions.md); hold or press once, for the actions the game names; then a row for each action, with its key and its controller button |
 | Language | The languages of the game's [string tables](localization.md), if it has more than one, and the size of the text |
 | Accessibility | [Captions](captions.md), in a game that has them; less movement |

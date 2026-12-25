@@ -66,10 +66,10 @@ new menu entry.
 [`Character`](physics3d.md), which walks up the stairs by itself. To crouch,
 the code makes it lower; where there is no room to stand up, the engine keeps
 it low. The view is the engine's
-[first-person camera](3d.md#camera-rigs).
+[first-person camera](3d-camera.md#camera-rigs).
 
 The torch and the bottle in the hand are
-[held items](3d.md#held-items-in-first-person): they are drawn over the world,
+[held items](3d-camera.md#held-items-in-first-person): they are drawn over the world,
 so they never go into a wall. A bottle that is thrown becomes a body again.
 
 What `Usable` stands on shows its text when the player looks at it, and the

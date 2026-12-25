@@ -29,7 +29,7 @@ are written in `STABILITY.md`; here they are again:
   `python3 scripts/maturity.py` fails when a chapter or a top-level module
   has no level, and regenerates the list and the module docs (`--write`).
 
-Chapters: 0 proven, 104 tested, 17 experimental.
+Chapters: 0 proven, 116 tested, 17 experimental.
 
 ## Chapters
 
@@ -83,17 +83,29 @@ Chapters: 0 proven, 104 tested, 17 experimental.
 | [2D skeletons: bones, skinned sprites and blending](skeleton2d.md) | **tested** | none | a reference game that uses it |
 | [Physics: bodies that fall, stack and bounce](physics.md) | **tested** | Ember Hop, packaged and played by the list of checks (recorded on macOS) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
 | [Several cameras: split screen and minimaps](viewports.md) | **tested** | none | a reference game that uses it |
-| [3D: meshes, materials and the sun](3d.md) | **tested** | Shard Grove, played headless by `tests/shard_grove.rs`; its package is played headless in the list of checks | Shard Grove's frame-time baseline for the `baseline` and `webgl2` tiers (`desktop` is recorded on Windows and macOS), and its web build and window played by a person on a real GPU of each OS (#454) |
+| [3D: the first scene](3d.md) | **tested** | Shard Grove, played headless by `tests/shard_grove.rs`; its package is played headless in the list of checks | Shard Grove's frame-time baseline for the `baseline` and `webgl2` tiers (`desktop` is recorded on Windows and macOS), and its web build and window played by a person on a real GPU of each OS (#454) |
+| [Models and materials](3d-models.md) | **tested** | Shard Grove, played headless by `tests/shard_grove.rs` | — |
 | [Materials as files](materials.md) | **tested** | none | a reference game that uses it |
+| [Animated characters](3d-animation.md) | **tested** | Shard Grove, played headless by `tests/shard_grove.rs` | — |
+| [Crowds: thousands of animated characters](crowds.md) | **tested** | none | a reference game that uses it |
+| [Light and shadows](3d-light.md) | **tested** | Shard Grove, played headless by `tests/shard_grove.rs` | — |
+| [Global illumination and baking](3d-bake.md) | **tested** | none | — |
+| [Sky, fog and weather](3d-sky.md) | **tested** | Shard Grove, played headless by `tests/shard_grove.rs` (the built-in sky, without fog or weather) | — |
+| [The 3D camera](3d-camera.md) | **tested** | Shard Grove, played headless by `tests/shard_grove.rs` | — |
+| [The picture: exposure, colour, glow](3d-picture.md) | **tested** | none | — |
+| [Graphics quality and cost](3d-quality.md) | **tested** | Shard Grove, played headless by `tests/shard_grove.rs` | Shard Grove's frame-time baseline for the `baseline` and `webgl2` tiers (`desktop` is recorded on Windows and macOS) (#454) |
+| [Particles, trails, decals and text](3d-effects.md) | **tested** | none | — |
+| [Terrain and big worlds](terrain.md) | **tested** | none | — |
+| [Grass and flowers](grass.md) | **tested** | none | a reference game that uses it, and the same in C and C++ |
+| [Thousands of things](3d-crowds.md) | **tested** | none | — |
+| [Shaders of your own](3d-shaders.md) | **tested** | none | — |
 | [The project file](project.md) | **tested** | Coin Dash and Ember Hop take their title, window and package from it | a reference game with a first level, layers and languages in it |
 | [The look of a level](looks.md) | **tested** | none | a reference game that uses it |
 | [Drawn and retro styles](styles.md) | **tested** | none | a reference game that uses it, and the same in C and C++ |
 | [3D physics: bodies, terrain, characters and vehicles](physics3d.md) | **tested** | Shard Grove (character controller), headless only | Shard Grove's package played on each OS |
 | [Block maps: levels to walk in, built of blocks](blocks.md) | **tested** | none yet | — |
 | [3D navigation meshes](navigation3d.md) | **tested** | Shard Grove (crawlers on the navmesh), headless only | Shard Grove's package played on each OS |
-| [Crowds: thousands of animated characters](crowds.md) | **tested** | none | a reference game that uses it |
 | [Water: lakes, rivers and seas](water.md) | **tested** | none | a reference game that uses it |
-| [Grass and flowers](grass.md) | **tested** | none | a reference game that uses it, and the same in C and C++ |
 | [VR and XR: where the engine stands](xr.md) | **experimental** | none; a stereo prototype draws Shard Grove's level offscreen | a headset: no OpenXR runtime, per-eye projections or tracked input yet; XR is not a goal of any release |
 | [Sound](audio.md) | **tested** | Coin Dash, Ember Hop and Shard Grove play sounds and music | sound out of a real device: the runs in the list of checks hear nothing |
 | [Video: intros and screens in the world](video.md) | **tested** | none | a reference game that uses it |
@@ -166,7 +178,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::access` | **tested** | [Declared system access](system-access.md) |
 | `ponko::actions` | **tested** | [Named input actions](actions.md) |
 | `ponko::ai` | **tested** | [Game AI: behaviour trees and utility scoring](ai.md) |
-| `ponko::anim` | **tested** | [3D: meshes, materials and the sun](3d.md) |
+| `ponko::anim` | **tested** | [Animated characters](3d-animation.md) |
 | `ponko::aseprite` | **tested** | its own rustdoc |
 | `ponko::assets` | **tested** | [Asset sources: assets that don't live in `assets/`](asset-sources.md) |
 | `ponko::attach` | **tested** | [Attachments: things that follow things](attachments.md) |
@@ -180,7 +192,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::console` | **tested** | [Tools and agents: the control endpoint](control.md) |
 | `ponko::crash` | **tested** | [Crash reports](crash-reports.md) |
 | `ponko::d2` | **tested** | [Drawing](drawing.md) |
-| `ponko::d3` | **tested** | [3D: meshes, materials and the sun](3d.md) |
+| `ponko::d3` | **tested** | [3D: the first scene](3d.md) |
 | `ponko::day` | **tested** | [The look of a level](looks.md) |
 | `ponko::debug` | **tested** | [Debug drawing](debug-draw.md) |
 | `ponko::device` | **experimental** | [Ready for the Steam Deck and phones](devices.md) |
@@ -219,7 +231,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::project` | **tested** | [The project file](project.md) |
 | `ponko::random` | **tested** | [Randomness, determinism and saving](determinism.md) |
 | `ponko::reflect` | **tested** | [Reflection: components as JSON](reflection.md) |
-| `ponko::render` | **tested** | [3D: meshes, materials and the sun](3d.md) |
+| `ponko::render` | **tested** | [3D: the first scene](3d.md) |
 | `ponko::roads` | **tested** | [Roads and rails](roads.md) |
 | `ponko::scenario` | **tested** | its own rustdoc |
 | `ponko::schedule` | **tested** | [Parallel systems](parallel-systems.md) |
@@ -238,7 +250,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::system_view` | **tested** | [Declared system access](system-access.md) |
 | `ponko::systems` | **tested** | [Systems and the frame](systems.md) |
 | `ponko::table` | **experimental** | [Tables from a spreadsheet](tables.md) |
-| `ponko::terrain` | **tested** | [3D: meshes, materials and the sun](3d.md) |
+| `ponko::terrain` | **tested** | [Terrain and big worlds](terrain.md) |
 | `ponko::text` | **tested** | [Camera, text and UI](camera-ui.md) |
 | `ponko::texture` | **tested** | [Drawing](drawing.md) |
 | `ponko::tilemap` | **tested** | [Sprite sheets, animation, tilemaps](tiles.md) |

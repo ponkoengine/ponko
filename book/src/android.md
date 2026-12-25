@@ -254,7 +254,7 @@ wgpu draws with **Vulkan** where the phone has it (every 64-bit phone that
 shipped with Android 10 or later must), and with **OpenGL ES 3** where it
 doesn't. On the emulator Vulkan is SwiftShader, a CPU renderer: the
 phone check draws 30 to 50 frames a second there, the
-[tier](3d.md#gpu-tiers) is `desktop`. With `WGPU_BACKEND=gl` it draws
+[tier](3d-quality.md#gpu-tiers) is `desktop`. With `WGPU_BACKEND=gl` it draws
 through OpenGL ES (ANGLE over the same SwiftShader), tier `baseline`.
 
 The renderer draws into an sRGB image, which blends in linear light and
@@ -273,9 +273,9 @@ builds, which run.
 
 **A phone's settings.** A 3D game starts a phone at `GraphicsQuality::Medium`
 (`Low` where its GPU has only the least), times its first frames and goes
-lower if they take too long ([Graphics quality](3d.md#graphics-quality)); it
+lower if they take too long ([Graphics quality](3d-quality.md#graphics-quality)); it
 needs no setting. To let the
-[quality autotuner](3d.md#optional-scene-quality-autotuning) move the
+[quality autotuner](3d-quality.md#optional-scene-quality-autotuning) move the
 render scale and shadow resolution to hold the frame rate as the phone warms
 up, turn it on with `ctx.scene3d.set_quality_autotune`. 2D games need nothing. Phones keep a frame rate only as long as they stay cool, so check
 on a phone over minutes, not seconds.

@@ -66,7 +66,7 @@ page](options-page.md).
 | `rebind(action, key)` | [The player's keys](#the-players-keys). |
 | `ctx.set_window_mode(mode)` | [Windowed or full screen](window.md). Size and place are kept too, also when the player drags the window. |
 | `set_vsync(on)`, `set_frame_limit(rate)` | How frames are paced. |
-| `set_quality(Some(preset))` | The [graphics quality](3d.md) of a 3D game. `None` leaves it to the engine. |
+| `set_quality(Some(preset))` | The [graphics quality](3d-quality.md) of a 3D game. `None` leaves it to the engine. |
 | `get::<T>()`, `get_mut::<T>()` | The game's own. |
 
 Each has a getter of the same name without `set_`. Where the player never

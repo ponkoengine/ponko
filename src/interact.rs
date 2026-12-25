@@ -177,7 +177,7 @@ impl Usable {
 ///
 /// Where the user looks decides between things that are near each other:
 ///
-/// - in 3D with a [`FirstPersonCamera`](https://ponko.dev/guide/3d.html) that follows this entity
+/// - in 3D with a [`FirstPersonCamera`](https://ponko.dev/guide/3d-camera.html#camera-rigs) that follows this entity
 ///   ([`CameraTarget`](crate::camera::CameraTarget)): where the camera
 ///   looks, and only what is in front of it counts;
 /// - otherwise in 3D: the front of its model (+Z);

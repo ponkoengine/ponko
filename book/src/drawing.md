@@ -626,7 +626,7 @@ What a sprite shader can use:
   parts `p.texture` and `p.tint`; `p.uv` (in the texture), `p.local` (0 to 1
   across the sprite) and `p.world` (world units).
 - Values and images of its own, declared with a name, a range and a default:
-  see [Values with names](3d.md#values-with-names). Without them,
+  see [Values with names](3d-shaders.md#values-with-names). Without them,
   `material.params[0]` to `[3]` are the material's four `vec4<f32>`.
 - `sprite_sample(uv)` and `sprite_texel()` (the size of one texel in uv, for
   outlines and blurs), and `material_sample0(uv)` and `material_sample1(uv)`
@@ -636,13 +636,13 @@ It returns a color with straight alpha (premultiplied for
 `BlendMode::Premultiplied`) and may `discard`. Every binding is the
 engine's, so a sprite shader declares no `@group`/`@binding` and no entry
 points; it works with every blend mode. Names that start with `ponko_` are
-the engine's (see [Names the engine reserves](3d.md#names-the-engine-reserves)):
+the engine's (see [Names the engine reserves](3d-shaders.md#names-the-engine-reserves)):
 give your own helpers any other name.
 
 Loaded sprite shaders hot reload like textures. One that doesn't compile is
 an error with the line in your file (`dissolve.wgsl:6:12: error: ...`), also
 listed by `ctx.gfx.shader_status()` with kind `ShaderKind::Sprite` (see
-[Shader errors and reloads](3d.md#shader-errors-and-reloads)). An edit that
+[Shader errors and reloads](3d-shaders.md#shader-errors-and-reloads)). An edit that
 doesn't compile keeps the last good version drawing. Shaders are checked against what every supported
 GPU runs, WebGL2 included, so an error shows up on your machine rather than
 in a player's browser.
@@ -719,7 +719,7 @@ ctx.gfx.post2d.effects = vec![wave];
 of the screen, `p.world` is the place in the world, `p.screen` and `p.size` count
 pixels and `p.time` is in seconds. `screen_color(uv)` reads the picture anywhere,
 `world_to_uv` and `uv_to_world` go between the two. Its values have
-[names](3d.md#values-with-names); in an effect without them the four
+[names](3d-shaders.md#values-with-names); in an effect without them the four
 `material.params` and `material_sample0(uv)` and `material_sample1(uv)` read what the
 `d2::ScreenEffect` brings. Colors are linear, with 1 as white and more where it
 will glow. Several effects run in the order of the list, before the looks above.
@@ -732,7 +732,7 @@ Dust, sparks, smoke and pickup flashes come from one component: a
 `d2::ParticleEmitter` next to a `d2::Transform`. It spawns small sprites at a
 `rate` per second or in bursts, moves them with `gravity` and `drag`, and
 draws them with the sprites. Its settings use the same words as the 3D
-emitter's ([Particles](3d.md#particles)), in pixels: a lifetime, speed, size
+emitter's ([Particles](3d-effects.md#particles)), in pixels: a lifetime, speed, size
 and rotation range each, a spawn shape, a size curve (`ParticleCurve`) and a
 color gradient (`ParticleGradient`) over each particle's life, an optional
 image or sprite sheet, and world or local space. This campfire is three
@@ -988,7 +988,7 @@ using them updates by itself. Fonts (`load_font`) and sounds (`load_sound`)
 reload the same way, and so do [data files](data-files.md),
 [levels and prefabs](scenes.md#a-level-that-is-saved-while-the-game-runs),
 [Tiled and LDtk maps](tiles.md), [UI files](ui-files.md), shaders,
-materials and [3D models](3d.md#models-while-the-game-runs). A file that
+materials and [3D models](3d-models.md#models-while-the-game-runs). A file that
 can't be read or decoded mid-save keeps the old version. It's on by default
 in debug builds and off in release builds; `Game::hot_reload(bool)` or
 `PONKO_HOT_RELOAD=1`/`0` changes that.
@@ -1193,7 +1193,7 @@ over patterns, and a longer pattern over a shorter one):
 |---|---|---|
 | `color` (the default) | colors, read as sRGB | BC7 sRGB |
 | `linear` | data that isn't a color: ORM, flow maps | BC7 |
-| `normal` | normal maps, of 3D materials, terrain, decals and [2D lights](#2d-lights-and-shadows) | BC5: X and Y; the engine's shaders rebuild Z (in your own: [`ponko_normal_from_map`](3d.md#custom-shaders)) |
+| `normal` | normal maps, of 3D materials, terrain, decals and [2D lights](#2d-lights-and-shadows) | BC5: X and Y; the engine's shaders rebuild Z (in your own: [`ponko_normal_from_map`](3d-shaders.md#custom-shaders)) |
 | `mask` | one channel, in red | BC4 |
 | `ui` | UI and pixel art, which must stay sharp | RGBA8, no mipmaps |
 | `skip` | images the game reads as pixels | not converted |

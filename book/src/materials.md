@@ -57,15 +57,15 @@ metal, roughness 0.5. Files are named from the folder of the material.
 | `orm_texture` | Shade, roughness and metal in the red, green and blue of one image, instead of three. |
 | `normal_texture`, `normal_strength` | The bumps. |
 | `normal_directx` | `true` if the bumps look like dents: the image was made for DirectX. |
-| `emissive`, `emissive_texture`, `emissive_strength` | What it glows in. A strength above 1 [glows into its surroundings](3d.md#post-processing). |
+| `emissive`, `emissive_texture`, `emissive_strength` | What it glows in. A strength above 1 [glows into its surroundings](3d-picture.md#post-processing). |
 | `tiling`, `offset`, `rotation` | How often the images repeat (`[2, 2]`), and how far they are moved and turned (radians). |
 | `tile_size`, `tile_follows_model` | How large the images are in the world, in metres; see [Floors and walls of any size](#floors-and-walls-of-any-size). |
 | `blend` | `"opaque"`, `"transparent"`, `"cutout"` (leaves, fences) or `"additive"` (flames); `alpha_cutoff` is where a cutout ends. |
-| `double_sided`, `unlit`, `weathering` | Seen from behind too; drawn in its own colours; how much [rain and snow](3d.md#rain-and-snow) show. |
+| `double_sided`, `unlit`, `weathering` | Seen from behind too; drawn in its own colours; how much [rain and snow](3d-sky.md#rain-and-snow) show. |
 | `clearcoat`, `clearcoat_roughness` | Varnish: car paint, a wet floor. |
 | `sheen`, `sheen_roughness` | The soft edge of velvet and moss. |
 | `transmission`, `ior` | Glass and water: how much light goes through, and how much it bends. |
-| `shader`, `params`, `shader_textures` | [A shader of your own](3d.md#custom-shaders), its [values by name](3d.md#values-with-names), and its images in the order it declares them. |
+| `shader`, `params`, `shader_textures` | [A shader of your own](3d-shaders.md#custom-shaders), its [values by name](3d-shaders.md#values-with-names), and its images in the order it declares them. |
 
 Colour images are read as colour; bumps, roughness, metal and shade as
 numbers. A downloaded set with roughness, metal and shade in three images can
@@ -131,7 +131,7 @@ gave a name. `ModelMaterials` gives some of them another one, by that name:
 The model's file isn't touched, and the next export keeps it: the roof is
 still called the roof. `ctx.gfx.mesh_parts(mesh)` lists the names. A part
 without one goes by its number, from 0
-([One mesh, several materials](3d.md#one-mesh-several-materials)).
+([One mesh, several materials](3d-models.md#one-mesh-several-materials)).
 
 ## Sprites
 

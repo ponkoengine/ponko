@@ -1,5 +1,5 @@
 //! Terrain files (`"format": "ponko-terrain"`) spawned as entities. See
-//! `TerrainFile::spawn` in Rust and the guide's 3D chapter.
+//! `TerrainFile::spawn` in Rust and the guide's "Terrain and big worlds".
 use std::ffi::c_char;
 
 use ponko::terrain::TerrainFile;

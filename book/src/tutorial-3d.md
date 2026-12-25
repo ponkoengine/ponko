@@ -109,7 +109,7 @@ The yard:
 
 - **`ctx.gfx.load_mesh`** loads the file's meshes and materials into one
   `Mesh`, drawn wherever an entity with a `Model` of it stands
-  ([Meshes and materials](3d.md#meshes-and-materials)).
+  ([Meshes and materials](3d-models.md#meshes-and-materials)).
 - **To make it solid**, `ctx.load_collision_mesh` makes a collision mesh of
   the same file's triangles. The entity gets a `Collider` of that mesh, so
   what you walk on is exactly what you see
@@ -123,7 +123,7 @@ The yard:
 - **`.physics3d(vec3(0.0, -9.81, 0.0))`** turns 3D physics on, in meters,
   with +Y up. The game then ticks 50 times a second, the physics' rate.
 - **The sun**: `sun_direction` is which way the light travels; a low sun
-  gives long shadows ([Light and shadows](3d.md#light-and-shadows)).
+  gives long shadows ([Light and shadows](3d-light.md#light-and-shadows)).
 - **`land_color`** is what lies past the walls, up to the horizon. In the
   color of the grass, the yard stands in a wide meadow. The
   camera looks at the yard from above until step 2 moves it.
@@ -155,11 +155,11 @@ Then the walker:
 - Its look is a glTF character. `load_character` reads the model, its
   skeleton and its clips; spawned, it plays `idle`. `control` says every
   frame which clip to see, and a change fades in
-  ([A character and its clips](3d.md#a-character-and-its-clips)).
+  ([A character and its clips](3d-animation.md#a-character-and-its-clips)).
 - **The camera** is a `ThirdPersonCamera` rig kept as a resource, and the
   walker has a `CameraTarget`: every frame the engine puts the camera
   behind and above the walker, looking at its head, and brings it in front
-  of any wall between them ([Camera rigs](3d.md#camera-rigs)). There is no
+  of any wall between them ([Camera rigs](3d-camera.md#camera-rigs)). There is no
   camera system.
 - `control` is a frame system: it turns the rig by the `turn` axis, walks
   relative to the camera (the rig's `walk_direction` makes the way on the
@@ -181,7 +181,7 @@ dark until lit.
 ```
 
 - A `PointLight` on an entity with a `Transform` shines in every direction,
-  up to its `range` ([Point and spot lights](3d.md#point-and-spot-lights)).
+  up to its `range` ([Point and spot lights](3d-light.md#point-and-spot-lights)).
   Here it starts at intensity 0.
 - The glass has two meshes from the same `MeshData`, one with a dull
   material and one with an `emissive` color, which shines without any light
@@ -321,10 +321,10 @@ export settings.
 ## Where next
 
 - Shadows from the lanterns: `PointLight` has a `shadows` switch
-  ([Shadows from point and spot lights](3d.md#shadows-from-point-and-spot-lights)).
+  ([Shadows from point and spot lights](3d-light.md#shadows-from-point-and-spot-lights)).
 - Sound in 3D: a lantern that hums where it stands
   ([Sound in 3D](audio.md#sound-in-3d)).
 - An animated character instead of the capsule:
-  [Skinned meshes](3d.md#skinned-meshes) and [animation state machines](3d.md#animation-state-machines).
+  [Skinned meshes](3d-animation.md#skinned-meshes) and [animation state machines](3d-animation.md#animation-state-machines).
 - Save which lanterns are lit with `ctx.storage`, as the
   [2D tutorial](tutorial-2d.md#step-5-saving) does.

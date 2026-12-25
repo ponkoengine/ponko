@@ -3,7 +3,7 @@
 //! As a benchmark, or with `GLASS=1`, the mist is thicker and the camera
 //! carries three glass panes: every pixel then has fog with shafts behind up
 //! to four see-through layers, which makes it the scene the shafts' cost is
-//! measured on (`book/src/3d.md`, "Light shafts").
+//! measured on (`book/src/3d-sky.md`, "Light shafts").
 //!
 //!   `cargo run --release --example light_shafts --features 3d`
 //!

@@ -136,7 +136,7 @@ because the game uses the context's seeded random numbers (see
 The same file tests a loss, restarts, reproducible layouts, and the input
 mapping itself, key by key and button by button. When everything is known
 beforehand, an `InputScenario` holds the presses by tick
-([Scenarios](#scenarios-scripted-input-and-checks)).
+([Input scenarios](actions.md#input-scenarios)).
 
 ## Menus and the UI: headless frames
 

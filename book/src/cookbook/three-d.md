@@ -52,7 +52,7 @@ Walk relative to the camera, which follows from behind and comes in front of wal
 
 ## Animate a character
 
-`load_character` reads a glTF file with a skeleton and clips; after that, say every tick which clip to see. A clip played once lies over what loops, on the whole body or from one joint down, and gives way again ([A character and its clips](../3d.md#a-character-and-its-clips)).
+`load_character` reads a glTF file with a skeleton and clips; after that, say every tick which clip to see. A clip played once lies over what loops, on the whole body or from one joint down, and gives way again ([A character and its clips](../3d-animation.md#a-character-and-its-clips)).
 
 <div class="lang-pair">
 <div>
@@ -94,7 +94,7 @@ Give the enemy hit zones, and ask with `QueryFilter::shots()`: the head, torso, 
 
 ## Lay a layer on the ground
 
-A sheet of puddles that lies in the dips of the terrain: a flat grid of vertices whose shader stands each one on the ground (`ponko_terrain_height`), faces it the way the ground faces (`ponko_terrain_normal`) and fades the layer out above the water line. The ground comes from a terrain height map you write the tiles into (see [Terrain height in a shader](../3d.md#terrain-height-in-a-shader)). The same shader serves snow, wet sand, or a decal that hugs the hills.
+A sheet of puddles that lies in the dips of the terrain: a flat grid of vertices whose shader stands each one on the ground (`ponko_terrain_height`), faces it the way the ground faces (`ponko_terrain_normal`) and fades the layer out above the water line. The ground comes from a terrain height map you write the tiles into (see [Terrain height in a shader](../terrain.md#terrain-height-in-a-shader)). The same shader serves snow, wet sand, or a decal that hugs the hills.
 
 <div class="lang-pair">
 <div>

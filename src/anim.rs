@@ -3,16 +3,14 @@
 //! pose. For sprite sheets and 2D rigs, see [`sheet`](crate::sheet) and
 //! [`skeleton2d`](crate::skeleton2d).
 //!
-//! See [3D drawing and animation](https://ponko.dev/guide/3d.html) in the guide.
+//! See [Animated characters](https://ponko.dev/guide/3d-animation.html) in the guide.
 //!
-//! **Maturity: tested**, from the guide chapter `3d.md`. Game: Shard Grove, played headless by
-//! `tests/shard_grove.rs`; its package is played headless in the list of checks. Tests:
-//! `tests/three.rs`, `tests/lights.rs`, `tests/morph3d.rs` and the 3D render tests. Platforms:
-//! Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics:
-//! offscreen render tests, required on Windows (DirectX 12 on the WARP software adapter) and run on
-//! Linux and macOS only where a GPU is found. Missing: Shard Grove's frame-time baseline for the
-//! `baseline` and `webgl2` tiers (`desktop` is recorded on Windows and macOS), and its web build
-//! and window played by a person on a real GPU of each OS (#454).
+//! **Maturity: tested**, from the guide chapter `3d-animation.md`. Game: Shard Grove, played
+//! headless by `tests/shard_grove.rs`. Tests: `tests/character_clips.rs`,
+//! `tests/character_graph.rs`, `tests/animator_checked.rs`, `tests/retarget.rs`, `tests/morph3d.rs`
+//! and the skinning render tests. Platforms: Linux, macOS and Windows, headless (the workspace
+//! tests in the list of checks). Graphics: offscreen render tests, required on Windows (DirectX 12
+//! on the WARP software adapter) and run on Linux and macOS only where a GPU is found.
 //!
 //! The state machine's indices, parameters, conditions, transitions and
 //! events are here in every build: the 3D `AnimationGraph` and the 2D

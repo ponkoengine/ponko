@@ -52,7 +52,7 @@ space.
   Cutout, Fade and Transparent. A specular map or color doesn't come over:
   such a material has no metal. A custom shader is drawn as plain PBR by the
   same rules; the report lists the shaders used, so you know which need a
-  Ponko [shader](3d.md) of their own.
+  Ponko [shader](3d-shaders.md) of their own.
 - **Textures** from image files, at most as large as their import settings
   allow, and from texture assets saved uncompressed. One that can't be read
   leaves its material without that map and is named in the report with the
@@ -98,7 +98,7 @@ the shadow maps.
 
 ### Levels of detail
 
-A Unity `LODGroup` comes over as a [`LodGroup`](3d.md) on one entity placed
+A Unity `LODGroup` comes over as a [`LodGroup`](3d-quality.md#levels-of-detail) on one entity placed
 at the group's object. Every level keeps its renderers (each placed
 relative to the group), its screen-relative height as the level's
 `screen_height`, and its `fadeTransitionWidth` as `fade_width` when the group's
@@ -114,7 +114,7 @@ import.lod_groups(false); // LOD 0 only, the far levels left out
 ```
 
 A group with **Animate Cross-fading** on fades each change of level over
-time, as Unity does: it gets a [`LodFadeTime`](3d.md) of half a second,
+time, as Unity does: it gets a [`LodFadeTime`](3d-quality.md#levels-of-detail) of half a second,
 Unity's default `LODGroup.crossFadeAnimationDuration`. A game sets that
 duration from a script, for the whole project, so no file has it: if
 yours sets another, tell the importer.
@@ -160,7 +160,7 @@ and place:
 ## Your own shaders for imported materials
 
 Materials of the project's own shaders come over as plain PBR. To draw
-them with a Ponko [shader](3d.md) of your own, tell the importer which
+them with a Ponko [shader](3d-shaders.md) of your own, tell the importer which
 shaders those are:
 
 ```rust
@@ -305,7 +305,7 @@ muscles, not bones: `Left Arm Down-Up`, `Spine Twist Left-Right`,
 position and rotation (`RootT`, `RootQ`). The importer turns them into
 rotations of the bones of the skeleton it exports them onto, so what comes
 out is an ordinary clip for that skeleton, which the engine's
-[retargeting](3d.md) can then move onto other humanoids.
+[retargeting](3d-animation.md#retargeting-humanoid-animations) can then move onto other humanoids.
 
 It needs an avatar: which of the skeleton's nodes plays each human bone
 (`Hips`, `LeftUpperArm`, `Left Index Proximal`, ...). For each skin it
@@ -380,7 +380,7 @@ angles, and adjust with `set_limits` and `set_rest_muscle`.
 
 Unity terrain (`TerrainData`, text or binary) reads as a
 `UnityTerrain`: its heights in world units, already in Ponko's row order,
-ready for a [terrain tile](3d.md), and the layers painted on it with
+ready for a [terrain tile](terrain.md), and the layers painted on it with
 their weight maps.
 
 ```rust

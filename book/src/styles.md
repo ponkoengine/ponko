@@ -141,7 +141,7 @@ build of the game's own code (the GPU does the work):
 - Lines come from shapes, not from pictures: a window painted on a wall has
   none.
 - See-through things have no lines of their own.
-- What the player [holds](3d.md#held-items-in-first-person) gets a line round it, but none along its inner
+- What the player [holds](3d-camera.md#held-items-in-first-person) gets a line round it, but none along its inner
   edges.
 - Cameras that draw into a texture (mirrors, screens in the world) have toon
   light but no lines and no large pixels. Split screens have all of it.
