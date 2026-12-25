@@ -111,6 +111,8 @@ fn setup(ctx: &mut Ctx) -> Result<(), Error> {
     );
     ctx.world.insert_resource(Run::default());
     ctx.world.reflect_resource::<Run>();
+    // Goes back with the game when time does: the slider beside Pause.
+    ctx.world.snapshot_resource::<Run>();
     ctx.world.insert_resource(d2::FollowCamera::default().with_dead_zone(vec2(12.0, 8.0)));
     // What stands lower on the screen covers what is further up.
     ctx.gfx.set_y_sort(0.0, true);

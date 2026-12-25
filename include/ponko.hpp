@@ -3904,6 +3904,13 @@ public:
         valid();
         detail::check(ponko_resource_set(raw_, detail::type_name<T>().c_str(), &value, sizeof(T), alignof(T)));
     }
+    /// Has the world's `T` go back too, in a rewind (ctx::rewind), in a rollback session and with
+    /// restore_snapshot. The world needn't have one yet.
+    template<class T> void snapshot_resource() {
+        static_assert(detail::pod<T>, "resources are plain structs (trivially copyable, no destructor)");
+        valid();
+        detail::check(ponko_world_snapshot_resource(raw_, detail::type_name<T>().c_str()));
+    }
     /// A copy of the world's `T`; throws if it has none (see try_resource).
     template<class T> T resource() const {
         auto value = try_resource<T>();
@@ -10056,6 +10063,32 @@ public:
     void resume() { detail::check(ponko_ctx_resume(raw_)); }
     /// Runs one simulation tick while paused.
     void step() { detail::check(ponko_ctx_step(raw_)); }
+    /// Keeps the last `seconds` of the game (at most 600) from the next tick on, to go back to with rewind and
+    /// rewind_to; 0 stops it. It costs a copy of the world and the physics with every tick.
+    void rewind_keep(float seconds) { detail::check(ponko_ctx_rewind_keep(raw_, seconds)); }
+    /// How much memory it may take (256 MB unless set): with less than the seconds need, older ticks are kept
+    /// further apart.
+    void rewind_memory_limit(std::uint64_t bytes) { detail::check(ponko_ctx_rewind_memory_limit(raw_, bytes)); }
+    /// Goes back `ticks` ticks once this tick is over. Called in every tick, time runs backwards at `ticks` times
+    /// the speed: `if (ctx.action_down("rewind")) ctx.rewind(2);`
+    void rewind(std::uint32_t ticks) { detail::check(ponko_ctx_rewind_back(raw_, ticks)); }
+    /// Goes to the state before tick `tick`, or to the last one kept before it.
+    void rewind_to(std::uint64_t tick) { detail::check(ponko_ctx_rewind_to(raw_, tick)); }
+    /// Which ticks there are to go back to, what they take, and whether time runs backwards.
+    PonkoRewindState rewind_state() const {
+        PonkoRewindState s{};
+        detail::check(ponko_ctx_rewind_state(raw_, &s));
+        return s;
+    }
+    /// Why nothing is kept though it is on, such as a component that can't be copied; empty when all is well.
+    std::string rewind_problem() const {
+        return detail::read_text([&](char* b, std::size_t c, std::size_t* n) { return ponko_ctx_rewind_problem(raw_, b, c, n); });
+    }
+    /// The game's resources that kept their values when it last went back, one to a line (see
+    /// world::snapshot_resource).
+    std::string rewind_left_out() const {
+        return detail::read_text([&](char* b, std::size_t c, std::size_t* n) { return ponko_ctx_rewind_left_out(raw_, b, c, n); });
+    }
     /// Sets the simulation speed multiplier: 0.25 is slow motion, 2 fast forward, 0 a freeze.
     /// Results don't depend on it. Throws ponko::error for a negative or non-finite speed.
     void set_sim_speed(float speed) { detail::check(ponko_ctx_set_sim_speed(raw_, speed)); }

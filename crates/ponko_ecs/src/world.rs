@@ -189,7 +189,10 @@ pub struct World {
     bundles: TypeMap<BundleInfo>,
     pub(crate) resources: TypeMap<Box<dyn Any + Send + Sync>>,
     /// Resources without a Rust type (the C and C++ path), by name.
-    dynamic_resources: HashMap<String, RawValue>,
+    pub(crate) dynamic_resources: HashMap<String, RawValue>,
+    /// The type name of every resource there ever was, for
+    /// [`resources_without_snapshots`](World::resources_without_snapshots).
+    pub(crate) resource_names: TypeMap<&'static str>,
     scratch_ids: Vec<ComponentId>,
     /// Access recording for declared-access checks (debug builds only).
     pub(crate) recorder: Recorder,
@@ -234,7 +237,7 @@ impl Drop for ResourceScope<'_> {
 
 /// One value with no Rust type: plain bytes in their own allocation, so a
 /// pointer to it stays valid until the value is replaced or removed.
-struct RawValue {
+pub(crate) struct RawValue {
     ptr: std::ptr::NonNull<u8>,
     layout: Layout,
 }
@@ -343,6 +346,7 @@ impl World {
             bundles: TypeMap::default(),
             resources: TypeMap::default(),
             dynamic_resources: HashMap::new(),
+            resource_names: TypeMap::default(),
             scratch_ids: Vec::new(),
             recorder: Recorder::default(),
             changes: Default::default(),
@@ -1422,7 +1426,10 @@ impl World {
     /// ```
     pub fn insert_resource<R: Send + Sync + 'static>(&mut self, value: R) {
         self.note_resource::<R>(true);
-        self.resources.insert(TypeId::of::<R>(), Box::new(value));
+        let id = TypeId::of::<R>();
+        if self.resources.insert(id, Box::new(value)).is_none() {
+            self.resource_names.insert(id, std::any::type_name::<R>());
+        }
     }
 
     /// The resource of type `R`.
@@ -1622,6 +1629,38 @@ impl World {
     pub(crate) fn remove_resource_dynamic_inner(&mut self, name: &str) -> bool {
         self.recorder.note(|l| l.dynamic_resource(name));
         self.dynamic_resources.remove(name).is_some()
+    }
+
+    /// A copy of the resource `name`, for a snapshot.
+    pub(crate) fn copy_dynamic_resource(&self, name: &str) -> Option<RawValue> {
+        let from = self.dynamic_resources.get(name)?;
+        // SAFETY: the value holds `layout.size()` bytes.
+        Some(unsafe { RawValue::copy_of(from.layout, from.ptr.as_ptr()) })
+    }
+
+    /// Makes resource `name` what it was at the snapshot, in place if it is
+    /// still there: pointers to it stay valid.
+    pub(crate) fn put_dynamic_resource(&mut self, name: &str, saved: Option<&RawValue>) {
+        let Some(saved) = saved else {
+            self.dynamic_resources.remove(name);
+            return;
+        };
+        match self
+            .dynamic_resources
+            .get(name)
+            .filter(|now| now.layout == saved.layout)
+        {
+            // SAFETY: both hold `layout.size()` bytes, in allocations of
+            // their own; the world is held exclusively.
+            Some(now) => unsafe {
+                std::ptr::copy_nonoverlapping(saved.ptr.as_ptr(), now.ptr.as_ptr(), saved.layout.size());
+            },
+            None => {
+                // SAFETY: the value holds `layout.size()` bytes.
+                let copy = unsafe { RawValue::copy_of(saved.layout, saved.ptr.as_ptr()) };
+                self.dynamic_resources.insert(name.to_string(), copy);
+            }
+        }
     }
 
     /// Moves a typed resource out of the map, unrecorded (for views).

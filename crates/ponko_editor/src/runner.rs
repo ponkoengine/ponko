@@ -55,7 +55,46 @@ pub struct Game {
     pub time: f64,
     /// It hasn't answered since.
     pub silent: Option<Instant>,
+    /// The seconds it can go back to; none for one built with an older engine.
+    pub past: Option<Past>,
 }
+
+/// The ticks a game keeps to go back to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Past {
+    pub oldest: u64,
+    /// What was reached before going back.
+    pub newest: u64,
+    pub now: u64,
+    /// How long a tick is.
+    pub seconds: f64,
+    /// Why there are none.
+    pub problem: Option<String>,
+    /// The game's resources that keep their values.
+    pub left_out: Vec<String>,
+}
+
+impl Past {
+    fn of(info: &Value) -> Option<Self> {
+        let (now, past) = (info["tick"].as_u64()?, &info["rewind"]);
+        past.is_object().then(|| Self {
+            oldest: past["oldest"].as_u64().unwrap_or(now),
+            newest: past["newest"].as_u64().unwrap_or(now),
+            now,
+            seconds: info["fixed_dt"].as_f64().unwrap_or(1.0 / 60.0),
+            problem: past["problem"].as_str().map(str::to_string),
+            left_out: past["left_out"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|name| Some(name.as_str()?.to_string()))
+                .collect(),
+        })
+    }
+}
+
+/// How many seconds a game keeps for the editor.
+const PAST_SECONDS: f32 = 10.0;
 
 /// Cargo at work.
 #[derive(Debug, Clone)]
@@ -582,7 +621,10 @@ impl Runner {
     }
 
     pub fn toggle_pause(&mut self) {
-        let pause = !self.game().is_some_and(|g| g.paused);
+        self.pause(!self.game().is_some_and(|g| g.paused));
+    }
+
+    pub fn pause(&mut self, pause: bool) {
         for running in &mut self.games {
             running.game.paused = pause;
             let method = if pause { "sim.pause" } else { "sim.resume" };
@@ -594,6 +636,23 @@ impl Runner {
         for running in &self.games {
             // The game may have ended this moment.
             let _ = running.orders.send(Order::Call("sim.step", json!({ "ticks": 1 })));
+        }
+    }
+
+    /// Takes the games to the state before `tick`, back or forth.
+    pub fn go_to(&mut self, tick: u64) {
+        for running in &mut self.games {
+            if let Some(past) = &mut running.game.past {
+                past.now = tick.clamp(past.oldest, past.newest);
+            }
+            let _ = running.orders.send(Order::Call("sim.rewind", json!({ "tick": tick })));
+        }
+    }
+
+    pub fn step_back(&mut self) {
+        let now = self.game().and_then(|g| g.past.as_ref()).map(|past| past.now);
+        if let Some(now) = now {
+            self.go_to(now.saturating_sub(1));
         }
     }
 
@@ -1182,6 +1241,8 @@ impl Worker {
         let mut asked = Asked::default();
         // Whether a game that isn't ours was paused before.
         let mut was_paused = None;
+        // Whether it keeps its past for us alone.
+        let mut keeps_past = None;
         loop {
             if self.elsewhere.is_none()
                 && let Some(status) = self.handle.ended()
@@ -1213,16 +1274,22 @@ impl Worker {
                     // All that has come, so that a drag doesn't lag behind.
                     self.order(&mut remote, method, &params);
                     let mut quit = false;
-                    for order in inbox.try_iter() {
+                    let orders: Vec<Order> = inbox.try_iter().collect();
+                    let goes_to = |order: &Order| matches!(order, Order::Call("sim.rewind", _));
+                    for (i, order) in orders.iter().enumerate() {
+                        // Only where a drag through time has come to by now.
+                        if goes_to(order) && orders.get(i + 1).is_some_and(goes_to) {
+                            continue;
+                        }
                         match order {
-                            Order::Call(method, params) => self.order(&mut remote, method, &params),
+                            Order::Call(method, params) => self.order(&mut remote, method, params),
                             Order::Quit => quit = true,
                         }
                     }
                     asked = Asked::default();
                     if quit {
                         if self.elsewhere.is_some() {
-                            self.let_go(remote, was_paused);
+                            self.let_go(remote, was_paused, keeps_past);
                             return Some(0);
                         }
                         leave = Some(Instant::now());
@@ -1231,7 +1298,7 @@ impl Worker {
                     }
                 }
                 Ok(Order::Quit) | Err(RecvTimeoutError::Disconnected) if self.elsewhere.is_some() => {
-                    self.let_go(remote, was_paused);
+                    self.let_go(remote, was_paused, keeps_past);
                     return Some(0);
                 }
                 Ok(Order::Quit) | Err(RecvTimeoutError::Disconnected) if leave.is_none() => {
@@ -1270,7 +1337,16 @@ impl Worker {
                         entities: info["entities"].as_u64().unwrap_or(0),
                         time: info["sim_time"].as_f64().unwrap_or(0.0),
                         silent: None,
+                        past: Past::of(&info),
                     };
+                    if let (None, Some(remote)) = (keeps_past, &mut remote) {
+                        let keep = info["rewind"].is_null();
+                        keeps_past = Some(keep);
+                        if keep {
+                            // One of an older engine can't.
+                            let _ = remote.call("sim.rewind", &json!({ "keep_seconds": PAST_SECONDS }));
+                        }
+                    }
                     was_paused.get_or_insert(last.paused);
                     self.tell(Report::Info(self.id, last.clone()));
                 }
@@ -1302,8 +1378,11 @@ impl Worker {
     }
 
     /// Leaves a game as it was found: whoever plays it can't resume it.
-    fn let_go(&self, remote: Option<Remote>, was_paused: Option<bool>) {
+    fn let_go(&self, remote: Option<Remote>, was_paused: Option<bool>, keeps_past: Option<bool>) {
         let Some(mut remote) = remote else { return };
+        if keeps_past == Some(true) {
+            let _ = remote.call("sim.rewind", &json!({ "keep_seconds": 0 }));
+        }
         let _ = remote.call("live.look", &json!({ "pick": false }));
         if was_paused == Some(false) {
             let _ = remote.call("sim.resume", &json!({}));

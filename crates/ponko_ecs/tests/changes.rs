@@ -2055,3 +2055,62 @@ fn tracking_a_component_many_entities_already_have_counts_them_all_as_changed() 
     let now = w.advance_change_tick();
     assert_eq!(changed::<Health>(&mut w, now), []);
 }
+
+#[test]
+fn a_reader_that_looks_at_everything_again_isnt_told_that_it_is_new() {
+    let mut w = World::new();
+    w.track_changes::<Health>();
+    w.track_changes::<Armor>();
+    for i in 0..200 {
+        w.spawn((Health(i), Armor(i)));
+    }
+    w.spawn((Health(200),));
+    let gone = w.spawn((Health(201),));
+    w.despawn(gone);
+    let again = w.advance_change_tick().all_changed();
+    let new = w.spawn((Health(202), Armor(1)));
+    let lost = w.spawn((Health(203),));
+    w.despawn(lost);
+    assert_eq!(w.removed_since::<Health>(again), [lost]);
+
+    type Any = Or<(Added<Armor>, Changed<Health>)>;
+    type Both = (Added<Armor>, Changed<Health>);
+    let q = |w: &mut World| w.query::<Entity>().filter::<Changed<Health>>().since(again).count();
+    assert_eq!(q(&mut w), 202);
+    assert_eq!(w.query::<Entity>().filter::<Any>().since(again).count(), 202);
+    let added = w
+        .query::<Entity>()
+        .filter::<Added<Health>>()
+        .since(again)
+        .iter()
+        .collect::<Vec<_>>();
+    assert_eq!(added, [new]);
+    let both = w
+        .query::<Entity>()
+        .filter::<Both>()
+        .since(again)
+        .iter()
+        .collect::<Vec<_>>();
+    assert_eq!(both, [new]);
+
+    // The same through a view, and through chunks (the C path).
+    let mut state = ViewState::new().read::<Health>().read::<Armor>();
+    state.override_changes_since(Some(again));
+    state.run(&mut w, |mut view| {
+        assert_eq!(view.query::<&Health>().filter::<Changed<Health>>().count(), 202);
+        assert_eq!(view.query::<&Health>().filter::<Added<Health>>().count(), 1);
+        assert_eq!(view.removed::<Health>(), [lost]);
+    });
+    let ids = [w.track_changes::<Health>(), w.track_changes::<Armor>()];
+    let mut rows = |query: ChunkQuery<'_>| {
+        let mut n = 0;
+        w.raw().query_chunks(query.since(again), |chunk| n += chunk.len());
+        n
+    };
+    assert_eq!(rows(ChunkQuery::new(&ids).changed(0b01)), 201);
+    assert_eq!(rows(ChunkQuery::new(&ids).changed(0b01).added(0b10)), 1);
+    assert_eq!(
+        rows(ChunkQuery::new(&ids).changed(0b01).added(0b10).match_any(true)),
+        201
+    );
+}

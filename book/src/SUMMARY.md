@@ -156,6 +156,7 @@
 - [The `ponko` command](cli.md)
 - [The inspector: look inside a running game](inspector.md)
 - [The editor](new-editor.md)
+- [Rewind: going back in time](rewind.md)
 - [Debug drawing](debug-draw.md)
 - [Changing code while the game runs](hot-patching.md)
 - [What the game says is wrong](screen-messages.md)

@@ -27,7 +27,7 @@ pub struct Walker {
 }
 
 /// How many times walkers bounced off an edge so far.
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Bounces(pub u64);
 
 /// The whole simulation, ready to `run_headless(ticks)`.
@@ -45,6 +45,8 @@ fn setup(ctx: &mut Ctx) {
     // derive serde by themselves, resources when they are reflected here.
     ctx.world.reflect_resource::<Settings>();
     ctx.world.reflect_resource::<Bounces>();
+    // Goes back with the game when time does (`sim.rewind`).
+    ctx.world.snapshot_resource::<Bounces>();
 
     let settings = ctx.world.resource::<Settings>();
     let (count, size) = (settings.walkers, settings.size);

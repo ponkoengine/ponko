@@ -23,7 +23,7 @@ const SQUARE: f32 = 160.0;
 const SMALL: f32 = 420.0;
 
 /// Marks what a [`RoadView`] made: after a load it is gone from the world.
-#[derive(Component)]
+#[derive(Clone, Component)]
 #[component(no_reflect)]
 struct RoadPart;
 

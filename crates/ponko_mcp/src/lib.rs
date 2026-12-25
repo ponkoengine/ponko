@@ -1036,6 +1036,20 @@ fn tools() -> Vec<Tool> {
             required: &[],
         },
         Tool {
+            name: "rewind",
+            description: "Take a running game back in time: the whole world with its physics, over ticks the game keeps. First call it with keep_seconds (e.g. 10) so that the game starts to keep them, unless it does itself; then with ticks (how far back) or tick (the state before that tick; while the game is paused also a later one, to go forward again). Pause first to look around in the past; without a pause the game runs on from there, with the same input to the same world. To find when something went wrong: pause, rewind, look, go nearer. Returns tick (where the game stands now), oldest and newest (the ticks to go to), problem (why nothing is kept, such as components that aren't `Clone`) and left_out (resources of the game that keep their present values: the game names those that should go back with `World::snapshot_resource`).",
+            writes: true,
+            params: || {
+                json!({
+                    "ticks": { "type": "integer", "minimum": 0, "description": "How many ticks back (60 are a second unless the game says otherwise)" },
+                    "tick": { "type": "integer", "minimum": 0, "description": "The tick to go to, instead of `ticks`" },
+                    "keep_seconds": { "type": "number", "minimum": 0, "description": "Keep this many seconds from now on; 0 stops it and frees the memory" },
+                    "memory_mb": { "type": "integer", "minimum": 1, "description": "The memory it may take (default 256); with too little, older ticks are kept further apart" }
+                })
+            },
+            required: &[],
+        },
+        Tool {
             name: "set_speed",
             description: "Set simulation speed: 1 real time, 4 four times as fast, 0.5 half. Results don't depend on speed.",
             writes: true,
@@ -1463,6 +1477,7 @@ fn tool_methods(name: &str) -> Option<&'static [&'static str]> {
         "pause" => &["sim.pause"],
         "resume" => &["sim.resume"],
         "set_speed" => &["sim.speed"],
+        "rewind" => &["sim.rewind"],
         "spawn_entity" => &["entity.spawn"],
         "despawn_entity" => &["entity.despawn"],
         "set_component" => &["component.set"],
@@ -1872,6 +1887,9 @@ impl Server {
             "pause" => self.instance(name, args)?.call("sim.pause", json!({})),
             "resume" => self.instance(name, args)?.call("sim.resume", json!({})),
             "set_speed" => self.instance(name, args)?.call("sim.speed", pass(&["speed"])),
+            "rewind" => self
+                .instance(name, args)?
+                .call("sim.rewind", pass(&["ticks", "tick", "keep_seconds", "memory_mb"])),
             "spawn_entity" => self.instance(name, args)?.call("entity.spawn", pass(&["components"])),
             "despawn_entity" => self.instance(name, args)?.call("entity.despawn", pass(&["entity"])),
             "set_component" => self

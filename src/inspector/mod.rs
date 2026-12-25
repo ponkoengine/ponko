@@ -142,6 +142,93 @@ pub(crate) struct Panels {
     /// The next frame starts with no key or modifier held (see
     /// [`Panels::input_lost`]).
     forget_held: bool,
+    /// The slider of `ctx.rewind`.
+    past: Past,
+}
+
+/// How long the inspector has a game keep what was, unless it does itself.
+const PAST_SECONDS: f32 = 10.0;
+
+/// The slider that takes the game back in time.
+#[derive(Default)]
+struct Past {
+    /// The user doesn't want it.
+    off: bool,
+    /// The game keeps its past for the inspector.
+    ours: bool,
+    /// Dragged, and whether the game ran before that.
+    held: Option<bool>,
+}
+
+impl Past {
+    fn show(&mut self, ui: &mut Ui, ctx: &mut Ctx) {
+        if !self.off && ctx.rewind.seconds() == 0.0 {
+            ctx.rewind.keep_for_tool(PAST_SECONDS);
+            self.ours = true;
+        }
+        ui.horizontal(|ui| {
+            let mut on = !self.off;
+            let toggle = ui.checkbox(&mut on, "Rewind").on_hover_text(
+                "Keeps the last seconds of the game while the inspector is open, which costs a copy of the world with every tick",
+            );
+            if toggle.changed() {
+                self.off = !on;
+                self.close(ctx);
+            }
+            if self.off {
+                return;
+            }
+            if let Some(problem) = ctx.rewind.problem() {
+                ui.label(RichText::new(problem).small());
+                return;
+            }
+            self.slider(ui, ctx);
+        });
+    }
+
+    fn slider(&mut self, ui: &mut Ui, ctx: &mut Ctx) {
+        let now = ctx.time.sim_tick();
+        let ticks = ctx.rewind.ticks().unwrap_or(now..=now);
+        let (oldest, newest) = (*ticks.start(), now.max(*ticks.end()));
+        let mut tick = now;
+        ui.spacing_mut().slider_width = (ui.available_width() - 60.0).max(60.0);
+        let slider = egui::Slider::new(&mut tick, oldest.min(newest.max(1) - 1)..=newest.max(1)).show_value(false);
+        let mut slider = ui.add_enabled(oldest < newest, slider);
+        ui.label(format!("−{:.1} s", (newest - now) as f32 * ctx.time.fixed_dt()));
+        if slider.hovered() && !slider.dragged() {
+            ctx.rewind.note_left_out(ctx.world.resources_without_snapshots());
+            let mut hint = "Drag to go back in time; let go and the game runs on from there".to_string();
+            if !ctx.rewind.left_out().is_empty() {
+                hint += "\n\nThese resources keep their present values (`snapshot_resource` takes one along):\n";
+                hint += &ctx.rewind.left_out().join("\n");
+            }
+            slider = slider.on_hover_text(hint);
+        }
+        if slider.drag_started() || (slider.changed() && self.held.is_none()) {
+            self.held = Some(!ctx.time.paused_by_hand());
+            ctx.time.pause();
+        }
+        if tick != now {
+            ctx.rewind.to(tick);
+        }
+        if !slider.is_pointer_button_down_on() && !slider.dragged() {
+            self.let_go(ctx);
+        }
+    }
+
+    fn let_go(&mut self, ctx: &mut Ctx) {
+        if self.held.take() == Some(true) {
+            ctx.time.resume();
+        }
+    }
+
+    /// The inspector closed: the game keeps its past only for itself.
+    fn close(&mut self, ctx: &mut Ctx) {
+        self.let_go(ctx);
+        if std::mem::take(&mut self.ours) {
+            ctx.rewind.keep_seconds(0.0);
+        }
+    }
 }
 
 impl Panels {
@@ -347,6 +434,7 @@ impl Panels {
                 self.report(undone);
             }
         });
+        self.past.show(ui, ctx);
         ui.label(format!(
             "tick {}   {:.0} fps   {} entities",
             ctx.time.sim_tick(),
@@ -1062,6 +1150,7 @@ impl Inspector {
         ctx.ui.overlay_has_pointer = false;
         ctx.ui.overlay_wants_keyboard = false;
         if !self.open {
+            self.panels.past.close(ctx);
             return;
         }
         let raw = self.input.take_egui_input(window);
@@ -1201,6 +1290,48 @@ mod tests {
         let names: Vec<&String> = names.iter().collect();
         assert_eq!(matching(&names, "2d em"), ["ParticleEmitter2D"]);
         assert_eq!(matching(&names, "").len(), 3);
+    }
+
+    #[test]
+    fn the_slider_takes_the_game_back_and_letting_go_runs_it_on() {
+        let (egui, mut panels) = (egui::Context::default(), Panels::default());
+        let ticks = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let into = ticks.clone();
+        let mut at = egui::Pos2::ZERO;
+        crate::game::Game::new("rewind", 800, 600)
+            .headless_frames(true)
+            .headless_frame_rate(60.0)
+            .system(move |ctx: &mut Ctx| {
+                let mut ticks = into.lock().unwrap();
+                ticks.push(ctx.time.sim_tick());
+                // Without a window a pause doesn't hold the ticks up.
+                assert_eq!(ctx.time.is_paused(), (31..=40).contains(&ticks.len()));
+                let events = match ticks.len() {
+                    30 => {
+                        // The slider ends before the seconds.
+                        let texts = overlay_texts(&egui, &mut panels, ctx);
+                        let seconds = texts
+                            .iter()
+                            .find(|(text, _)| text.ends_with(" s") && text.starts_with('−'));
+                        at = seconds.expect("the slider is there").1 - vec2(35.0, 0.0);
+                        vec![egui::Event::PointerMoved(at), button(at.x, at.y, true)]
+                    }
+                    31 => vec![egui::Event::PointerMoved(at - vec2(60.0, 0.0))],
+                    40 => vec![button(at.x - 60.0, at.y, false)],
+                    45 => {
+                        assert_eq!(ctx.rewind.seconds(), PAST_SECONDS);
+                        panels.past.close(ctx);
+                        assert_eq!((ctx.rewind.seconds(), ctx.rewind.ticks()), (0.0, None));
+                        return;
+                    }
+                    _ => Vec::new(),
+                };
+                tall_frame(&egui, &mut panels, ctx, events);
+            })
+            .run_headless(45);
+        let ticks = ticks.lock().unwrap();
+        assert!(ticks[31] < 25 && ticks[39] < 25, "{ticks:?}");
+        assert!(ticks[41..].windows(2).all(|pair| pair[1] == pair[0] + 1), "{ticks:?}");
     }
 
     #[test]

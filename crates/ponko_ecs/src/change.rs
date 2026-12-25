@@ -77,6 +77,41 @@ impl Tick {
     pub fn from_bits(bits: u64) -> Self {
         Tick(bits)
     }
+
+    /// Set on a reader's tick: [`Changed`] shows it everything.
+    const ALL_CHANGED: u64 = 1 << 63;
+
+    /// This tick for a reader that has to look at every value again, as when
+    /// a [snapshot](World::restore_snapshot) put others in their place:
+    /// [`Changed`] shows it all of them, [`Added`] and
+    /// [`removed_since`](World::removed_since) still only what came after the
+    /// tick, so that nothing is greeted as new twice.
+    ///
+    /// ```
+    /// # use ponko_ecs::*;
+    /// #[derive(Component)]
+    /// struct Health(i32);
+    /// let mut world = World::new();
+    /// world.track_changes::<Health>();
+    /// world.spawn((Health(10),));
+    /// let seen = world.advance_change_tick();
+    /// assert_eq!(world.query::<&Health>().filter::<Changed<Health>>().since(seen).count(), 0);
+    ///
+    /// let again = seen.all_changed();
+    /// assert_eq!(world.query::<&Health>().filter::<Changed<Health>>().since(again).count(), 1);
+    /// assert_eq!(world.query::<&Health>().filter::<Added<Health>>().since(again).count(), 0);
+    /// assert_eq!(again.at(), seen);
+    /// ```
+    #[must_use]
+    pub fn all_changed(self) -> Self {
+        Tick(self.0 | Self::ALL_CHANGED)
+    }
+
+    /// The tick without [`all_changed`](Self::all_changed): to compare it.
+    #[must_use]
+    pub fn at(self) -> Self {
+        Tick(self.0 & !Self::ALL_CHANGED)
+    }
 }
 
 /// Filter: component `T` was added to the entity since the reader last
@@ -208,6 +243,8 @@ pub(crate) struct Changes {
     /// The newest tick removals were forgotten at, or the tick a snapshot
     /// was restored at: see [`World::history_start`].
     history: u64,
+    /// The tick a snapshot was last restored at.
+    restored: u64,
     /// One log per tracked component, in the order they were tracked.
     removed: Vec<Removed>,
     /// `log[id.index()]` is the place of component `id`'s log in
@@ -266,6 +303,7 @@ impl Default for Changes {
             since: 0,
             aged_at: 1,
             history: 0,
+            restored: 0,
             removed: Vec::new(),
             log: Vec::new(),
         }
@@ -323,6 +361,7 @@ impl Changes {
         // Values put back keep their old stamps: a reader that looked
         // before now can't tell them from what it saw.
         self.history = self.history.max(self.now);
+        self.restored = self.now;
         let shift = self.now.saturating_sub(from.now);
         for (i, log) in self.removed.iter_mut().enumerate() {
             log.entities.clear();
@@ -382,6 +421,8 @@ pub(crate) struct Clock {
     /// ticks old. Ages fit in 32 bits (see `MAX_AGE`), so `1 << 32` means
     /// every stamp.
     newer_than: u64,
+    /// The reader looks at every value again: `Changed` filters let all pass.
+    pub(crate) all_changed: bool,
 }
 
 impl Clock {
@@ -389,10 +430,11 @@ impl Clock {
     pub(crate) fn new(now: Tick, since: Tick) -> Self {
         // A `since` this world hasn't reached is another world's tick:
         // report everything rather than nothing.
-        let age = now.0.checked_sub(since.0).unwrap_or(u64::MAX);
+        let age = now.0.checked_sub(since.at().0).unwrap_or(u64::MAX);
         Clock {
             now: now.0 as u32,
             newer_than: age.min(1 << 32),
+            all_changed: since != since.at(),
         }
     }
 
@@ -444,6 +486,11 @@ impl RowFilter {
     pub(crate) fn clear(&mut self) {
         self.n_terms = 0;
         self.n_clauses = 0;
+    }
+
+    /// Whether `Changed` filters count for this reader.
+    pub(crate) fn asks_changed(&self) -> bool {
+        !self.clock.all_changed
     }
 
     /// Adds a term to the clause being built: the live stamps of one column.
@@ -1087,6 +1134,7 @@ impl World {
         let Some(log) = self.changes.log_of(id) else {
             untracked(self.infos[id.index()].name())
         };
+        let since = since.at();
         if since.0 > self.changes.now {
             // Another world's tick: everything, as for the filters.
             return &log.entities;
@@ -1138,6 +1186,11 @@ impl World {
         let filter = filter.map(|f| f.with_disabled(disabled));
         let filter = filter.as_ref();
         let clock = Clock::new(self.change_tick(), query.since.unwrap_or(self.changes_since()));
+        // For a reader that looks at everything again every row has changed.
+        let changed = if clock.all_changed { 0 } else { query.changed };
+        if clock.all_changed {
+            filtered = query.added != 0 && !(query.any && query.changed & used != 0);
+        }
         let stamp = self.changes.stamp();
         let mut cols = [0; MAX];
         let mut ptrs = [std::ptr::null_mut(); MAX];
@@ -1162,7 +1215,7 @@ impl World {
                 let rows = &mut runs.rows;
                 rows.clear();
                 for (i, &id) in ids.iter().enumerate() {
-                    for (mask, added) in [(query.added, true), (query.changed, false)] {
+                    for (mask, added) in [(query.added, true), (changed, false)] {
                         if bit(mask, i) {
                             rows.term(arch.read_stamps(id, added).expect("a filtered column is tracked"));
                             if !query.any {
@@ -1251,6 +1304,26 @@ impl World {
     #[must_use]
     pub fn history_start(&self) -> Tick {
         Tick(self.changes.history)
+    }
+
+    /// The tick a snapshot was last restored at; `Tick::default()` if none
+    /// was. For a reader of changes that doesn't care for removals: one that
+    /// last looked before it looks at everything again. One that does goes
+    /// by [`history_start`](Self::history_start).
+    ///
+    /// ```
+    /// # use ponko_ecs::*;
+    /// let mut world = World::new();
+    /// let mut saved = WorldSnapshot::new();
+    /// world.save_snapshot(&mut saved).unwrap();
+    /// let seen = world.advance_change_tick();
+    /// assert!(seen >= world.restored_at());
+    /// world.restore_snapshot(&saved).unwrap();
+    /// assert!(seen < world.restored_at());
+    /// ```
+    #[must_use]
+    pub fn restored_at(&self) -> Tick {
+        Tick(self.changes.restored)
     }
 }
 

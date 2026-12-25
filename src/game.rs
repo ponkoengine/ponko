@@ -22,6 +22,7 @@ use ponko_ecs::World;
 mod batch;
 #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
 mod embed;
+mod moments;
 mod own_settings;
 mod plugin;
 mod project;
@@ -40,6 +41,7 @@ pub use system::{IntoSystem, SystemConfig};
 use crate::control::{self, Control};
 use crate::ctx::Ctx;
 use crate::perf::SystemTiming;
+use crate::rewind::GameState;
 use crate::systems::{animate_sprites, draw_particles, draw_sprites, draw_tilemaps, rebuild_spatial_grid};
 use crate::time::{Clock, DEFAULT_FIXED_HZ, FrameTiming, Passed, run_due};
 
@@ -756,90 +758,39 @@ impl Played {
     }
 }
 
-impl RollbackRunner<'_> {
-    /// Saves everything but the physics.
-    fn save_world(&mut self, into: &mut crate::net::GameState) {
-        let ctx = &mut *self.ctx;
-        into.tick = ctx.time.sim_tick();
-        if let Err(e) = ctx.world.save_snapshot(&mut into.world) {
-            panic!("rollback: {e}");
-        }
-        let (world, now) = (ctx.world.id(), ctx.world.change_tick().to_bits());
-        into.seen.clear();
-        into.seen.extend(
-            self.systems
-                .iter()
-                .map(|s| (s.changes_seen.world == world).then(|| now - s.changes_seen.tick.to_bits())),
-        );
-        into.links = crate::hierarchy::Links::age(&ctx.world);
-        ctx.events.save_state(&mut into.events);
-    }
-
-    /// Loads everything but the physics.
-    fn load_world(&mut self, from: &crate::net::GameState) {
-        let ctx = &mut *self.ctx;
-        if let Err(e) = ctx.world.restore_snapshot(&from.world) {
-            panic!("rollback: {e}; keep the same `ctx.world` while a rollback session runs");
-        }
-        // The world's change stamps keep their age through the restore;
-        // so does what each simulation system has seen of them.
-        let (world, now) = (ctx.world.id(), ctx.world.change_tick().to_bits());
-        for (s, age) in self.systems.iter_mut().zip(&from.seen) {
-            s.changes_seen = match *age {
-                Some(age) => ChangesSeen {
-                    world,
-                    tick: ponko_ecs::Tick::from_bits(now.saturating_sub(age)),
-                },
-                None => ChangesSeen::default(),
-            };
-        }
-        if let Some(age) = from.links {
-            crate::hierarchy::Links::set_age(&mut ctx.world, age);
-        }
-        let systems = &*self.systems;
-        ctx.events.restore_state(&from.events, |reader| {
-            let id = reader & !crate::events::BATCH_READER;
-            systems.iter().any(|s| s.id == id)
-        });
-        ctx.set_sim_tick(from.tick);
-    }
-}
-
 impl crate::net::Runner for RollbackRunner<'_> {
     fn tick(&self) -> u64 {
         self.ctx.time.sim_tick()
     }
 
-    fn save(&mut self, into: &mut crate::net::GameState) {
+    fn save(&mut self, into: &mut GameState) {
         {
             // The world, the events and the systems' change positions; the
             // physics have their own scope, so profiling shows the cost and
             // the allocations of each apart.
             crate::profile_scope!("rollback/save");
-            self.save_world(into);
+            if let Err(e) = moments::save_world(self.ctx, self.systems, into) {
+                panic!("rollback: {e}");
+            }
         }
         #[cfg(any(feature = "physics", feature = "physics3d"))]
         {
             crate::profile_scope!("rollback/save physics");
-            #[cfg(feature = "physics")]
-            self.ctx.physics.save_state(&mut into.physics);
-            #[cfg(feature = "physics3d")]
-            self.ctx.physics3d.save_state(&mut into.physics3d);
+            moments::save_physics(self.ctx, into);
         }
     }
 
-    fn load(&mut self, from: &crate::net::GameState) {
+    fn load(&mut self, from: &GameState) {
         {
             crate::profile_scope!("rollback/load");
-            self.load_world(from);
+            if let Err(e) = moments::load_world(self.ctx, self.systems, from, true) {
+                panic!("rollback: {e}; keep the same `ctx.world` while a rollback session runs");
+            }
         }
         #[cfg(any(feature = "physics", feature = "physics3d"))]
         {
             crate::profile_scope!("rollback/load physics");
-            #[cfg(feature = "physics")]
-            self.ctx.physics.restore_state(&from.physics);
-            #[cfg(feature = "physics3d")]
-            self.ctx.physics3d.restore_state(&from.physics3d);
+            moments::load_physics(self.ctx, from);
         }
     }
 
@@ -1004,7 +955,7 @@ fn forget_seen_removals<'a>(ctx: &mut Ctx, systems: impl Iterator<Item = &'a Sys
     if ctx.net.rollback.is_none() && !in_lockstep(ctx) {
         ctx.world.return_idle_ids();
     }
-    let systems = systems.map(|s| s.changes_seen.in_world(&ctx.world)).min();
+    let systems = systems.map(|s| s.changes_seen.in_world(&ctx.world).at()).min();
     // Replication's server reads removals too, once a tick.
     let replication = ctx.net.replication.changes_seen(&ctx.world);
     // So does the main view's model collection, after the frame's systems
@@ -4087,6 +4038,8 @@ impl Game {
         poll_network(ctx);
         ctx.frame_begin_services();
         self.begin_timings(ctx);
+        // A tool or a frame system took the game back: the frame shows that.
+        let went_back = self.go_back(ctx, false);
         let (first_tick, speed) = (ctx.time.sim_tick(), ctx.effective_sim_speed());
         ctx.set_in_sim(true);
         let mut tick = |ctx: &mut Ctx| {
@@ -4099,7 +4052,7 @@ impl Game {
             (ready, ready && !session_waited(ctx, before))
         };
         let asked = ctx.time.asked_steps().min(fixed_steps);
-        let due = fixed_steps - asked;
+        let due = if went_back { 0 } else { fixed_steps - asked };
         let started = Instant::now();
         let mut ran = run_due(due, max_sim_time, speed, || started.elapsed(), || tick(ctx).0);
         let at_once = if max_sim_time == Duration::MAX {
@@ -4169,6 +4122,7 @@ impl Game {
         crate::smooth::begin_tick(&mut ctx.world);
         #[cfg(feature = "physics3d")]
         crate::physics3d_impl::find_wheels(&mut ctx.physics3d, &mut ctx.world);
+        self.keep_moment(ctx);
         let tick = ctx.time.sim_tick();
         self.install_input_scenario(ctx);
         ctx.scenario_begin_tick();
@@ -4198,6 +4152,7 @@ impl Game {
         if !ticked {
             ctx.advance_tick();
         }
+        self.go_back(ctx, true);
     }
 
     /// Lockstep: loads the state a player joining a running session
@@ -4229,7 +4184,7 @@ impl Game {
     /// session ticks it).
     fn run_sim_list(&mut self, ctx: &mut Ctx, tick: u64) -> bool {
         let Some(mut session) = ctx.net.rollback.take() else {
-            ctx.events.hold_ticks = 0;
+            ctx.events.hold_ticks = ctx.rewind.reach(tick);
             if ctx.headless && ctx.time.paused_by_state() {
                 // Headless runs count ticks, not frames.
                 ctx.wipe_before_tick();
@@ -4310,6 +4265,14 @@ impl Game {
     #[must_use]
     fn run_headless_frame(&mut self, ctx: &mut Ctx) -> Option<crate::scenario::CheckedTick> {
         self.ensure_schedule();
+        if self.go_back(ctx, false) {
+            // A frame system took the game back: the frame shows that.
+            ctx.frame_begin_services();
+            self.begin_timings(ctx);
+            self.run_headless_frame_systems(ctx);
+            return None;
+        }
+        self.keep_moment(ctx);
         let tick = ctx.time.sim_tick();
         self.install_input_scenario(ctx);
         ctx.scenario_begin_tick();
@@ -4337,11 +4300,12 @@ impl Game {
         if !ticked {
             ctx.advance_tick();
         }
+        let went_back = self.go_back(ctx, true);
         ctx.set_in_sim(false);
         self.run_headless_frame_systems(ctx);
         if ran {
             // A frame system may have loaded a save too.
-            if !ticked {
+            if !ticked && !went_back {
                 tick = ctx.time.sim_tick().wrapping_sub(1);
             }
             return ctx.scenario_check_tick(tick);
@@ -4845,6 +4809,7 @@ impl Game {
                 if ctx.quit_requested() {
                     break;
                 }
+                self.go_back(&mut ctx, false);
                 // A paused game runs only the ticks tools ask for.
                 stepped = ctx.time.paused_by_hand() && ctx.take_one_step();
                 if ctx.time.paused_by_hand() && !stepped {
@@ -5512,6 +5477,7 @@ mod tests {
             .remove(Systems::PLAY_SEQUENCES)
             .remove(Systems::PLAY_TIMELINES)
             .remove(Systems::PLAY_REAL_TIME_TWEENS)
+            .remove(Systems::PLAY_REAL_TIME_TIMELINES)
             .remove(Systems::STEP_NAV2D)
             .remove(Systems::STEP_FOG)
             .remove(Systems::UPDATE_WATER)
@@ -5791,6 +5757,7 @@ mod tests {
             phases,
             [
                 (Phase::Animate, false),
+                (Phase::Animate, true),
                 (Phase::Animate, true),
                 (Phase::Animate, true),
                 (Phase::Animate, true),

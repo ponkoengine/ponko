@@ -214,7 +214,7 @@ impl Events {
         let again = self.batch.filter(|b| b.0 == run).map(|b| b.1);
         let log = &mut self.typed::<T>().log;
         let unread = log.read(reader);
-        let start = again.unwrap_or(log.base + unread.start as u64).max(log.base);
+        let start = again.unwrap_or(log.base + unread.start as u64).max(log.shown());
         let from = (start - log.base) as usize;
         self.batch = Some((run, start));
         &self.typed::<T>().items[from..]
@@ -239,7 +239,7 @@ impl Events {
     pub(crate) fn since<T: 'static>(&mut self, sent: u64) -> &[T] {
         self.note::<T>(false);
         let ch = self.typed::<T>();
-        let from = sent.saturating_sub(ch.log.base) as usize;
+        let from = (sent.max(ch.log.shown()) - ch.log.base) as usize;
         ch.items.get(from..).unwrap_or(&[])
     }
 
@@ -251,7 +251,8 @@ impl Events {
         match self.by_key.get(&Key::Type(TypeId::of::<T>())) {
             Some(&i) => {
                 let any: &dyn Any = self.channels[i].as_any();
-                &any.downcast_ref::<Typed<T>>().expect("channel type").items
+                let typed = any.downcast_ref::<Typed<T>>().expect("channel type");
+                &typed.items[typed.log.held()..]
             }
             None => &[],
         }
@@ -455,7 +456,7 @@ impl Events {
             if let Some(raw) = ch.as_any().downcast_ref::<Raw>()
                 && let Some(name) = raw_name(world, raw.id, raw)
             {
-                out.push(json!({ "name": name, "kept": raw.log.len }));
+                out.push(json!({ "name": name, "kept": raw.log.len - raw.log.held() }));
             }
         }
         out
@@ -541,16 +542,16 @@ impl Events {
 
     /// The tick, and for how many ticks an event is kept.
     pub(crate) fn clock(&self) -> (u64, u64) {
-        let keep = u64::from(self.keep_ticks.max(1)) + u64::from(self.hold_ticks);
-        (self.tick, keep)
+        (self.tick, self.keep_ticks.max(1).into())
     }
 
     pub(crate) fn begin_frame(&mut self, frame: u64, tick: u64) {
         self.frame = frame;
         self.tick = tick;
-        let keep = self.clock().1;
+        let (keep, hold) = (u64::from(self.keep_ticks.max(1)), u64::from(self.hold_ticks));
         for ch in &mut self.channels {
-            ch.drop_old(frame, tick, keep);
+            ch.log_mut().hide_old(frame, tick, keep);
+            ch.drop_old(frame, tick, keep + hold);
         }
     }
 
@@ -576,6 +577,7 @@ impl Events {
         for (ch, saved) in self.channels.iter().zip(&mut into.channels) {
             let log = ch.log();
             saved.end = log.base + log.len as u64;
+            saved.shown = log.shown();
             saved.cursors.clone_from(&log.cursors);
         }
     }
@@ -583,10 +585,11 @@ impl Events {
     /// Rollback: forgets the events sent since `from` was saved, and moves
     /// the read positions of the readers `rolls_back` picks (simulation
     /// systems) back to where they were. Other readers (frame systems,
-    /// tools) keep theirs, so they aren't shown events again at positions
-    /// they already read. Events sent before the save are still kept:
-    /// [`hold_ticks`](Self::hold_ticks) keeps them long enough.
-    pub(crate) fn restore_state(&mut self, from: &EventsState, rolls_back: impl Fn(u32) -> bool) {
+    /// tools) keep theirs: with `runs_again` they aren't shown events at
+    /// positions they already read, which the same ticks send once more;
+    /// else what comes next is new to them. Events sent before the save are
+    /// still kept: [`hold_ticks`](Self::hold_ticks) keeps them long enough.
+    pub(crate) fn restore_state(&mut self, from: &EventsState, runs_again: bool, rolls_back: impl Fn(u32) -> bool) {
         for (i, ch) in self.channels.iter_mut().enumerate() {
             let saved = from.channels.get(i);
             let log = ch.log_mut();
@@ -599,6 +602,12 @@ impl Events {
             // Runs before the save are the same as then (the same history).
             log.runs.retain(|r| r.0 < end);
             log.cursors.retain(|c| !rolls_back(c.0));
+            if !runs_again {
+                for cursor in &mut log.cursors {
+                    cursor.1 = cursor.1.min(end);
+                }
+            }
+            log.shown = saved.map_or(0, |s| s.shown);
             if let Some(s) = saved {
                 log.cursors.extend(s.cursors.iter().filter(|c| rolls_back(c.0)));
             }
@@ -619,6 +628,8 @@ pub(crate) struct EventsState {
 struct ChannelState {
     /// Sequence number after the last event kept at the save.
     end: u64,
+    /// Sequence number of the first one systems were still shown.
+    shown: u64,
     cursors: Vec<(u32, u64)>,
 }
 
@@ -669,6 +680,9 @@ struct Log {
     base: u64,
     /// How many events are kept.
     len: usize,
+    /// Sequence number of the oldest event systems are still shown; those
+    /// before it are only held for going back.
+    shown: u64,
     /// Runs of kept events sent in the same frame and tick: (first sequence
     /// number, frame, tick), oldest first.
     runs: Vec<(u64, u64, u64)>,
@@ -686,11 +700,21 @@ impl Log {
         self.len += 1;
     }
 
+    fn shown(&self) -> u64 {
+        self.shown.max(self.base)
+    }
+
+    /// How many of the kept events systems aren't shown any more.
+    fn held(&self) -> usize {
+        ((self.shown() - self.base) as usize).min(self.len)
+    }
+
     /// Indexes of events `reader` hasn't seen.
     fn unread(&self, reader: u32) -> std::ops::Range<usize> {
-        let cursor = self.cursors.iter().find(|c| c.0 == reader).map_or(self.base, |c| c.1);
+        let shown = self.shown();
+        let cursor = self.cursors.iter().find(|c| c.0 == reader).map_or(shown, |c| c.1);
         // A frame reader may be past the end after a rollback forgot events.
-        ((cursor.max(self.base) - self.base) as usize).min(self.len)..self.len
+        ((cursor.max(shown) - self.base) as usize).min(self.len)..self.len
     }
 
     /// Indexes of events `reader` hasn't seen, and marks them seen.
@@ -709,7 +733,7 @@ impl Log {
                 self.base
             }
         };
-        let start = cursor.max(self.base) - self.base;
+        let start = cursor.max(self.shown()) - self.base;
         (start as usize).min(self.len)..self.len
     }
 
@@ -720,13 +744,26 @@ impl Log {
         self.runs[run].2
     }
 
-    /// Forgets the oldest events that expired; returns how many.
-    fn drop_expired(&mut self, frame: u64, tick: u64, keep_ticks: u64) -> usize {
-        let gone = self
-            .runs
+    /// How many of the oldest runs expired.
+    fn expired(&self, frame: u64, tick: u64, keep_ticks: u64) -> usize {
+        self.runs
             .iter()
             .take_while(|&&(_, f, t)| f + 1 < frame && t + keep_ticks < tick)
-            .count();
+            .count()
+    }
+
+    /// Shows systems the events that expired no more, though they stay.
+    fn hide_old(&mut self, frame: u64, tick: u64, keep_ticks: u64) {
+        let gone = self.expired(frame, tick, keep_ticks);
+        if gone > 0 {
+            let shown = self.runs.get(gone).map_or(self.base + self.len as u64, |r| r.0);
+            self.shown = self.shown.max(shown);
+        }
+    }
+
+    /// Forgets the oldest events that expired; returns how many.
+    fn drop_expired(&mut self, frame: u64, tick: u64, keep_ticks: u64) -> usize {
+        let gone = self.expired(frame, tick, keep_ticks);
         if gone == 0 {
             return 0;
         }
@@ -999,7 +1036,7 @@ mod tests {
         ev.send_raw(7, &[9; 4]).unwrap();
         assert_eq!(read(&mut ev, SIM), [1, 2]);
         assert_eq!(read(&mut ev, FRAME), [2]);
-        ev.restore_state(&saved, |r| r == SIM);
+        ev.restore_state(&saved, true, |r| r == SIM);
         assert_eq!(ev.peek::<u32>(), &[1], "sent after the save: forgotten");
         assert_eq!(ev.read_raw(7, 4).unwrap().1, 0, "raw events too");
         // The tick runs again and sends something else at the same place.
@@ -1011,22 +1048,39 @@ mod tests {
         );
         ev.send(4u32);
         assert_eq!(read(&mut ev, FRAME), [4]);
+        // Gone back for good: what comes is new to the frame reader too.
+        ev.save_state(&mut saved);
+        ev.send(5u32);
+        assert_eq!(read(&mut ev, FRAME), [5]);
+        ev.restore_state(&saved, false, |r| r == SIM);
+        ev.send(6u32);
+        assert_eq!(read(&mut ev, FRAME), [6]);
         assert!(EventsState::default().heap_bytes() == 0 && saved.heap_bytes() > 0);
     }
 
     #[test]
-    fn hold_ticks_keep_events_longer() {
+    fn hold_ticks_keep_events_longer_for_going_back_only() {
         let mut ev = Events {
             keep_ticks: 1,
             hold_ticks: 3,
             ..Default::default()
         };
+        const SIM: u32 = 1;
         ev.begin_frame(1, 0);
         ev.send(1u8);
+        let mut saved = EventsState::default();
+        ev.save_state(&mut saved);
         ev.begin_frame(4, 4);
+        ev.reader = SIM;
+        assert!(
+            ev.peek::<u8>().is_empty() && ev.read::<u8>().is_empty(),
+            "as without holding"
+        );
+        ev.restore_state(&saved, false, |r| r == SIM);
         assert_eq!(ev.peek::<u8>(), &[1]);
+        assert_eq!(ev.read::<u8>(), &[1]);
         ev.begin_frame(5, 5);
-        assert!(ev.peek::<u8>().is_empty());
+        assert_eq!(ev.channels[0].log().len, 0);
     }
 
     #[test]

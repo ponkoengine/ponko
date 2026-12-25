@@ -33,7 +33,7 @@ use crate::hierarchy::Disabled;
 /// ctx.world.spawn((d2::Transform::at(cave), d2::AudioSource::looping(drip).range(80.0, 600.0)));
 /// # }
 /// ```
-#[derive(Debug, Component)]
+#[derive(Clone, Debug, Component)]
 pub struct AudioSource2D {
     /// What it plays. Another one starts from its beginning.
     pub sound: Sound,
@@ -212,6 +212,18 @@ fn heard(ctx: &Ctx, source: &AudioSource2D, at: Vec2) -> (f32, f32, f32) {
         }
     }
     best
+}
+
+/// The world went back in time: a looping sound that ended since, with its
+/// entity, starts again.
+pub(crate) fn went_back(ctx: &mut Ctx) {
+    let voices = &ctx.audio.placed2d.voices;
+    let lost = |id: Playing| voices.iter().all(|voice| voice.id != id);
+    for source in ctx.world.query::<&mut AudioSource2D>().iter() {
+        if source.params.looping && source.playing().is_some_and(lost) {
+            source.playing = None;
+        }
+    }
 }
 
 /// Starts, moves and stops the sounds of [`AudioSource2D`]s, once a frame

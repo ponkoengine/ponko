@@ -9,7 +9,7 @@ use crate::player::Numbers;
 use crate::{Player, Screen, guards};
 
 /// How far the player has walked since the last step, and which foot is next.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Walked {
     metres: f32,
     left: bool,
@@ -25,6 +25,7 @@ impl Plugin for Steps {
 
     fn setup(&self, ctx: &mut Ctx) {
         ctx.world.insert_resource(Walked::default());
+        ctx.world.snapshot_resource::<Walked>();
     }
 }
 

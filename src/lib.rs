@@ -183,6 +183,7 @@ pub mod color;
 pub(crate) mod compressed;
 pub mod console;
 mod control;
+pub mod rewind;
 pub use control::{endpoint, features};
 pub mod crash;
 mod ctx;

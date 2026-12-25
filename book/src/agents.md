@@ -91,6 +91,7 @@ struct Health(f32);
 | `run_input_scenario` | ✓ | run a tick-indexed [input scenario](actions.md#input-scenarios) (key, mouse and gamepad steps plus checks) on a paused sim; returns the report, with the failing step, tick, expected and actual for a failed check. The keys it holds are released when it ends (`keep_input_when_done` keeps them until `cancel_input_scenario`). Needs a game that allows input injection (`launch` sets it) |
 | `cancel_input_scenario` | ✓ | end a scenario and release the input it holds |
 | `pause` / `resume` / `set_speed` | ✓ | sim clock |
+| `rewind` | ✓ | [back in time](rewind.md), by ticks or to one; with `keep_seconds` the game starts to keep them |
 | `spawn_entity` / `despawn_entity` | ✓ | |
 | `set_component` / `remove_component` | ✓ | change values; object fields merge |
 | `set_resource` | ✓ | change game-wide state; object fields merge |

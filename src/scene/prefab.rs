@@ -345,7 +345,7 @@ pub(crate) fn uses(files: &PrefabFiles, outer: &str, inner: &str) -> bool {
 }
 
 /// Marks an entity of a prefab whose components aren't set yet.
-#[derive(Component)]
+#[derive(Clone, Component)]
 pub(crate) struct Spawning;
 
 /// Spawns prefabs, with every entity's name, into a world. Transforms are

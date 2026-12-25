@@ -174,6 +174,7 @@ fn available(method: &str) -> bool {
             | "sim.step"
             | "sim.cancel_steps"
             | "sim.speed"
+            | "sim.rewind"
             | "screenshot"
     )
 }

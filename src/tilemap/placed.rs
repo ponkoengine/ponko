@@ -3,6 +3,7 @@
 //! game runs ([`Ctx::set_level_tile`]).
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
 use glam::{IVec2, UVec2, Vec2};
 use ponko_ecs::{Component, Entity};
@@ -118,6 +119,7 @@ impl LevelTile {
 const MOVED: u16 = u16::MAX;
 
 /// The cells of a tile layer, once one was asked for or changed.
+#[derive(Clone)]
 struct Grid {
     tiles: Vec<LevelTile>,
     /// What is under the tiles above, where several are in one cell (LDtk).
@@ -128,10 +130,12 @@ struct Grid {
 }
 
 /// On the root of a spawned level: what its file said, but for the tiles
-/// that its maps have.
-#[derive(Component)]
-pub(super) struct LevelCells(Option<Box<Cells>>);
+/// that its maps have. Shared with the snapshots of a rewind or a rollback
+/// until a tile changes.
+#[derive(Clone, Component)]
+pub(super) struct LevelCells(Option<Arc<Cells>>);
 
+#[derive(Clone)]
 struct Cells {
     level: Level,
     grids: HashMap<usize, Grid>,
@@ -150,7 +154,7 @@ impl LevelCells {
             }
         }
         let (grids, stale) = Default::default();
-        Self(Some(Box::new(Cells {
+        Self(Some(Arc::new(Cells {
             level,
             grids,
             stale,
@@ -545,7 +549,7 @@ impl Ctx {
     /// Lets `with` have the cells of the level at `root`.
     fn with_cells<R>(&mut self, root: Entity, with: impl FnOnce(&mut Cells, &mut Self) -> R) -> Option<R> {
         let mut cells = self.world.get_mut::<LevelCells>(root)?.0.take()?;
-        let out = with(&mut cells, self);
+        let out = with(Arc::make_mut(&mut cells), self);
         if let Some(back) = self.world.get_mut::<LevelCells>(root) {
             back.0 = Some(cells);
         }
@@ -607,13 +611,20 @@ impl Ctx {
     /// The tile in `cell` of layer `layer` of the spawned level at `root`;
     /// the top one where a cell has several.
     pub fn level_tile(&mut self, root: Entity, layer: usize, cell: IVec2) -> Option<LevelTile> {
-        self.with_cells(root, |cells, ctx| {
-            cells.grid(ctx, root, layer)?;
+        let read = |cells: &Cells| {
             let LayerKind::Tiles(of) = &cells.level.layers[layer].kind else {
                 return None;
             };
             let at = index(cell, of.origin, of.size)?;
             Some(cells.grids[&layer].tiles[at]).filter(|t| *t != LevelTile::NONE)
+        };
+        // Only the first look at a layer writes something down.
+        if let Some(cells) = self.level_cells(root).filter(|cells| cells.grids.contains_key(&layer)) {
+            return read(cells);
+        }
+        self.with_cells(root, |cells, ctx| {
+            cells.grid(ctx, root, layer)?;
+            read(cells)
         })?
     }
 
