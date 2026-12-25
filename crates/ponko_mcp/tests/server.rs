@@ -208,7 +208,35 @@ fn agents_drive_several_games_through_mcp() {
     assert_eq!(cam["zoom"], 4.0);
 
     let err = agent.tool("screenshot", json!({ "instance": "alpha" })).unwrap_err();
-    assert!(err.contains("no window"), "headless games say why: {err}");
+    assert!(err.contains("draws nothing"), "headless games say why: {err}");
+
+    // What an agent guessed a little wrong is an error, never dropped.
+    for (tool, args, says) in [
+        (
+            "list_entities",
+            json!({ "limits": 2 }),
+            "has no argument `limits`; it takes",
+        ),
+        ("run_ticks", json!({ "ticks": 1, "timeout": 5 }), "`timeout_secs`"),
+        (
+            "read_logs",
+            json!({ "lines": "1" }),
+            "`lines` must be a whole number, not the string",
+        ),
+        (
+            "list_entities",
+            json!({ "instance": "alpha", "with": ["Transform2d"] }),
+            "did you mean `Transform2D`",
+        ),
+        (
+            "watch",
+            json!({ "instance": "alpha", "ticks": 1, "count": ["Transform2d"] }),
+            "did you mean `Transform2D`",
+        ),
+    ] {
+        let err = agent.tool(tool, args).unwrap_err();
+        assert!(err.contains(says), "{tool}: {err}");
+    }
 
     // A method the game added, and its debug toggle.
     let answer = agent

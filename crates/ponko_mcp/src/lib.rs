@@ -42,6 +42,8 @@
 
 #![deny(missing_docs)]
 
+mod arguments;
+
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -1352,7 +1354,7 @@ fn tool_schema(t: &Tool) -> Value {
     json!({
         "name": t.name,
         "description": t.description,
-        "inputSchema": { "type": "object", "properties": props, "required": t.required },
+        "inputSchema": arguments::schema(&props, t.required),
         "annotations": { "readOnlyHint": !t.writes, "destructiveHint": destructive(t.name) },
     })
 }
@@ -1453,8 +1455,15 @@ impl Server {
 
     fn call_tool(&mut self, params: &Value) -> Value {
         let name = params["name"].as_str().unwrap_or("");
-        let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
-        let result = match self.visible_tools().iter().find(|t| t.name == name) {
+        let sent = params.get("arguments").unwrap_or(&Value::Null);
+        let visible = self.visible_tools();
+        let tool = visible.iter().find(|t| t.name == name);
+        let args = match tool.map(|t| arguments::checked(name, &tool_schema(t)["inputSchema"], sent)) {
+            Some(Err(e)) => return json!({ "content": [{ "type": "text", "text": e }], "isError": true }),
+            Some(Ok(args)) => args,
+            None => Value::Null,
+        };
+        let result = match tool {
             None if tools().iter().any(|t| t.name == name) => {
                 Err(format!("`{name}` changes the game and this server is read-only"))
             }
@@ -1881,17 +1890,10 @@ impl Server {
                 out["resources"] = Value::Object(values);
             }
             if !count.is_empty() {
-                let summary = i.call("world.summary", json!({}))?;
                 let mut counts = serde_json::Map::new();
                 for c in &count {
-                    let n: u64 = summary["archetypes"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter(|a| a["components"].as_array().is_some_and(|cs| cs.iter().any(|n| n == c)))
-                        .filter_map(|a| a["entities"].as_u64())
-                        .sum();
-                    counts.insert(c.clone(), json!(n));
+                    let having = i.call("entities.stats", json!({ "with": [c] }))?;
+                    counts.insert(c.clone(), having["entities"].clone());
                 }
                 out["counts"] = Value::Object(counts);
             }
