@@ -3535,6 +3535,9 @@ impl Ctx {
         {
             crate::profile_scope!("render/collect/main");
             self.gfx.frame3d.camera_relative = self.gfx.camera_relative;
+            let unseen = &mut self.gfx.frame3d.unseen;
+            unseen.clone_from(&self.scene3d.around_camera);
+            unseen.sort_unstable();
             self.gfx.frame3d.collect(
                 &mut self.world,
                 &self.gfx.assets3d,

@@ -901,6 +901,17 @@ pub struct ThirdPersonCamera {
     /// past behind the hero doesn't move the picture.
     #[cfg(feature = "physics3d")]
     pub stopped_by_bodies: bool,
+    /// Nearer than this to the target, from its position up to the pivot,
+    /// the camera would look out from inside its head: the target and what
+    /// hangs on it aren't drawn then, only their shadows. For a rig the
+    /// engine updates (see [`CameraTarget`](crate::camera::CameraTarget)),
+    /// in world units, at most half of [`distance`](Self::distance).
+    /// Default 0.9, for a person's head; a big helmet needs more. 0 always
+    /// draws it.
+    pub hide_within: f32,
+    /// State: whether the target is too near to be drawn now.
+    #[serde(skip)]
+    pub target_hidden: bool,
     /// State: the stick's and a kick's.
     #[serde(skip)]
     pub look_state: LookState,
@@ -948,6 +959,8 @@ impl Default for ThirdPersonCamera {
             collision_radius: 0.2,
             recover_smoothing: 0.2,
             over_head: 1.2,
+            hide_within: 0.9,
+            target_hidden: false,
             #[cfg(feature = "physics3d")]
             walls: crate::collision::SeenLayers::ALL,
             #[cfg(feature = "physics3d")]
@@ -1174,6 +1187,18 @@ impl ThirdPersonCamera {
         let down = OVER_HEAD_PITCH.min(self.pitch) - self.pitch;
         camera.rotation = look_rotation(self.yaw, self.pitch + down * self.raised / self.over_head);
         camera.position = pivot + back * room;
+    }
+
+    /// Whether the camera at `camera` is too near the target standing at
+    /// `feet` to draw it ([`hide_within`](Self::hide_within)).
+    pub(crate) fn hides_target(&mut self, camera: Vec3, feet: Vec3) -> bool {
+        let up = self.current_pivot - feet;
+        let along = (camera - feet).dot(up) / up.length_squared().max(1e-6);
+        let away = camera.distance(feet + up * along.clamp(0.0, 1.0));
+        // A little farther to come back, or it would flicker at the edge.
+        let edge = if self.target_hidden { 1.15 } else { 1.0 };
+        self.target_hidden = away < self.hide_within.min(self.distance * 0.5) * edge;
+        self.target_hidden
     }
 
     /// Goes up for a wall right behind the target, and down again.

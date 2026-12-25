@@ -750,6 +750,47 @@ mod three {
         assert!(far(chase_with(rig, sword)), "never the hero's own");
     }
 
+    /// Under a ceiling right over the head, back to a wall, the camera has no
+    /// room but inside the head: the hero and the sword aren't drawn there.
+    #[cfg(feature = "physics3d")]
+    #[test]
+    fn a_camera_inside_the_heros_head_does_not_draw_the_hero() {
+        use ponko::d3::{Character, Collider, RigidBody, Transform};
+        // How many entities aren't drawn, under a ceiling this high.
+        let left_out = |ceiling: f32, hide_within: f32| {
+            let seen = Rc::new(RefCell::new(0));
+            let out = seen.clone();
+            Game::new("cellar", 800, 600)
+                .physics3d(Vec3::ZERO)
+                .headless_frames(true)
+                .add(Phase::Late, move |ctx: &mut Ctx| {
+                    *out.borrow_mut() = ctx.scene3d.around_camera.len();
+                })
+                .run_headless_with(30, move |ctx| {
+                    ctx.world.insert_resource(ThirdPersonCamera {
+                        hide_within,
+                        ..default()
+                    });
+                    let hero = ctx
+                        .world
+                        .spawn((Transform::default(), Character::new(1.8, 0.3), CameraTarget));
+                    let sword = ctx.world.spawn((Transform::at(vec3(0.4, 1.0, 0.0)),));
+                    ctx.world.set_parent(sword, hero).unwrap();
+                    let slab = Collider::cuboid(vec3(10.0, 0.5, 10.0));
+                    let above = Transform::at(vec3(0.0, ceiling + 0.5, 0.0));
+                    ctx.world.spawn((above, RigidBody::fixed(), slab));
+                    let wall = Collider::cuboid(vec3(10.0, 10.0, 0.5));
+                    ctx.world
+                        .spawn((Transform::at(vec3(0.0, 0.0, 0.9)), RigidBody::fixed(), wall));
+                });
+            let n = *seen.borrow();
+            n
+        };
+        assert_eq!(left_out(1.9, 0.9), 2, "the hero and the sword");
+        assert_eq!(left_out(1.9, 0.0), 0, "always drawn");
+        assert_eq!(left_out(6.0, 0.9), 0, "room to look over the head");
+    }
+
     #[cfg(feature = "physics3d")]
     #[test]
     fn over_the_shoulder_the_camera_stays_on_the_heros_side_of_a_wall() {

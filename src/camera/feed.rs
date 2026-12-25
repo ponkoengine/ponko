@@ -23,6 +23,8 @@ use ponko_ecs::{Component, Entity, With};
 /// - The third-person rig stays in front of walls, floors and doors.
 ///   Characters, dynamic bodies and what hangs on the target don't move it
 ///   (its `walls` and `stopped_by_bodies` say otherwise).
+/// - Where a low ceiling leaves the third-person rig no room but inside the
+///   target's head, the target isn't drawn (its `hide_within`).
 /// - While no entity has it, the rigs are left alone: a title screen
 ///   can move the camera itself.
 /// - With several, the first one found is followed.
@@ -76,6 +78,8 @@ pub(crate) fn update_camera_rigs(ctx: &mut crate::ctx::Ctx) {
 
 /// The rigs' part of [`update_camera_rigs`].
 fn feed_rigs(ctx: &mut crate::ctx::Ctx) {
+    #[cfg(feature = "3d")]
+    ctx.scene3d.around_camera.clear();
     steer_map_cameras(ctx);
     let rig2d = ctx.world.get_resource::<super::follow2d::FollowCamera2D>().is_some();
     #[cfg(feature = "3d")]
@@ -160,8 +164,6 @@ fn feed_3d(ctx: &mut crate::ctx::Ctx, dt: f32) {
     let moved = at - std::mem::replace(&mut fed.at3d, at);
     // As it is seen to move, whatever moves it: a body, a character, a rail.
     let velocity = if cut || dt <= 0.0 { glam::Vec3::ZERO } else { moved / dt };
-    #[cfg(not(feature = "physics3d"))]
-    let _ = entity;
     let camera = &mut ctx.scene3d.camera;
     if let Some(rig) = ctx.world.get_resource_mut::<OrbitCamera>() {
         if cut {
@@ -193,8 +195,34 @@ fn feed_3d(ctx: &mut crate::ctx::Ctx, dt: f32) {
         }
         #[cfg(not(feature = "physics3d"))]
         rig.follow(camera, &target, velocity, dt);
+        if rig.hides_target(camera.position, at) {
+            with_all_on_it(&ctx.world, entity, &mut ctx.scene3d.around_camera);
+        }
         if let Some(kept) = ctx.world.get_resource_mut::<ThirdPersonCamera>() {
             *kept = rig;
+        }
+    }
+}
+
+/// Lists `target` in `all`, and everything that hangs on it: its children,
+/// what its joints hold, and the parts of its body.
+#[cfg(feature = "3d")]
+fn with_all_on_it(world: &ponko_ecs::World, target: Entity, all: &mut Vec<Entity>) {
+    use crate::anim::{AttachToJoint, SkinOf};
+    use crate::hierarchy::WorldHierarchy;
+    all.push(target);
+    let mut next = 0;
+    while let Some(&on) = all.get(next) {
+        next += 1;
+        let held = world.query_ref::<(Entity, &AttachToJoint)>();
+        let worn = world.query_ref::<(Entity, &SkinOf)>();
+        let found = (world.children(on))
+            .chain(held.iter().filter(|(_, a)| a.skeleton == on).map(|(e, _)| e))
+            .chain(worn.iter().filter(|(_, s)| s.0 == on).map(|(e, _)| e));
+        for e in found {
+            if !all.contains(&e) {
+                all.push(e);
+            }
         }
     }
 }

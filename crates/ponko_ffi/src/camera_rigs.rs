@@ -1143,7 +1143,7 @@ pub extern "C" fn ponko_behind_vehicle() -> PonkoBehind {
 }
 
 /// The version of `PonkoThirdPersonCamera` this header describes.
-pub const PONKO_THIRD_PERSON_CAMERA_VERSION: u32 = 3;
+pub const PONKO_THIRD_PERSON_CAMERA_VERSION: u32 = 4;
 
 /// A third-person camera behind a character (Rust `d3::ThirdPersonCamera`):
 /// orbits a pivot above it, follows it smoothly, and comes in front of
@@ -1235,6 +1235,12 @@ pub struct PonkoThirdPersonCamera {
     pub over_head: f32,
     /// State: how far it has risen now.
     pub raised: f32,
+    /// While the engine updates it: nearer than this to the target, the
+    /// target and what hangs on it aren't drawn, only their shadows; 0:
+    /// always drawn. Default 0.9.
+    pub hide_within: f32,
+    /// State: whether the target is too near to be drawn now.
+    pub target_hidden: bool,
 }
 const _: () =
     assert!(offset_of!(PonkoThirdPersonCamera, struct_size) == 0 && offset_of!(PonkoThirdPersonCamera, version) == 4);
@@ -1246,6 +1252,7 @@ impl Versioned for PonkoThirdPersonCamera {
             1 => Some(end_of!(Self, started: bool)),
             2 => Some(end_of!(Self, shoulder_in: f32)),
             3 => Some(end_of!(Self, raised: f32)),
+            4 => Some(end_of!(Self, target_hidden: bool)),
             _ => None,
         }
     }
@@ -1292,6 +1299,8 @@ fn third_to_c(t: &ThirdPersonCamera) -> PonkoThirdPersonCamera {
         shoulder_in: t.shoulder_in,
         over_head: t.over_head,
         raised: t.raised,
+        hide_within: t.hide_within,
+        target_hidden: t.target_hidden,
     }
 }
 
@@ -1327,6 +1336,8 @@ fn third_from_c(c: &PonkoThirdPersonCamera) -> ThirdPersonCamera {
     t.shoulder_in = c.shoulder_in;
     t.over_head = c.over_head;
     t.raised = c.raised;
+    t.hide_within = c.hide_within;
+    t.target_hidden = c.target_hidden;
     #[cfg(feature = "physics3d")]
     {
         t.walls = crate::collision_layers::seen_from_c(c.walls);

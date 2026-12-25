@@ -124,6 +124,7 @@ impl Scene {
         // A target camera's swaps and layer reach.
         fresh.mesh_swaps = self.frame.mesh_swaps.clone();
         fresh.layer_reach = self.frame.layer_reach;
+        fresh.unseen = self.frame.unseen.clone();
         let mine = SERIAL.get();
         SERIAL.set(mine.map(|serial| !serial));
         fresh.collect(&mut self.world, &self.assets, &self.skins, &self.camera, &self.lighting);
@@ -842,6 +843,22 @@ fn shadow_only_models_cast_their_shadow_but_no_camera_draws_them() {
     assert_eq!(scene.check("skinned, shown"), seen + 1);
 }
 
+fn what_is_around_the_camera_casts_its_shadow_and_is_not_drawn() {
+    let mut scene = Scene::new(400);
+    let seen = scene.check("plain");
+    let casting = shadow_instances(&scene.frame);
+    let mut around = scene.models.clone();
+    around.sort_unstable();
+    scene.frame.unseen = around;
+    assert_eq!(scene.check("around the camera"), 0, "the camera draws none of them");
+    assert_eq!(shadow_instances(&scene.frame), casting, "every shadow still falls");
+    scene.camera.position.x += 3.0;
+    scene.check("moved while around it");
+    scene.camera.position.x -= 3.0;
+    scene.frame.unseen.clear();
+    assert_eq!(scene.check("away again"), seen);
+}
+
 fn a_held_cascade_lists_its_casters_and_its_generation_follows_them() {
     let mut scene = Scene::new(1500);
     scene.lighting.shadow_refresh = 4;
@@ -1547,6 +1564,7 @@ both_ways!(
     random_edits_always_draw_what_a_frame_built_from_nothing_draws,
     shadow_only_casters_follow_edits_too,
     shadow_only_models_cast_their_shadow_but_no_camera_draws_them,
+    what_is_around_the_camera_casts_its_shadow_and_is_not_drawn,
     models_on_layers_the_camera_leaves_out_cast_their_shadow_only,
     a_held_cascade_lists_its_casters_and_its_generation_follows_them,
     models_are_counted_once_each_also_in_cascades_that_are_kept,
