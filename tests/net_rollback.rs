@@ -596,3 +596,75 @@ fn an_input_over_the_limit_panics_when_it_is_sent() {
     rb.advance(&mut Nothing, "x".repeat(2000));
     let _ = rb.packet();
 }
+
+/// The bits of everyone's inputs so far, mixed: any input a hair different
+/// gives another.
+#[derive(Clone, Default, PartialEq, Debug)]
+struct Bits(u64);
+
+impl RollbackGame<Aim> for Bits {
+    type State = Bits;
+    fn save(&mut self, into: &mut Bits) {
+        into.clone_from(self);
+    }
+    fn load(&mut self, from: &Bits) {
+        self.clone_from(from);
+    }
+    fn advance(&mut self, inputs: &[Aim]) {
+        for i in inputs {
+            self.0 = self.0.rotate_left(7) ^ i.at.to_bits() ^ u64::from(i.zoom.to_bits());
+        }
+    }
+    fn checksum(state: &Bits) -> Option<u64> {
+        Some(state.0)
+    }
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Debug, Serialize, Deserialize)]
+struct Aim {
+    at: f64,
+    zoom: f32,
+}
+
+/// Two peers of a [`Bits`] game, `input` by player and tick; both must end
+/// the same.
+fn aimed(ticks: u64, input: impl Fn(usize, u64) -> Aim) -> [Bits; 2] {
+    let mut peers = [0, 1].map(|p| Rollback::<Aim, Bits>::new(2, p).input_delay(2).checksum_every(5));
+    let mut games = [Bits::default(), Bits::default()];
+    for t in 0..ticks {
+        for p in 0..2 {
+            assert!(peers[p].advance(&mut games[p], input(p, t)).ran(), "tick {t}");
+        }
+        for p in 0..2 {
+            let bytes = peers[p].packet().to_vec();
+            assert!(peers[1 - p].receive(&bytes), "tick {t}");
+        }
+    }
+    assert_eq!([peers[0].desync(), peers[1].desync()], [None, None]);
+    games
+}
+
+#[test]
+fn an_input_is_the_same_number_for_everyone() {
+    // Numbers of many digits, which their text can give back a hair off.
+    let [a, b] = aimed(400, |p, t| {
+        let mut rng = Rng::new((p as u64) << 32 | t);
+        let mut part = || f64::from(rng.f32());
+        Aim {
+            at: part() + part() * 1e-8,
+            zoom: part() as f32,
+        }
+    });
+    assert_eq!(a, b);
+}
+
+#[test]
+fn an_input_the_others_cant_read_is_no_input() {
+    // A direction from nothing to nothing: there is no such number in a
+    // packet, and the session goes on without it.
+    let [a, b] = aimed(60, |p, t| Aim {
+        at: if (p, t) == (0, 20) { f64::NAN } else { 0.5 },
+        zoom: 1.0,
+    });
+    assert_eq!(a, b);
+}

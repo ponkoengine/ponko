@@ -27,6 +27,8 @@ use super::engine::{Engine, Given, HashParts};
 
 /// Parts a check message carries at most; a desync names only these.
 pub(super) const CHECK_PARTS: usize = 64;
+/// Bytes of a part's name a check message carries at most.
+const NAME: usize = 64;
 /// What a game section's name starts with among a check's parts.
 const SECTION: &str = "game:";
 
@@ -298,7 +300,7 @@ impl Check {
         let parts = self.hash.parts.len().min(CHECK_PARTS);
         out.push(parts as u8);
         for (name, hash) in &self.hash.parts[..parts] {
-            let name = &name.as_bytes()[..name.len().min(64)];
+            let name = short(name).as_bytes();
             out.push(name.len() as u8);
             out.extend_from_slice(name);
             out.extend_from_slice(&hash.to_le_bytes());
@@ -342,16 +344,26 @@ impl Check {
     }
 }
 
+/// The start of a part's name that a message carries.
+fn short(name: &str) -> &str {
+    &name[..name.floor_char_boundary(NAME)]
+}
+
+/// The parts of `hash` a message carries, by the names it gives them: only
+/// those can be compared.
+fn as_sent(hash: &HashParts) -> HashParts {
+    let parts = hash.parts.iter().take(CHECK_PARTS);
+    HashParts {
+        total: hash.total,
+        parts: parts.map(|(name, h)| (short(name).to_string(), *h)).collect(),
+    }
+}
+
 /// A [`Desync`] at `tick` with `player`, from both sides' hashes: (the
 /// world's alone, all of it).
 pub(super) fn desync(tick: u64, player: usize, ours: (u64, &HashParts), theirs: (u64, &HashParts)) -> Desync {
-    // Only the parts a message carries can be compared.
-    let cut = |h: &HashParts| HashParts {
-        total: h.total,
-        parts: h.parts.iter().take(CHECK_PARTS).cloned().collect(),
-    };
     let (mut sections, mut components) = (Vec::new(), Vec::new());
-    for name in cut(ours.1).differing(&cut(theirs.1)) {
+    for name in as_sent(ours.1).differing(&as_sent(theirs.1)) {
         match name.strip_prefix(SECTION) {
             Some(section) => sections.push(section.to_string()),
             None => components.push(name),
@@ -447,19 +459,14 @@ fn write_report(dir: &Path, desync: &Desync, own: &Check, theirs: &Check, me: us
     let _ = writeln!(text, "differing sections: {}", desync.sections.join(", "));
     let _ = writeln!(text, "differing components: {}", desync.components.join(", "));
     let _ = writeln!(text, "parts (name, ours, theirs):");
+    let (ours, theirs) = (as_sent(&own.hash).parts, as_sent(&theirs.hash).parts);
     let find = |parts: &[(String, u64)], name: &str| parts.iter().find(|(n, _)| n == name).map(|&(_, h)| h);
-    let mut names: Vec<&str> = own.hash.parts.iter().map(|(n, _)| n.as_str()).collect();
-    names.extend(
-        theirs
-            .hash
-            .parts
-            .iter()
-            .map(|(n, _)| n.as_str())
-            .filter(|n| find(&own.hash.parts, n).is_none()),
-    );
+    let mut names: Vec<&str> = ours.iter().map(|(n, _)| n.as_str()).collect();
+    let only_theirs = theirs.iter().map(|(n, _)| n.as_str());
+    names.extend(only_theirs.filter(|n| find(&ours, n).is_none()));
     let hex = |h: Option<u64>| h.map_or_else(|| "-".repeat(16), |h| format!("{h:016x}"));
     for name in names {
-        let (a, b) = (find(&own.hash.parts, name), find(&theirs.hash.parts, name));
+        let (a, b) = (find(&ours, name), find(&theirs, name));
         let mark = if a == b { "" } else { "  <- differs" };
         let _ = writeln!(text, "  {name} {} {}{mark}", hex(a), hex(b));
     }
@@ -564,6 +571,29 @@ mod tests {
         assert_eq!((back.tick, back.world, back.epoch), (41, check.world, 3));
         assert_eq!(back.hash, check.hash);
         assert!(check.compare(&back, 1).is_none());
+    }
+
+    #[test]
+    fn a_long_name_is_compared_by_what_a_message_carries_of_it() {
+        const LONG: &str = "the economy of every city, its roads and the ships on their way: é";
+        let check = |graph: u64| {
+            let mut game = move |_: &World, s: &mut StateSections| {
+                s.hash(LONG, 1).hash("graph", graph);
+            };
+            Check::of(
+                &World::new(),
+                1,
+                0,
+                Some(&mut game),
+                &mut StateSections::tested(),
+                false,
+            )
+        };
+        let mut out = Vec::new();
+        check(2).write(&mut out);
+        let theirs = Check::read(&mut super::super::lockstep::Reader(&out)).expect("reads");
+        let d = check(3).compare(&theirs, 1).expect("the graph differs");
+        assert_eq!(d.sections, ["graph"]);
     }
 
     /// What the hook adds to a check when the game hands over a ready
