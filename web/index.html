@@ -35,6 +35,9 @@
     // The first failure is the one shown: what follows it (the trap after a
     // panic) says less.
     let stopped = false;
+    // A failed promise while the game was loading: shown, but the game may
+    // still start.
+    let rejected = false;
 
     // How much of the game has arrived: its wasm, then its asset pack. The
     // sizes are the packager's, as a server only tells the compressed ones.
@@ -61,16 +64,17 @@
     // Fetches the wasm, watching a copy of the answer: the browser compiles
     // the answer itself while it comes in, and caches the result.
     async function download() {
+      const file = "./game_bg.wasm";
       try {
-        const answer = await fetch("./game_bg.wasm");
-        if (!answer.ok) return undefined;
+        const answer = await fetch(file);
+        if (!answer.ok) return file;
         const reader = answer.clone().body.getReader();
         (async () => {
           for (let part; !(part = await reader.read()).done; showProgress()) arrived.wasm += part.value.length;
         })().catch(() => {});
         return answer;
       } catch {
-        return undefined; // init fetches it, and says what is wrong
+        return file; // init fetches it, and says what is wrong
       }
     }
 
@@ -84,11 +88,19 @@
       status.textContent = message;
     }
 
+    // Why the game didn't start. After an update a browser or a host can
+    // still have one of the old files: then the wasm lacks what game.js calls.
+    function reason(error) {
+      const text = error?.message ?? String(error);
+      const mixed = error?.name === "LinkError" || /game_bg\.js|\bwasm\.\w+ is not a function/.test(text);
+      return mixed ? "its files are from two different versions. Reload the page, or try again later" : text;
+    }
+
     function started(error) {
       if (error) {
         stopped = true;
-        showError("Could not start the game: " + (error.message ?? String(error)));
-      } else if (status.className !== "error") {
+        showError("Could not start the game: " + reason(error));
+      } else if (status.className !== "error" || rejected) {
         status.remove();
         statusShown = false;
         if (loading) loading.hidden = true;
@@ -123,7 +135,16 @@
     window.addEventListener("error", (e) => {
       if (stopped) return;
       stopped = true;
-      showError("The game stopped: " + e.message + " (see the browser console)");
+      const what = statusShown ? "Could not start the game: " + reason(e) : "The game stopped: " + e.message;
+      showError(what + " (see the browser console)");
+    });
+
+    // Only while the game loads, which nothing else would end: a game that
+    // runs goes on after, say, a browser that refused to go fullscreen.
+    window.addEventListener("unhandledrejection", (e) => {
+      if (stopped || !statusShown || String(e.reason).includes("Using exceptions for control flow")) return;
+      rejected = true;
+      showError("Could not start the game: " + reason(e.reason));
     });
 
     async function start() {

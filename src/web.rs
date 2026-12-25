@@ -292,7 +292,7 @@ async fn fetch_files() {
             )),
         }
     }
-    let names: Vec<String> = match bytes(window.fetch_with_str(INDEX)).await {
+    let names: Vec<String> = match bytes(fetch_loose(&window, INDEX)).await {
         Ok(json) => serde_json::from_slice(&json).unwrap_or_else(|e| {
             log::error(&format!("ponko: {INDEX} isn't a JSON list of file names: {e}"));
             Vec::new()
@@ -305,7 +305,7 @@ async fn fetch_files() {
     for name in names {
         let window = window.clone();
         let request = future_to_promise(async move {
-            match bytes(window.fetch_with_str(&format!("assets/{name}"))).await {
+            match bytes(fetch_loose(&window, &format!("assets/{name}"))).await {
                 Ok(data) => crate::assets::insert_web_file(name, data),
                 Err(e) => log::error(&format!("ponko: could not fetch assets/{name}: {e}")),
             }
@@ -320,7 +320,8 @@ async fn fetch_files() {
 /// [`FIRST_RANGE`] bytes, whose header says how long it is (and which hold
 /// all of a small pack), then the rest. The header is checked before the
 /// rest is asked for. A server that ignores ranges sends the whole pack in
-/// answer to the first.
+/// answer to the first. A pack that was replaced between the two, by an
+/// update of the game, is fetched again, whole.
 async fn fetch_pack(window: &web_sys::Window, url: &str) -> Result<crate::assets::PackSource, String> {
     let (status, first) = ranged(window, url, 0, FIRST_RANGE - 1).await?;
     let mut bytes = Vec::new();
@@ -330,7 +331,11 @@ async fn fetch_pack(window: &web_sys::Window, url: &str) -> Result<crate::assets
         let total = header.total_len();
         progress::arrived(total.min(bytes.len() as u64), total);
         if (bytes.len() as u64) < total {
-            let (status, rest) = ranged(window, url, bytes.len() as u64, total - 1).await?;
+            let (mut status, mut rest) = ranged(window, url, bytes.len() as u64, total - 1).await?;
+            if status == 206 && file_version(&first) != file_version(&rest) {
+                rest = response(window.fetch_with_str(url)).await?;
+                status = rest.status();
+            }
             if status != 206 {
                 bytes.clear();
             }
@@ -342,6 +347,19 @@ async fn fetch_pack(window: &web_sys::Window, url: &str) -> Result<crate::assets
         read_into(&first, &mut bytes, |_| {}).await?;
     }
     crate::assets::PackSource::from_bytes(url, bytes).map_err(|e| e.message().to_string())
+}
+
+/// What the server says about which version of a file it answered with.
+fn file_version(response: &web_sys::Response) -> [Option<String>; 2] {
+    ["ETag", "Last-Modified"].map(|name| response.headers().get(name).ok().flatten())
+}
+
+/// A file of `assets/` that a page without a pack loads: its address stays
+/// the same when it changes, so the browser asks whether it did.
+fn fetch_loose(window: &web_sys::Window, url: &str) -> js_sys::Promise {
+    let init = web_sys::RequestInit::new();
+    init.set_cache(web_sys::RequestCache::NoCache);
+    window.fetch_with_str_and_init(url, &init)
 }
 
 /// A `fetch` of bytes `from..=to` of `url`: the status (206 for the range,
