@@ -173,7 +173,8 @@ pub struct CarState {
 /// ```
 /// use ponko::prelude::*;
 /// use ponko::attach::Attached3D;
-/// use ponko::d3::{Car, Model, Transform, WheelModel};
+/// use ponko::d3::{Car, Transform, WheelModel};
+/// use ponko::render::Model;
 ///
 /// fn spawn(ctx: &mut Ctx, body: Model, tyre: Model) {
 ///     let car = ctx.world.spawn((Transform::default(), Car::kart(vec3(1.2, 0.6, 1.8)), body));

@@ -688,6 +688,10 @@ impl WindowService {
         self.backend = Box::new(backend);
         self.settings = settings;
     }
+    /// What the game asks of its window, for a run that opens none.
+    pub(crate) fn expect(&mut self, settings: WindowSettings) {
+        self.settings = settings;
+    }
     /// Requested preferences, suitable for `Storage::write_json`.
     pub fn settings(&self) -> &WindowSettings {
         &self.settings

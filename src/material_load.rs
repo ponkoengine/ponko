@@ -83,7 +83,7 @@ impl Ctx {
     /// are missing, keys no material has. Each names its key.
     ///
     /// ```no_run
-    /// # fn f(ctx: &mut ponko::Ctx) -> Result<(), ponko::error::Error> {
+    /// # fn f(ctx: &mut ponko::prelude::Ctx) -> Result<(), ponko::error::Error> {
     /// ctx.load_sprite_material("materials/dissolve.json")?;
     /// for problem in ctx.material_problems("materials/dissolve.json") {
     ///     eprintln!("dissolve: {problem}");
@@ -106,7 +106,7 @@ impl Ctx {
     /// are then left as they were.
     ///
     /// ```no_run
-    /// # fn f(ctx: &mut ponko::Ctx, shinier: &str) -> Result<(), Box<dyn std::error::Error>> {
+    /// # fn f(ctx: &mut ponko::prelude::Ctx, shinier: &str) -> Result<(), Box<dyn std::error::Error>> {
     /// std::fs::write("assets/materials/stone.json", shinier)?;
     /// ctx.reload_material("materials/stone.json")?;
     /// # Ok(())

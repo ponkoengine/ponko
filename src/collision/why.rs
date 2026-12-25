@@ -75,7 +75,7 @@ impl Ctx {
     /// #     .physics(Vec2::ZERO)
     /// #     .collision_layers(CollisionLayers::new(["bullet", "enemy"]).ignore("bullet", "enemy"))
     /// #     .setup(main_scene)
-    /// #     .sim_system_in(Phase::SimLast, debug_shots)
+    /// #     .add(Phase::SimLast, debug_shots)
     /// #     .run_headless(2);
     /// ```
     #[must_use]

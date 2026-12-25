@@ -394,7 +394,7 @@ impl crate::ctx::Ctx {
     /// just now, or has it in memory. Whether one of that file is loaded.
     ///
     /// ```no_run
-    /// # fn f(ctx: &mut ponko::Ctx, better: &str) -> Result<(), Box<dyn std::error::Error>> {
+    /// # fn f(ctx: &mut ponko::prelude::Ctx, better: &str) -> Result<(), Box<dyn std::error::Error>> {
     /// std::fs::write("assets/shaders/water.wgsl", better)?;
     /// ctx.reload_shader("shaders/water.wgsl")?;
     /// # Ok(())

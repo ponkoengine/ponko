@@ -193,7 +193,7 @@ impl Ctx {
     /// # use ponko::prelude::*;
     /// fn name(ctx: &mut Ctx, enemy: Entity, at: Vec2) {
     ///     if !ctx.hidden_in_fog(enemy) {
-    ///         ctx.gfx.text("Thief", at, 16.0, Color::WHITE);
+    ///         ctx.gfx.draw_text("Thief", at, 16.0, Color::WHITE);
     ///     }
     /// }
     /// ```

@@ -14,7 +14,7 @@ use crate::{
 /// How a sound with a place in the 2D world is heard (Rust
 /// `d2::AudioSource`). Start with `ponko_audio_source2d_default`.
 /// ```
-/// assert_eq!(ponko_ffi::ponko_audio_source2d_default().far, 800.0);
+/// assert_eq!(ponko_ffi::ponko_audio_source2d_default().far_distance, 800.0);
 /// ```
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]

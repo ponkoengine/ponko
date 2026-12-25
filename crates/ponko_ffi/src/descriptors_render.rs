@@ -763,7 +763,7 @@ unsafe fn particles_from_c(settings: *const PonkoParticleSettings3DEx) -> Result
 /// `ponko_ctx_set_particle_emitter3d_ex`; the other pointers null or valid.
 /// ```
 /// use std::ptr::{null, null_mut};
-/// let at = ponko_ffi::PonkoTransform3D::default();
+/// let at = ponko_ffi::ponko_transform3d_at(Default::default());
 /// let s = unsafe { ponko_ffi::ponko_ctx_play_effect3d(null_mut(), null(), at, null(), null(), null_mut()) };
 /// assert_eq!(s, ponko_ffi::PonkoStatus::PONKO_INVALID_ARGUMENT);
 /// ```
@@ -847,11 +847,11 @@ pub const PONKO_CAMERA3D_EX_VERSION: u32 = 2;
 /// `debug_draw`.
 /// ```
 /// use ponko_ffi::*;
-/// let c = PonkoCamera3D { position: Default::default(), rotation: ponko_quat_identity(), fov_y: 1.0, near: 0.1, far: 100.0 };
+/// let c = PonkoCamera3D { position: Default::default(), rotation: ponko_quat_identity(), fov_y: 1.0, near_plane: 0.1, far_plane: 100.0 };
 /// let mut e: PonkoCamera3DEx = unsafe { std::mem::zeroed() };
 /// (e.struct_size, e.version) = (size_of::<PonkoCamera3DEx>() as u32, PONKO_CAMERA3D_EX_VERSION);
 /// assert_eq!(unsafe { ponko_camera3d_ex_from(&c, &mut e) }, PonkoStatus::PONKO_OK);
-/// assert_eq!((e.camera.far, e.occlusion_culling, e.particles), (100.0, false, true));
+/// assert_eq!((e.camera.far_plane, e.occlusion_culling, e.particles), (100.0, false, true));
 /// assert_eq!(e.debug_draw, PonkoDebugDraw::PONKO_DEBUG_DRAW_DEFAULT as u32);
 /// ```
 #[repr(C)]
@@ -984,7 +984,7 @@ pub const PONKO_TARGET_CAMERA_EX_VERSION: u32 = 3;
 /// ```
 /// use ponko_ffi::*;
 /// let t = PonkoTargetCamera {
-///     camera: PonkoCamera3D { position: Default::default(), rotation: ponko_quat_identity(), fov_y: 1.0, near: 0.1, far: 100.0 },
+///     camera: PonkoCamera3D { position: Default::default(), rotation: ponko_quat_identity(), fov_y: 1.0, near_plane: 0.1, far_plane: 100.0 },
 ///     target: PonkoTexture { id: 0, width: 64, height: 64 },
 ///     has_clip_plane: false,
 ///     clip_plane: [0.0; 4],

@@ -20,7 +20,7 @@
 //!     }
 //! }
 //! Game::new("Coins", 640, 360).sim_system(collect).run_headless_with(1, |ctx| {
-//!     let gold = ctx.gfx.load_texture("coin.png");
+//!     let gold = ctx.gfx.load_texture("crab.png");
 //!     ctx.world.spawn((Coin, Clickable::default(), Sprite::new(gold), Transform::at(vec2(50.0, 50.0))));
 //! });
 //! ```
@@ -382,7 +382,7 @@ impl Pointer {
     /// # use ponko::prelude::*;
     /// # fn f(ctx: &mut Ctx) {
     /// if let Some(thing) = ctx.pointer.hovered() {
-    ///     println!("{thing} is under the mouse");
+    ///     println!("{thing:?} is under the mouse");
     /// }
     /// # }
     /// ```

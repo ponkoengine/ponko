@@ -1251,7 +1251,8 @@ impl Ctx {
     /// fn report(ctx: &mut Ctx) {
     ///     let d = ctx.ecs_diagnostics();
     ///     assert_eq!(d.entities, 2);
-    ///     assert_eq!(d.systems[0].phase, "AfterPhysics");
+    ///     let me = d.systems.iter().find(|s| s.name.ends_with("report")).unwrap();
+    ///     assert_eq!(me.phase, "AfterPhysics");
     ///     println!("{}", serde_json::to_string_pretty(&d).unwrap());
     /// }
     /// Game::new("t", 1, 1).sim_system(report).run_headless_with(1, |ctx| {
@@ -1854,7 +1855,7 @@ impl Ctx {
     /// logged and drawn as squares.
     ///
     /// ```no_run
-    /// # fn f(ctx: &mut ponko::Ctx) -> Result<(), ponko::error::Error> {
+    /// # fn f(ctx: &mut ponko::prelude::Ctx) -> Result<(), ponko::error::Error> {
     /// let crab = ponko::prelude::json!({ "Sprite": { "texture": "crab.png" } });
     /// ctx.load_scene_assets(&crab)?;
     /// # Ok(())

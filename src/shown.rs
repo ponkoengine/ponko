@@ -17,7 +17,8 @@
 //!    [`Shown::mouse_motion`] and [`Shown::pads`]; what the game wants of the
 //!    window it hasn't got is in [`Shown::wishes`].
 //!
-//! ```no_run
+#![cfg_attr(feature = "embed", doc = "```no_run")]
+#![cfg_attr(not(feature = "embed"), doc = "```ignore")]
 //! use ponko::embed::Gpu;
 //! use ponko::shown::{BY, Screen, Shown};
 //!

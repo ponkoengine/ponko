@@ -310,7 +310,7 @@ impl TextParams {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// let glow = TextParams::default().with_shadow(Vec2::ZERO, Color::ORANGE).with_shadow_blur(8.0);
+    /// let glow = TextParams::default().with_shadow(Vec2::ZERO, Color::YELLOW).with_shadow_blur(8.0);
     /// assert_eq!(glow.shadow.blur, 8.0);
     /// ```
     #[must_use]

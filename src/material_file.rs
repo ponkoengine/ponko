@@ -40,7 +40,8 @@ const MAX_BASES: usize = 16;
 ///
 /// ```
 /// use ponko::assets::MaterialFile;
-/// let wet = MaterialFile { roughness: Some(0.1), ..MaterialFile::based_on("stone.json") };
+/// let mut wet = MaterialFile::based_on("stone.json");
+/// wet.roughness = Some(0.1);
 /// assert_eq!(wet.to_json()["roughness"], 0.1);
 /// ```
 #[derive(ponko_macros::Describe, Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

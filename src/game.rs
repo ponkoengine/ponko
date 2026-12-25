@@ -1602,11 +1602,11 @@ impl Game {
     /// #[derive(Component)]
     /// struct B;
     /// let plan = Game::new("barrier", 1, 1)
-    ///     .add(Phase::AfterPhysics, (|_: &mut SystemView| {}).access(SystemAccess::new().write::<A>()))
-    ///     .barrier(Phase::AfterPhysics)
-    ///     .add(Phase::AfterPhysics, (|_: &mut SystemView| {}).access(SystemAccess::new().write::<B>()))
+    ///     .add(Phase::Frame, (|_: &mut SystemView| {}).access(SystemAccess::new().write::<A>()))
+    ///     .barrier(Phase::Frame)
+    ///     .add(Phase::Frame, (|_: &mut SystemView| {}).access(SystemAccess::new().write::<B>()))
     ///     .schedule_plan();
-    /// assert_eq!(plan.stages_in(Phase::AfterPhysics).len(), 2);
+    /// assert_eq!(plan.stages_in(Phase::Frame).len(), 2);
     /// ```
     pub fn barrier(mut self, phase: Phase) -> Self {
         if !self.pending_barriers.contains(&phase) {
@@ -1640,11 +1640,11 @@ impl Game {
     /// #[derive(Component)]
     /// struct B;
     /// let mut game = Game::new("order", 1, 1);
-    /// let first = game.add_system(Phase::AfterPhysics, (|_: &mut SystemView| {}).access(SystemAccess::new().write::<A>()));
-    /// let second = game.add_system(Phase::AfterPhysics, (|_: &mut SystemView| {}).access(SystemAccess::new().write::<B>()));
-    /// assert_eq!(game.schedule_plan().stages_in(Phase::AfterPhysics).len(), 1);
+    /// let first = game.add_system(Phase::Frame, (|_: &mut SystemView| {}).access(SystemAccess::new().write::<A>()));
+    /// let second = game.add_system(Phase::Frame, (|_: &mut SystemView| {}).access(SystemAccess::new().write::<B>()));
+    /// assert_eq!(game.schedule_plan().stages_in(Phase::Frame).len(), 1);
     /// let game = game.order(first, second);
-    /// assert_eq!(game.schedule_plan().stages_in(Phase::AfterPhysics).len(), 2);
+    /// assert_eq!(game.schedule_plan().stages_in(Phase::Frame).len(), 2);
     /// ```
     pub fn order(mut self, first: SystemId, second: SystemId) -> Self {
         self.order.push((first, second));
@@ -4709,6 +4709,8 @@ impl Game {
             if let Err(e) = ctx.window.request(crate::window::WindowRequest::Settings(settings)) {
                 ponko_base::say!(Warn, "opening the window with its default settings: {e}");
             }
+        } else {
+            ctx.window.expect(self.default_window_settings());
         }
         let control = self.start_control(&mut ctx, true);
         ctx.start_settings(self.player_part.take(), self.own_folder());

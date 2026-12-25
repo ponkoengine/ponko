@@ -166,7 +166,7 @@ impl Input {
     /// ```
     /// # use ponko::prelude::*;
     /// # fn f(ctx: &mut Ctx) {
-    /// ctx.input.rumble_player(1, ponko::input::Rumble::new(0.8, 0.3, 0.2));
+    /// ctx.input.rumble_player(1, ponko::input::Rumble::new(0.8, 0.3));
     /// # }
     /// ```
     pub fn rumble_player(&mut self, player: usize, rumble: Rumble) {

@@ -514,7 +514,7 @@ impl Graphics {
     /// ```
     /// # use ponko::prelude::*;
     /// # fn clicked(ctx: &mut Ctx, name: &str, left: f32) -> usize {
-    /// let x = ctx.input.mouse_position().x - left;
+    /// let x = ctx.input.mouse_pos().x - left;
     /// ctx.gfx.text_index_at(name, Font::DEFAULT, 20.0, x)
     /// # }
     /// ```
