@@ -38,6 +38,12 @@ Thresholds:
 | all archetypes ≤ 512 rows, more than one chunk | first 512 rows run on the calling thread, timed; if the whole query projects under **50 µs**, the rest runs there too (as before), otherwise in parallel |
 | the same on the web (no clock) | calling thread (unchanged) |
 
+**Since #1665** all of the numbers below are history. The calling thread
+works on the loop with the others (`crates/ponko_ecs/src/crew.rs`), a loop of
+any size is timed after 8, 64 and 512 rows, heavy rows go out in pieces of
+about 25 µs, and loops under 8 ms stay on one thread for a while after other
+programs have held one up. See [the measurements](#a-few-hundred-heavy-rows-1665).
+
 Since #181 every loop of more than one chunk is timed, whatever the size
 of its archetypes: its first 64 rows, and if those already project it over
 50 µs (and took long enough to read on the clock) the rest goes parallel at
@@ -201,3 +207,78 @@ parallel queries don't allocate on the querying thread; unit tests in
 steady size. The unsafe code
 passes under Miri (`parallel` and `changes` with tree borrows, and every
 test without the `parallel` feature).
+
+## A few hundred heavy rows (#1665)
+
+`cargo run --release -p ponko_bench --bin short_loops` runs every loop after a
+pause, in which the other threads have gone to sleep, on one core and on all
+in turn. With a number it keeps that many threads busy meanwhile. Apple M4 Max
+(14 cores), 2026-12-25, load about 5. Median / 90th percentile in ms, and how
+many times the median is faster:
+
+| Rows | Each | One core | All cores | |
+|---|---|---:|---:|---|
+| 50 | 3.5 µs | 0.170 / 0.173 | 0.170 / 0.173 | 1.0× |
+| 100 | 3.5 µs | 0.332 / 0.347 | 0.140 / 0.151 | 2.4× |
+| 200 | 3.5 µs | 0.659 / 0.687 | 0.172 / 0.187 | 3.8× |
+| 500 | 3.5 µs | 1.688 / 1.723 | 0.266 / 0.333 | 6.3× |
+| 1,000 | 3.5 µs | 3.387 / 3.452 | 0.452 / 0.601 | 7.5× |
+| 5,000 | 3.5 µs | 17.034 / 17.166 | 2.208 / 2.325 | 7.7× |
+| 300 | 0.35 µs | 0.069 / 0.069 | 0.069 / 0.070 | 1.0× |
+| 10,000 | 0.025 µs | 0.052 / 0.053 | 0.030 / 0.034 | 1.7× |
+
+Before, up to 512 rows always ran on one core and 1,000 on two.
+
+With 14 busy threads beside it, on 14 cores:
+
+| Rows | Each | One core | All cores | |
+|---|---|---:|---:|---|
+| 50 | 3.5 µs | 0.170 / 0.280 | 0.170 / 0.170 | 1.0× |
+| 100 | 3.5 µs | 0.339 / 0.560 | 0.339 / 0.560 | 1.0× |
+| 200 | 3.5 µs | 0.678 / 1.121 | 0.678 / 1.122 | 1.0× |
+| 500 | 3.5 µs | 1.695 / 2.828 | 1.695 / 2.902 | 1.0× |
+| 1,000 | 3.5 µs | 3.390 / 6.245 | 3.389 / 6.199 | 1.0× |
+| 5,000 | 3.5 µs | 18.372 / 26.676 | 6.106 / 12.497 | 3.0× |
+| 300 | 0.35 µs | 0.066 / 0.155 | 0.067 / 0.155 | 1.0× |
+| 10,000 | 0.025 µs | 0.054 / 0.186 | 0.051 / 0.187 | 1.1× |
+
+A helper that loses its core in the middle of a piece holds up the whole
+loop, so after two such stalls the shorter loops stay on one thread for a
+while. The means of these short loops
+scatter between 0.9 and 1.3 times as fast as one core.
+
+Loops in a row, as `par-arch` has them: three rounds in turn with the revision
+before, the middle round of each (median / 95th percentile in ms):
+
+| Workload | Before | Now |
+|---|---:|---:|
+| 1x1000000 light | 0.112 / 0.148 | 0.101 / 0.110 |
+| 1x1000000 heavy | 2.677 / 2.766 | 2.478 / 2.529 |
+| 4x250000 light | 0.108 / 0.140 | 0.103 / 0.109 |
+| 4x250000 heavy | 2.734 / 2.820 | 2.570 / 2.611 |
+| 1x65536 light | 0.047 / 0.072 | 0.010 / 0.010 |
+| 1x65536 heavy | 0.274 / 0.329 | 0.199 / 0.209 |
+| 1x16384 light | 0.012 / 0.012 | 0.012 / 0.012 |
+| 1x16384 heavy | 0.085 / 0.126 | 0.079 / 0.084 |
+| 1x4096 light | 0.003 / 0.003 | 0.003 / 0.003 |
+| 1x4096 heavy | 0.058 / 0.095 | 0.039 / 0.041 |
+| 1x1024 light | 0.001 / 0.001 | 0.001 / 0.001 |
+| 1x1024 heavy | 0.023 / 0.023 | 0.023 / 0.023 |
+| 4096x256 light | 0.161 / 0.235 | 0.165 / 0.204 |
+| 4096x256 heavy | 3.029 / 3.151 | 2.867 / 2.922 |
+| 4096x16 light | 0.070 / 0.115 | 0.045 / 0.055 |
+| 4096x16 heavy | 0.300 / 0.386 | 0.221 / 0.234 |
+| 1024x64 light | 0.054 / 0.079 | 0.032 / 0.037 |
+| 1024x64 heavy | 0.282 / 0.347 | 0.210 / 0.225 |
+| 2048x16 light | 0.037 / 0.040 | 0.037 / 0.054 |
+| 2048x16 heavy | 0.170 / 0.212 | 0.137 / 0.146 |
+| 1024x16 light | 0.019 / 0.019 | 0.019 / 0.027 |
+| 1024x16 heavy | 0.095 / 0.129 | 0.088 / 0.094 |
+| 512x16 light | 0.009 / 0.010 | 0.010 / 0.010 |
+| 512x16 heavy | 0.081 / 0.107 | 0.070 / 0.075 |
+| 256x16 light | 0.005 / 0.005 | 0.005 / 0.005 |
+| 256x16 heavy | 0.062 / 0.110 | 0.038 / 0.040 |
+| 64x8 light | 0.001 / 0.001 | 0.001 / 0.001 |
+| 64x8 heavy | 0.012 / 0.012 | 0.012 / 0.012 |
+| 1024x64+500000 light | 0.102 / 0.159 | 0.089 / 0.095 |
+| 1024x64+500000 heavy | 1.599 / 1.697 | 1.429 / 1.492 |

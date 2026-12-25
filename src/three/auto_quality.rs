@@ -4,6 +4,7 @@
 pub use ponko_render::three::auto_quality::*;
 use serde::{Deserialize, Serialize};
 
+#[cfg(any(test, feature = "window"))]
 use super::GraphicsQuality;
 #[cfg(test)]
 use super::SceneSettings;

@@ -234,6 +234,8 @@ Light updates are memory-bandwidth-bound, so extra cores help less. Heavy update
 
 Parallel queries across few huge versus many small archetypes, with their
 crossover thresholds: [PAR_ARCHETYPES.md](PAR_ARCHETYPES.md) (`-- par-arch`).
+A few hundred heavy entities, once a frame, on a quiet and on a busy machine:
+`cargo run --release -p ponko_bench --bin short_loops [busy threads]`.
 
 Sparse, frequently toggled components (many independent tags and effects):
 archetypes against a sparse-set prototype and against flags in one dense

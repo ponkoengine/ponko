@@ -980,25 +980,32 @@ const PAR_MIN_CHUNK: usize = if cfg!(miri) { 64 } else { 512 };
 /// balance uneven per-entity work.
 #[cfg(feature = "parallel")]
 const PAR_MAX_CHUNK: usize = if cfg!(miri) { 64 } else { 8192 };
-/// A loop of more than one chunk runs its first rows on the calling thread,
-/// timed, and stays there when they project the whole loop to under this
-/// many nanoseconds: below that, waking other threads costs more than it
-/// saves, and on a busy machine a woken thread may not run for
-/// milliseconds. The measured crossover is in
-/// `crates/ponko_bench/PAR_ARCHETYPES.md`. Zero under Miri, so tests always
+/// A loop runs its first rows on the calling thread, timed, and stays there
+/// when what is left would take less than this many nanoseconds: below that,
+/// waking other threads costs more than it saves. The measured crossover is
+/// in `crates/ponko_bench/PAR_ARCHETYPES.md`. Zero under Miri, so tests always
 /// reach the parallel path.
 #[cfg(feature = "parallel")]
 const PAR_SERIAL_BUDGET_NS: u128 = if cfg!(miri) { 0 } else { 50_000 };
-/// Rows timed first. A loop already clearly over the budget after these
-/// goes parallel at once, so heavy work runs few rows on one thread before
-/// the others start; a cheap one times `PAR_MIN_CHUNK` rows in all.
+/// The same for a loop of up to `PAR_MIN_CHUNK` rows, which wins less: some
+/// of it is over when the others have woken up.
 #[cfg(feature = "parallel")]
-const PAR_PROBE_FIRST: usize = 64;
-/// The shortest time projected from after the first rows: below it the
-/// clock (a tick is about 42 ns on Apple silicon) can't tell cheap rows
-/// from heavy ones, so the probe goes on to `PAR_MIN_CHUNK` rows.
+const PAR_SHORT_BUDGET_NS: u128 = if cfg!(miri) { u128::MAX } else { 150_000 };
+/// The same while other programs keep the cores busy: about as long as a loop
+/// waits when one of its threads loses its core.
 #[cfg(feature = "parallel")]
-const PAR_PROBE_RESOLUTION_NS: u128 = 250;
+const PAR_STRAINED_BUDGET_NS: u128 = if cfg!(miri) { 0 } else { 8_000_000 };
+/// After how many rows the clock is read, and the shortest time that counts
+/// there. A loop that is clearly over the budget after the first few goes
+/// parallel at once, so heavy work runs little on one thread before the
+/// others start. A tick of the clock is about 42 ns on Apple silicon: shorter
+/// times can't tell cheap rows from heavy ones, so the next step decides.
+#[cfg(feature = "parallel")]
+const PAR_PROBES: [(usize, u128); 3] = [(8, 1_000), (64, 250), (PAR_MIN_CHUNK, 0)];
+/// How long a chunk of heavy rows takes: the last ones are done at about the
+/// same time, and handing one out costs nothing against it.
+#[cfg(feature = "parallel")]
+const PAR_CHUNK_NS: u128 = 25_000;
 
 /// A parallel query's work plan: its rows in query order, how many there
 /// are, the chunk size to split them into (`None`: run on this thread), and
@@ -1021,50 +1028,58 @@ impl Plan {
     fn run_serial_part(&self, serial: impl FnMut(usize, usize)) -> Option<(usize, usize)> {
         // The clock starts at its first reading, when the probe starts.
         let mut start = None;
-        self.run_serial_part_timed(serial, move || {
-            start.get_or_insert_with(std::time::Instant::now).elapsed().as_nanos()
-        })
+        let clock = move || start.get_or_insert_with(std::time::Instant::now).elapsed().as_nanos();
+        self.run_serial_part_timed(serial, clock, crate::par::strained)
     }
 
     /// [`run_serial_part`](Self::run_serial_part) with the clock given:
     /// `elapsed()` is the time in nanoseconds since its first call.
     ///
-    /// Times the first `PAR_PROBE_FIRST` rows; if they already project the
-    /// whole loop over `PAR_SERIAL_BUDGET_NS` (measured, not a tick or two
-    /// of the clock), the rest goes parallel. Otherwise it times up to
-    /// `PAR_MIN_CHUNK` rows and runs the whole loop here if it projects
-    /// under the budget.
+    /// Reads the clock at `PAR_PROBES`. If the rows so far project what is
+    /// left to over the budget, that goes parallel, in chunks of the plan's
+    /// size or, if the rows are heavy, of about `PAR_CHUNK_NS`. Otherwise the
+    /// whole loop runs here, and so does one of a few milliseconds while
+    /// other programs keep the cores busy (`strained`).
     fn run_serial_part_timed(
         &self,
         mut serial: impl FnMut(usize, usize),
         mut elapsed: impl FnMut() -> u128,
+        strained: impl Fn() -> bool,
     ) -> Option<(usize, usize)> {
-        let chunk = match self.chunk {
-            None => {
-                serial(0, self.total);
-                return None;
-            }
-            Some(chunk) => chunk,
+        let Some(chunk) = self.chunk else {
+            serial(0, self.total);
+            return None;
         };
         if !self.probe {
             return Some((0, chunk));
         }
-        let total = self.total as u128;
-        let first = PAR_PROBE_FIRST.min(self.total);
+        let budget = if self.total <= PAR_MIN_CHUNK {
+            PAR_SHORT_BUDGET_NS
+        } else {
+            PAR_SERIAL_BUDGET_NS
+        };
+        let mut done = 0;
         elapsed();
-        serial(0, first);
-        let spent = elapsed();
-        if spent >= PAR_PROBE_RESOLUTION_NS && spent * total / first as u128 >= PAR_SERIAL_BUDGET_NS {
-            return Some((first, chunk));
+        for (rows, least) in PAR_PROBES {
+            let upto = rows.min(self.total);
+            serial(done, upto);
+            done = upto;
+            if done == self.total {
+                return None;
+            }
+            let spent = elapsed();
+            let left = (self.total - done) as u128;
+            let left = spent * left / done as u128;
+            if spent >= least && left >= budget {
+                if left < PAR_STRAINED_BUDGET_NS && strained() {
+                    break;
+                }
+                let heavy = PAR_CHUNK_NS * done as u128 / spent.max(1);
+                return Some((done, chunk.min(heavy.max(1) as usize)));
+            }
         }
-        let probe = PAR_MIN_CHUNK.min(self.total).max(first);
-        serial(first, probe);
-        let projected = elapsed() * total / probe as u128;
-        if projected < PAR_SERIAL_BUDGET_NS {
-            serial(probe, self.total);
-            return None;
-        }
-        Some((probe, chunk))
+        serial(done, self.total);
+        None
     }
 }
 
@@ -1685,13 +1700,15 @@ impl<'w, Q: QueryData> Query<'w, Q> {
     /// hold many small archetypes or part of a big one, so many small
     /// archetypes use every core too. Use it for heavy per-entity work over
     /// many entities; for a few thousand cheap updates, `for_each` is just as
-    /// fast. It begins to help above 512 entities: up to there a loop is one
-    /// chunk and stays on the calling thread, however heavy its work, and a
-    /// chunk is never smaller, so 1,000 entities use two threads. A loop of
-    /// more than one chunk of rows times its first rows and stays on the
-    /// calling thread if the whole loop would take under about 50 µs,
-    /// whatever the number or size of its archetypes: the work
-    /// measured decides, not the entity count.
+    /// fast. The work decides, not the number of entities: a loop times its
+    /// first rows and stays on the calling thread if the rest would take under
+    /// about 50 µs, or 150 µs for up to 512 entities. So 500 enemies that think
+    /// for 3.5 µs each use every core, and 10,000 positions that move don't.
+    ///
+    /// The calling thread works on the loop too, and others help as they wake
+    /// up. While other programs keep the cores busy, loops of less than about
+    /// 8 ms stay on the calling thread: a thread that loses its core in the
+    /// middle of a chunk would hold up the whole loop.
     ///
     /// `f` can't capture `&mut` state (it runs on many threads at once). To
     /// spawn or despawn, collect what you need and use commands afterwards.
@@ -1800,10 +1817,9 @@ impl<'w, Q: QueryData> Query<'w, Q> {
                 push(0, len);
             }
         }
-        // About 4 chunks per thread, so heavy per-entity work (neighbor
-        // search) uses every core even for a few thousand entities, but at
-        // least `PAR_MIN_CHUNK` rows so cheap loops stay vectorized and
-        // scheduling stays negligible.
+        // About 4 chunks per thread, but at least `PAR_MIN_CHUNK` rows so
+        // cheap loops stay vectorized and scheduling stays negligible. Heavy
+        // rows get smaller chunks once they are timed.
         // A loop this short is one chunk with any number of threads: asking
         // for the number would start the thread pool for nothing.
         let threads = if total <= PAR_MIN_CHUNK {
@@ -1812,13 +1828,13 @@ impl<'w, Q: QueryData> Query<'w, Q> {
             crate::par::threads().max(1)
         };
         let chunk = (total / (threads * 4)).clamp(PAR_MIN_CHUNK, PAR_MAX_CHUNK);
-        // A loop of more than one chunk times its first rows to decide
-        // whether to share them out: by the work measured, not by how many
-        // rows there are (see `Plan::run_serial_part`). The web has no
-        // clock: there rows of small archetypes only (none bigger than
-        // `PAR_MIN_CHUNK`) run here, and others on all threads.
+        // The first rows are timed to decide whether to share the others out
+        // and in which pieces: by the work measured, not by how many rows
+        // there are (see `Plan::run_serial_part`). The web has no clock:
+        // there one chunk, and rows of small archetypes only (none bigger
+        // than `PAR_MIN_CHUNK`), run here, and others on all threads.
         let web = cfg!(target_family = "wasm");
-        let serial = total <= chunk || (web && longest <= PAR_MIN_CHUNK);
+        let serial = web && (total <= chunk || longest <= PAR_MIN_CHUNK);
         Plan {
             tasks,
             cached_columns,
@@ -1849,7 +1865,6 @@ impl<'w, Q: QueryData> Query<'w, Q> {
     /// the plan has a chunk size, then gives the plan storage back to the world.
     #[cfg(feature = "parallel")]
     fn par_run(&mut self, plan: Plan, f: impl Fn(usize, Q::Item<'_>) + Send + Sync) {
-        use rayon::prelude::*;
         let work = self.par_work(&plan);
         let total = plan.total;
         // SAFETY: the plan was built under this query's world borrow, whose
@@ -1864,7 +1879,7 @@ impl<'w, Q: QueryData> Query<'w, Q> {
                 // and every position is one row of one archetype.
                 tally.count(|| unsafe { work.visit_shared(lo, (lo + chunk).min(total), &f) });
             };
-            crate::par::run(|| (0..chunks).into_par_iter().for_each(one));
+            crate::par::share(chunks, &one);
             tally.finish();
         }
         self.world.par_plan.give_back(plan.tasks);
@@ -1913,7 +1928,7 @@ impl<'w, Q: QueryData> Query<'w, Q> {
         unsafe impl<R: Send> Sync for Slots<R> {}
 
         out.clear();
-        let plan = self.par_plan();
+        let mut plan = self.par_plan();
         let n = plan.total;
         out.reserve(n);
         let slots = Slots(out.as_mut_ptr());
@@ -1972,6 +1987,8 @@ impl<'w, Q: QueryData> Query<'w, Q> {
                 }
             }
 
+            // Rayon runs this one, and its caller waits for the pool to wake.
+            plan.chunk = plan.chunk.filter(|_| n > PAR_MIN_CHUNK);
             let work = self.par_work(&plan);
             let leaf = |lo: usize, hi: usize, initialized: &mut Initialized<R>| {
                 // SAFETY: the plan was built under this query's world borrow,
@@ -2329,10 +2346,11 @@ mod par_plan_tests {
         (w, seen)
     }
 
-    /// Runs the serial part of a plan of `total` rows split into chunks,
-    /// on a clock that advances `ns_per_row(rows run)` nanoseconds; returns
-    /// how many rows ran here and where the parallel part starts, if any.
-    fn serial_part(total: usize, ns: impl Fn(usize) -> u128) -> (usize, Option<usize>) {
+    /// Runs the serial part of a plan of `total` rows on a clock that says
+    /// `ns(rows run)` nanoseconds; returns how many rows ran here and where
+    /// the parallel part starts and its chunk size, if any.
+    #[cfg(not(miri))]
+    fn serial_part_on(total: usize, strained: bool, ns: impl Fn(usize) -> u128) -> (usize, Option<(usize, usize)>) {
         let plan = Plan {
             tasks: Vec::new(),
             cached_columns: false,
@@ -2347,9 +2365,14 @@ mod par_plan_tests {
                 rows.set(hi);
             },
             || ns(rows.get()),
+            || strained,
         );
-        assert!(part.is_none_or(|(_, chunk)| chunk == PAR_MIN_CHUNK));
-        (rows.get(), part.map(|(from, _)| from))
+        (rows.get(), part)
+    }
+
+    #[cfg(not(miri))]
+    fn serial_part(total: usize, ns: impl Fn(usize) -> u128) -> (usize, Option<(usize, usize)>) {
+        serial_part_on(total, false, ns)
     }
 
     #[test]
@@ -2365,17 +2388,37 @@ mod par_plan_tests {
     #[test]
     #[cfg(not(miri))]
     fn a_heavy_loop_goes_parallel_after_its_first_timed_rows() {
-        // 25 ns a row: the first rows already project 2.5 ms.
+        // 25 ns a row: 64 rows project 2.5 ms, 8 were too few for the clock.
         assert_eq!(
             serial_part(100_000, |rows| rows as u128 * 25),
-            (PAR_PROBE_FIRST, Some(PAR_PROBE_FIRST))
+            (64, Some((64, PAR_MIN_CHUNK)))
         );
         // 3 ns a row over 100,000 rows (300 µs): the first rows take too
         // few ticks of the clock to go by, a chunk is over the budget.
         assert_eq!(
             serial_part(100_000, |rows| rows as u128 * 3),
-            (PAR_MIN_CHUNK, Some(PAR_MIN_CHUNK))
+            (PAR_MIN_CHUNK, Some((PAR_MIN_CHUNK, PAR_MIN_CHUNK)))
         );
+    }
+
+    #[test]
+    #[cfg(not(miri))]
+    fn a_few_hundred_heavy_rows_are_shared_out_in_small_pieces() {
+        // 3.5 µs a row: 7 of them to a piece of 25 µs.
+        assert_eq!(serial_part(500, |rows| rows as u128 * 3_500), (8, Some((8, 7))));
+        // A piece is a row at least.
+        assert_eq!(serial_part(20, |rows| rows as u128 * 80_000), (8, Some((8, 1))));
+        // 105 µs in all: over by the time the others are awake.
+        assert_eq!(serial_part(300, |rows| rows as u128 * 350), (300, None));
+        assert_eq!(serial_part(8, |rows| rows as u128 * 80_000), (8, None));
+    }
+
+    #[test]
+    #[cfg(not(miri))]
+    fn on_a_busy_machine_only_long_loops_are_shared_out() {
+        let heavy = |rows| rows as u128 * 3_500;
+        assert_eq!(serial_part_on(1_000, true, heavy), (1_000, None));
+        assert_eq!(serial_part_on(5_000, true, heavy), (8, Some((8, 7))));
     }
 
     #[test]
@@ -2386,16 +2429,12 @@ mod par_plan_tests {
         // projects them correctly (1 ms, so parallel).
         assert_eq!(
             serial_part(1_000_000, |rows| rows as u128),
-            (PAR_MIN_CHUNK, Some(PAR_MIN_CHUNK))
+            (PAR_MIN_CHUNK, Some((PAR_MIN_CHUNK, PAR_MIN_CHUNK)))
         );
         // 0.02 ns a row, as the clock might read it after the first rows:
         // 42 ns for 64 rows. Not trusted: the chunk decides (serial).
         assert_eq!(
-            serial_part(1_000_000, |rows| if rows <= PAR_PROBE_FIRST {
-                42
-            } else {
-                rows as u128 / 50
-            }),
+            serial_part(1_000_000, |rows| if rows <= 64 { 42 } else { rows as u128 / 50 }),
             (1_000_000, None)
         );
     }

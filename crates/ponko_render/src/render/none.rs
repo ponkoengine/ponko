@@ -24,6 +24,10 @@ impl Renderer {
         match *self {}
     }
     #[cfg(feature = "3d")]
+    pub fn window_render_scale_cap(&self) -> f32 {
+        match *self {}
+    }
+    #[cfg(feature = "3d")]
     pub fn warm_pipelines_until(&mut self, _deadline: Option<crate::perf::Instant>) -> (usize, usize) {
         match *self {}
     }
