@@ -38,7 +38,7 @@
 //! a `ponkocrashreport` event on `window` (and `window.ponkoCrashReport`):
 //! the page `ponko package --web` makes offers it as a file to save.
 
-pub(crate) use ponko_base::panics::{caught, without_report};
+pub(crate) use ponko_base::panics::without_report;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};

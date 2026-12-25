@@ -74,8 +74,7 @@ pub(crate) struct Passage {
     pub(crate) toward: Vec3,
 }
 
-/// The highest cutoff: nothing is taken away.
-pub(crate) const OPEN_HZ: f32 = 20_000.0;
+pub(crate) use ponko_audio::OPEN_HZ;
 
 impl Passage {
     /// Nothing is in between.

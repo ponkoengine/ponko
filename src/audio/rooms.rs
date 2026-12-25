@@ -446,7 +446,7 @@ impl Audio {
     /// # }
     /// ```
     pub fn set_walls(&mut self, amount: f32) {
-        self.around.walls = super::mixer::finite(amount, 1.0).clamp(0.0, 1.0);
+        self.around.walls = ponko_audio::bus::finite(amount, 1.0).clamp(0.0, 1.0);
     }
 
     /// How loud the echo of rooms is: 1 as it is (the default), 0 none, up
@@ -458,7 +458,7 @@ impl Audio {
     /// # }
     /// ```
     pub fn set_rooms(&mut self, amount: f32) {
-        self.around.rooms = super::mixer::finite(amount, 1.0).clamp(0.0, 2.0);
+        self.around.rooms = ponko_audio::bus::finite(amount, 1.0).clamp(0.0, 2.0);
     }
 
     /// The echo where the ear is now.
@@ -484,12 +484,7 @@ impl Audio {
     #[must_use]
     pub fn heard(&self, playing: Playing) -> Option<SoundHeard> {
         #[cfg(feature = "3d")]
-        if let Some(heard) = self
-            .backend
-            .spatial
-            .heard(playing)
-            .or_else(|| self.ambient_voice(playing))
-        {
+        if let Some(heard) = self.spatial.heard(playing).or_else(|| self.ambient_voice(playing)) {
             return Some(heard);
         }
         self.placed2d.heard(playing)

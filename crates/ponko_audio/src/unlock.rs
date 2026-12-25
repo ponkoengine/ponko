@@ -26,7 +26,7 @@ impl Default for Gate {
 
 impl Gate {
     /// Waits for a gesture, as on the web.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn lock(&mut self) {
         self.locked = true;
     }

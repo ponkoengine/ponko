@@ -10,8 +10,7 @@ impl Audio {
     /// Keeps `bytes` (a container with an audio track) to play as a
     /// soundtrack `seconds` long. Its header is read now to fail early.
     pub fn soundtrack(&mut self, bytes: Arc<[u8]>, seconds: f32) -> Result<u32, String> {
-        let header =
-            crate::audio::chunked::header(&bytes).map_err(|e| format!("could not decode the soundtrack: {e}"))?;
+        let header = crate::chunked::header(&bytes).map_err(|e| format!("could not decode the soundtrack: {e}"))?;
         // A Matroska file doesn't give its audio track's length: the
         // container's is the video's, given by the caller.
         let seconds = f64::from(seconds).max(header.seconds());

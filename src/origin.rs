@@ -505,7 +505,7 @@ mod tests {
             let sound = ctx.audio.create(100, &[0.0; 100]);
             ctx.audio.play_at(sound, OLD, crate::d3::AudioSettings::default());
             shift(ctx, SHIFT);
-            assert_eq!(ctx.audio.backend.spatial.voice_positions(), vec![NEW]);
+            assert_eq!(ctx.audio.spatial.voice_positions(), vec![NEW]);
         });
     }
 }

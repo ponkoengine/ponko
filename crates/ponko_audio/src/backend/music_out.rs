@@ -4,7 +4,7 @@
 //! on the same sample in every layer.
 
 use super::{Audio, AudioBus, AudioEffects, SoundParams, StartTime, Tween, Voice, volume_db};
-use crate::audio::music::{Quantize, boundary};
+use crate::music::{Quantize, boundary};
 use kira::clock::{ClockHandle, ClockSpeed, ClockTime};
 use std::time::Duration;
 
@@ -140,7 +140,7 @@ impl Planned {
 
 impl Voice {
     /// The music's clock is going away: what waited for it happens at once.
-    pub(super) fn forget_clock(&mut self) {
+    pub(crate) fn forget_clock(&mut self) {
         let level = self.level.as_mut().map(|(plan, _)| plan);
         for plan in [self.start.as_mut(), self.end.as_mut(), level].into_iter().flatten() {
             plan.at = StartTime::Immediate;
@@ -362,7 +362,7 @@ impl Audio {
     }
 
     /// The music clock's time.
-    pub(super) fn music_now(&self) -> Option<ClockTime> {
+    pub(crate) fn music_now(&self) -> Option<ClockTime> {
         self.music.clock.as_ref().map(ClockHandle::time)
     }
 
@@ -381,7 +381,7 @@ impl Audio {
     }
 
     /// The output is going away: its clock goes with it.
-    pub(super) fn drop_music_clock(&mut self) {
+    pub(crate) fn drop_music_clock(&mut self) {
         self.music.clock = None;
         // What waited for it happens at once (see `forget_clock`).
         self.music.waiting = None;
@@ -389,7 +389,7 @@ impl Audio {
 
     /// The output was opened again: a new clock, at the beat the first
     /// layer had reached.
-    pub(super) fn restart_music_clock(&mut self, position: f64) {
+    pub(crate) fn restart_music_clock(&mut self, position: f64) {
         self.music.clock = None;
         if self.music.song.bpm > 0.0 && !self.music.song.layers.is_empty() {
             self.new_music_clock(position * f64::from(self.music.song.bpm) / 60.0);
@@ -397,7 +397,7 @@ impl Audio {
     }
 
     /// The first layer's place in its sound, for opening the output again.
-    pub(super) fn music_position(&self) -> Option<f64> {
+    pub(crate) fn music_position(&self) -> Option<f64> {
         let id = self.music.song.layers.first()?;
         let v = self.playing.get(id)?;
         Some(v.real.as_ref().map_or(v.position, |r| r.handle.position()))
@@ -405,7 +405,7 @@ impl Audio {
 
     /// Holds the clock while the music's bus is paused, so the grid stays
     /// on the music.
-    pub(super) fn update_music(&mut self) {
+    pub(crate) fn update_music(&mut self) {
         self.music.settle();
         let paused = self.buses.paused(self.music.heard().bus);
         if let Some(clock) = &mut self.music.clock
@@ -421,14 +421,14 @@ impl Audio {
     }
 
     /// For tests: layer `i`'s voice id.
-    #[cfg(test)]
-    pub(crate) fn music_layer_id(&self, i: usize) -> Option<u64> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn music_layer_id(&self, i: usize) -> Option<u64> {
         self.music.song.layers.get(i).copied()
     }
 
     /// For tests: the clock's song beat.
-    #[cfg(test)]
-    pub(crate) fn music_clock_beat(&self) -> Option<f64> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn music_clock_beat(&self) -> Option<f64> {
         let t = self.music.clock.as_ref()?.time();
         Some(t.ticks as f64 + t.fraction + self.music.heard().offset)
     }

@@ -21,7 +21,7 @@ const MAX_PARTS: usize = 4096;
 /// A loop in whole samples: from `start` up to (not including) `end`, or to
 /// the sound's end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct LoopPoints {
+pub struct LoopPoints {
     pub start: u64,
     pub end: Option<u64>,
 }
@@ -131,7 +131,7 @@ fn in_ogg(file: &mut (impl Read + Seek)) -> Option<LoopPoints> {
 }
 
 /// The packets of the first stream of an OGG file.
-struct OggPackets<'a, R> {
+pub(crate) struct OggPackets<'a, R> {
     file: &'a mut R,
     stream: Option<[u8; 4]>,
     /// The page read now: its packets' pieces, the next one first.
@@ -139,7 +139,7 @@ struct OggPackets<'a, R> {
 }
 
 impl<'a, R: Read + Seek> OggPackets<'a, R> {
-    fn new(file: &'a mut R) -> Self {
+    pub(crate) fn new(file: &'a mut R) -> Self {
         Self {
             file,
             stream: None,
@@ -166,7 +166,7 @@ impl<'a, R: Read + Seek> OggPackets<'a, R> {
         None
     }
 
-    fn next_packet(&mut self) -> Option<Vec<u8>> {
+    pub(crate) fn next_packet(&mut self) -> Option<Vec<u8>> {
         let mut packet = Vec::new();
         loop {
             let Some(size) = self.pieces.next() else {
@@ -222,85 +222,9 @@ fn comment(tags: &mut impl Read) -> Option<Vec<u8>> {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
-    use crate::prelude::*;
-
-    /// `wav` with a `smpl` chunk of loops (kind, first sample, last sample).
-    pub(crate) fn with_smpl(wav: &[u8], loops: &[(u32, u32, u32)]) -> Vec<u8> {
-        let mut out = wav.to_vec();
-        out.extend_from_slice(b"smpl");
-        out.extend_from_slice(&(36 + 24 * loops.len() as u32).to_le_bytes());
-        out.extend_from_slice(&[0; 28]);
-        out.extend_from_slice(&(loops.len() as u32).to_le_bytes());
-        out.extend_from_slice(&[0; 4]);
-        for (i, &(kind, first, last)) in loops.iter().enumerate() {
-            for field in [i as u32, kind, first, last, 0, 0] {
-                out.extend_from_slice(&field.to_le_bytes());
-            }
-        }
-        let size = out.len() as u32 - 8;
-        out[4..8].copy_from_slice(&size.to_le_bytes());
-        out
-    }
-
-    fn comments(tags: &[&str]) -> Vec<u8> {
-        let mut out = 5u32.to_le_bytes().to_vec();
-        out.extend_from_slice(b"tests");
-        out.extend_from_slice(&(tags.len() as u32).to_le_bytes());
-        for tag in tags {
-            out.extend_from_slice(&(tag.len() as u32).to_le_bytes());
-            out.extend_from_slice(tag.as_bytes());
-        }
-        out
-    }
-
-    /// An OGG Vorbis file of the examples with `tags` as its comments.
-    fn ogg(tags: &[&str]) -> Vec<u8> {
-        let file: &[u8] = include_bytes!("../../assets/ember_hop/music/cave.ogg");
-        let page_end = |at: usize| {
-            let pieces = usize::from(file[at + 26]);
-            let sizes = &file[at + 27..at + 27 + pieces];
-            at + 27 + pieces + sizes.iter().map(|&s| usize::from(s)).sum::<usize>()
-        };
-        // The first page is the identification header; the next two packets,
-        // the comments and the codebooks, take one or more pages.
-        let first = page_end(0);
-        let mut packets = OggPackets::new(&mut std::io::Cursor::new(file)).take_three();
-        packets[1] = [b"\x03vorbis", &comments(tags)[..], &[1]].concat();
-        let mut rest = first;
-        let mut taken = 0;
-        while taken < 2 {
-            let pieces = usize::from(file[rest + 26]);
-            taken += file[rest + 27..rest + 27 + pieces].iter().filter(|&&s| s < 255).count();
-            rest = page_end(rest);
-        }
-        assert_eq!(taken, 2, "sound starts on a page of its own");
-        let mut out = file[..first].to_vec();
-        let mut sizes = Vec::new();
-        for packet in &packets[1..] {
-            sizes.extend(std::iter::repeat_n(255u8, packet.len() / 255));
-            sizes.push((packet.len() % 255) as u8);
-        }
-        let page = out.len();
-        out.extend_from_slice(b"OggS\0\0");
-        out.extend_from_slice(&[0; 8]);
-        out.extend_from_slice(&file[14..18]);
-        out.extend_from_slice(&1u32.to_le_bytes());
-        out.extend_from_slice(&[0; 4]);
-        out.push(u8::try_from(sizes.len()).expect("one page"));
-        out.extend_from_slice(&sizes);
-        packets[1..].iter().for_each(|packet| out.extend_from_slice(packet));
-        crate::audio::sound_file::tests::seal(&mut out, page);
-        out.extend_from_slice(&file[rest..]);
-        out
-    }
-
-    impl<R: Read + Seek> OggPackets<'_, R> {
-        fn take_three(mut self) -> Vec<Vec<u8>> {
-            (0..3).map(|_| self.next_packet().unwrap()).collect()
-        }
-    }
+    use crate::test_files::{comments, ogg, wav, with_smpl};
 
     fn flac(tags: &[&str]) -> Vec<u8> {
         let mut out = b"fLaC\0\0\0\x22".to_vec();
@@ -318,9 +242,9 @@ pub(crate) mod tests {
 
     #[test]
     fn a_wavs_first_forward_loop_counts_and_its_last_sample_is_part_of_it() {
-        let wav = crate::audio::stream_decoder::tests::wav(8000, &[0; 800]);
-        assert_eq!(LoopPoints::of(&wav), None);
-        let of = |loops| LoopPoints::of(&with_smpl(&wav, loops));
+        let file = wav(8000, &[0; 800]);
+        assert_eq!(LoopPoints::of(&file), None);
+        let of = |loops| LoopPoints::of(&with_smpl(&file, loops));
         assert_eq!(of(&[]), None);
         assert_eq!(of(&[(1, 5, 9), (2, 5, 9)]), None, "back and forth, and backwards");
         assert_eq!(of(&[(1, 5, 9), (0, 100, 799), (0, 1, 2)]), points(100, Some(800)));
@@ -347,9 +271,9 @@ pub(crate) mod tests {
     /// never a crash.
     #[test]
     fn damaged_files_have_no_loop_points() {
-        let wav = with_smpl(&crate::audio::stream_decoder::tests::wav(8000, &[0; 8]), &[(0, 1, 5)]);
+        let looped = with_smpl(&wav(8000, &[0; 8]), &[(0, 1, 5)]);
         for file in [
-            wav,
+            looped,
             flac(&["LOOPSTART=1", "LOOPEND=5"]),
             ogg(&["LOOPSTART=1"])[..400].to_vec(),
         ] {
@@ -362,41 +286,5 @@ pub(crate) mod tests {
                 let _ = LoopPoints::of(&bad);
             }
         }
-    }
-
-    /// Saves `bytes` as `name` in a folder of the test's own, and returns the
-    /// name to load it by.
-    fn saved(name: &str, bytes: &[u8]) -> String {
-        let dir = std::env::temp_dir().join(format!("ponko-loop-points-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join(name);
-        std::fs::write(&file, bytes).unwrap();
-        file.to_str().unwrap().to_string()
-    }
-
-    #[test]
-    fn a_files_loop_points_are_the_sounds_unless_the_game_sets_its_own() {
-        let wav = with_smpl(
-            &crate::audio::stream_decoder::tests::wav(8000, &[0; 8000]),
-            &[(0, 2000, 5999)],
-        );
-        let wav = saved("theme.wav", &wav);
-        // At the example's 44.1 or 48 kHz.
-        let ogg_file = saved("theme.ogg", &ogg(&["LOOPSTART=24000", "LOOPLENGTH=48000"]));
-        let rate = u32::from_le_bytes(ogg(&[])[40..44].try_into().unwrap()) as f32;
-        Game::new("loop points", 1, 1).run_headless_with(0, |ctx| {
-            let audio = &mut ctx.audio;
-            for sound in [audio.load_sound(&wav), audio.load_stream(&wav)] {
-                assert_eq!(audio.sound_loop(sound), (0.25, Some(0.75)));
-                audio.set_loop(sound, 0.5, None);
-                assert_eq!(audio.sound_loop(sound), (0.5, None));
-            }
-            for sound in [audio.load_sound(&ogg_file), audio.load_stream(&ogg_file)] {
-                assert_eq!(audio.sound_loop(sound), (24000.0 / rate, Some(72000.0 / rate)));
-            }
-            let made = audio.create(8000, &[0.0; 80]);
-            assert_eq!(audio.sound_loop(made), (0.0, None));
-        });
-        let _ = std::fs::remove_dir_all(std::path::Path::new(&wav).parent().unwrap());
     }
 }

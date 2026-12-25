@@ -3,13 +3,14 @@
 //! of devices for the device tests), never to a real device, and the tests
 //! measure each tone in the mix.
 
-use super::backend::fake::{Devices, FakeOutputs};
-use super::backend::{DeviceIssue, Outputs};
-use super::dsp::buffer::{Output, rms};
 use super::{
     Audio, AudioBus, AudioDeviceEvent, AudioEffects, Backend, BusEffect, PitchShiftEffect, Quantize, Song, Sound,
     SoundParams,
 };
+use ponko_audio::backend::fake::{Devices, FakeOutputs};
+use ponko_audio::backend::{DeviceIssue, Outputs};
+use ponko_audio::dsp::buffer::{Output, rms};
+use ponko_audio::test_files::{ogg, wav, with_smpl};
 use std::sync::{Arc, Mutex};
 
 const RATE: u32 = 48_000;
@@ -159,7 +160,7 @@ fn a_loop_past_the_end_of_a_reloaded_shorter_file_plays_all_of_it() {
     let shorter: Vec<i16> = (0..RATE / 5)
         .map(|i| ((i as f32 * 900.0 * std::f32::consts::TAU / RATE as f32).sin() * 13_000.0) as i16)
         .collect();
-    let file = super::stream_decoder::tests::wav(RATE, &shorter);
+    let file = wav(RATE, &shorter);
     audio.backend.replace(song.id, file.to_vec(), "song").unwrap();
     audio.play_ex(song, LOOP);
     let mix = run(&mut audio, &out, 1.0);
@@ -209,9 +210,9 @@ fn loaded_and_streamed(audio: &mut Audio) -> [Sound; 2] {
             ((i as f32 * hz * std::f32::consts::TAU / RATE as f32).sin() * 13_000.0) as i16
         })
         .collect();
-    let wav = super::stream_decoder::tests::wav(RATE, &tones);
-    let (loaded, seconds) = audio.backend.load(wav.to_vec()).unwrap();
-    let (streamed, _) = audio.backend.stream_bytes(wav.to_vec()).unwrap();
+    let file = wav(RATE, &tones);
+    let (loaded, seconds) = audio.backend.load(file.to_vec()).unwrap();
+    let (streamed, _) = audio.backend.stream_bytes(file.to_vec()).unwrap();
     [Sound::new(loaded, seconds), Sound::new(streamed, seconds)]
 }
 
@@ -226,7 +227,7 @@ fn song_file(first: u32, last: u32) -> Vec<u8> {
         .chain(tone(600.0, 0.4))
         .chain(tone(900.0, 0.3))
         .collect();
-    super::loop_points::tests::with_smpl(&super::stream_decoder::tests::wav(RATE, &samples), &[(0, first, last)])
+    with_smpl(&wav(RATE, &samples), &[(0, first, last)])
 }
 
 /// Renders until `loud` is heard, then around the loop a few times: `silent`,
@@ -984,4 +985,53 @@ fn losing_every_device_keeps_trying_and_the_music_comes_back_in_time() {
 fn the_fake_outputs_open_only_listed_devices() {
     let mut fake = FakeOutputs::default();
     assert!(fake.open(None).is_none(), "no devices: nothing opens");
+}
+
+/// Saves `bytes` as `name` in a folder of the test's own, and returns the
+/// name to load it by.
+fn saved(name: &str, bytes: &[u8]) -> String {
+    let dir = std::env::temp_dir().join(format!("ponko-loop-points-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(name);
+    std::fs::write(&file, bytes).unwrap();
+    file.to_str().unwrap().to_string()
+}
+
+#[test]
+fn a_files_loop_points_are_the_sounds_unless_the_game_sets_its_own() {
+    let wav = with_smpl(&wav(8000, &[0; 8000]), &[(0, 2000, 5999)]);
+    let wav = saved("theme.wav", &wav);
+    // At the example's 44.1 or 48 kHz.
+    let ogg_file = saved("theme.ogg", &ogg(&["LOOPSTART=24000", "LOOPLENGTH=48000"]));
+    let rate = u32::from_le_bytes(ogg(&[])[40..44].try_into().unwrap()) as f32;
+    crate::game::Game::new("loop points", 1, 1).run_headless_with(0, |ctx| {
+        let audio = &mut ctx.audio;
+        for sound in [audio.load_sound(&wav), audio.load_stream(&wav)] {
+            assert_eq!(audio.sound_loop(sound), (0.25, Some(0.75)));
+            audio.set_loop(sound, 0.5, None);
+            assert_eq!(audio.sound_loop(sound), (0.5, None));
+        }
+        for sound in [audio.load_sound(&ogg_file), audio.load_stream(&ogg_file)] {
+            assert_eq!(audio.sound_loop(sound), (24000.0 / rate, Some(72000.0 / rate)));
+        }
+        let made = audio.create(8000, &[0.0; 80]);
+        assert_eq!(audio.sound_loop(made), (0.0, None));
+    });
+    let _ = std::fs::remove_dir_all(std::path::Path::new(&wav).parent().unwrap());
+}
+
+#[test]
+fn audio_headless_routing_never_initializes_manager() {
+    crate::game::Game::new("audio", 1, 1).run_headless_with(0, |ctx| {
+        let bus = ctx.audio.bus("music");
+        let sound = ctx.audio.create(100, &[0.0; 100]);
+        let voice = ctx
+            .audio
+            .play_on(sound, SoundParams::default(), bus, AudioEffects::default());
+        ctx.audio.set_effects(voice, AudioEffects::default());
+        ctx.audio.set_bus_volume(bus, 0.5);
+        ctx.audio.mute_bus(bus, true);
+        assert_eq!(ctx.audio.backend.device_state(), "not_opened");
+        assert!(ctx.audio.is_playing(voice), "it plays in silence");
+    });
 }

@@ -139,9 +139,6 @@ impl AudioSource2D {
 
 /// Between a sound's plain stereo and its placed value.
 #[cfg_attr(not(feature = "audio"), allow(dead_code))]
-pub(super) fn mix(plain: f32, placed: f32, blend: f32) -> f32 {
-    plain + (placed - plain) * blend
-}
 
 struct Voice {
     id: Playing,

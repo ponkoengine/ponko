@@ -102,7 +102,7 @@ pub fn read_wav(bytes: &[u8]) -> Result<Option<Pcm>, String> {
 }
 
 /// The first forward loop in the `smpl` chunk of a WAV file, read as the
-/// engine reads it (`src/audio/loop_points.rs`).
+/// engine reads it (`crates/ponko_audio/src/loop_points.rs`).
 fn smpl_loop(bytes: &[u8]) -> Option<(u64, u64)> {
     let field = |at: usize| Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
     let mut at = 12;

@@ -55,7 +55,7 @@ pub(crate) struct Demuxer {
 const CRASHED: &str = "its data is damaged (it crashed the WebM reader)";
 
 fn open(bytes: &Arc<[u8]>) -> Result<File, String> {
-    crate::crash::caught(|| MatroskaFile::open(Cursor::new(bytes.clone())))
+    ponko_base::panics::caught(|| MatroskaFile::open(Cursor::new(bytes.clone())))
         .map_err(|_| CRASHED.to_string())?
         .map_err(|e| format!("it is not a WebM or Matroska file ({e})"))
 }
@@ -143,7 +143,7 @@ impl Demuxer {
                 return Err(CRASHED.into());
             }
             let (file, frame) = (&mut self.file, &mut self.frame);
-            let Ok(read) = crate::crash::caught(|| file.next_frame(frame)) else {
+            let Ok(read) = ponko_base::panics::caught(|| file.next_frame(frame)) else {
                 self.crashed = true;
                 return Err(CRASHED.into());
             };

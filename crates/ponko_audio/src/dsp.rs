@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 /// A bus's level as its meter last measured it, and the gain the bus is
 /// heard at (its volume and mutes, set by the game side), shared with the
 /// audio thread.
-pub(super) struct BusLevel {
+pub(crate) struct BusLevel {
     /// Peak of the last block, times `fader`.
     peak: AtomicU32,
     fader: AtomicU32,
@@ -25,16 +25,16 @@ impl Default for BusLevel {
     }
 }
 impl BusLevel {
-    pub(super) fn set_fader(&self, gain: f32) {
+    pub(crate) fn set_fader(&self, gain: f32) {
         self.fader.store(gain.to_bits(), Ordering::Relaxed);
     }
-    pub(super) fn peak(&self) -> f32 {
+    pub(crate) fn peak(&self) -> f32 {
         f32::from_bits(self.peak.load(Ordering::Relaxed))
     }
 }
 
 /// Measures the peak of each block into a [`BusLevel`].
-pub(super) struct MeterBuilder(pub(super) Arc<BusLevel>);
+pub(crate) struct MeterBuilder(pub(crate) Arc<BusLevel>);
 impl EffectBuilder for MeterBuilder {
     type Handle = ();
     fn build(self) -> (Box<dyn Effect>, ()) {
@@ -52,20 +52,20 @@ impl Effect for Meter {
 
 /// One bus that ducks another: its meter and the amounts.
 #[derive(Clone)]
-pub(super) struct DuckSlot {
-    pub(super) level: Arc<BusLevel>,
-    pub(super) gain: f32,
-    pub(super) threshold: f32,
-    pub(super) attack: f32,
-    pub(super) release: f32,
+pub(crate) struct DuckSlot {
+    pub(crate) level: Arc<BusLevel>,
+    pub(crate) gain: f32,
+    pub(crate) threshold: f32,
+    pub(crate) attack: f32,
+    pub(crate) release: f32,
 }
 
 /// What ducks a bus, written by the game side under the lock and read by
 /// the audio thread only with `try_lock`, so the audio thread never waits.
 #[derive(Default)]
-pub(super) struct DuckShared(pub(super) Mutex<[Option<DuckSlot>; super::Ducking::MAX_KEYS]>);
+pub(crate) struct DuckShared(pub(crate) Mutex<[Option<DuckSlot>; super::Ducking::MAX_KEYS]>);
 
-pub(super) struct DuckerBuilder(pub(super) Arc<DuckShared>);
+pub(crate) struct DuckerBuilder(pub(crate) Arc<DuckShared>);
 impl EffectBuilder for DuckerBuilder {
     type Handle = ();
     fn build(self) -> (Box<dyn Effect>, ()) {
@@ -131,18 +131,18 @@ impl Effect for Ducker {
 
 /// A pitch shift's settings, written by the game side and read by the
 /// audio thread without locking.
-pub(super) struct PitchShared {
+pub(crate) struct PitchShared {
     ratio: AtomicU32,
     mix: AtomicU32,
 }
 impl PitchShared {
-    pub(super) fn new(ratio: f32, mix: f32) -> Arc<Self> {
+    pub(crate) fn new(ratio: f32, mix: f32) -> Arc<Self> {
         Arc::new(Self {
             ratio: AtomicU32::new(ratio.to_bits()),
             mix: AtomicU32::new(mix.to_bits()),
         })
     }
-    pub(super) fn set(&self, ratio: f32, mix: f32) {
+    pub(crate) fn set(&self, ratio: f32, mix: f32) {
         self.ratio.store(ratio.to_bits(), Ordering::Relaxed);
         self.mix.store(mix.to_bits(), Ordering::Relaxed);
     }
@@ -156,7 +156,7 @@ const PITCH_LINE: usize = 2 * 192_000 * 40 / 1000 + 4;
 /// Shifts the pitch with a delay line read by two heads half a window
 /// apart, each moving at `ratio` against the writing and faded in and out
 /// (sin²) as it wraps, so their sum stays at full level.
-pub(super) struct PitchShiftBuilder(pub(super) Arc<PitchShared>);
+pub(crate) struct PitchShiftBuilder(pub(crate) Arc<PitchShared>);
 impl EffectBuilder for PitchShiftBuilder {
     type Handle = ();
     fn build(self) -> (Box<dyn Effect>, ()) {
@@ -214,16 +214,16 @@ impl Effect for PitchShift {
 
 /// A backend that plays to nothing and lets the game (offline mixing) or a
 /// test pull the mix out a block at a time, the way an output device would.
-pub(crate) mod buffer {
+pub mod buffer {
     use kira::backend::{Backend, Renderer};
     use std::sync::{Arc, Mutex};
 
-    pub(crate) type Shared = Arc<Mutex<Option<Renderer>>>;
+    pub type Shared = Arc<Mutex<Option<Renderer>>>;
 
-    pub(crate) struct BufferBackend {
+    pub struct BufferBackend {
         renderer: Shared,
     }
-    pub(crate) struct BufferSettings {
+    pub struct BufferSettings {
         pub sample_rate: u32,
         pub renderer: Shared,
     }
@@ -245,13 +245,13 @@ pub(crate) mod buffer {
     }
 
     /// The output side: renders stereo frames as an audio callback would.
-    pub(crate) struct Output {
-        pub(crate) renderer: Shared,
-        pub(crate) sample_rate: u32,
+    pub struct Output {
+        pub renderer: Shared,
+        pub sample_rate: u32,
     }
     impl Output {
         /// The next `seconds` of the mix, as (left, right) pairs.
-        pub(crate) fn render(&self, seconds: f32) -> Vec<[f32; 2]> {
+        pub fn render(&self, seconds: f32) -> Vec<[f32; 2]> {
             let frames = (seconds * self.sample_rate as f32).round() as usize;
             let mut guard = self.renderer.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             let Some(renderer) = guard.as_mut() else {
@@ -272,8 +272,8 @@ pub(crate) mod buffer {
     }
 
     /// Root-mean-square of the left channel.
-    #[cfg(test)]
-    pub(crate) fn rms(frames: &[[f32; 2]]) -> f32 {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn rms(frames: &[[f32; 2]]) -> f32 {
         (frames.iter().map(|f| f[0] * f[0]).sum::<f32>() / frames.len().max(1) as f32).sqrt()
     }
 }

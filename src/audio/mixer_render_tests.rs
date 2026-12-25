@@ -2,8 +2,8 @@
 //! the tests measure each tone in the mix (they sit at frequencies that
 //! don't leak into each other over a measuring window).
 
-use super::dsp::buffer::{Output, rms};
 use super::{Audio, AudioBus, AudioEffects, Backend, BusEffect, FilterEffect, Sound, SoundParams};
+use ponko_audio::dsp::buffer::{Output, rms};
 
 const RATE: u32 = 48_000;
 /// 50 ms: a whole number of periods of every test tone.

@@ -1,8 +1,8 @@
 //! The Kira side of the mixer: one track per bus, nested as the buses are,
 //! each running the bus's effect chain, then the ducker and the meter.
 
+use super::bus::{BusRegistry, volume_db};
 use super::dsp::{BusLevel, DuckShared, DuckSlot, DuckerBuilder, MeterBuilder, PitchShared, PitchShiftBuilder};
-use super::mixer::{BusRegistry, volume_db};
 use super::{AudioBus, BusEffect, Ducking, FilterMode};
 use kira::clock::{ClockHandle, ClockSpeed};
 use kira::effect::{
@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 /// The output: a device, or a buffer that offline mixing and tests read.
-pub(super) enum Manager {
+pub enum Manager {
     #[cfg(not(target_arch = "wasm32"))]
     Device(AudioManager<kira::DefaultBackend>),
     #[cfg(target_arch = "wasm32")]
@@ -29,7 +29,7 @@ pub(super) enum Manager {
 }
 impl Manager {
     #[cfg(target_arch = "wasm32")]
-    pub(super) fn ready(&self) -> bool {
+    pub(crate) fn ready(&self) -> bool {
         match self {
             Self::Browser(_, status) => status.ready(),
             Self::Buffer(_) => true,
@@ -38,7 +38,7 @@ impl Manager {
 
     /// The page was hidden (`true`: the sound stops where it is) or shown.
     #[cfg(target_arch = "wasm32")]
-    pub(super) fn pause(&self, paused: bool) {
+    pub(crate) fn pause(&self, paused: bool) {
         match self {
             Self::Browser(_, status) if paused => status.pause(),
             Self::Browser(_, status) => status.resume(),
@@ -47,12 +47,12 @@ impl Manager {
     }
 
     /// A manager mixing into memory; `None` if Kira can't make one.
-    pub(super) fn buffer(sample_rate: u32) -> Option<(Self, super::dsp::buffer::Output)> {
+    pub(crate) fn buffer(sample_rate: u32) -> Option<(Self, super::dsp::buffer::Output)> {
         Self::buffer_with(sample_rate, Default::default())
     }
 
     /// [`buffer`](Self::buffer) with its main track as given.
-    pub(super) fn buffer_with(
+    pub(crate) fn buffer_with(
         sample_rate: u32,
         main_track_builder: kira::track::MainTrackBuilder,
     ) -> Option<(Self, super::dsp::buffer::Output)> {
@@ -70,7 +70,7 @@ impl Manager {
         let manager = AudioManager::new(settings).ok()?;
         Some((Self::Buffer(manager), Output { renderer, sample_rate }))
     }
-    pub(super) fn add_sub_track(&mut self, builder: TrackBuilder) -> Result<TrackHandle, ResourceLimitReached> {
+    pub(crate) fn add_sub_track(&mut self, builder: TrackBuilder) -> Result<TrackHandle, ResourceLimitReached> {
         match self {
             #[cfg(not(target_arch = "wasm32"))]
             Self::Device(m) => m.add_sub_track(builder),
@@ -79,7 +79,7 @@ impl Manager {
             Self::Buffer(m) => m.add_sub_track(builder),
         }
     }
-    pub(super) fn add_clock(&mut self, speed: ClockSpeed) -> Result<ClockHandle, ResourceLimitReached> {
+    pub(crate) fn add_clock(&mut self, speed: ClockSpeed) -> Result<ClockHandle, ResourceLimitReached> {
         match self {
             #[cfg(not(target_arch = "wasm32"))]
             Self::Device(m) => m.add_clock(speed),
@@ -88,7 +88,7 @@ impl Manager {
             Self::Buffer(m) => m.add_clock(speed),
         }
     }
-    pub(super) fn add_send_track(
+    pub(crate) fn add_send_track(
         &mut self,
         builder: SendTrackBuilder,
     ) -> Result<SendTrackHandle, ResourceLimitReached> {
@@ -226,7 +226,7 @@ struct Slot {
 }
 
 #[derive(Default)]
-pub(super) struct BusTracks {
+pub(crate) struct BusTracks {
     slots: Vec<Slot>,
 }
 impl BusTracks {
@@ -236,16 +236,16 @@ impl BusTracks {
         }
     }
 
-    pub(super) fn has_track(&self, bus: AudioBus) -> bool {
+    pub(crate) fn has_track(&self, bus: AudioBus) -> bool {
         self.slots.get(bus.0).is_some_and(|s| s.track.is_some())
     }
 
-    pub(super) fn track(&mut self, bus: AudioBus) -> Option<&mut TrackHandle> {
+    pub(crate) fn track(&mut self, bus: AudioBus) -> Option<&mut TrackHandle> {
         self.slots.get_mut(bus.0)?.track.as_mut().map(|t| &mut t.track)
     }
 
     /// Builds `bus`'s track, and its parents' first, if they aren't yet.
-    pub(super) fn ensure(&mut self, manager: &mut Manager, buses: &BusRegistry, bus: AudioBus) -> Option<()> {
+    pub(crate) fn ensure(&mut self, manager: &mut Manager, buses: &BusRegistry, bus: AudioBus) -> Option<()> {
         self.grow(buses);
         self.ensure_depth(manager, buses, bus, buses.entries.len())
     }
@@ -258,7 +258,7 @@ impl BusTracks {
         // Room for every voice the limits allow, and the child buses.
         let mut builder = TrackBuilder::new()
             .volume(volume_db(state.gain()))
-            .sub_track_capacity(super::MAX_VOICE_LIMIT as usize + 32);
+            .sub_track_capacity(super::backend::MAX_VOICE_LIMIT as usize + 32);
         let effects = state
             .heard_effects
             .iter()
@@ -291,11 +291,10 @@ impl BusTracks {
     /// Drops the tracks of buses whose parent or chain changed since they
     /// were built, and of every bus under one. Whether any went: their
     /// voices have to start again.
-    pub(super) fn drop_stale(&mut self, buses: &BusRegistry) -> bool {
+    pub(crate) fn drop_stale(&mut self, buses: &BusRegistry) -> bool {
         self.grow(buses);
-        let is_stale = |(slot, state): (&Slot, &super::mixer::BusState)| {
-            slot.track.as_ref().is_some_and(|t| t.shape != state.shape)
-        };
+        let is_stale =
+            |(slot, state): (&Slot, &super::bus::BusState)| slot.track.as_ref().is_some_and(|t| t.shape != state.shape);
         // Checked first without allocating: this runs on every mixer change.
         if !self.slots.iter().zip(&buses.entries).any(is_stale) {
             return false;
@@ -319,7 +318,7 @@ impl BusTracks {
 
     /// Sends what changed: each bus's gain and effect settings, what its
     /// meter scales by, and who ducks it.
-    pub(super) fn push(&mut self, buses: &BusRegistry) {
+    pub(crate) fn push(&mut self, buses: &BusRegistry) {
         self.grow(buses);
         for (b, state) in buses.entries.iter().enumerate() {
             let slot = &mut self.slots[b];

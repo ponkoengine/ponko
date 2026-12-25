@@ -676,14 +676,8 @@ impl Audio {
         } else {
             Playing(self.backend.play_soundtrack(sound.id, bus, from))
         };
-        self.started.push(SoundStarted {
-            playing,
-            sound,
-            bus,
-            volume: 1.0,
-            speed: 1.0,
-            looping: false,
-        });
+        self.started
+            .push(SoundStarted::new(playing, sound, bus, 1.0, 1.0, false));
         playing
     }
 }

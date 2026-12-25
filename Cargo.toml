@@ -50,6 +50,7 @@ rustdoc-args = ["--cfg", "docsrs"]
 ponko_base = { path = "crates/ponko_base", version = "0.2.0" }
 ponko_anim = { path = "crates/ponko_anim", version = "0.2.0" }
 ponko_net = { path = "crates/ponko_net", version = "0.2.0" }
+ponko_audio = { path = "crates/ponko_audio", version = "0.2.0" }
 ponko_reflect = { path = "crates/ponko_reflect", version = "0.2.0" }
 ponko_render = { path = "crates/ponko_render", version = "0.2.0" }
 # Player keys (src/net/player_key.rs): a keyed hash, as `ponko_net` uses.
@@ -116,10 +117,6 @@ unicode-script = { version = "0.5.9", optional = true }
 # Character coverage of system fonts (feature `system-fonts`); the font
 # parser harfrust is built on.
 read-fonts = { version = "0.41.0", default-features = false, features = ["std"], optional = true }
-kira = { version = "0.12.6", default-features = false, features = ["ogg", "vorbis", "wav", "pcm", "mp3", "flac", "adpcm", "aiff"], optional = true }
-# Kira's decoders (its formats turn them on), used directly to stream on the
-# web, where Kira's decoder thread can't run: already built for Kira.
-symphonia = { version = "0.6.1", default-features = false, optional = true }
 egui = { version = "0.37", default-features = false, features = ["default_fonts"], optional = true }
 egui-winit = { version = "0.37", default-features = false, optional = true }
 subsecond = { version = "0.7.10", optional = true }
@@ -163,8 +160,6 @@ rav1d = { package = "re_rav1d", version = "0.1.3", optional = true, default-feat
 
 # Waits for the GPU on desktop (feature `window`); the web build awaits it.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-# Desktop audio uses Kira's CPAL backend. The browser uses Web Audio directly.
-kira = { version = "0.12.6", default-features = false, features = ["cpal"], optional = true }
 # The desktop's gamepads (feature `gamepad`); web builds read the browser's
 # themselves (src/gamepad_web.rs).
 gilrs = { version = "0.11.2", optional = true }
@@ -307,6 +302,7 @@ orx-parallel-wasm-allocator = "0.2.1"
 # Every test build pays for these, whatever it tests: what takes long to
 # compile and few tests need belongs in a crate of its own.
 [dev-dependencies]
+ponko_audio = { path = "crates/ponko_audio", version = "0.2.0", features = ["test-support"] }
 # The offscreen tests wait for the GPU.
 pollster = "1.0.1"
 # The unit tests look into the renderer.
@@ -378,16 +374,7 @@ default = ["audio", "window", "inspector", "gamepad", "image-jpeg"]
 # for simulation servers and CI; drawing calls do nothing, `Game::run` panics.
 window = ["ponko_render/window", "dep:arboard", "dep:wgpu", "dep:winit", "dep:objc2-metal", "dep:objc2-core-graphics", "dep:windows", "dep:xkeysym", "dep:x11rb", "dep:wayland-client", "dep:wayland-backend", "dep:objc2_06", "dep:block2", "dep:objc2-core-foundation", "dep:objc2-foundation", "dep:objc2-ui-kit", "dep:jni", "dep:objc2-io-surface", "dep:memmap2"]
 # Sound with kira. Off: the sound API stays and is silent (for servers).
-audio = [
-    "dep:kira",
-    "dep:symphonia",
-    "dep:objc2-avf-audio",
-    "web-sys/AudioContext",
-    "web-sys/AudioContextState",
-    "web-sys/AudioDestinationNode",
-    "web-sys/AudioBuffer",
-    "web-sys/AudioBufferSourceNode",
-]
+audio = ["ponko_audio/audio", "dep:objc2-avf-audio"]
 # The runtime inspector (egui overlay, toggled with the ` key): entities and their
 # components with live editing, resources, system timings, sim controls.
 # Off: no egui in the build.
@@ -565,7 +552,7 @@ mesh-simplify = ["3d", "ponko_render/mesh-simplify"]
 # Vorbis sound into a texture, the sound through the mixer. Decoded by
 # rav1d on the desktop (converted to RGBA on the GPU), by the browser's own
 # decoder (WebCodecs) on the web. See the guide's "Video" chapter.
-video = ["ponko_render/video", "dep:matroska-demuxer", "dep:rav1d", "symphonia?/mkv"]
+video = ["ponko_render/video", "dep:matroska-demuxer", "dep:rav1d", "ponko_audio/video"]
 
 # Runs on the main thread (AppKit requires it), so it is its own program
 # without the test harness. Does nothing off macOS.
@@ -727,7 +714,7 @@ name = "web_video"
 required-features = ["video"]
 
 [workspace]
-members = [".", "crates/ponko_base", "crates/ponko_anim", "crates/ponko_net", "crates/ponko_reflect", "crates/ponko_render", "crates/ponko_image_diff", "crates/ponko_ecs", "crates/ponko_macros", "crates/ponko_bench", "crates/ponko_mcp", "crates/ponko_ffi", "crates/ponko_unity", "crates/ponko_cli", "crates/ponko_aseprite", "crates/ponko_lobby", "crates/ponko_editor"]
+members = [".", "crates/ponko_base", "crates/ponko_audio", "crates/ponko_anim", "crates/ponko_net", "crates/ponko_reflect", "crates/ponko_render", "crates/ponko_image_diff", "crates/ponko_ecs", "crates/ponko_macros", "crates/ponko_bench", "crates/ponko_mcp", "crates/ponko_ffi", "crates/ponko_unity", "crates/ponko_cli", "crates/ponko_aseprite", "crates/ponko_lobby", "crates/ponko_editor"]
 
 [workspace.package]
 edition = "2024"
