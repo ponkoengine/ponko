@@ -27,7 +27,6 @@
 // docs.rs: "Available on crate feature X only" on feature-gated items.
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
-#[cfg(not(target_arch = "wasm32"))]
 mod access;
 mod actions;
 mod ai;

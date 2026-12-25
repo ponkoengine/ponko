@@ -252,6 +252,8 @@
 
 #define PONKO_PLAYER_NAME_BYTES 128
 
+#define PONKO_NEARBY_ADDRESS_BYTES 64
+
 #define PONKO_PRESS_THRESHOLD 0.5
 
 #define PONKO_QUERY_CACHE_AUTO 0
@@ -643,6 +645,12 @@ typedef enum PonkoModValueKind {
   PONKO_MOD_F64 = 3,
 } PonkoModValueKind;
 
+typedef enum PonkoNearby {
+  PONKO_NEARBY_AUTO,
+  PONKO_NEARBY_SHOWN,
+  PONKO_NEARBY_HIDDEN,
+} PonkoNearby;
+
 typedef enum PonkoNetStatus {
   PONKO_NET_STATUS_OFFLINE,
   PONKO_NET_STATUS_CONNECTING,
@@ -810,6 +818,11 @@ typedef enum PonkoDrawSpace {
   PONKO_DRAW_SPACE_WORLD = 0,
   PONKO_DRAW_SPACE_SCREEN = 1,
 } PonkoDrawSpace;
+
+typedef enum PonkoHostLeft {
+  PONKO_HOST_LEFT_GAME_ENDS,
+  PONKO_HOST_LEFT_NEXT_PLAYER_HOSTS,
+} PonkoHostLeft;
 
 typedef enum PonkoModelLightKind {
   PONKO_MODEL_LIGHT_POINT = 0,
@@ -3293,6 +3306,21 @@ typedef struct PonkoCollisionMeshData *(*PonkoTerrainRebuildFn)(const struct Pon
                                                                 uint64_t tile,
                                                                 void *user);
 
+typedef struct PonkoTurnServer {
+  const char *url;
+  const char *username;
+  const char *credential;
+} PonkoTurnServer;
+
+typedef struct PonkoRtcConfig {
+  const char *stun_urls;
+  const struct PonkoTurnServer *turn_servers;
+  size_t turn_server_count;
+  bool relay_only;
+  const char *bind;
+  const char *host_address;
+} PonkoRtcConfig;
+
 typedef uint64_t (*PonkoUiBuildFn)(struct PonkoCtx *ctx, void *user);
 
 typedef bool (*PonkoConditionFn)(struct PonkoCtx *ctx, void *user);
@@ -3342,6 +3370,7 @@ typedef struct PonkoHostOptions {
   uint16_t port;
   uint16_t web_port;
   bool code;
+  enum PonkoNearby nearby;
 } PonkoHostOptions;
 
 typedef struct PonkoNetPlayer {
@@ -3352,6 +3381,21 @@ typedef struct PonkoNetPlayer {
   bool loading;
   char name[PONKO_PLAYER_NAME_BYTES];
 } PonkoNetPlayer;
+
+typedef struct PonkoNearbyGame {
+  uint32_t players;
+  uint32_t max_players;
+  uint32_t ping_ms;
+  bool same_version;
+  bool can_join;
+  char address[PONKO_NEARBY_ADDRESS_BYTES];
+  char name[PONKO_PLAYER_NAME_BYTES];
+} PonkoNearbyGame;
+
+typedef struct PonkoHostChanged {
+  uint64_t was;
+  char name[PONKO_PLAYER_NAME_BYTES];
+} PonkoHostChanged;
 
 typedef struct PonkoQueryCachePolicy {
   size_t min_archetypes;
@@ -7684,6 +7728,8 @@ enum PonkoStatus ponko_game_profile_headless(struct PonkoGame *game,
 
 enum PonkoStatus ponko_game_run(struct PonkoGame *game, PonkoSystemFn setup, void *user);
 
+enum PonkoStatus ponko_page_failed(const char *message);
+
 enum PonkoStatus ponko_game_run_headless(struct PonkoGame *game,
                                          uint64_t ticks,
                                          PonkoSystemFn setup,
@@ -8258,6 +8304,8 @@ enum PonkoStatus ponko_ctx_mesh_part(struct PonkoCtx *ctx,
 
 enum PonkoStatus ponko_lobby_join(const char *addr, struct PonkoLobby **out_lobby);
 
+enum PonkoStatus ponko_lobby_join_web(const char *url, struct PonkoLobby **out_lobby);
+
 void ponko_lobby_free(struct PonkoLobby *lobby);
 
 enum PonkoStatus ponko_lobby_poll(struct PonkoLobby *lobby);
@@ -8399,6 +8447,13 @@ enum PonkoStatus ponko_ctx_turns(const struct PonkoCtx *ctx,
 enum PonkoStatus ponko_net_messages_host(const char *addr,
                                          size_t max_clients,
                                          struct PonkoNetMessages **out_endpoint);
+
+enum PonkoStatus ponko_net_messages_accept_web(struct PonkoNetMessages *endpoint,
+                                               const char *addr,
+                                               uint16_t *out_port);
+
+enum PonkoStatus ponko_net_messages_join_web(const char *url,
+                                             struct PonkoNetMessages **out_endpoint);
 
 enum PonkoStatus ponko_net_messages_join(const char *addr, struct PonkoNetMessages **out_endpoint);
 
@@ -8713,6 +8768,12 @@ enum PonkoStatus ponko_game_lockstep_host(struct PonkoGame *game,
                                           uint16_t *out_port);
 
 enum PonkoStatus ponko_game_lockstep_join(struct PonkoGame *game, const char *addr);
+
+enum PonkoStatus ponko_game_lockstep_accept_web(struct PonkoGame *game,
+                                                const char *addr,
+                                                uint16_t *out_port);
+
+enum PonkoStatus ponko_game_lockstep_join_web(struct PonkoGame *game, const char *url);
 
 enum PonkoStatus ponko_ctx_net_player(struct PonkoCtx *ctx,
                                       uint32_t *out_player,
@@ -9067,18 +9128,18 @@ enum PonkoStatus ponko_collider_one_way(struct PonkoWorld *world,
 
 enum PonkoStatus ponko_ctx_drop_through(struct PonkoCtx *ctx, uint64_t entity, bool *out_dropped);
 
+struct PonkoRtcConfig ponko_rtc_config_default(void);
+
 /* Unstable: experimental (book/src/webrtc.md) */
 enum PonkoStatus ponko_net_messages_rtc_host(struct PonkoLobby *lobby,
-                                             const char *stun_urls,
-                                             const char *bind,
+                                             const struct PonkoRtcConfig *config,
                                              size_t max_clients,
                                              struct PonkoNetMessages **out_endpoint);
 
 /* Unstable: experimental (book/src/webrtc.md) */
 enum PonkoStatus ponko_net_messages_rtc_join(struct PonkoLobby *lobby,
                                              uint32_t host,
-                                             const char *stun_urls,
-                                             const char *bind,
+                                             const struct PonkoRtcConfig *config,
                                              struct PonkoNetMessages **out_endpoint);
 
 /* Unstable: experimental (book/src/webrtc.md) */
@@ -9237,6 +9298,19 @@ enum PonkoStatus ponko_ctx_net_players(struct PonkoCtx *ctx,
                                        struct PonkoNetPlayer *out_players,
                                        size_t capacity,
                                        size_t *out_count);
+
+enum PonkoStatus ponko_ctx_net_look_for_games(struct PonkoCtx *ctx, bool on);
+
+enum PonkoStatus ponko_ctx_net_games_nearby(struct PonkoCtx *ctx,
+                                            struct PonkoNearbyGame *out_games,
+                                            size_t capacity,
+                                            size_t *out_count);
+
+uint64_t ponko_host_changed_id_now(const struct PonkoHostChanged *changed, uint64_t id);
+
+enum PonkoStatus ponko_ctx_net_host_changed(struct PonkoCtx *ctx,
+                                            const struct PonkoHostChanged **out_changes,
+                                            size_t *out_count);
 
 enum PonkoStatus ponko_ctx_net_code(struct PonkoCtx *ctx,
                                     char *buffer,
@@ -14215,6 +14289,13 @@ enum PonkoStatus ponko_ctx_replication_event(struct PonkoCtx *ctx,
                                              uint16_t *out_kind);
 
 enum PonkoStatus ponko_ctx_replication_max_client_hz(struct PonkoCtx *ctx, double hz);
+
+enum PonkoStatus ponko_ctx_replication_when_the_host_leaves(struct PonkoCtx *ctx,
+                                                            enum PonkoHostLeft then);
+
+enum PonkoStatus ponko_ctx_replication_predicted_near(struct PonkoCtx *ctx,
+                                                      const char *component,
+                                                      float radius);
 
 enum PonkoStatus ponko_ctx_replication_position(struct PonkoCtx *ctx,
                                                 uint32_t component,

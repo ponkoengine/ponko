@@ -317,6 +317,36 @@ fn udp_endpoints_talk_on_the_local_machine() {
 }
 
 #[test]
+fn a_host_takes_players_over_websocket_next_to_udp() {
+    unsafe {
+        let addr = c"127.0.0.1:0".as_ptr();
+        let (mut host, mut client) = (null_mut(), null_mut());
+        assert_eq!(ponko_net_messages_host(addr, 2, &mut host), OK);
+        // A port in use is an error, and the host goes on.
+        let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let busy = std::ffi::CString::new(taken.local_addr().unwrap().to_string()).unwrap();
+        assert_ne!(ponko_net_messages_accept_web(host, busy.as_ptr(), null_mut()), OK);
+        let mut port = 0;
+        assert_eq!(ponko_net_messages_accept_web(host, addr, &mut port), OK);
+        assert_ne!(port, 0);
+        assert_eq!(ponko_net_messages_accept_web(host, addr, null_mut()), BAD, "once");
+        let url = std::ffi::CString::new(format!("ws://127.0.0.1:{port}")).unwrap();
+        assert_eq!(ponko_net_messages_join_web(url.as_ptr(), &mut client), OK);
+        assert_eq!(ponko_net_messages_accept_web(client, addr, null_mut()), BAD, "a client");
+
+        let peer = connected([host, client]);
+        let sent = ponko_net_messages_send(host, peer, PONKO_LANE_RELIABLE, b"over web".as_ptr(), 8);
+        assert_eq!(sent, OK);
+        let mut events = [Vec::new(), Vec::new()];
+        pump(&[host, client], &mut events, |ev| !messages_of(&ev[1]).is_empty());
+        assert_eq!(messages_of(&events[1]), [(PONKO_LANE_RELIABLE, &b"over web"[..])]);
+        ponko_net_messages_free(client);
+        ponko_net_messages_free(host);
+        assert_eq!(ponko_net_messages_join_web(c"127.0.0.1:1".as_ptr(), &mut client), BAD);
+    }
+}
+
+#[test]
 fn bad_arguments_are_errors_not_crashes() {
     unsafe {
         let mut e = [null_mut(); 2];

@@ -85,12 +85,11 @@ fn a_c_game_hosts_a_room_member_over_webrtc() {
                 stage = 2;
             }
             2 if state(b).in_room => {
-                let bind = c"127.0.0.1:0";
-                let host = unsafe { ponko_net_messages_rtc_host(a, null(), bind.as_ptr(), 4, &mut endpoints[0]) };
+                let mut config = ponko_rtc_config_default();
+                config.bind = c"127.0.0.1:0".as_ptr();
+                let host = unsafe { ponko_net_messages_rtc_host(a, &config, 4, &mut endpoints[0]) };
                 assert_eq!(host, PONKO_OK);
-                let join = unsafe {
-                    ponko_net_messages_rtc_join(b, state(b).host, c"".as_ptr(), bind.as_ptr(), &mut endpoints[1])
-                };
+                let join = unsafe { ponko_net_messages_rtc_join(b, state(b).host, &config, &mut endpoints[1]) };
                 assert_eq!(join, PONKO_OK);
                 stage = 3;
             }
@@ -146,7 +145,7 @@ fn a_c_game_hosts_a_room_member_over_webrtc() {
 fn bad_webrtc_arguments_are_refused() {
     let mut out = null_mut();
     assert_eq!(
-        unsafe { ponko_net_messages_rtc_host(null_mut(), null(), null(), 4, &mut out) },
+        unsafe { ponko_net_messages_rtc_host(null_mut(), null(), 4, &mut out) },
         PONKO_INVALID_ARGUMENT
     );
     assert!(out.is_null());
@@ -155,14 +154,57 @@ fn bad_webrtc_arguments_are_refused() {
         unsafe { ponko_lobby_join(c"127.0.0.1:9".as_ptr(), &mut lobby) },
         PONKO_OK
     );
-    for (stun, bind) in [(c"http://x".as_ptr(), null()), (null(), c"not an address".as_ptr())] {
-        assert_eq!(
-            unsafe { ponko_net_messages_rtc_host(lobby, stun, bind, 4, &mut out) },
-            PONKO_INVALID_ARGUMENT
-        );
+    let turn = PonkoTurnServer {
+        url: c"turn:127.0.0.1:3478".as_ptr(),
+        username: c"crab".as_ptr(),
+        credential: c"secret".as_ptr(),
+    };
+    let unnamed = PonkoTurnServer {
+        username: null(),
+        ..turn
+    };
+    let base = ponko_rtc_config_default();
+    let with = |turn: &PonkoTurnServer| PonkoRtcConfig {
+        turn_servers: turn,
+        turn_server_count: 1,
+        relay_only: true,
+        ..base
+    };
+    let bad = [
+        PonkoRtcConfig {
+            stun_urls: c"http://x".as_ptr(),
+            ..base
+        },
+        PonkoRtcConfig {
+            bind: c"not an address".as_ptr(),
+            ..base
+        },
+        PonkoRtcConfig {
+            host_address: c"here".as_ptr(),
+            ..base
+        },
+        // Nothing would connect.
+        PonkoRtcConfig {
+            relay_only: true,
+            ..base
+        },
+        PonkoRtcConfig {
+            turn_server_count: 1,
+            ..base
+        },
+        with(&unnamed),
+    ];
+    for (i, config) in bad.iter().enumerate() {
+        let said = unsafe { ponko_net_messages_rtc_host(lobby, config, 4, &mut out) };
+        assert_eq!(said, PONKO_INVALID_ARGUMENT, "config {i}");
     }
     assert_eq!(
-        unsafe { ponko_net_messages_rtc_join(lobby, 0, null(), null(), &mut out) },
+        unsafe { ponko_net_messages_rtc_host(lobby, &with(&turn), 4, &mut out) },
+        PONKO_OK
+    );
+    unsafe { ponko_net_messages_free(out) };
+    assert_eq!(
+        unsafe { ponko_net_messages_rtc_join(lobby, 0, null(), &mut out) },
         PONKO_INVALID_ARGUMENT,
         "member ids start at 1"
     );

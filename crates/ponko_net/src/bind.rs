@@ -7,6 +7,12 @@ use ponko_base::error::{Error, ErrorKind};
 
 /// The addresses `addr` names: at least one.
 pub(super) fn resolve(addr: impl ToSocketAddrs) -> Result<Vec<SocketAddr>, Error> {
+    if cfg!(target_arch = "wasm32") {
+        return Err(Error::new(
+            ErrorKind::Unsupported,
+            "a browser can't open network sockets: a web game can't host, and joins with join_web and the ws:// or wss:// URL of a host that accepts browsers (accept_web), or over WebRTC",
+        ));
+    }
     let found: Vec<SocketAddr> = match addr.to_socket_addrs() {
         Ok(found) => found.collect(),
         Err(e) if e.kind() == io::ErrorKind::InvalidInput => {

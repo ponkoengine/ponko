@@ -10,24 +10,107 @@ use crate::lobby::PonkoLobby;
 use crate::messages::PonkoNetMessages;
 use crate::{PonkoStatus, boundary, invalid};
 
-/// The WebRTC settings from C strings: space-separated `stun:` URLs (null
-/// or empty: none) and the UDP socket's address (null: any port of every
-/// interface).
+/// A TURN server, which relays between players who can't reach each other
+/// (Rust `RtcConfig::turn`).
+/// ```
+/// let t = ponko_ffi::PonkoTurnServer { url: c"turn:192.0.2.10:3478".as_ptr(), username: c"u".as_ptr(), credential: c"p".as_ptr() };
+/// assert!(!t.url.is_null());
+/// ```
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct PonkoTurnServer {
+    /// `turn:host:port`; `turns:` servers are used in browsers only.
+    pub url: *const c_char,
+    /// The account on it.
+    pub username: *const c_char,
+    /// Its password.
+    pub credential: *const c_char,
+}
+
+/// How WebRTC peers find each other (Rust `RtcConfig`): start from
+/// `ponko_rtc_config_default()`, which reaches players on the same network
+/// and hosts with a public address.
+/// ```
+/// assert!(ponko_ffi::ponko_rtc_config_default().stun_urls.is_null());
+/// ```
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct PonkoRtcConfig {
+    /// STUN servers: space-separated `stun:host:port` URLs; null for none.
+    pub stun_urls: *const c_char,
+    /// TURN servers; null for none.
+    pub turn_servers: *const PonkoTurnServer,
+    /// How many `turn_servers` there are.
+    pub turn_server_count: usize,
+    /// Connect through the TURN servers only, so the other side never learns
+    /// this machine's address.
+    pub relay_only: bool,
+    /// The UDP socket's address ("0.0.0.0:7800"); null for any port of every
+    /// interface. Ignored in a browser.
+    pub bind: *const c_char,
+    /// An IP address to offer as this machine's own, for a server behind port
+    /// forwarding; null finds one. Ignored in a browser.
+    pub host_address: *const c_char,
+}
+
+/// No STUN or TURN servers, and any UDP port.
+/// ```
+/// assert!(!ponko_ffi::ponko_rtc_config_default().relay_only);
+/// ```
+#[unsafe(no_mangle)]
+pub extern "C" fn ponko_rtc_config_default() -> PonkoRtcConfig {
+    PonkoRtcConfig {
+        stun_urls: std::ptr::null(),
+        turn_servers: std::ptr::null(),
+        turn_server_count: 0,
+        relay_only: false,
+        bind: std::ptr::null(),
+        host_address: std::ptr::null(),
+    }
+}
+
+/// # Safety
+/// `config` null or readable, with its strings and servers.
 #[cfg(feature = "webrtc")]
-fn config(stun_urls: *const c_char, bind: *const c_char) -> Result<ponko::net::rtc::RtcConfig, crate::Failure> {
+unsafe fn settings(config: *const PonkoRtcConfig) -> Result<ponko::net::rtc::RtcConfig, crate::Failure> {
+    use crate::ctx::text;
+    // SAFETY: null or readable, as the caller promises.
+    let given = unsafe { config.as_ref() }
+        .copied()
+        .unwrap_or(ponko_rtc_config_default());
     let mut config = ponko::net::rtc::RtcConfig::new();
-    if !stun_urls.is_null() {
+    if !given.stun_urls.is_null() {
         // SAFETY: a non-null string under the caller contract.
-        for url in unsafe { crate::ctx::text(stun_urls) }?.split_whitespace() {
+        for url in unsafe { text(given.stun_urls) }?.split_whitespace() {
             config = config.stun(url);
         }
     }
-    if !bind.is_null() {
+    // SAFETY: readable for its count under the caller contract.
+    for turn in unsafe { crate::replication::slice(given.turn_servers, given.turn_server_count, "turn_servers") }? {
+        // SAFETY: NUL-terminated strings under the caller contract.
+        let (url, username, credential) = unsafe { (text(turn.url)?, text(turn.username)?, text(turn.credential)?) };
+        config = config.turn(url, username, credential);
+    }
+    if given.relay_only {
+        if given.turn_server_count == 0 {
+            return Err(invalid("relay_only needs a TURN server: nothing connects without one"));
+        }
+        config = config.relay_only();
+    }
+    if !given.bind.is_null() {
         // SAFETY: a non-null string under the caller contract.
-        let bind = unsafe { crate::ctx::text(bind) }?;
+        let bind = unsafe { text(given.bind) }?;
         config = config.bind(
             bind.parse()
                 .map_err(|_| invalid("bind is not an address such as 0.0.0.0:7800"))?,
+        );
+    }
+    if !given.host_address.is_null() {
+        // SAFETY: a non-null string under the caller contract.
+        let ip = unsafe { text(given.host_address) }?;
+        config = config.host_address(
+            ip.parse()
+                .map_err(|_| invalid("host_address is not an IP address such as 192.0.2.10"))?,
         );
     }
     Ok(config)
@@ -40,8 +123,7 @@ fn failed(e: ponko::prelude::Error) -> crate::Failure {
 
 /// Hosts a message endpoint that takes up to `max_clients` (1..=1024)
 /// clients over WebRTC, signaled through `lobby`'s room (the host is
-/// normally the room's host). `stun_urls`: space-separated `stun:host:port`
-/// URLs, or null. `bind`: the UDP socket's address, or null for any port.
+/// normally the room's host). `config`: null for `ponko_rtc_config_default`.
 /// Poll `lobby` every frame too. Requires the `webrtc` feature.
 ///
 /// Ownership: on success `out_endpoint` receives an owned endpoint, the
@@ -53,16 +135,16 @@ fn failed(e: ponko::prelude::Error) -> crate::Failure {
 /// cbindgen:prefix=/* Unstable: experimental (book/src/webrtc.md) */
 ///
 /// # Safety
-/// `lobby` live or null; strings null or NUL-terminated; `out_endpoint`
+/// `lobby` live or null; `config` null or readable, with its servers, its
+/// strings null or NUL-terminated (a server's not null); `out_endpoint`
 /// writable. On failure it is set to null.
 /// ```
-/// assert_ne!(unsafe { ponko_ffi::ponko_net_messages_rtc_host(std::ptr::null_mut(), std::ptr::null(), std::ptr::null(), 4, std::ptr::null_mut()) } as u32, 0);
+/// assert_ne!(unsafe { ponko_ffi::ponko_net_messages_rtc_host(std::ptr::null_mut(), std::ptr::null(), 4, std::ptr::null_mut()) } as u32, 0);
 /// ```
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_net_messages_rtc_host(
     lobby: *mut PonkoLobby,
-    stun_urls: *const c_char,
-    bind: *const c_char,
+    config: *const PonkoRtcConfig,
     max_clients: usize,
     out_endpoint: *mut *mut PonkoNetMessages,
 ) -> PonkoStatus {
@@ -77,7 +159,8 @@ pub unsafe extern "C" fn ponko_net_messages_rtc_host(
         let lobby = crate::lobby::live(lobby)?;
         #[cfg(feature = "webrtc")]
         {
-            let config = config(stun_urls, bind)?;
+            // SAFETY: forwarded caller contract.
+            let config = unsafe { settings(config)? };
             let net =
                 ponko::net::NetMessages::host_rtc(lobby.client.signaling(), config, max_clients).map_err(failed)?;
             // SAFETY: forwarded caller contract.
@@ -85,7 +168,7 @@ pub unsafe extern "C" fn ponko_net_messages_rtc_host(
         }
         #[cfg(not(feature = "webrtc"))]
         {
-            let _ = (lobby, stun_urls, bind, max_clients);
+            let _ = (lobby, config, max_clients);
             Err(invalid("ponko_ffi was built without the `webrtc` feature"))
         }
     })
@@ -94,7 +177,7 @@ pub unsafe extern "C" fn ponko_net_messages_rtc_host(
 /// Joins the host that lobby member `host` (the room's host, from
 /// `ponko_lobby_state`) runs, over WebRTC signaled through `lobby`. Poll
 /// the endpoint until it reports the host connected, and `lobby` every
-/// frame too. Settings as `ponko_net_messages_rtc_host`. Requires the
+/// frame too. `config` as `ponko_net_messages_rtc_host`. Requires the
 /// `webrtc` feature.
 ///
 /// Ownership: on success `out_endpoint` receives an owned endpoint, the
@@ -108,14 +191,13 @@ pub unsafe extern "C" fn ponko_net_messages_rtc_host(
 /// # Safety
 /// As `ponko_net_messages_rtc_host`.
 /// ```
-/// assert_ne!(unsafe { ponko_ffi::ponko_net_messages_rtc_join(std::ptr::null_mut(), 1, std::ptr::null(), std::ptr::null(), std::ptr::null_mut()) } as u32, 0);
+/// assert_ne!(unsafe { ponko_ffi::ponko_net_messages_rtc_join(std::ptr::null_mut(), 1, std::ptr::null(), std::ptr::null_mut()) } as u32, 0);
 /// ```
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_net_messages_rtc_join(
     lobby: *mut PonkoLobby,
     host: u32,
-    stun_urls: *const c_char,
-    bind: *const c_char,
+    config: *const PonkoRtcConfig,
     out_endpoint: *mut *mut PonkoNetMessages,
 ) -> PonkoStatus {
     boundary(|| {
@@ -132,7 +214,8 @@ pub unsafe extern "C" fn ponko_net_messages_rtc_join(
         }
         #[cfg(feature = "webrtc")]
         {
-            let config = config(stun_urls, bind)?;
+            // SAFETY: forwarded caller contract.
+            let config = unsafe { settings(config)? };
             let net =
                 ponko::net::NetMessages::join_rtc(lobby.client.signaling(), u64::from(host), config).map_err(failed)?;
             // SAFETY: forwarded caller contract.
@@ -140,7 +223,7 @@ pub unsafe extern "C" fn ponko_net_messages_rtc_join(
         }
         #[cfg(not(feature = "webrtc"))]
         {
-            let _ = (lobby, stun_urls, bind);
+            let _ = (lobby, config);
             Err(invalid("ponko_ffi was built without the `webrtc` feature"))
         }
     })

@@ -66,12 +66,21 @@ struct World {
 impl World {
     fn new(n: usize) -> Self {
         let mut server = LobbyServer::new(LobbyLimits::default());
-        server.listen(NetMessages::host("127.0.0.1:0", 8).unwrap());
-        let addr = CString::new(server.endpoint(0).unwrap().local_addr().unwrap().to_string()).unwrap();
+        let host = NetMessages::host("127.0.0.1:0", 8).unwrap();
+        server.listen(host.accept_web("127.0.0.1:0").unwrap());
+        let host = server.endpoint(0).unwrap();
+        let addr = CString::new(host.local_addr().unwrap().to_string()).unwrap();
+        let url = CString::new(format!("ws://{}", host.web_addr().unwrap())).unwrap();
+        // The last one of three joins as a browser does.
         let clients = (0..n)
-            .map(|_| {
+            .map(|i| {
                 let mut lobby = null_mut();
-                assert_eq!(unsafe { ponko_lobby_join(addr.as_ptr(), &mut lobby) }, PONKO_OK);
+                let joined = if i < 2 {
+                    unsafe { ponko_lobby_join(addr.as_ptr(), &mut lobby) }
+                } else {
+                    unsafe { ponko_lobby_join_web(url.as_ptr(), &mut lobby) }
+                };
+                assert_eq!(joined, PONKO_OK);
                 lobby
             })
             .collect();
@@ -340,7 +349,7 @@ fn without_the_webrtc_feature_the_calls_name_it() {
         assert_eq!(ponko_lobby_join(c"127.0.0.1:9".as_ptr(), &mut lobby), PONKO_OK);
         let mut endpoint = std::ptr::dangling_mut::<PonkoNetMessages>();
         assert_eq!(
-            ponko_net_messages_rtc_host(lobby, null(), null(), 4, &mut endpoint),
+            ponko_net_messages_rtc_host(lobby, null(), 4, &mut endpoint),
             PONKO_INVALID_ARGUMENT
         );
         assert!(endpoint.is_null());
@@ -348,7 +357,7 @@ fn without_the_webrtc_feature_the_calls_name_it() {
         assert!(message.contains("without the `webrtc` feature"), "{message}");
         endpoint = std::ptr::dangling_mut::<PonkoNetMessages>();
         assert_eq!(
-            ponko_net_messages_rtc_join(lobby, 1, null(), null(), &mut endpoint),
+            ponko_net_messages_rtc_join(lobby, 1, null(), &mut endpoint),
             PONKO_INVALID_ARGUMENT
         );
         assert!(endpoint.is_null());

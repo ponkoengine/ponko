@@ -2129,6 +2129,13 @@ impl Game {
         self
     }
 
+    /// The session given to [`lockstep`](Self::lockstep), for the C API,
+    /// which sets one up in several calls.
+    #[doc(hidden)]
+    pub fn lockstep_mut(&mut self) -> Option<&mut crate::net::Lockstep> {
+        self.net.as_mut()
+    }
+
     /// The lobby server that gives games a code to join with
     /// ([`HostOptions::code`](crate::net::HostOptions::code),
     /// [`ctx.net.join`](crate::net::Networking::join)): its address. A browser

@@ -39,8 +39,8 @@ const RIG: &str = r#"{ "format": "ponko-skeleton2d", "version": 1,
   }
 }"#;
 
-const NO_SCALE: &str = r#"{ "skeleton": { "spine": "4.2.11" },
-  "bones": [{ "name": "root" }, { "name": "arm", "parent": "root", "inherit": "noScale" }] }"#;
+const HIDDEN_SLOT: &str = r#"{ "skeleton": { "spine": "4.2.11" },
+  "bones": [{ "name": "root" }], "slots": [{ "name": "hat", "bone": "root", "visible": false }] }"#;
 
 const CRAB: &[u8] = include_bytes!("../../../assets/crab.png");
 
@@ -50,7 +50,7 @@ unsafe fn files(ctx: *mut PonkoCtx) {
         for (name, bytes) in [
             (c"rig/rig.json", RIG.as_bytes()),
             (c"rig/crab.png", CRAB),
-            (c"spine/no-scale.json", NO_SCALE.as_bytes()),
+            (c"spine/hidden-slot.json", HIDDEN_SLOT.as_bytes()),
         ] {
             assert_eq!(
                 ponko_memory_source_insert(source, name.as_ptr(), bytes.as_ptr(), bytes.len()),
@@ -141,20 +141,20 @@ fn files_load_once_with_their_warnings() {
         );
         assert_eq!(warnings, 0);
         assert_eq!(
-            ponko_ctx_load_skeleton2d(ctx, c"spine/no-scale.json".as_ptr(), &mut warnings),
+            ponko_ctx_load_skeleton2d(ctx, c"spine/hidden-slot.json".as_ptr(), &mut warnings),
             PONKO_OK
         );
         assert_eq!(warnings, 1);
         let mut len = 0;
         assert_eq!(
-            ponko_ctx_skeleton2d_warning(ctx, c"spine/no-scale.json".as_ptr(), 0, null_mut(), 0, &mut len),
+            ponko_ctx_skeleton2d_warning(ctx, c"spine/hidden-slot.json".as_ptr(), 0, null_mut(), 0, &mut len),
             PONKO_OK
         );
         let mut buffer = vec![0 as c_char; len + 1];
         assert_eq!(
             ponko_ctx_skeleton2d_warning(
                 ctx,
-                c"spine/no-scale.json".as_ptr(),
+                c"spine/hidden-slot.json".as_ptr(),
                 0,
                 buffer.as_mut_ptr(),
                 buffer.len(),
@@ -164,11 +164,11 @@ fn files_load_once_with_their_warnings() {
         );
         let warning = CStr::from_ptr(buffer.as_ptr()).to_str().unwrap();
         assert!(
-            warning.starts_with("spine/no-scale.json: Spine inherit mode \"noScale\" (bone \"arm\")"),
+            warning.starts_with("spine/hidden-slot.json: Spine hidden slots (slot \"hat\")"),
             "{warning}"
         );
         assert_eq!(
-            ponko_ctx_skeleton2d_warning(ctx, c"spine/no-scale.json".as_ptr(), 1, null_mut(), 0, &mut len),
+            ponko_ctx_skeleton2d_warning(ctx, c"spine/hidden-slot.json".as_ptr(), 1, null_mut(), 0, &mut len),
             PONKO_NOT_FOUND
         );
         assert_eq!(

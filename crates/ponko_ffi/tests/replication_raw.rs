@@ -586,6 +586,10 @@ unsafe extern "C" fn mistakes(ctx: *mut PonkoCtx, user: *mut c_void) {
         let mut s = Stick::default();
         out.push(ponko_ctx_replication_input_of(ctx, 1, (&raw mut s).cast(), 8));
         assert_eq!(kind, 0);
+        // Pushed things: no radius, an unknown component.
+        out.push(ponko_ctx_replication_predicted_near(ctx, c"body".as_ptr(), 0.0));
+        out.push(ponko_ctx_replication_predicted_near(ctx, c"nope".as_ptr(), 1.5));
+        out.push(ponko_ctx_replication_predicted_near(ctx, c"body".as_ptr(), 1.5)); // OK
     }
 }
 
@@ -612,6 +616,7 @@ fn bad_raw_declarations_are_refused_with_a_reason() {
         bad, bad, bad,
         bad, bad, PONKO_OK,
         PONKO_NOT_FOUND,
+        bad, bad, PONKO_OK,
     ];
     assert_eq!(got, want);
 }

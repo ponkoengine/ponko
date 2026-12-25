@@ -4,8 +4,8 @@
 > endpoints on loopback and simulated NATs (`ponko_lobby` and `ponko_ffi`
 > tests). Platforms: Linux, macOS and Windows, headless (the workspace tests
 > in the list of checks) for the native side. Graphics: not involved. Missing:
-> the browser side never ran in a browser, and no real NAT, public STUN or
-> TURN server was used (the chapter's "Not checked").
+> two browsers with each other, a browser other than Chromium, and a real NAT,
+> public STUN or TURN server (the chapter's "Not checked").
 
 A [message endpoint](messages.md) normally
 runs over UDP, or over WebSocket for browsers. With the engine's `webrtc`
@@ -264,15 +264,17 @@ Checked, in `cargo test`:
   and the server's STUN responder answers and rate limits. The STUN
   messages match the RFC 5769 test vector.
 - C: `ponko_net_messages_rtc_host` and `_join` connect a room member.
-- The browser code compiles and passes clippy for `wasm32-unknown-unknown`.
+- A browser with a desktop game: a page in Chromium 159 on macOS joins a room
+  of a real `ponko-lobby`, connects to a desktop host over WebRTC, and
+  messages arrive on both sides (`node web/smoke/cpp-multiplayer.mjs --build
+  --only lobby`). Both are on one machine.
 
 **Not checked**, and worth a person's time before relying on it:
 
-- **No browser ran.** The browser side (`RTCPeerConnection` through web-sys)
-  was never run in a browser, so browser to browser and browser to desktop
-  are untested. A test answers a hand-written offer in Chromium's format
-  (with an mDNS and a server-reflexive address), not one captured from a
-  real browser.
+- **Browser to browser**, and any browser other than Chromium. The desktop
+  was the host in the run above; a page as the host is untested too.
+- **TURN in a browser.** The settings reach the browser's own connection,
+  but no page has connected through a relay.
 - **No real NAT.** NAT traversal was tested against simulated NATs only,
   never across real routers or the internet.
 - **No public STUN or TURN server** was used. TURN was tested against
@@ -284,15 +286,16 @@ browser.
 
 ## C and C++
 
-`ponko_net_messages_rtc_host(lobby, stun_urls, bind, max_clients, &endpoint)`
-and `ponko_net_messages_rtc_join(lobby, host_member, stun_urls, bind, &endpoint)`
-make an endpoint signaled through a lobby client (`lobby::rtc_host` and
-`lobby::rtc_join` in C++); `stun_urls` is a space-separated list or null.
+`ponko_net_messages_rtc_host(lobby, config, max_clients, &endpoint)` and
+`ponko_net_messages_rtc_join(lobby, host_member, config, &endpoint)` make an
+endpoint signaled through a lobby client (`lobby::rtc_host` and
+`lobby::rtc_join` in C++). `PonkoRtcConfig` (`ponko::rtc_config`) has the STUN
+and TURN servers, `relay_only` and the socket's address; null is the default.
 `ponko_net_messages_rtc_peer` (`net_messages::rtc_peer`) gives a peer's
 member id. Build `ponko_ffi` with `--features webrtc`; without it the calls
-fail with an error that says so. `Signaling` on its own channel and TURN
-servers (`RtcConfig::turn`, `relay_only`) are Rust-only, and a C or C++
-game built for the web has no WebRTC endpoint.
+fail with an error that says so. A game built for the web has them too
+(`web/build-cpp.sh --features webrtc`). `Signaling` on its own channel is
+Rust-only.
 
 ## Testing
 

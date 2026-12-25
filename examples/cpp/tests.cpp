@@ -1868,12 +1868,13 @@ static void lockstep() {
     };
     std::uint16_t port = 0;
     Seen host_seen, guest_seen;
+    std::uint16_t web = 0;
     ponko::game host("host", 1, 1);
-    host.lockstep_host("127.0.0.1:0", 2, 2, 30, &port);
-    CHECK(port != 0);
+    host.lockstep_host("127.0.0.1:0", 2, 2, 30, &port).lockstep_accept_web("127.0.0.1:0", &web);
+    CHECK(port != 0 && web != 0);
     std::thread host_thread([&] { play(host, host_seen); });
     ponko::game guest("guest", 1, 1);
-    guest.lockstep_join(("127.0.0.1:" + std::to_string(port)).c_str());
+    guest.lockstep_join_web(("ws://127.0.0.1:" + std::to_string(web)).c_str()); // as a web build does
     play(guest, guest_seen);
     host_thread.join();
     CHECK(host_seen.player == 0 && guest_seen.player == 1);
@@ -1881,6 +1882,7 @@ static void lockstep() {
     CHECK(!host_seen.desync && !guest_seen.desync);
     CHECK(host_seen.loaded == 2 && guest_seen.loaded == 2);
     throws([] { ponko::game("t", 1, 1).lockstep_host("127.0.0.1:0", 1); });
+    throws_invalid([] { ponko::game("t", 1, 1).lockstep_accept_web("127.0.0.1:0"); }, "host first");
     throws([] { ponko::game("t", 1, 1).lockstep_steam_host(480, 2); });   // built without `steam`
 }
 
@@ -2879,6 +2881,8 @@ static void contacts3d() {
 // server in crates/ponko_ffi/tests/lobby.rs).
 static void lobby_client() {
     throws([] { ponko::lobby::join("not an address"); });
+    throws([] { ponko::lobby::join_web("127.0.0.1:9"); }); // not a ws:// URL
+    CHECK(!ponko::lobby::join_web("ws://127.0.0.1:9").state().connected);
     auto lobby = ponko::lobby::join("127.0.0.1:9");
     lobby.poll();
     lobby.create_room(4); // waits for the server's answer
@@ -2901,17 +2905,27 @@ static void lobby_client() {
     // with it (CMake option PONKO_WEBRTC, which defines PONKO_WEBRTC: a client
     // that is not in a room still gets an endpoint, which waits for its
     // signaling). crates/ponko_ffi/tests/rtc.rs has the full flow.
-    throws([&] { moved.rtc_join(0, nullptr); });
+    throws([&] { moved.rtc_join(0); });
+    ponko::rtc_config rtc;
+    rtc.stun_urls = "stun:127.0.0.1:3478";
+    rtc.bind = "127.0.0.1:0";
 #ifdef PONKO_WEBRTC
     {
-        auto hosted = moved.rtc_host("", 4, "127.0.0.1:0");
+        auto hosted = moved.rtc_host(4, rtc);
         CHECK(hosted.rtc_peer(1) == 0);
-        auto joined = moved.rtc_join(1, "", "127.0.0.1:0");
+        auto joined = moved.rtc_join(1, rtc);
         CHECK(joined.rtc_peer(1) == 0);
     }
-    throws_invalid([&] { moved.rtc_host("", 4, "not an address"); }, "bind is not an address");
+    rtc.relay_only = true;
+    throws_invalid([&] { moved.rtc_host(4, rtc); }, "relay_only needs a TURN server");
+    rtc.turn_servers.push_back({"turn:127.0.0.1:3478", "crab", "secret"});
+    moved.rtc_host(4, rtc);
+    rtc.host_address = "here";
+    throws_invalid([&] { moved.rtc_host(4, rtc); }, "host_address is not an IP address");
+    rtc.bind = "not an address";
+    throws_invalid([&] { moved.rtc_host(4, rtc); }, "bind is not an address");
 #else
-    throws_invalid([&] { moved.rtc_host("", 4); }, "without the `webrtc` feature");
+    throws_invalid([&] { moved.rtc_host(4); }, "without the `webrtc` feature");
 #endif
     auto pair = ponko::net_messages::loopback(2);
     CHECK(pair[0].rtc_peer(1) == 0);
@@ -5602,13 +5616,13 @@ static void skeletons2d() {
       "graph": { "parameters": [{ "name": "speed", "float": 0 }, { "name": "jump", "trigger": false }],
         "states": [{ "name": "idle", "clip": "idle" }, { "name": "wave", "clip": "wave", "loop": false }],
         "transitions": [{ "from": "idle", "to": "wave", "when": [{ "trigger": "jump" }] }] } })";
-    const std::string no_scale = R"({ "skeleton": { "spine": "4.2.11" },
-      "bones": [{ "name": "root" }, { "name": "arm", "parent": "root", "inherit": "noScale" }] })";
+    const std::string hidden_slot = R"({ "skeleton": { "spine": "4.2.11" },
+      "bones": [{ "name": "root" }], "slots": [{ "name": "hat", "bone": "root", "visible": false }] })";
     ponko::game("skeletons2d", 1, 1).hot_reload(false).run_headless(0, [&](ponko::ctx& ctx) {
-        ctx.add_asset_source(ponko::memory_source("skeletons").with("rig.json", rig).with("no-scale.json", no_scale));
+        ctx.add_asset_source(ponko::memory_source("skeletons").with("rig.json", rig).with("hidden-slot.json", hidden_slot));
         CHECK(ctx.load_skeleton2d("rig.json").empty());
-        auto warnings = ctx.load_skeleton2d("no-scale.json");
-        CHECK(warnings.size() == 1 && warnings[0].find("no-scale.json: Spine inherit mode") == 0);
+        auto warnings = ctx.load_skeleton2d("hidden-slot.json");
+        CHECK(warnings.size() == 1 && warnings[0].find("hidden-slot.json: Spine hidden slots") == 0);
         throws_kind([&] { ctx.load_skeleton2d("missing.json"); }, PONKO_ERROR_NOT_FOUND);
 
         ponko::entity e = ctx.world().spawn(ponko::transform_at({0, 0}));

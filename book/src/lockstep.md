@@ -717,6 +717,9 @@ players are in one session and one player count, and the lockstep itself
 is the same, so nothing else in the game changes (port 0 picks a free port;
 `web_addr()` says which):
 
+<div class="lang-pair">
+<div>
+
 ```rust
 # use ponko::net::Lockstep;
 // The host (a desktop game, or a headless server): UDP on 7777 for
@@ -727,6 +730,16 @@ let browser = Lockstep::join_web("ws://127.0.0.1:7778")?;
 # let _ = (host, browser);
 # Ok::<(), ponko::prelude::Error>(())
 ```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/multiplayer.cpp:lockstep_web}}
+```
+
+</div>
+</div>
 
 The lockstep example plays this way:
 `cargo run --example lockstep -- host 7777 --players 3 --web 7778`, then
@@ -751,8 +764,12 @@ Things to know:
   served over HTTPS may only open `wss://` URLs, so put a TLS proxy (Caddy,
   nginx) in front of the WebSocket port and join `wss://your.host/...`.
   Connections are unauthenticated, like UDP sessions.
-- **Rust only, for now.** C and C++ hosts take UDP players only, and a C
-  or C++ game built for the web can't join over WebSocket.
+- **C and C++** games do the same: `ponko_game_lockstep_accept_web` and
+  `ponko_game_lockstep_join_web`. `examples/cpp/multiplayer.cpp` hosts on
+  the desktop and joins from a page, built with
+  [`web/build-cpp.sh`](web.md#c-and-c).
+- **A page never opens UDP.** `join` and `host` there are an error that names
+  `join_web`.
 - **Hidden tabs stop.** A browser gives a tab that isn't shown (behind
   another tab, or minimized) no animation frames, so its player stops
   sending inputs and the session waits for it. Players in one browser

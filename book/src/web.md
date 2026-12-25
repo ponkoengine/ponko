@@ -653,6 +653,12 @@ What's different from the desktop, besides [the above](#whats-different-in-a-bro
   in the functions that called it is destroyed. Locals your systems capture
   by reference stay valid, as they do on the desktop, where `run()` blocks.
   Save the game when the player asks, not after `run()`.
+- **`main` gets the page's address as arguments.** `?play=lockstep&room=KQ7X2M`
+  is `play=lockstep` and `room=KQ7X2M` in `argv`, so one link can name the
+  server or the room to join.
+- **Playing with others**: join with the calls for the web
+  (`lockstep_join_web`, `net_messages::join_web`, `lobby::join_web`), as
+  [any web game](lockstep.md#in-the-browser) does.
 - **The standard library has no files.** `printf` and `std::cout` go to
   the browser's console, `std::cerr` to its errors. `fopen` finds no file:
   load your data through the engine's assets (they are fetched before
@@ -660,6 +666,9 @@ What's different from the desktop, besides [the above](#whats-different-in-a-bro
   `std::thread` can't start a thread, and `exit()` stops the game with an
   error. The build stops, naming them, if your code calls any other function
   the browser doesn't have.
+- **An exception a system throws** can't come out of `run()`, which never
+  returns: it stops the game like a [panic](#failures-while-playing), with its
+  text on the page and in the console.
 - **C++ exceptions** work, with WebAssembly exception handling: the game
   needs Chrome 137, Firefox 131 or Safari 18.4 or newer.
 
@@ -667,4 +676,6 @@ Emscripten, the usual compiler for C and C++ on the web, can't build the
 engine: its window, input and graphics run on winit and wasm-bindgen, which
 have no Emscripten backend. `web/smoke/cpp.mjs` builds the guide's first
 game this way and checks in a headless browser that it starts, draws and
-moves its crab while the right arrow key is held.
+moves its crab while the right arrow key is held. `web/smoke/cpp-multiplayer.mjs`
+plays `examples/cpp/multiplayer.cpp` between a desktop host and a page: in
+lockstep, as a replication client, and from a lobby room over WebRTC.

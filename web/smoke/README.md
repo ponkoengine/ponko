@@ -596,6 +596,19 @@ and the startup time, from navigation to the game's first frame.
 WASI_SDK_PATH=/opt/wasi-sdk node web/smoke/cpp.mjs --build
 ```
 
+`cpp-multiplayer.mjs` builds `examples/cpp/multiplayer.cpp` twice, as a
+desktop program that hosts and as a page that joins, and plays it three ways:
+in lockstep over WebSocket (both must have seen the same inputs), as a
+replication client (the page must see the crab the server moves, the server
+the page's event), and from a room of a real `ponko-lobby` over WebRTC (each
+must hear the other). `--only lobby` plays one of them. It also checks that
+joining over UDP in a page is an error that names the call to use, and that a
+page whose system throws an exception shows it to the player.
+
+```sh
+WASI_SDK_PATH=/opt/wasi-sdk node web/smoke/cpp-multiplayer.mjs --build
+```
+
 ## Running it
 
 ```sh

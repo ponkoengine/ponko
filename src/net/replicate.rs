@@ -2182,6 +2182,29 @@ impl Replication {
         self
     }
 
+    /// Things a player pushes and throws, for a component declared at run
+    /// time as `component` ([`raw_component`](Self::raw_component)), as
+    /// [`predicted_near`](Self::predicted_near) does for Rust types.
+    ///
+    /// # Panics
+    /// If no component was declared under that name with `raw_component`, or
+    /// `radius` isn't above 0.
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    #[must_use]
+    pub fn raw_predicted_near(mut self, component: &str, radius: f32) -> Self {
+        assert!(
+            radius > 0.0 && radius.is_finite(),
+            "Replication::raw_predicted_near: a radius of {radius} reaches nothing; give one above 0"
+        );
+        let inner = self.declare();
+        let kind = inner.kinds.iter().find(|k| k.name == component);
+        let Some(id) = kind.and_then(|k| k.raw.as_deref()).map(|r| r.id) else {
+            panic!("Replication::raw_predicted_near: no component `{component}` was declared with raw_component");
+        };
+        inner.reaches.push(near::Reach::of_raw(id, radius));
+        self
+    }
+
     /// The fields of the component declared as `name` with
     /// [`raw_component`](Self::raw_component), or `None` if none was: what
     /// bindings check before [`raw_predicted`](Self::raw_predicted) and

@@ -2,7 +2,9 @@
 //! (Rust `ctx.net.host`, `join`, `leave`, `players`).
 use std::ffi::c_char;
 
-use ponko::net::{HostOptions, NetPlayer, NetStatus, PeerId, PlayerJoined, PlayerLeft, SpawnPlayer};
+use ponko::net::{
+    HostChanged, HostOptions, NearbyGame, NetPlayer, NetStatus, PeerId, PlayerJoined, PlayerLeft, SpawnPlayer,
+};
 use ponko::prelude::Entity;
 
 use crate::ctx::{PonkoCtx, collect, ctx_access, events_kept, out, text};
@@ -56,11 +58,16 @@ fn player(id: PeerId, name: &str) -> PonkoNetPlayer {
         is_host: id == PeerId::HOST,
         ..PonkoNetPlayer::default()
     };
-    let end = name.floor_char_boundary(PONKO_PLAYER_NAME_BYTES - 1);
-    for (to, from) in p.name.iter_mut().zip(name.as_bytes()[..end].iter()) {
+    write_name(&mut p.name, name);
+    p
+}
+
+/// As much of `text` as fits into zeroed bytes, with the NUL.
+fn write_name(to: &mut [c_char], text: &str) {
+    let end = text.floor_char_boundary(to.len() - 1);
+    for (to, from) in to.iter_mut().zip(text.as_bytes()[..end].iter()) {
         *to = *from as c_char;
     }
-    p
 }
 
 fn row(p: &NetPlayer) -> PonkoNetPlayer {
@@ -91,6 +98,24 @@ pub enum PonkoNetStatus {
     PONKO_NET_STATUS_FAILED,
 }
 
+/// Whether others on the local network find a hosted game in their
+/// `ponko_ctx_net_games_nearby` (Rust `HostOptions::nearby`).
+/// ```
+/// assert_eq!(ponko_ffi::PonkoNearby::PONKO_NEARBY_AUTO as u32, 0);
+/// ```
+#[repr(C)]
+#[allow(non_camel_case_types)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PonkoNearby {
+    /// A game joined by an address is found, one with a code isn't.
+    PONKO_NEARBY_AUTO,
+    /// It is found. Anybody on the network can join a game with a code then,
+    /// without knowing the code.
+    PONKO_NEARBY_SHOWN,
+    /// It isn't found.
+    PONKO_NEARBY_HIDDEN,
+}
+
 /// How to host (Rust `HostOptions`): start from
 /// `ponko_host_options_default()`.
 /// ```
@@ -110,6 +135,8 @@ pub struct PonkoHostOptions {
     /// Others join with a short code, through the lobby server
     /// (`ponko_game_lobby`), instead of an address.
     pub code: bool,
+    /// Whether others on the local network find the game.
+    pub nearby: PonkoNearby,
 }
 
 /// 4 players, port 7777, joined by address.
@@ -124,6 +151,7 @@ pub extern "C" fn ponko_host_options_default() -> PonkoHostOptions {
         port: ponko::net::DEFAULT_PORT,
         web_port: 0,
         code: false,
+        nearby: PonkoNearby::PONKO_NEARBY_AUTO,
     }
 }
 
@@ -172,6 +200,11 @@ pub unsafe extern "C" fn ponko_ctx_net_host(ctx: *mut PonkoCtx, options: *const 
         }
         if given.code {
             options = options.code();
+        }
+        match given.nearby {
+            PonkoNearby::PONKO_NEARBY_AUTO => {}
+            PonkoNearby::PONKO_NEARBY_SHOWN => options = options.nearby(true),
+            PonkoNearby::PONKO_NEARBY_HIDDEN => options = options.nearby(false),
         }
         // SAFETY: forwarded caller contract.
         unsafe { ctx_access(ctx, |c| c.net.host(options).map_err(invalid_owned)) }
@@ -319,6 +352,189 @@ pub unsafe extern "C" fn ponko_ctx_net_players(
                 c.net.players().iter().for_each(|p| sink.push(row(p)));
             })
         })
+    })
+}
+
+/// Bytes in a nearby game's address, its NUL included.
+/// ```
+/// assert_eq!(ponko_ffi::PONKO_NEARBY_ADDRESS_BYTES, 64);
+/// ```
+pub const PONKO_NEARBY_ADDRESS_BYTES: usize = 64;
+
+/// A game on the local network (Rust `NearbyGame`): a row of
+/// `ponko_ctx_net_games_nearby`.
+/// ```
+/// assert!(!ponko_ffi::PonkoNearbyGame::default().can_join);
+/// ```
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct PonkoNearbyGame {
+    /// Who plays in it now.
+    pub players: u32,
+    /// The most players.
+    pub max_players: u32,
+    /// The way there and back in milliseconds.
+    pub ping_ms: u32,
+    /// Whether it is the same version of the game as this one: another one
+    /// can't be joined.
+    pub same_version: bool,
+    /// Whether this player can join: the same version, and a place is free.
+    pub can_join: bool,
+    /// What to give `ponko_ctx_net_join`; ends with a NUL.
+    pub address: [c_char; PONKO_NEARBY_ADDRESS_BYTES],
+    /// What its host is called: UTF-8, ends with a NUL.
+    pub name: [c_char; PONKO_PLAYER_NAME_BYTES],
+}
+
+impl Default for PonkoNearbyGame {
+    fn default() -> Self {
+        Self {
+            players: 0,
+            max_players: 0,
+            ping_ms: 0,
+            same_version: false,
+            can_join: false,
+            address: [0; PONKO_NEARBY_ADDRESS_BYTES],
+            name: [0; PONKO_PLAYER_NAME_BYTES],
+        }
+    }
+}
+
+fn nearby(g: &NearbyGame) -> PonkoNearbyGame {
+    let mut row = PonkoNearbyGame {
+        players: g.players as u32,
+        max_players: g.max_players as u32,
+        ping_ms: g.ping_ms,
+        same_version: g.same_version,
+        can_join: g.can_join(),
+        ..PonkoNearbyGame::default()
+    };
+    write_name(&mut row.address, &g.address);
+    write_name(&mut row.name, &g.name);
+    row
+}
+
+/// Starts or stops looking for games on the local network, for
+/// `ponko_ctx_net_games_nearby` (Rust `ctx.net.look_for_games`). Turn it on
+/// while the list is on the screen: it asks everybody on the network once a
+/// second. An error in a browser, which can't, and on a machine without a
+/// network.
+/// # Safety
+/// Live ctx.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_net_look_for_games(std::ptr::null_mut(), true) } as u32, 1);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_net_look_for_games(ctx: *mut PonkoCtx, on: bool) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe { ctx_access(ctx, |c| c.net.look_for_games(on).map_err(invalid_owned)) })
+}
+
+/// The games on the local network that others host with `ponko_ctx_net_host`,
+/// while this machine looks for them (Rust `ctx.net.games_nearby`): up to
+/// `capacity` rows, and in `out_count` how many there are. The first ones are
+/// there within a second. Only hosts of this game are in it, told apart by
+/// its title.
+/// # Safety
+/// Live ctx; `out_games` holds `capacity` rows (null with 0); writable count.
+/// ```
+/// use std::ptr::null_mut;
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_net_games_nearby(null_mut(), null_mut(), 0, null_mut()) } as u32, 1);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_net_games_nearby(
+    ctx: *mut PonkoCtx,
+    out_games: *mut PonkoNearbyGame,
+    capacity: usize,
+    out_count: *mut usize,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            collect(out_games, capacity, out_count, &mut 0, |sink| {
+                c.net.games_nearby().iter().for_each(|g| sink.push(nearby(g)));
+            })
+        })
+    })
+}
+
+/// Another player hosts the game now (Rust `HostChanged`), after
+/// `ponko_ctx_replication_when_the_host_leaves`. The host is always player 0,
+/// so two players changed places: the new host got that id, and the last one
+/// has the new host's if they come back. `ponko_host_changed_id_now` moves
+/// what a game keeps by id along.
+/// ```
+/// assert_eq!(ponko_ffi::PonkoHostChanged::default().was, 0);
+/// ```
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct PonkoHostChanged {
+    /// The id the new host had until now.
+    pub was: u64,
+    /// What they are called: UTF-8, ends with a NUL.
+    pub name: [c_char; PONKO_PLAYER_NAME_BYTES],
+}
+
+impl Default for PonkoHostChanged {
+    fn default() -> Self {
+        Self {
+            was: 0,
+            name: [0; PONKO_PLAYER_NAME_BYTES],
+        }
+    }
+}
+
+/// The id now of the player who had `id` until the host changed (Rust
+/// `HostChanged::id_now`); `id` itself if `changed` is null.
+/// # Safety
+/// `changed` null or readable.
+/// ```
+/// let changed = ponko_ffi::PonkoHostChanged { was: 3, ..Default::default() };
+/// assert_eq!(unsafe { ponko_ffi::ponko_host_changed_id_now(&changed, 3) }, 0);
+/// assert_eq!(unsafe { ponko_ffi::ponko_host_changed_id_now(&changed, 0) }, 3);
+/// assert_eq!(unsafe { ponko_ffi::ponko_host_changed_id_now(&changed, 2) }, 2);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_host_changed_id_now(changed: *const PonkoHostChanged, id: u64) -> u64 {
+    // SAFETY: null or readable, as the caller promises.
+    match unsafe { changed.as_ref() } {
+        Some(c) if id == c.was => PeerId::HOST.to_bits(),
+        Some(c) if id == PeerId::HOST.to_bits() => c.was,
+        _ => id,
+    }
+}
+
+/// When the host left and another player hosts since this system last ran
+/// (Rust `HostChanged`), as `ponko_ctx_net_joined`: on every machine, and on
+/// the new host `ponko_ctx_net_is_server` is true from this frame on.
+/// Ownership: `out_changes` receives a borrowed array, valid until the callback returns.
+/// # Safety
+/// Live ctx; writable outputs.
+/// ```
+/// use std::ptr::null_mut;
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_net_host_changed(null_mut(), null_mut(), null_mut()) } as u32, 1);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_net_host_changed(
+    ctx: *mut PonkoCtx,
+    out_changes: *mut *const PonkoHostChanged,
+    out_count: *mut usize,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let (ptr, len) = events_kept(ctx, |ev| {
+            let changes = ev.read::<HostChanged>().iter().map(|h| {
+                let mut row = PonkoHostChanged {
+                    was: h.was.to_bits(),
+                    ..PonkoHostChanged::default()
+                };
+                write_name(&mut row.name, &h.name);
+                row
+            });
+            Ok(changes.collect())
+        })?;
+        out(out_changes, ptr)?;
+        out(out_count, len)
     })
 }
 
