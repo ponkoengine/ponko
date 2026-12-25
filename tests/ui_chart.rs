@@ -220,6 +220,15 @@ fn the_arrows_step_through_a_focused_charts_values() {
     // Down: the next series, the same value.
     ui.frame(VIEW, &arrow(0.0, 1.0));
     assert_eq!(ui.chart_shown_point(chart), Some((b, 1)));
+    // Past the newest value: a held key stops, the next press leaves.
+    let below = ui.button(root, "Below").id();
+    idle(&mut ui);
+    ui.set_focus(chart);
+    ui.frame(VIEW, &arrow(1.0, 0.0));
+    assert_eq!(ui.chart_shown_point(chart), Some((b, 2)));
+    idle(&mut ui);
+    ui.frame(VIEW, &arrow(1.0, 0.0));
+    assert_eq!(ui.focus(), Some(below));
     // A sparkline has no tooltip and takes no focus.
     let spark = ui.sparkline(root).layout(UiLayout::fixed(60.0, 16.0)).id();
     idle(&mut ui);

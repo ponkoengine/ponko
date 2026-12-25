@@ -334,6 +334,23 @@ fn keep_inside(rect: Rect, area: Vec2, min: Vec2, collapsed: Option<f32>) -> Rec
     }
 }
 
+/// Keeps the edges being dragged inside an area of size `area`: an edge pulled
+/// past the wall stops there instead of pushing the window the other way.
+fn stop_at_walls(mut rect: Rect, area: Vec2, edges: u8) -> Rect {
+    for (axis, [low, high]) in [[LEFT, RIGHT], [TOP, BOTTOM]].into_iter().enumerate() {
+        if area[axis] <= 0.0 {
+            continue;
+        }
+        if edges & low != 0 {
+            rect.min[axis] = rect.min[axis].max(0.0);
+        }
+        if edges & high != 0 {
+            rect.max[axis] = rect.max[axis].min(area[axis]);
+        }
+    }
+    rect
+}
+
 /// The style a window node gets for `shown` (open or not).
 fn window_style(style: &mut Style, shown: Rect, open: bool) {
     style.position = Position::Absolute;
@@ -1085,7 +1102,7 @@ impl Ui {
                 r.max = r.min + size;
             }
         }
-        let r = self.fit_window(window, r, grab.edges);
+        let r = self.fit_window(window, stop_at_walls(r, area, grab.edges), grab.edges);
         let r = keep_inside(r, area, self.window_min(window), collapsed);
         if let Some(w) = self.window_data_mut(window) {
             w.rect = r;
@@ -1227,7 +1244,7 @@ impl Ui {
         let step = direction.signum() * Vec2::select(direction.cmpeq(Vec2::ZERO), Vec2::ZERO, Vec2::ONE) * STEP;
         if resize {
             r.max += step;
-            r = self.fit_window(window, r, 0);
+            r = self.fit_window(window, stop_at_walls(r, area, RIGHT | BOTTOM), 0);
         } else {
             r.min += step;
             r.max += step;

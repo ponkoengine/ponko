@@ -171,6 +171,42 @@ fn edges_and_corners_resize_within_the_minimum_and_maximum() {
 }
 
 #[test]
+fn an_edge_dragged_past_the_screen_stops_there_and_the_other_edge_stays() {
+    let at = |ui: &Ui, window| ui.rect(window).unwrap();
+    for snap in [0.0, 8.0] {
+        let (mut ui, window, _) = one_window(options(100.0, 100.0, 300.0, 200.0).with_snap(snap));
+        let before = at(&ui, window);
+        // The left edge, then the top one, far out of the screen.
+        drag(&mut ui, vec2(102.0, 200.0), vec2(-60.0, 200.0));
+        assert_eq!((at(&ui, window).min.x, at(&ui, window).max.x), (0.0, before.max.x));
+        drag(&mut ui, vec2(200.0, 102.0), vec2(200.0, -60.0));
+        assert_eq!((at(&ui, window).min.y, at(&ui, window).max.y), (0.0, before.max.y));
+        // The right and the lower edge.
+        let view = ui.rect(ui.parent(window).unwrap()).unwrap().max;
+        drag(&mut ui, vec2(398.0, 200.0), vec2(view.x + 90.0, 200.0));
+        drag(&mut ui, vec2(200.0, 298.0), vec2(200.0, view.y + 90.0));
+        assert_eq!((at(&ui, window).min, at(&ui, window).max), (Vec2::ZERO, view));
+    }
+    // And by keys.
+    let (mut ui, window, _) = one_window(options(100.0, 100.0, 300.0, 200.0).with_snap(0.0));
+    ui.set_focus(ui.window_bar(window).unwrap());
+    keys(&mut ui, confirm());
+    for _ in 0..80 {
+        let shift = true;
+        keys(
+            &mut ui,
+            UiInput {
+                shift,
+                ..arrow(1.0, 1.0)
+            },
+        );
+        keys(&mut ui, UiInput::default());
+    }
+    assert_eq!(at(&ui, window).min, vec2(100.0, 100.0));
+    assert_eq!(at(&ui, window).max, ui.rect(ui.parent(window).unwrap()).unwrap().max);
+}
+
+#[test]
 fn a_window_that_isnt_resizable_ignores_its_edges() {
     let (mut ui, window, _) = one_window(options(100.0, 100.0, 300.0, 200.0).with_resizable(false));
     drag(&mut ui, vec2(398.0, 200.0), vec2(448.0, 200.0));

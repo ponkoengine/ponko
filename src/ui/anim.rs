@@ -1012,7 +1012,7 @@ impl Motion {
 
 /// Where in one pass of a timeline `elapsed` seconds after it was played
 /// falls, and whether it has ended.
-fn pass_time(elapsed: f32, pass: f32, repeat: UiRepeat) -> (f32, bool) {
+fn pass_time(elapsed: f64, pass: f32, repeat: UiRepeat) -> (f32, bool) {
     let times = match repeat {
         _ if pass.is_nan() || pass <= 0.0 => Some(1),
         UiRepeat::Once => Some(1),
@@ -1020,16 +1020,17 @@ fn pass_time(elapsed: f32, pass: f32, repeat: UiRepeat) -> (f32, bool) {
         UiRepeat::Loop | UiRepeat::PingPong => None,
     };
     if let Some(n) = times
-        && elapsed >= pass * n as f32
+        && elapsed >= f64::from(pass) * f64::from(n)
     {
         // Past the end, a ping-pong would be at its start; it never ends.
         return (pass.max(0.0), true);
     }
     if elapsed <= 0.0 || pass.is_nan() || pass <= 0.0 {
-        return (elapsed.min(0.0), false);
+        return (elapsed.min(0.0) as f32, false);
     }
-    let cycle = (elapsed / pass).floor();
-    let within = elapsed - cycle * pass;
+    // In `f64`: a loop that has run for hours still moves smoothly.
+    let cycle = (elapsed / f64::from(pass)).floor();
+    let within = (elapsed - cycle * f64::from(pass)) as f32;
     if repeat == UiRepeat::PingPong && cycle as u64 % 2 == 1 {
         (pass - within, false)
     } else {
@@ -1071,7 +1072,7 @@ impl Ui {
                 self.motion.tracks.swap_remove(i);
                 continue;
             }
-            let elapsed = (now - t.played) as f32;
+            let elapsed = now - t.played;
             let (at, ended) = pass_time(elapsed, t.pass, t.repeat);
             let local = at - t.start;
             if local >= 0.0 || (t.leads && t.from_set) {
@@ -1705,6 +1706,8 @@ mod tests {
         assert_eq!(pass_time(1.25, 1.0, UiRepeat::PingPong), (0.75, false));
         assert_eq!(pass_time(99.0, 0.0, UiRepeat::Loop), (0.0, true), "an empty loop ends");
         assert_eq!(pass_time(-0.5, 1.0, UiRepeat::Once), (-0.5, false));
+        // A week in, a loop is where it should be, not a step beside it.
+        assert_eq!(pass_time(604_800.125, 1.0, UiRepeat::Loop), (0.125, false));
     }
 
     #[test]
