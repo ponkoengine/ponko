@@ -1536,6 +1536,12 @@ jobs:
         timeout-minutes: 5
         if: ${{ !cancelled() }}
         run: node web/smoke/key-labels.mjs
+      # Pixel art in a browser (web/smoke/pixel-art.mjs): squares of one size
+      # in windows of three sizes at four densities.
+      - name: Chromium, pixel art has even pixels at every density
+        timeout-minutes: 10
+        if: ${{ !cancelled() }}
+        run: node web/smoke/pixel-art.mjs --build
       # A WebGPU device lost while playing (the device-lost case): in the new
       # headless mode, where a WebGPU canvas presents, with software Vulkan.
       # A runner without a WebGPU adapter reports it unsupported.

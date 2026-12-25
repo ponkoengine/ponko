@@ -240,6 +240,8 @@ mod rooms;
 mod session;
 mod snapshots;
 mod voices;
+// Walls are bodies: without physics there are none to hear through.
+#[cfg_attr(not(any(feature = "physics", feature = "physics3d")), allow(dead_code))]
 pub(crate) mod walls;
 #[cfg(feature = "audio")]
 use backend::MAX_VOICE_LIMIT;

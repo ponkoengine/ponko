@@ -775,3 +775,22 @@ node web/smoke/key-labels.mjs --case layout-map
 
 Run on an Apple Silicon Mac: Chromium (headless shell) and WebKit pass all
 three; Playwright's Firefox does not start on that machine (see above).
+
+## Pixel art
+
+`pixel-art.mjs` checks that a [pixel art](../../book/src/camera-ui.md#pixel-art)
+game has even pixels in a browser. The fixture (`examples/web_pixels.rs`) is a
+chessboard of one-pixel squares; the runner opens it in windows of three sizes
+at 1, 1.25, 1.5 and 2 screen pixels to a CSS pixel, takes a picture and
+measures the squares along its middle: all as large as each other, light or
+dark and nothing between.
+
+```sh
+web/build.sh web_pixels
+node web/smoke/pixel-art.mjs                          # Chromium, 12 windows
+node web/smoke/pixel-art.mjs --browser webkit         # densities 1 and 2
+```
+
+Chromium is started with each density. A density a page is only told of, as
+Playwright's `deviceScaleFactor` and the device toolbar of the developer tools
+do, doesn't reach its canvases: every web game is blurred there.
