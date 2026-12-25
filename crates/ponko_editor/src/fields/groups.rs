@@ -66,14 +66,56 @@ const PARTICLES: [Group; 6] = [
     },
 ];
 
-fn of(component: &str) -> Option<&'static [Group]> {
-    crate::effects::EMITTERS.contains(&component).then_some(&PARTICLES[..])
+const WATER: [Group; 4] = [
+    Group {
+        name: "Look",
+        fields: &[
+            "scatter",
+            "absorption",
+            "bottom_shows",
+            "foam",
+            "shore_foam",
+            "refraction",
+            "reflection",
+        ],
+        open: true,
+    },
+    Group {
+        name: "Place and Current",
+        fields: &["follow_camera", "center", "size", "level", "flow", "flow_map"],
+        open: false,
+    },
+    Group {
+        name: "Each Wave",
+        fields: &["waves"],
+        open: false,
+    },
+    Group {
+        name: "More",
+        fields: &[
+            "quality",
+            "ripples",
+            "ripple_area",
+            "wind_ripple_strength",
+            "underwater",
+        ],
+        open: false,
+    },
+];
+
+/// The groups of what is at `path` of a component.
+fn of(component: &str, path: &str) -> Option<&'static [Group]> {
+    match (component, path) {
+        ("Water", "desc") => Some(&WATER),
+        (emitter, "") if crate::effects::EMITTERS.contains(&emitter) => Some(&PARTICLES),
+        _ => None,
+    }
 }
 
 /// Shows the fields called `names` of `value` in their groups, if the
 /// component has some; whether one changed.
 pub fn rows(ui: &mut Ui, field: &mut Field, value: &mut Value, names: &[String]) -> Option<bool> {
-    let groups = of(field.component).filter(|_| field.path.is_empty() && field.env.search.is_empty())?;
+    let groups = of(field.component, &field.path).filter(|_| field.env.search.is_empty())?;
     let mut changed = false;
     let known = |name: &String| groups.iter().any(|group| group.fields.contains(&name.as_str()));
     for (i, group) in groups.iter().enumerate() {
