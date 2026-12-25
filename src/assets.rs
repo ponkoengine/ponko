@@ -77,7 +77,7 @@ pub(crate) mod named;
 pub(crate) mod pack;
 pub(crate) mod parts;
 mod shapes;
-pub(crate) mod sniff;
+pub(crate) use ponko_base::sniff;
 
 pub use crate::material_file::{MaterialBlend, MaterialFile, MaterialParam, ParamValue};
 pub use group::{

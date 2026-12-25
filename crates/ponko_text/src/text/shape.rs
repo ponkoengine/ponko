@@ -669,7 +669,8 @@ impl Widths {
 /// at, up to the end of the text: after spaces, between Chinese and Japanese
 /// characters, and between the words of Thai, Lao, Khmer and Burmese, which
 /// a dictionary finds.
-pub(crate) fn line_breaks(text: &str) -> impl Iterator<Item = usize> {
+#[doc(hidden)]
+pub fn line_breaks(text: &str) -> impl Iterator<Item = usize> {
     icu_segmenter::LineSegmenter::new_dictionary(Default::default())
         .segment_str(text)
         .filter(|&at| at > 0)
@@ -728,7 +729,7 @@ mod tests {
     use super::*;
 
     fn fixture(name: &str) -> Vec<u8> {
-        std::fs::read(format!("{}/assets/fonts/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()
+        std::fs::read(format!("{}/../../assets/fonts/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()
     }
 
     #[test]

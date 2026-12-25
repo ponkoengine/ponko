@@ -131,7 +131,7 @@ mod tests {
     fn text_with_test_fonts() -> Text {
         let mut t = Text::new();
         let mut db = fontdb::Database::new();
-        db.load_fonts_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/fonts"));
+        db.load_fonts_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/fonts"));
         assert_eq!(db.len(), 3);
         t.shaper.system.db = Some(db);
         t

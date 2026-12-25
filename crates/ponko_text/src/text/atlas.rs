@@ -182,7 +182,7 @@ impl Pages {
     }
 
     /// As if it had started over long ago.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn settle(&mut self) {
         self.age = SETTLED;
     }

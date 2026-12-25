@@ -13,7 +13,7 @@ const HEAD: usize = 64;
 /// The first bytes of a file and its length: all a message needs, so the
 /// bytes themselves can be handed on to a decoder first.
 #[derive(Clone)]
-pub(crate) struct Sniff {
+pub struct Sniff {
     head: [u8; HEAD],
     kept: usize,
     len: usize,
@@ -21,7 +21,7 @@ pub(crate) struct Sniff {
 
 /// The kind of file a loader wanted, or found.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Class {
+pub enum Class {
     Image,
     Sound,
     Font,
@@ -58,7 +58,7 @@ impl Class {
 
 /// What the first bytes say.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum Found {
+pub enum Found {
     /// A format ponko knows: "a PNG image", "an Ogg sound".
     Format(Class, &'static str),
     /// A text file (not any of the formats above).
@@ -70,7 +70,7 @@ pub(crate) enum Found {
 }
 
 impl Sniff {
-    pub(crate) fn of(bytes: &[u8]) -> Self {
+    pub fn of(bytes: &[u8]) -> Self {
         let kept = bytes.len().min(HEAD);
         let mut head = [0; HEAD];
         head[..kept].copy_from_slice(&bytes[..kept]);
@@ -82,8 +82,7 @@ impl Sniff {
     }
 
     /// The start of the file at `path` (nothing known if it can't be read).
-    #[cfg_attr(not(feature = "audio"), allow(dead_code))]
-    pub(crate) fn of_file(path: &std::path::Path) -> Self {
+    pub fn of_file(path: &std::path::Path) -> Self {
         use std::io::Read;
         let mut head = [0; HEAD];
         let (kept, len) = std::fs::File::open(path)
@@ -102,7 +101,7 @@ impl Sniff {
         Self { head, kept, len }
     }
 
-    pub(crate) fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.len == 0
     }
 
@@ -110,7 +109,7 @@ impl Sniff {
         &self.head[..self.kept]
     }
 
-    pub(crate) fn found(&self) -> Found {
+    pub fn found(&self) -> Found {
         let b = self.bytes();
         let starts = |m: &[u8]| b.starts_with(m);
         let riff = |kind: &[u8]| b.len() >= 12 && &b[..4] == b"RIFF" && &b[8..12] == kind;
@@ -192,7 +191,7 @@ impl Sniff {
 ///
 /// Every message keeps the shape "`what` is not a valid `noun`: ..." so a
 /// test or a log search finds it, and tells the cases apart by what follows.
-pub(crate) fn not_a(wanted: Class, what: &str, sniff: &Sniff, detail: Option<&str>) -> String {
+pub fn not_a(wanted: Class, what: &str, sniff: &Sniff, detail: Option<&str>) -> String {
     let noun = wanted.noun();
     let head = format!("{what} is not a valid {noun}");
     if sniff.is_empty() {
@@ -240,8 +239,7 @@ pub(crate) fn not_a(wanted: Class, what: &str, sniff: &Sniff, detail: Option<&st
 
 /// [`not_a`] for a sound, with the decoder's words `detail` (its own
 /// "could not decode the sound" lead taken off) and the formats ponko reads.
-#[cfg_attr(not(feature = "audio"), allow(dead_code))]
-pub(crate) fn not_a_sound(what: &str, sniff: &Sniff, detail: &str) -> String {
+pub fn not_a_sound(what: &str, sniff: &Sniff, detail: &str) -> String {
     let detail = detail.strip_prefix("could not decode the sound: ").unwrap_or(detail);
     not_a(
         Class::Sound,

@@ -4132,15 +4132,12 @@ dependencies = [
  "egui-winit",
  "epaint_default_fonts",
  "flate2",
- "fontdb",
  "fontdue",
  "getrandom 0.4.3",
  "gif",
  "glam 0.34.2",
  "gltf",
  "half",
- "harfrust",
- "icu_segmenter",
  "image",
  "inventory",
  "jni",
@@ -4179,6 +4176,7 @@ dependencies = [
  "ponko_net",
  "ponko_reflect",
  "ponko_render",
+ "ponko_text",
  "puffin",
  "puffin_http",
  "quick-xml",
@@ -4186,7 +4184,6 @@ dependencies = [
  "rapier3d",
  "rayon",
  "re_rav1d",
- "read-fonts",
  "renet",
  "rmp-serde",
  "rustfft",
@@ -4198,11 +4195,8 @@ dependencies = [
  "subsecond",
  "taffy",
  "texture2ddecoder",
- "ttf-parser",
  "unicode-bidi",
  "unicode-normalization",
- "unicode-script",
- "unicode-segmentation",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "wasmi",
@@ -4503,6 +4497,26 @@ dependencies = [
  "windows",
  "winit",
  "xxhash-rust",
+]
+
+[[package]]
+name = "ponko_text"
+version = "0.2.0"
+dependencies = [
+ "epaint_default_fonts",
+ "fontdb",
+ "fontdue",
+ "glam 0.34.2",
+ "harfrust",
+ "icu_segmenter",
+ "ponko_base",
+ "read-fonts",
+ "serde",
+ "ttf-parser",
+ "unicode-bidi",
+ "unicode-normalization",
+ "unicode-script",
+ "unicode-segmentation",
 ]
 
 [[package]]

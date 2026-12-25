@@ -1219,18 +1219,18 @@ mod tests {
     fn bold_uses_the_font_named_bold_when_there_is_one() {
         let mut assets = RichAssets::default();
         assert!(parse("[b]x", &assets).spans[0].style.bold);
-        assets.set_font("bold", Font(3));
+        assets.set_font("bold", Font::new(3));
         let style = parse("[b]x", &assets).spans[0].style;
-        assert_eq!((style.bold, style.font), (false, Some(Font(3))));
+        assert_eq!((style.bold, style.font), (false, Some(Font::new(3))));
     }
 
     #[test]
     fn an_italic_span_can_select_an_italic_font() {
         let mut assets = RichAssets::default();
-        assets.set_font("italic", Font(3));
+        assets.set_font("italic", Font::new(3));
         let rich = parse("one [font=italic]two[/font] three", &assets);
         let fonts: Vec<_> = rich.spans.iter().map(|span| span.style.font).collect();
-        assert_eq!(fonts, [None, Some(Font(3)), None]);
+        assert_eq!(fonts, [None, Some(Font::new(3)), None]);
     }
 
     #[test]
@@ -1329,9 +1329,9 @@ mod tests {
         // An italic node slants every run.
         assert!(rich.spans.iter().all(|s| rich.slanted(s, base(true))));
 
-        assets.set_font("italic", Font(3));
-        assets.set_font("bold", Font(4));
-        assets.set_font("mono", Font(5));
+        assets.set_font("italic", Font::new(3));
+        assets.set_font("bold", Font::new(4));
+        assets.set_font("mono", Font::new(5));
         let rich = parse(
             "a[i]b[b]c[/b][font=mono]d[/font][/i][font=italic]e[/font][b][i]f",
             &assets,
@@ -1346,13 +1346,13 @@ mod tests {
             [
                 (None, false),
                 // The italic font, as it is.
-                (Some(Font(3)), false),
+                (Some(Font::new(3)), false),
                 // A font asked for inside the italics is slanted instead.
-                (Some(Font(4)), true),
-                (Some(Font(5)), true),
-                (Some(Font(3)), false),
+                (Some(Font::new(4)), true),
+                (Some(Font::new(5)), true),
+                (Some(Font::new(3)), false),
                 // Italic inside bold keeps the bold font, slanted.
-                (Some(Font(4)), true),
+                (Some(Font::new(4)), true),
             ]
         );
         // On an italic node the italic font still isn't slanted again.

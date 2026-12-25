@@ -54,6 +54,7 @@ ponko_anim = { path = "crates/ponko_anim", version = "0.2.0" }
 ponko_net = { path = "crates/ponko_net", version = "0.2.0" }
 ponko_audio = { path = "crates/ponko_audio", version = "0.2.0" }
 ponko_input = { path = "crates/ponko_input", version = "0.2.0" }
+ponko_text = { path = "crates/ponko_text", version = "0.2.0" }
 ponko_reflect = { path = "crates/ponko_reflect", version = "0.2.0" }
 ponko_render = { path = "crates/ponko_render", version = "0.2.0" }
 # Player keys (src/net/player_key.rs): a keyed hash, as `ponko_net` uses.
@@ -102,10 +103,6 @@ smallvec = "1.16.4"
 rapier2d = { version = "0.36.1", optional = true }
 rapier3d = { version = "0.36.1", optional = true }
 fontdue = "0.9.5"
-# fontdue's own font parser, the same release: the engine reads a font's
-# name table with it before fontdue does, to refuse a full name that isn't
-# UTF-16 (fontdue decodes it unchecked; `text.rs`, `check_font_name`).
-ttf-parser = { version = "0.25.1", default-features = false }
 epaint_default_fonts = "0.37.0"
 # Draco's decoder for glTF files with compressed geometry (feature
 # `gltf-draco`, `KHR_draco_mesh_compression`): pure Rust without `unsafe`,
@@ -114,21 +111,8 @@ draco-core = { version = "2.7", default-features = false, features = ["decoder",
 # File names with accents are written two ways (`é`, or `e` and a mark), and
 # macOS mixes them: assets are looked up in one (NFC). std has no tables.
 unicode-normalization = "0.1.25"
-# What a reader takes for one letter (`e` and its accent, a flag): the caret
-# of a text field and a line broken inside a word don't split it.
-unicode-segmentation = "1.13"
-# Text shaping (feature `text-shaping`): the HarfBuzz project's Rust port
-# (the shaper egui's inspector already brings in), Unicode bidirectional
-# ordering, line-break opportunities and scripts. fontdue keeps rasterizing.
-harfrust = { version = "0.12.0", optional = true }
+# The order of a rich text's runs on a line (feature `text-shaping`).
 unicode-bidi = { version = "0.3.18", optional = true }
-# Where a line may end, with the dictionaries that find the words of Thai,
-# Lao, Khmer and Burmese, which are written without spaces.
-icu_segmenter = { version = "2.4", default-features = false, features = ["compiled_data"], optional = true }
-unicode-script = { version = "0.5.9", optional = true }
-# Character coverage of system fonts (feature `system-fonts`); the font
-# parser harfrust is built on.
-read-fonts = { version = "0.41.0", default-features = false, features = ["std"], optional = true }
 egui = { version = "0.37", default-features = false, features = ["default_fonts"], optional = true }
 egui-winit = { version = "0.37", default-features = false, optional = true }
 subsecond = { version = "0.7.10", optional = true }
@@ -193,14 +177,6 @@ basis-universal = { version = "0.3.1", optional = true }
 # build loads such files only when they carry uncompressed fallback data.
 # Its simplifier (feature `mesh-simplify`) is in `ponko_render`.
 meshopt = { version = "0.7.0", optional = true }
-
-# The system's fonts by family name and coverage (feature `system-fonts`):
-# desktop only, the web has no font files to read.
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies.fontdb]
-version = "0.24.0"
-optional = true
-default-features = false
-features = ["std", "fs", "memmap"]
 
 [target.'cfg(any(unix, windows))'.dependencies]
 libc = "0.2"
@@ -299,6 +275,7 @@ orx-parallel-wasm-allocator = "0.2.1"
 # compile and few tests need belongs in a crate of its own.
 [dev-dependencies]
 ponko_audio = { path = "crates/ponko_audio", version = "0.2.0", features = ["test-support"] }
+ponko_text = { path = "crates/ponko_text", version = "0.2.0", features = ["test-support"] }
 # The offscreen tests wait for the GPU.
 pollster = "1.0.1"
 # The unit tests look into the renderer.
@@ -356,7 +333,7 @@ aseprite-source = ["dep:ponko_aseprite"]
 # Unstable benchmark drivers for `crates/ponko_bench` (`ponko::render::SceneBench`,
 # `LodBench`, `RecordBench`, `ExtractionBench`). Not part of the public API:
 # they change without notice in any release.
-bench-internals = ["ponko_base/bench-internals", "ponko_render/bench-internals", "dep:pollster"]
+bench-internals = ["ponko_base/bench-internals", "ponko_text/test-support", "ponko_render/bench-internals", "dep:pollster"]
 # Contributors only: builds the offscreen GPU tests and the renderer's
 # benchmarks (`src/render/*_render_test.rs`, `*_bench.rs`; the guide's "GPU
 # regression tests") into the engine's unit tests. They are a sixth of the
@@ -472,11 +449,11 @@ wasm-simd = ["rustfft?/wasm_simd"]
 # ASCII strings keep the per-character fast path unless
 # `Graphics::set_text_shaping(TextShaping::Always)`. Off: text is laid out
 # character by character, as before; font fallback chains still apply.
-text-shaping = ["dep:harfrust", "dep:unicode-bidi", "dep:icu_segmenter", "dep:unicode-script"]
+text-shaping = ["ponko_text/text-shaping", "dep:unicode-bidi"]
 # The system's fonts on desktop: `Graphics::load_system_font` by family name
 # and `set_system_font_fallback`, which finds a system font for characters
 # no loaded font has. Off (and on the web): those calls report `Unsupported`.
-system-fonts = ["text-shaping", "dep:fontdb", "dep:read-fonts"]
+system-fonts = ["text-shaping", "ponko_text/system-fonts"]
 
 # Image formats `load_texture` and the other texture loaders can read, chosen
 # without the `3d` feature. PNG is always built in (screenshots are PNG files).
@@ -717,7 +694,7 @@ name = "web_video"
 required-features = ["video"]
 
 [workspace]
-members = [".", "crates/ponko_base", "crates/ponko_input", "crates/ponko_audio", "crates/ponko_anim", "crates/ponko_net", "crates/ponko_reflect", "crates/ponko_render", "crates/ponko_image_diff", "crates/ponko_ecs", "crates/ponko_macros", "crates/ponko_bench", "crates/ponko_mcp", "crates/ponko_ffi", "crates/ponko_unity", "crates/ponko_cli", "crates/ponko_aseprite", "crates/ponko_lobby", "crates/ponko_editor"]
+members = [".", "crates/ponko_base", "crates/ponko_input", "crates/ponko_text", "crates/ponko_audio", "crates/ponko_anim", "crates/ponko_net", "crates/ponko_reflect", "crates/ponko_render", "crates/ponko_image_diff", "crates/ponko_ecs", "crates/ponko_macros", "crates/ponko_bench", "crates/ponko_mcp", "crates/ponko_ffi", "crates/ponko_unity", "crates/ponko_cli", "crates/ponko_aseprite", "crates/ponko_lobby", "crates/ponko_editor"]
 
 [workspace.package]
 edition = "2024"

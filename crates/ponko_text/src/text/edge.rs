@@ -9,7 +9,8 @@ use glam::Vec2;
 /// How far a glyph's shape is grown, and over how far its edge then fades
 /// out, in quarters of a physical pixel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub(crate) struct Edge {
+#[doc(hidden)]
+pub struct Edge {
     grow: u16,
     blur: u16,
 }
@@ -35,7 +36,8 @@ impl Edge {
 
 /// One of the shapes under a text: moved by `offset` window pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Under {
+#[doc(hidden)]
+pub struct Under {
     pub edge: Edge,
     pub color: Color,
     pub offset: Vec2,
@@ -49,14 +51,16 @@ const HALO_ALPHA: f32 = 0.7;
 
 impl TextParams {
     /// Whether anything is drawn under the letters.
-    pub(crate) fn has_edges(&self) -> bool {
+    #[doc(hidden)]
+    pub fn has_edges(&self) -> bool {
         self.halo || self.outline.width > 0.0 || self.shadow.color.a > 0.0
     }
 
     /// The shadow and the outline of text in these settings at `scale`
     /// physical pixels per window pixel, in drawing order. `pixel_font`:
     /// the letters are hard pixels, and so are their edges.
-    pub(crate) fn under(&self, scale: f32, pixel_font: bool) -> [Option<Under>; 2] {
+    #[doc(hidden)]
+    pub fn under(&self, scale: f32, pixel_font: bool) -> [Option<Under>; 2] {
         // Where the letters are see-through their edge shows through them:
         // it goes faster than they do.
         let faded = |c: Color| c.with_alpha(c.a * self.color.a * self.color.a);
@@ -99,7 +103,8 @@ impl TextParams {
 
     /// How far, in window pixels, what is drawn under the letters can reach
     /// past them.
-    pub(crate) fn edge_reach(&self) -> f32 {
+    #[doc(hidden)]
+    pub fn edge_reach(&self) -> f32 {
         if !self.has_edges() {
             return 0.0;
         }
@@ -116,7 +121,8 @@ impl TextParams {
 impl Text {
     /// Whether `font` at `px` pixels per line is a pixel font at a size its
     /// pixels fit: its letters have no half-covered pixels.
-    pub(crate) fn pixel_font(&mut self, font: Font, px: f32) -> bool {
+    #[doc(hidden)]
+    pub fn pixel_font(&mut self, font: Font, px: f32) -> bool {
         let font = self.resolve(font);
         let key = (font.0, px.round().max(1.0) as u32);
         if let Some(&known) = self.pixel_fonts.get(&key) {
@@ -131,7 +137,8 @@ impl Text {
 
     /// The shape under glyph `source` at `px` pixels per line, made when it
     /// is first asked for; `None` for a glyph without pixels or a full atlas.
-    pub(crate) fn edge_glyph(
+    #[doc(hidden)]
+    pub fn edge_glyph(
         &mut self,
         source: (Font, GlyphId),
         px: f32,

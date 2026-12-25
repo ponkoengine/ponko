@@ -54,7 +54,7 @@ pub(super) fn font_name(world: &World, font: Font) -> Result<Option<String>, ()>
         return Ok(None);
     }
     let names = world.get_resource::<FontNames>().ok_or(())?;
-    names.name(font.0).map(Some).ok_or(())
+    names.name(font.id()).map(Some).ok_or(())
 }
 
 pub(super) fn font_named(world: &World, name: Option<&str>) -> Result<Font, String> {
