@@ -256,10 +256,12 @@ fn a_join_that_fails_leaves_the_slot_to_the_next_one() {
     let at = host.local_addr().unwrap();
     let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let stop = done.clone();
+    let (running, started) = std::sync::mpsc::channel();
     let host = thread::spawn(move || {
         Game::new("join", 1, 1)
             .lockstep(host)
             .sim_system(move |ctx: &mut Ctx| {
+                let _ = running.send(());
                 if stop.load(Ordering::Relaxed) {
                     ctx.quit();
                 }
@@ -267,6 +269,8 @@ fn a_join_that_fails_leaves_the_slot_to_the_next_one() {
             })
             .run_headless(u64::MAX);
     });
+    // Who asks before the host's first tick starts with it and needs no state.
+    started.recv().unwrap();
     assert_eq!(
         ticks(Lockstep::join(at).unwrap().join_state(Other), 20),
         0,
