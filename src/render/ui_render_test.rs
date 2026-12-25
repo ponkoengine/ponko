@@ -392,12 +392,12 @@ fn the_panel_example_draws_what_its_hand_built_tree_drew() {
         let mut ui = Ui::default();
         game.world
             .query::<&mut UiPanel3D>()
-            .for_each(|p| std::mem::swap(&mut p.ui, &mut ui));
+            .for_each(|p| std::mem::swap(&mut *p.ui, &mut ui));
         ui.frame(size, &later);
         new.ctx.draw_ui_tree(&mut ui, size);
         game.world
             .query::<&mut UiPanel3D>()
-            .for_each(|p| std::mem::swap(&mut p.ui, &mut ui));
+            .for_each(|p| std::mem::swap(&mut *p.ui, &mut ui));
         let (before, after) = (painter.shot(&mut old, size), painter.shot(&mut new, size));
         assert_same(&format!("panel {name}"), &before, &after);
         pictures.push(after);

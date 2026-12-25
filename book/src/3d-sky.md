@@ -284,9 +284,10 @@ the game's.
   horizon: the sky, its twilight glow, the clouds' lighting, the stars and
   the ambient light stay those of the night, not of a dim day.
 - The clouds cast shadows on everything lit by the sun, from a small
-  map of the cloud layer drawn every frame, and they reach the fog: it
-  takes their colors (it reads the sky behind it), its glow toward the sun
-  dims when clouds cover the sun, and an overcast sky greys it.
+  map of the cloud layer drawn every frame, and they reach the fog: its
+  glow toward the sun dims when clouds cover the sun, and an overcast sky
+  greys it. The fog takes the color of the air, without the clouds, so none
+  of them show on what stands in front of them.
 - Everything the sky shader hook reaches sees the clouds: reflections, the
   ambient light (bright clouds light the ground a little, an overcast dims
   it) and what reflection probes capture.

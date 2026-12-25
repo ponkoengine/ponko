@@ -487,17 +487,45 @@ fn clouds_color_the_fog_and_dim_its_glow() {
         unshaded > clear * 0.7,
         "the dimming is the clouds' shadow: {unshaded} vs {clear}"
     );
-    // Thick fog takes the light of the sky behind it: toward a clear
-    // morning sun bright, under an overcast the clouds' dimmer grey.
+    // Thick fog takes the light of the air: toward a clear morning sun
+    // bright, under an overcast dimmer and grey.
     let (Some(clear), Some(overcast)) = (fog_toward_sun(0.0, 1.0, 0.0, 0.08), fog_toward_sun(1.0, 1.0, 0.0, 0.08))
     else {
         return;
     };
     eprintln!("fog: clear {clear:?}, overcast {overcast:?}");
     assert!(
-        luma(overcast) < luma(clear) * 0.85,
+        luma(overcast) < luma(clear) * 0.9,
         "clouds dim the fog: {overcast:?} vs {clear:?}"
     );
+}
+
+#[test]
+fn the_fog_hides_the_clouds_behind_it() {
+    // A wall in thick fog in front of broken clouds, and the same view
+    // without the wall.
+    let shot = |wall: bool| -> Option<f32> {
+        let mut stage = stage((96, 64), None)?;
+        set_time(&mut stage, 11.0, SkyKit::default().with_coverage(0.55));
+        let sky = &mut stage.ctx.scene3d.sky;
+        sky.fog_density = if wall { 0.05 } else { 0.0 };
+        sky.fog_height = 500.0;
+        if wall {
+            let grey = stage.cube(Color::rgb(0.5, 0.5, 0.5));
+            stage.block(grey, vec3(-300.0, 0.0, -151.0), vec3(300.0, 200.0, -150.0));
+        }
+        look(&mut stage, vec3(0.0, 2.0, 0.0), -Vec3::Z, 20.0);
+        let image = stage.settled(8);
+        stage.finish();
+        // Along one height: the air itself brightens toward the horizon.
+        Some(luma_spread(&image, 0..96, 24..26))
+    };
+    let (Some(walled), Some(open)) = (shot(true), shot(false)) else {
+        return;
+    };
+    eprintln!("spread: the wall in fog {walled:.2}, the sky {open:.2}");
+    assert!(open > 6.0, "the sky behind has clouds: {open}");
+    assert!(walled < open * 0.3, "none of them show on the wall: {walled} vs {open}");
 }
 
 #[test]

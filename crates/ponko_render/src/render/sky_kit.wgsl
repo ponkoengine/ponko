@@ -178,28 +178,6 @@ fn kit_air(dir: vec3<f32>) -> vec3<f32> {
     return mix(light, vec3<f32>(dot(light, vec3<f32>(0.2126, 0.7152, 0.0722))), grey);
 }
 
-// Where the air's lookup texture is in the IBL atlas (`sky_texture`): 256 x
-// 128 texels laid out as the sky texture, beside the cloud shadow map.
-// `fs_kit_air` (sky_kit_air.wgsl) draws it (into the sky texture, copied
-// here) whenever the sky texture is drawn; the background reads it instead of marching the
-// atmosphere at every pixel.
-const KIT_AIR_ORIGIN: vec2<f32> = vec2<f32>(128.0, 1408.0);
-const KIT_AIR_SIZE: vec2<f32> = vec2<f32>(256.0, 128.0);
-
-// The air's light in direction `dir`, from the lookup texture (as
-// `sample_sky`, across the seam where the directions wrap around).
-fn kit_air_lookup(dir: vec3<f32>) -> vec3<f32> {
-    let uv = sky_uv(dir);
-    let atlas = vec2<f32>(textureDimensions(sky_texture));
-    let pixel = vec2<f32>(fract(uv.x) * KIT_AIR_SIZE.x, clamp(uv.y * KIT_AIR_SIZE.y, 0.5, KIT_AIR_SIZE.y - 0.5));
-    if pixel.x < 0.5 || pixel.x > KIT_AIR_SIZE.x - 0.5 {
-        let first = textureSampleLevel(sky_texture, sky_sampler, (KIT_AIR_ORIGIN + vec2<f32>(0.5, pixel.y)) / atlas, 0.0).rgb;
-        let last = textureSampleLevel(sky_texture, sky_sampler, (KIT_AIR_ORIGIN + vec2<f32>(KIT_AIR_SIZE.x - 0.5, pixel.y)) / atlas, 0.0).rgb;
-        return mix(last, first, fract(pixel.x + 0.5));
-    }
-    return textureSampleLevel(sky_texture, sky_sampler, (KIT_AIR_ORIGIN + pixel) / atlas, 0.0).rgb;
-}
-
 fn sky(dir: vec3<f32>) -> vec3<f32> {
     let k = frame.sky_kit;
     // The sky texture marches the air (256 x 128 directions); the
