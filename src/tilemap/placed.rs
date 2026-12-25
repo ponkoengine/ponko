@@ -8,7 +8,8 @@ use glam::{IVec2, UVec2, Vec2};
 use ponko_ecs::{Component, Entity};
 use serde::{Deserialize, Serialize};
 
-use super::level::{LayerKind, Level, LevelLayer, MAX_LAYER_CELLS, TilesOf, over, sheet_of};
+use super::level::{LayerKind, Level, LevelLayer, MAX_LAYER_CELLS, TilesOf, over};
+use super::pictures::{Dressed, OfTileset};
 use super::{
     Decoration, LevelOptions, LevelRoot, Parallax, PlacedTile, TerrainCell, TerrainMarks, TerrainSet, TileInfo,
     TileMap, TileShape,
@@ -310,8 +311,8 @@ impl Cells {
         if !of.visible {
             return None;
         }
-        let sheet = match sheet_of(ctx, self.level.tilesets.get(usize::from(tileset))?) {
-            Ok(sheet) => sheet,
+        let dressed = match Dressed::new(ctx, self.level.tilesets.get(usize::from(tileset))?) {
+            Ok(dressed) => OfTileset(dressed.into()),
             Err(e) => {
                 ctx.level_classes.say_once(e.to_string());
                 return None;
@@ -320,12 +321,13 @@ impl Cells {
         let at = ctx.world.get::<Transform2D>(root)?.position;
         let map = self
             .level
-            .tile_map(of, tiles, tileset, sheet, at + self.level.parallax_origin);
+            .tile_map(of, tiles, tileset, dressed.0.sheet, at + self.level.parallax_origin);
         let e = ctx.world.spawn((
             Transform2D::at(at + of.offset),
             map,
             LevelLayer::of(layer, of),
             TilesOf { tileset, moved: false },
+            dressed,
             NotSaved,
         ));
         grid.maps.push((tileset, e));

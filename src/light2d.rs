@@ -146,7 +146,7 @@ mod tests {
 
     fn frame(world: &mut World, ambient: Option<Color>) -> LightFrame2D {
         let mut f = LightFrame2D::default();
-        f.collect(world, [view()], ambient, tile_shadows::gather);
+        f.collect(world, [view()], ambient, 1.0, tile_shadows::gather);
         f
     }
 
@@ -184,6 +184,30 @@ mod tests {
             [0.5, 0.5, 0.5, 1.0],
             "and the world stays as bright as it was"
         );
+    }
+
+    #[test]
+    fn lamps_for_the_night_are_off_by_day() {
+        let mut world = World::new();
+        let lamp = PointLight2D {
+            only_at_night: true,
+            ..Default::default()
+        };
+        let torch = SpotLight2D {
+            only_at_night: true,
+            ..Default::default()
+        };
+        world.spawn((Transform2D::at(Vec2::new(100.0, 100.0)), lamp));
+        world.spawn((Transform2D::at(Vec2::new(100.0, 100.0)), torch));
+        let mut at = |dark: f32| {
+            let mut f = LightFrame2D::default();
+            f.collect(&mut world, [view()], None, dark, tile_shadows::gather);
+            f.lights.iter().map(|l| l.color[0]).collect::<Vec<_>>()
+        };
+        assert!(at(0.0).is_empty());
+        let (dusk, night) = (at(0.5), at(1.0));
+        assert_eq!((dusk.len(), night.len()), (2, 2));
+        assert!(dusk[0] < night[0]);
     }
 
     #[test]
@@ -377,9 +401,9 @@ mod tests {
             ));
         }
         let mut f = LightFrame2D::default();
-        f.collect(&mut world, [view()], None, tile_shadows::gather);
+        f.collect(&mut world, [view()], None, 1.0, tile_shadows::gather);
         let caps = (f.lights.capacity(), f.vertices.capacity(), f.edges.capacity());
-        f.collect(&mut world, [view()], None, tile_shadows::gather);
+        f.collect(&mut world, [view()], None, 1.0, tile_shadows::gather);
         assert_eq!(caps, (f.lights.capacity(), f.vertices.capacity(), f.edges.capacity()));
     }
 }

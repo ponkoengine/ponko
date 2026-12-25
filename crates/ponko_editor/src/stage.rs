@@ -1707,6 +1707,12 @@ impl Stage {
         &self.mood
     }
 
+    /// Shows a level with light by the hour as it is at `hour`.
+    pub fn show_hour(&mut self, hour: f32) {
+        self.mood.set_hour(hour);
+        self.frames = self.frames.max(1);
+    }
+
     /// The engine behind it, for what no level holds. Asks for a new frame.
     pub fn engine(&mut self) -> &mut Ctx {
         self.frames = self.frames.max(2);

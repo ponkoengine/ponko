@@ -34,6 +34,7 @@ mod decoration;
 mod grid;
 mod ldtk;
 mod level;
+mod pictures;
 mod placed;
 #[cfg(feature = "physics")]
 mod shapes;
@@ -52,6 +53,8 @@ pub use level::{
     Layer, LayerKind, Level, LevelLayer, LevelObject, LevelOptions, LevelRoot, ObjectPicture, ObjectShape, PlacedTile,
     Properties, TileInfo, TileLayer, Tileset,
 };
+pub use pictures::{TilesetPicture, TilesetPictures};
+pub(crate) use pictures::{follow_pictures, own_image};
 pub(crate) use placed::{ChangedTiles, PlacedMaps, changed_map_tiles, expect_map_tiles, follow_maps, forget_maps};
 pub use placed::{LevelTile, TileMapFile};
 pub use terrain::{Terrain, TerrainCell, TerrainChange, TerrainKind, TerrainMarks, TerrainSet};

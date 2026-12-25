@@ -578,6 +578,11 @@ pub fn summary(env: &Env, schema: &Value, value: &Value) -> String {
                 if let Some(name) = named.filter(|name| !name.is_empty()) {
                     return Some(name.to_string());
                 }
+                // The light of an hour of the day.
+                if let Some(hour) = map.get("hour").and_then(Value::as_f64) {
+                    let minutes = (hour * 60.0).round();
+                    return Some(format!("{:02}:{:02}", (minutes / 60.0).floor(), minutes % 60.0));
+                }
                 // Enums: `{ "Circle": { .. } }`.
                 if map.len() == 1
                     && let Some((key, inner)) = map.iter().next()

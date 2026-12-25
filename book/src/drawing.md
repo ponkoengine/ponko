@@ -873,7 +873,8 @@ rotation, and a `d2::DirectionalLight` (a sun or moon, no transform needed)
 lights the whole view from one direction. A light makes its place brighter,
 at most twice as bright as it is drawn. For a night or a cave, first make the
 level dark: the ambient light (`ctx.gfx.set_ambient_light2d`, or `light_2d` in
-the level's [look](looks.md)) is what places no light reaches get. With
+the level's [look](looks.md)) is what places no light reaches get. It can go
+with the [time of day](looks.md#days-and-seasons-in-2d), and so can lamps. With
 `shadows: true`, a light is blocked by `d2::Occluder` shapes: a box, a
 circle, a polygon, a thin line, or the outline of a tile map's walls.
 

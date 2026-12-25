@@ -121,9 +121,10 @@ under the resource `LevelLook`. Angles are in degrees, colours are
 | `camera` | `position`, `look_at`, `view` (the angle from top to bottom) |
 | `background` | The colour behind everything, in 2D and under a flat sky |
 | `light_2d` | The [light that is everywhere](drawing.md#2d-lights-and-shadows) in 2D |
+| `hours_2d` | The same [by the hour of the day](#days-and-seasons-in-2d) |
 | `camera_2d` | `center`, `zoom`, `bounds`: the edges of the level, which a [`FollowCamera`](camera-ui.md) without bounds of its own never shows past |
 
-A 2D level uses the last three:
+A 2D level uses the last four:
 
 ```json
 "LevelLook": {
@@ -134,6 +135,76 @@ A 2D level uses the last three:
 
 A tool that shows looks lists the ready ones with `LevelLook::ready()`, and
 `ctx.fill_look(&look)` says what each key a look leaves out comes to.
+
+## Days and seasons in 2D
+
+A `DayClock` in the world is the time of day. Its hours go by, day after day
+and season after season:
+
+```rust
+ctx.world.insert_resource(DayClock {
+    minutes_per_second: 5.0, // a day in about five minutes
+    days_in_a_season: 7,
+    ..Default::default()
+});
+let clock = ctx.world.resource::<DayClock>();
+let (hours, minutes) = clock.time(); // 6:00
+let season = ["spring", "summer", "autumn", "winter"][clock.season() as usize];
+let day = clock.day_of_season(); // from 1
+```
+
+It goes with the simulation: a pause and `ctx.hold_timers` stop it, a world
+save has it, and it is the same for everybody in lockstep. `skip_to(6.0)` is a
+night in bed. For what happens once a day, keep the `day` it was done last and
+compare; then days that were slept through count, too.
+
+**Light by the hour.** A level says the light of some hours, and it changes
+evenly between them:
+
+```json
+"LevelLook": { "hours_2d": [
+  { "hour": 6, "light": "#ffb98a" },
+  { "hour": 9, "light": "#ffffff" },
+  { "hour": 19, "light": "#ffc48a" },
+  { "hour": 21.5, "light": "#3b4a80" }
+] }
+```
+
+The editor has them under *Background > By the hour*, with a slider that shows
+the level at any time of day. Levels share them in a look file they are
+`based_on`. `light_2d` tints them all: for rain, go over to the same look with
+a grey one, and back when it is over. A house that isn't lit by the sun has no
+`hours_2d`.
+
+```rust
+let mut rainy = LevelLook::based_on("looks/outside.json");
+rainy.light_2d = Some(Color::rgb(0.7, 0.72, 0.8));
+ctx.show_look(rainy, 3.0); // in three seconds
+```
+
+**Lamps.** A `PointLight` or `SpotLight` with `only_at_night` goes on by itself
+when it gets dark, and off in the morning: at the clock's `sunset` and
+`sunrise`, over its `twilight`. `clock.dark()` is the same as a number from 0
+to 1, for what else depends on it.
+
+**Another ground for each season.** Paint the tileset's image once more for each
+season, with every tile in the same place, and name the tileset in Tiled or
+LDtk:
+
+```rust,no_run
+# fn f(ctx: &mut Ctx) -> Result<(), ponko::error::Error> {
+ctx.set_tileset_picture("ground", Some("art/ground_winter.png"))?;
+ctx.set_tileset_picture("ground", None)?; // its own again
+# Ok(())
+# }
+```
+
+It changes every layer and object that shows the tileset, in the levels that are
+there and in all that come, and a world save keeps it.
+
+In C++ the clock is `ctx.set_day_clock(clock)` and `ctx.day_clock()`, from
+`ponko::day_clock_default()`, with `day_clock_season(clock)` and the others;
+and there is `ctx.set_tileset_picture("ground", "art/ground_winter.png")`.
 
 What else the engine can do with light and sky, code does:
 [Sky, fog and light shafts](3d.md#sky-and-fog).

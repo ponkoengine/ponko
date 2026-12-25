@@ -186,6 +186,23 @@ inline backdrop backdrop_of(float parallax, vec2 drift = {0.0f, 0.0f}) {
 }
 /// One frame of an animated tile: the frame of the sheet, and how many seconds it stays.
 using tile_frame = PonkoTileFrame;
+// ---- The time of day (Rust `ponko::day`).
+/// The game's time of day: hours, days and seasons that go by once ctx::set_day_clock put it into the world. Start
+/// from day_clock_default(). Light by the hour in a level's look and 2D lights with `only_at_night` go with it, and
+/// a world save has it.
+using day_clock = PonkoDayClock;
+/// A clock with the engine's defaults (Rust `DayClock::default()`): day 0, six in the morning, a day in 24 minutes.
+inline day_clock day_clock_default() { return ponko_day_clock_default(); }
+/// How dark it is by `clock`: 0 by day, 1 at night.
+inline float day_clock_dark(const day_clock& clock) { return ponko_day_clock_dark(clock); }
+/// Which season it is, from 0.
+inline std::uint32_t day_clock_season(const day_clock& clock) { return ponko_day_clock_season(clock); }
+/// The day of the season, from 1.
+inline std::uint32_t day_clock_day_of_season(const day_clock& clock) { return ponko_day_clock_day_of_season(clock); }
+/// The year, from 1.
+inline std::uint32_t day_clock_year(const day_clock& clock) { return ponko_day_clock_year(clock); }
+/// `clock` at the next time it is `hour`: tomorrow, if it is that late already. For a night in bed.
+inline day_clock day_clock_skip_to(const day_clock& clock, double hour) { return ponko_day_clock_skip_to(clock, hour); }
 // ---- 2D lights (Rust `d2::PointLight`, `d2::SpotLight`, `d2::DirectionalLight`, `d2::Occluder`).
 /// The built-in `PointLight2D` component: light from the entity's 2D transform, fading to nothing at
 /// `range` pixels; `shadows` makes occluders in reach cast shadows. Start from point_light2d_default().
@@ -12157,6 +12174,24 @@ public:
         std::size_t n = 0;
         detail::check(ponko_ctx_occluder2d_edge_count(raw_, e, &n));
         return n;
+    }
+    /// Puts `clock` into the world, where its hours go by, or takes the world's away with std::nullopt.
+    void set_day_clock(std::optional<PonkoDayClock> clock) {
+        detail::check(ponko_ctx_set_day_clock(raw_, clock ? &*clock : nullptr));
+    }
+    /// The world's day clock, if it has one. To change it, set the changed one.
+    std::optional<PonkoDayClock> day_clock() {
+        bool on = false;
+        PonkoDayClock clock = ponko_day_clock_default();
+        detail::check(ponko_ctx_day_clock(raw_, &on, &clock));
+        if (!on) return std::nullopt;
+        return clock;
+    }
+    /// Shows the tileset called `tileset` with the image `picture` in every level, now and later: the ground of
+    /// another season. Null gives it its own back. The image has its tiles where the tileset's own has them; throws
+    /// if it can't be loaded or doesn't fit. World saves keep it.
+    void set_tileset_picture(const char* tileset, const char* picture) {
+        detail::check(ponko_ctx_set_tileset_picture(raw_, tileset, picture));
     }
     /// Sets the 2D ambient light (the light everything gets with no light near), or turns it off with
     /// std::nullopt. Setting one turns 2D lighting on: unlit places show `ambient` times their color.

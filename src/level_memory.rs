@@ -691,6 +691,12 @@ impl Ctx {
         put("Transform2D", short(&|| reflect::to_json(poses.d2.get(&e)?).ok()));
         #[cfg(feature = "3d")]
         put("Transform3D", short(&|| reflect::to_json(poses.d3.get(&e)?).ok()));
+        // The picture of the season isn't the object's.
+        if let Some(image) = crate::tilemap::own_image(world, e)
+            && let Some(texture) = out.get_mut("Sprite").and_then(|s| s.get_mut("texture"))
+        {
+            *texture = image.into();
+        }
         for name in GIVEN {
             out.remove(name);
         }

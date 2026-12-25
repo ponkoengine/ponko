@@ -405,6 +405,8 @@ one call:
   are stacked by `z`, bottom to top; LDtk's auto-layers and IntGrid tiles
   too. Image layers become one-tile maps, and repeat if "Repeat X" or
   "Repeat Y" is ticked in Tiled.
+  A tileset can show [another picture](looks.md#days-and-seasons-in-2d) while
+  the game runs: the ground of another season.
   Tiled's isometric, staggered and hexagonal maps come as they are there,
   [in their shape](#isometric-maps-and-hexagons), with their objects.
 - every object (Tiled) or entity (LDtk) as an entity with a `d2::Transform` at

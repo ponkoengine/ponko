@@ -54,6 +54,7 @@ pub use crate::ctx::Ctx;
 pub use crate::d2::Sprite;
 #[cfg(feature = "3d")]
 pub use crate::d3;
+pub use crate::day::DayClock;
 pub use crate::draw_space::DrawSpace;
 pub use crate::error::{Error, ErrorKind};
 pub use crate::events::Events;

@@ -23,7 +23,10 @@ pub struct Mood {
     pub whole: Value,
     pub base: Value,
     background: Option<Color>,
-    light_2d: Option<Color>,
+    /// The 2D light, by the hour if the level has it.
+    light: LevelLook,
+    /// The hour of the day it is shown at.
+    hour: f32,
     /// What is wrong in it.
     pub problems: Vec<String>,
 }
@@ -37,7 +40,8 @@ impl Default for Mood {
             whole: Value::Null,
             base: Value::Null,
             background: None,
-            light_2d: None,
+            light: LevelLook::default(),
+            hour: 12.0,
             problems: Vec::new(),
         }
     }
@@ -62,6 +66,15 @@ impl Mood {
             self.stale = true;
         }
         new
+    }
+
+    /// The hour of the day a level with light by the hour is shown at.
+    pub const fn hour(&self) -> f32 {
+        self.hour
+    }
+
+    pub const fn set_hour(&mut self, hour: f32) {
+        self.hour = hour;
     }
 
     /// Whether the level says itself how it looks.
@@ -106,7 +119,9 @@ impl Mood {
             whole
         };
         let whole = full(&look);
-        (self.background, self.light_2d) = (whole.background, whole.light_2d);
+        self.background = whole.background;
+        self.light = LevelLook::default();
+        (self.light.light_2d, self.light.hours_2d) = (whole.light_2d, whole.hours_2d.clone());
         self.base = write(&full(&under));
         self.whole = write(&whole);
         if self.said.is_some() {
@@ -119,7 +134,17 @@ impl Mood {
     /// give back to [`after`](Self::after).
     pub fn before(&self, ctx: &mut Ctx, options: &Options, solid: bool, night: bool, lamp: bool) -> Usual {
         ctx.gfx.clear(self.background.unwrap_or(self.behind));
-        ctx.gfx.set_ambient_light2d(self.light_2d);
+        ctx.gfx.set_ambient_light2d(self.light.light_2d_at(self.hour));
+        // Lamps that are only on at night go with it.
+        if self.light.hours_2d.is_empty() {
+            ctx.world.remove_resource::<DayClock>();
+        } else {
+            ctx.world.insert_resource(DayClock {
+                hour: f64::from(self.hour),
+                minutes_per_second: 0.0,
+                ..Default::default()
+            });
+        }
         let scene = &mut ctx.scene3d;
         let usual = (scene.lighting, scene.sky, scene.post);
         if solid && options.shading == Shading::Unlit {

@@ -196,6 +196,7 @@ fn label(part: &str, name: &str) -> Option<&'static str> {
         ("camera_2d", "center") => "Middle",
         ("camera_2d", "bounds") => "Edges",
         ("", "light_2d") => "Light",
+        ("", "hours_2d") => "By the hour",
         ("", "baked_on") => "Up to quality",
         _ => return None,
     })
@@ -584,7 +585,7 @@ fn part_ui(
         _ => (icons::VIDEO_CAMERA, "Camera at Start"),
     };
     let own = if part.is_empty() {
-        ["background", "light_2d"]
+        ["background", "light_2d", "hours_2d"]
             .iter()
             .any(|name| !page.said[*name].is_null())
     } else {
@@ -613,6 +614,7 @@ fn part_ui(
         {
             map.remove("background");
             map.remove("light_2d");
+            map.remove("hours_2d");
         }
         change = Some(Change::new(format!("Reset {title}"), look));
     }
@@ -628,7 +630,7 @@ fn part_ui(
         }
         let mut names = page.names(part);
         if part.is_empty() {
-            names = vec!["background".into(), "light_2d".into()];
+            names = vec!["background".into(), "light_2d".into(), "hours_2d".into()];
         } else if part == "sky" && page.get("sky", "kind") == "flat" {
             names.insert(1, "background".into());
         }
@@ -647,6 +649,9 @@ fn part_ui(
             };
             let (before, base) = (of(&page.whole), of(&page.base));
             let mut value = before.clone();
+            if name == "hours_2d" && value.is_null() {
+                value = json!([]);
+            }
             let mut field = Field::new(LOOK, &schema, Some(&base), &mut env);
             field.path = if part.is_empty() {
                 name.clone()
@@ -664,6 +669,7 @@ fn part_ui(
                 "bounds" if value["min"] == value["max"] && !value.is_null() => {
                     value = json!({ "min": [0.0, 0.0], "max": [w, h] });
                 }
+                "hours_2d" if value == json!([]) => value = Value::Null,
                 "center" if before.is_null() && !value.is_null() => value = json!([w / 2.0, h / 2.0]),
                 "background" if before.is_null() && !value.is_null() => value = DARK.into(),
                 _ => {}
@@ -676,6 +682,9 @@ fn part_ui(
         }
         cancel = env.cancel;
         asks.append(&mut env.asks);
+        if part.is_empty() && page.whole["hours_2d"].as_array().is_some_and(|h| !h.is_empty()) {
+            hour_ui(ui, level);
+        }
     });
     (change, cancel)
 }
@@ -825,6 +834,31 @@ fn sun_ui(ui: &mut Ui, page: &Page) -> Option<Change> {
         joins: Some(key("sun", "dial")),
         look,
     })
+}
+
+/// The hour the view shows the level at.
+fn hour_ui(ui: &mut Ui, level: &mut Level) {
+    let Some(stage) = level.stage_mut() else { return };
+    let mut hour = stage.mood().hour();
+    ui.horizontal(|ui| {
+        ui.add_space(space::S);
+        ui.label(RichText::new("Seen at").color(theme(ui).text_faint));
+        ui.spacing_mut().slider_width = (ui.available_width() - 62.0).max(40.0);
+        let slider = egui::Slider::new(&mut hour, 0.0..=24.0)
+            .step_by(0.25)
+            .custom_formatter(|h, _| format!("{:02}:{:02.0}", h.floor(), h.fract() * 60.0))
+            .custom_parser(|text| {
+                let (hours, minutes) = text.split_once(':').unwrap_or((text, "0"));
+                Some(hours.trim().parse::<f64>().ok()? + minutes.trim().parse::<f64>().ok()? / 60.0)
+            });
+        let slider = ui.add(slider);
+        if slider
+            .on_hover_text("Only here in the editor: the hour the view shows. In the game the DayClock says it.")
+            .changed()
+        {
+            stage.show_hour(hour);
+        }
+    });
 }
 
 /// Takes the camera from the view, or the view to the camera.

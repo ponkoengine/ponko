@@ -59,6 +59,9 @@ pub struct PointLight2D {
     /// Whether `Occluder`s in reach cast shadows from this light.
     /// Default false.
     pub shadows: bool,
+    /// Whether it goes on by itself when it gets dark and off by day, with
+    /// the game's `DayClock`. Without a clock it is on. Default false.
+    pub only_at_night: bool,
 }
 
 impl Default for PointLight2D {
@@ -70,6 +73,7 @@ impl Default for PointLight2D {
             falloff: 2.0,
             height: 64.0,
             shadows: false,
+            only_at_night: false,
         }
     }
 }
@@ -118,6 +122,9 @@ pub struct SpotLight2D {
     pub softness: f32,
     /// Whether `Occluder`s in reach cast shadows. Default false.
     pub shadows: bool,
+    /// Whether it goes on by itself when it gets dark and off by day, with
+    /// the game's `DayClock`. Without a clock it is on. Default false.
+    pub only_at_night: bool,
 }
 
 impl Default for SpotLight2D {
@@ -131,6 +138,7 @@ impl Default for SpotLight2D {
             outer_angle: std::f32::consts::FRAC_PI_6,
             softness: 0.2,
             shadows: false,
+            only_at_night: false,
         }
     }
 }
@@ -527,13 +535,15 @@ impl LightFrame2D {
     /// volumes are in world units, so every camera draws the same ones.
     /// Reuses its buffers: steady frames don't allocate. Off, and nearly
     /// free, when the world has no 2D lights and there is no ambient light.
-    /// `maps` hands over what tile maps cast.
+    /// Lights for the night shine `dark` times as bright. `maps` hands over
+    /// what tile maps cast.
     #[doc(hidden)]
     pub fn collect(
         &mut self,
         world: &mut World,
         views: impl IntoIterator<Item = Rect>,
         ambient: Option<Color>,
+        dark: f32,
         maps: MapShadows,
     ) {
         self.views.clear();
@@ -555,6 +565,8 @@ impl LightFrame2D {
         let a = light_color(ambient.unwrap_or(Color::WHITE), 0.5);
         self.ambient = [a[0], a[1], a[2], 1.0];
         let (lights, shadowed, view) = (&mut self.lights, &mut self.shadowed, &self.views[..]);
+        // Those of the night go with it.
+        let shining = |intensity: f32, night: bool| if night { intensity * dark } else { intensity };
         let mut push = |light: LightInstance, shadows: bool| {
             if shadows {
                 shadowed.push(light)
@@ -566,10 +578,11 @@ impl LightFrame2D {
             .query::<(&Transform2D, &PointLight2D)>()
             .filter::<Shown>()
             .for_each(|(t, l)| {
-                if !(l.intensity > 0.0 && l.range > 0.0 && circle_in_any(view, t.position, l.range)) {
+                let intensity = shining(l.intensity, l.only_at_night);
+                if !(intensity > 0.0 && l.range > 0.0 && circle_in_any(view, t.position, l.range)) {
                     return;
                 }
-                let c = light_color(l.color, l.intensity * 0.5);
+                let c = light_color(l.color, intensity * 0.5);
                 push(
                     LightInstance {
                         place: [t.position.x, t.position.y, l.range, l.height.max(0.0)],
@@ -584,14 +597,15 @@ impl LightFrame2D {
             .query::<(&Transform2D, &SpotLight2D)>()
             .filter::<Shown>()
             .for_each(|(t, l)| {
-                if !(l.intensity > 0.0
+                let intensity = shining(l.intensity, l.only_at_night);
+                if !(intensity > 0.0
                     && l.range > 0.0
                     && l.outer_angle > 0.0
                     && circle_in_any(view, t.position, l.range))
                 {
                     return;
                 }
-                let c = light_color(l.color, l.intensity * 0.5);
+                let c = light_color(l.color, intensity * 0.5);
                 let dir = Vec2::from_angle(t.rotation);
                 let outer = l.outer_angle.min(std::f32::consts::PI);
                 let inner = outer * (1.0 - l.softness.clamp(0.0, 1.0));

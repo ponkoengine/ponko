@@ -3,12 +3,14 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use glam::{IVec2, UVec2, Vec2};
 use ponko_ecs::{Component, Entity};
 use serde_json::Value;
 
 use super::colliders::{Area, merge_shaped};
+use super::pictures::{Dressed, OfTileset};
 use super::placed::LevelCells;
 use super::{
     AnimatedTile, Decoration, LdtkLevel, LdtkWorld, Parallax, TerrainSet, TileAnimation, TileMap, TileOrder, TileShape,
@@ -1540,7 +1542,7 @@ impl TilePacking {
 /// `set`'s texture, its tiles packed side by side (GPU sampling would show
 /// the gaps). Like a texture loaded by name, every level shares it and it
 /// stays until the game frees it.
-fn packed_texture(ctx: &mut Ctx, set: &Tileset) -> Result<crate::texture::Texture, Error> {
+fn packed_texture(ctx: &mut Ctx, set: &Tileset, picture: &str) -> Result<crate::texture::Texture, Error> {
     let packing = TilePacking {
         tile: set.tile_size,
         columns: set.columns,
@@ -1548,24 +1550,30 @@ fn packed_texture(ctx: &mut Ctx, set: &Tileset) -> Result<crate::texture::Textur
         margin: set.margin,
         spacing: set.spacing,
     };
-    let origin = ctx.assets.asset_sources.locate(&set.image);
+    let origin = ctx.assets.asset_sources.locate(picture);
     let key = origin.map(|origin| (origin, packing));
     if let Some(texture) = key.as_ref().and_then(|key| ctx.gfx.packed_tilesets.get(key)) {
         return Ok(*texture);
     }
-    let what = format!("tileset {} image \"{}\"", set.name, set.image);
-    let image = ctx.assets.load_with(&set.image, |bytes| {
-        crate::assets::decode_image(bytes, &set.image, &what)
-    })?;
+    let what = format!("tileset {} image \"{}\"", set.name, picture);
+    let image = ctx
+        .assets
+        .load_with(picture, |bytes| crate::assets::decode_image(bytes, picture, &what))?;
+    // Past any image when the numbers are.
+    let step = set.tile_size.x.saturating_add(set.spacing);
+    let across = set.columns.saturating_mul(step).saturating_add(set.margin);
+    if picture != set.image && image.width.saturating_add(set.spacing) < across {
+        return Err(other_layout(set, picture, image.width, image.height));
+    }
     let (w, h, rgba) = packing.pack(&image);
     let texture = ctx.gfx.create_texture(w, h, &rgba);
     ctx.gfx
         .asset_ledger
-        .own(crate::inventory::AssetClass::Texture, texture.id, &set.image);
+        .own(crate::inventory::AssetClass::Texture, texture.id, picture);
     if let Some(key) = key {
         if let Origin::File(file) = &key.0 {
             let asset = Asset::PackedTileset(texture, packing);
-            ctx.assets.watcher.watch(&set.image, file.clone(), asset);
+            ctx.assets.watcher.watch(picture, file.clone(), asset);
         }
         ctx.gfx.packed_tilesets.insert(key, texture);
     }
@@ -1600,14 +1608,26 @@ struct ObjectLook {
 /// A tileset's frames as a sheet: the image as it is, or, for images with
 /// a margin or spacing, its tiles copied next to each other.
 pub(crate) fn sheet_of(ctx: &mut Ctx, set: &Tileset) -> Result<SpriteSheet, Error> {
+    sheet_with(ctx, set, &set.image)
+}
+
+fn other_layout(set: &Tileset, picture: &str, width: u32, height: u32) -> Error {
+    decode_error(format!(
+        "tileset {}: {picture} ({width} x {height}) hasn't its {} tiles where {} has them",
+        set.name, set.count, set.image
+    ))
+}
+
+/// The same with the image `picture` in place of the tileset's own.
+pub(super) fn sheet_with(ctx: &mut Ctx, set: &Tileset, picture: &str) -> Result<SpriteSheet, Error> {
     let (tw, th) = (set.tile_size.x, set.tile_size.y);
     if tw == 0 || th == 0 {
         return Err(decode_error(format!("tileset {} has empty tiles", set.name)));
     }
     let texture = if set.margin == 0 && set.spacing == 0 {
-        ctx.gfx.try_load_texture(&set.image)?
+        ctx.gfx.try_load_texture(picture)?
     } else {
-        packed_texture(ctx, set)?
+        packed_texture(ctx, set, picture)?
     };
     if tw > texture.width() || th > texture.height() {
         return Err(decode_error(format!(
@@ -1615,10 +1635,14 @@ pub(crate) fn sheet_of(ctx: &mut Ctx, set: &Tileset) -> Result<SpriteSheet, Erro
             set.name,
             texture.width(),
             texture.height(),
-            set.image
+            picture
         )));
     }
-    Ok(SpriteSheet::new(texture, tw, th))
+    let sheet = SpriteSheet::new(texture, tw, th);
+    if picture != set.image && (sheet.columns != set.columns || sheet.len < set.count) {
+        return Err(other_layout(set, picture, texture.width(), texture.height()));
+    }
+    Ok(sheet)
 }
 
 /// # Tile levels
@@ -1777,14 +1801,14 @@ impl Ctx {
         spawned: &mut Vec<Entity>,
     ) -> Result<(), Error> {
         // Sheets for the tilesets the level uses.
-        let mut sheets: Vec<Option<SpriteSheet>> = vec![None; level.tilesets.len()];
-        let mut sheet = |ctx: &mut Ctx, i: u16| -> Result<SpriteSheet, Error> {
+        let mut sheets: Vec<Option<Arc<Dressed>>> = vec![None; level.tilesets.len()];
+        let mut sheet = |ctx: &mut Ctx, i: u16| -> Result<Arc<Dressed>, Error> {
             let slot = &mut sheets[usize::from(i)];
             if let Some(s) = slot {
-                return Ok(*s);
+                return Ok(s.clone());
             }
-            let s = sheet_of(ctx, &level.tilesets[usize::from(i)])?;
-            *slot = Some(s);
+            let s = Arc::new(Dressed::new(ctx, &level.tilesets[usize::from(i)])?);
+            *slot = Some(s.clone());
             Ok(s)
         };
         let parallax_origin = at + level.parallax_origin;
@@ -1820,7 +1844,7 @@ impl Ctx {
                             Some(i) => i,
                             None => {
                                 let s = sheet(self, t.tileset)?;
-                                let mut map = level.tile_map(layer, tiles, t.tileset, s, parallax_origin);
+                                let mut map = level.tile_map(layer, tiles, t.tileset, s.sheet, parallax_origin);
                                 if t.offset != IVec2::ZERO {
                                     let cell = Rect {
                                         min: Vec2::ZERO,
@@ -1846,9 +1870,10 @@ impl Ctx {
                             moved: offset != IVec2::ZERO,
                         };
                         let shadows = level.map_shadows(layer, of.tileset, options);
+                        let dressed = OfTileset(sheet(self, set)?);
                         let e = self
                             .world
-                            .spawn((Transform2D::at(origin), map, info.clone(), of, NotSaved));
+                            .spawn((Transform2D::at(origin), map, info.clone(), of, dressed, NotSaved));
                         spawned.push(e);
                         if let Some(shadows) = shadows {
                             self.world.insert(e, shadows);
@@ -1951,7 +1976,7 @@ impl Ctx {
         origin: Vec2,
         look: &ObjectLook,
         options: &LevelOptions,
-        sheet: &mut impl FnMut(&mut Ctx, u16) -> Result<SpriteSheet, Error>,
+        sheet: &mut impl FnMut(&mut Ctx, u16) -> Result<Arc<Dressed>, Error>,
     ) -> Result<Option<Entity>, Error> {
         let position = origin + obj.position;
         let own = obj.properties.str("prefab").map(str::to_string);
@@ -1982,19 +2007,21 @@ impl Ctx {
         let mut transform = transform;
         let (mut sprite, mut slice) = (None, None);
         let (mut animated, mut sheet_of_tile) = (None, None);
+        let mut dressed = None;
         if let Some((set, id, flip)) = obj.tile
             && obj.visible
             && look.visible
             && usize::from(set) < level.tilesets.len()
         {
-            let s = sheet(self, set)?;
+            let of = sheet(self, set)?;
+            let s = of.sheet;
             let set = &level.tilesets[usize::from(set)];
             let mut shown = s.sprite(id).with_z(look.z).with_color(look.color);
             let mut scale = obj.size / s.frame_size.max(Vec2::ONE);
             if let Some(picture) = obj.picture {
                 let size = (picture.place.max - picture.place.min).max(Vec2::splat(1e-3));
                 // The image itself: `s` may have its tiles moved together.
-                shown.texture = self.gfx.try_load_texture(&set.image)?;
+                shown.texture = of.image;
                 shown.region = Some(picture.region);
                 shown.pivot = -picture.place.min / size;
                 slice = picture.slice;
@@ -2005,6 +2032,7 @@ impl Ctx {
                 };
             }
             sprite = Some(shown);
+            dressed = Some(OfTileset(of));
             if set.keeps_aspect {
                 scale = Vec2::splat(scale.min_element());
             }
@@ -2033,6 +2061,9 @@ impl Ctx {
         }
         if let Some(sprite) = sprite {
             self.world.insert(e, sprite);
+            if let Some(dressed) = dressed {
+                self.world.insert(e, dressed);
+            }
             if let Some(slice) = slice {
                 self.world.insert(e, slice);
             }

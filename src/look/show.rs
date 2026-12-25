@@ -52,6 +52,8 @@ pub(crate) struct ShownLook {
     /// What the level's camera never shows past.
     pub(crate) bounds: Option<crate::camera::Rect>,
     pub(super) problems: Vec<String>,
+    /// The look with the 2D light by the hour, if it has one.
+    hours: Option<Box<LevelLook>>,
     #[cfg(feature = "3d")]
     pub(crate) bake: super::baked::ShownBake,
 }
@@ -531,8 +533,9 @@ impl Shown {
             }
         }
         set(&mut self.background, look.background);
-        if look.light_2d.is_some() {
-            self.light_2d = look.light_2d;
+        let light = look.light_2d_at(c.hour_of_day());
+        if light.is_some() {
+            self.light_2d = light;
         }
         set(&mut self.view_2d.center, look.camera_2d.center);
         if let Some(zoom) = look.camera_2d.zoom.filter(|z| *z > 0.0) {
@@ -550,7 +553,12 @@ impl Shown {
         self.fill_3d(&mut said);
         LevelLook {
             background: Some(self.background),
-            light_2d: self.light_2d,
+            // By the hour it is another every moment.
+            light_2d: if said.hours_2d.is_empty() {
+                self.light_2d
+            } else {
+                said.light_2d
+            },
             ..said
         }
     }
@@ -890,6 +898,13 @@ impl Ctx {
             to = now.or_where(&wrote, &to);
         }
         self.look.bounds = whole.look.camera_2d.bounds;
+        self.look.hours = (!whole.look.hours_2d.is_empty()).then(|| {
+            Box::new(LevelLook {
+                light_2d: whole.look.light_2d,
+                hours_2d: std::mem::take(&mut whole.look.hours_2d),
+                ..LevelLook::default()
+            })
+        });
         #[cfg(feature = "3d")]
         {
             let baked = whole.look.baked.take();
@@ -922,6 +937,26 @@ impl Ctx {
         }
         let gone = self.world.get_resource::<LevelLook>().is_none();
         self.look.on = (!gone).then(|| Box::new(on));
+    }
+
+    /// The hour the 2D light is that of: noon without a clock.
+    fn hour_of_day(&self) -> f32 {
+        let clock = self.world.get_resource::<crate::day::DayClock>();
+        clock.map_or(12.0, |clock| clock.hour as f32)
+    }
+
+    /// Has the 2D light be that of the hour, unless code set another.
+    pub(crate) fn follow_hours(&mut self) {
+        let hour = self.hour_of_day();
+        let Some(light) = self.look.hours.as_ref().map(|look| look.light_2d_at(hour)) else {
+            return;
+        };
+        let Some(on) = &mut self.look.on else { return };
+        let was = std::mem::replace(&mut on.wrote.light_2d, light);
+        // A fade goes there by itself.
+        if on.fade.is_none() && self.gfx.lights2d.ambient == was {
+            self.gfx.lights2d.ambient = light;
+        }
     }
 
     /// Goes on with a fade.
