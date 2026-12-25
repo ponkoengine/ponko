@@ -415,7 +415,7 @@ pub unsafe extern "C" fn ponko_ctx_occluder2d_edge_count(
 
 /// Sets the 2D ambient light (Rust `Graphics::set_ambient_light2d`): with
 /// `on`, `color` (sRGB) lights every place and turns 2D lighting on; off
-/// (the default), the ambient is black wherever 2D lights exist.
+/// (the default), 2D lights only make places brighter.
 /// ```
 /// let night = ponko_ffi::PonkoColor { r: 0.0, g: 0.0, b: 0.0, a: 1.0 };
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_set_ambient_light2d(std::ptr::null_mut(), false, night) } as u32, 1);

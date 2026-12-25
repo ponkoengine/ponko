@@ -27,8 +27,9 @@ impl Graphics {
     /// Sets the light every place gets before the 2D lights add theirs
     /// (sRGB, alpha ignored), or `None` (the default). A color here turns
     /// 2D lighting on even without lights, which darkens the whole world
-    /// layer to it: night, caves, a dim room. Without one, the ambient is
-    /// black whenever there are 2D lights, so only lit places show.
+    /// layer to it: night, caves, a dim room. Without one everything is
+    /// seen as it is drawn and 2D lights only make places brighter, up to
+    /// twice as bright; in the dark, they do most.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -176,9 +177,13 @@ mod tests {
         };
         world.spawn((Transform2D::at(Vec2::new(100.0, 100.0)), dark));
         let f = frame(&mut world, None);
-        assert!(f.on, "lights exist, so the world is dark around them");
+        assert!(f.on, "lights exist, so there is a light map");
         assert!(f.lights.is_empty());
-        assert_eq!(f.ambient, [0.0, 0.0, 0.0, 1.0]);
+        assert_eq!(
+            f.ambient,
+            [0.5, 0.5, 0.5, 1.0],
+            "and the world stays as bright as it was"
+        );
     }
 
     #[test]
