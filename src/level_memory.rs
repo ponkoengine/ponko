@@ -22,7 +22,7 @@
 //! opens those again.
 #![deny(missing_docs)]
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use ponko_ecs::{Component, Entity, EntityNames, World};
@@ -37,7 +37,7 @@ use crate::d3::Transform as T3;
 use crate::error::Error;
 use crate::hierarchy::DrawnPoses;
 use crate::reflect::{self, JsonMap, NotSaved, WorldReflect};
-use crate::scene::{Placement, PrefabParts, SceneRoot, changes, leave_out_placed, placed_by_parent};
+use crate::scene::{FileChange, Placement, PrefabParts, SceneRoot, changes, leave_out_placed, placed_by_parent};
 use crate::stand_in::Missing;
 use crate::tilemap::{
     ChangedTiles, LevelObject, LevelOptions, LevelRoot, TileMapFile, changed_map_tiles, expect_map_tiles,
@@ -452,6 +452,7 @@ impl Ctx {
         }
         self.watch_objects(root);
         self.recall(root, was.as_ref());
+        self.loaded_level_root(root);
         Ok(())
     }
 
@@ -1070,6 +1071,60 @@ impl Ctx {
         for (name, value) in save["resources"].as_object().into_iter().flatten() {
             if name != "LevelMemory" && names_one(value, now) {
                 let _ = Entity::with_remap(now, || self.world.set_resource_json(name, value.clone()));
+            }
+        }
+    }
+
+    /// The file of the level at `root` was saved, and the world has what
+    /// changed in it: `entities` are those of the file now, by their ids,
+    /// `gone` those that aren't in it any more, and `touched` what is
+    /// different in the others. What the level remembers is what the game
+    /// did, not this.
+    pub(crate) fn level_file_changed(
+        &mut self,
+        root: Entity,
+        entities: Vec<(u64, Entity)>,
+        gone: &HashSet<Entity>,
+        touched: &HashMap<Entity, Vec<FileChange>>,
+    ) {
+        if let Some(scene) = self.world.get_mut::<SceneRoot>(root) {
+            scene.set_entities(entities);
+        }
+        let Some(mut entered) = self.world.get::<Entered>(root).cloned() else {
+            return;
+        };
+        entered.objects.retain(|o| !gone.contains(&o.members[0].0));
+        for (e, before) in entered.objects.iter_mut().flat_map(|o| &mut o.members) {
+            for change in touched.get(e).into_iter().flatten() {
+                match change.on(before.get(&change.component)).0 {
+                    Some(value) => drop(before.insert(change.component.clone(), value)),
+                    None => drop(before.remove(&change.component)),
+                }
+            }
+        }
+        // One that has other parts now is noted anew, but for what is known.
+        let mut known: HashMap<Entity, JsonMap> = HashMap::new();
+        let world = &self.world;
+        entered.objects.retain(|o| {
+            let e = o.members[0].0;
+            let same = !world.is_alive(e) || members_of(world, e).into_iter().eq(o.members.iter().map(|m| m.0));
+            if !same {
+                known.extend(o.members.iter().cloned());
+            }
+            same
+        });
+        let was = entered.objects.clone();
+        self.world.insert(root, entered);
+        self.watch_objects(root);
+        if let Some(entered) = self.world.get_mut::<Entered>(root) {
+            // What the game took away or carried out, which isn't found.
+            let found: HashSet<Entity> = entered.objects.iter().map(|o| o.members[0].0).collect();
+            let missing = was.into_iter().filter(|o| !found.contains(&o.members[0].0));
+            entered.objects.extend(missing);
+            for (e, before) in entered.objects.iter_mut().flat_map(|o| &mut o.members) {
+                if let Some(was) = known.remove(e) {
+                    *before = was;
+                }
             }
         }
     }

@@ -77,10 +77,10 @@ impl Scratch {
 
 /// Entities by the names one file gives them.
 fn named<'a>(members: impl IntoIterator<Item = &'a (String, Entity)>) -> Rc<EntityNames> {
-    Rc::new(names_of(members))
+    Rc::new(names_of(members.into_iter().map(|(name, e)| (name, e))))
 }
 
-fn names_of<'a>(members: impl IntoIterator<Item = &'a (String, Entity)>) -> EntityNames {
+pub(super) fn names_of<'a>(members: impl IntoIterator<Item = (&'a String, &'a Entity)>) -> EntityNames {
     let mut names = EntityNames::default();
     for (name, e) in members {
         names.insert(name.as_str(), *e);
@@ -96,6 +96,9 @@ pub(super) struct Loaded {
     pub(super) world: Value,
     /// Changes to parts that are gone from their prefab.
     pub(super) missing: Vec<String>,
+    /// The ids of `world`, with what the file calls each: `12`, or
+    /// `12/wheel` for a part of the prefab it links to.
+    pub(super) names: Vec<(u64, String)>,
 }
 
 impl Ctx {
@@ -105,6 +108,7 @@ impl Ctx {
         let mut out = Loaded {
             world: level.clone(),
             missing: Vec::new(),
+            names: Vec::new(),
         };
         let list = level["entities"].as_array().map_or(&[][..], Vec::as_slice);
         if level["format"] == "ponko-world" && list.iter().any(|item| item.get("prefab").is_some()) {
@@ -130,7 +134,10 @@ impl Ctx {
                     scratch.world.insert(members[0].1, record);
                 }
             }
-            write_expanded(&mut scratch.world, &entries, &groups, &mut out.world)?;
+            out.names = write_expanded(&mut scratch.world, &entries, &groups, &mut out.world)?;
+        } else {
+            let ids = list.iter().filter_map(|item| item["entity"].as_u64());
+            out.names = ids.map(|id| (id, id.to_string())).collect();
         }
         order_children(&mut out.world);
         Ok(out)
@@ -190,20 +197,21 @@ fn part_names(files: &PrefabFiles, path: &str) -> Result<Vec<String>, Error> {
 
 /// Writes the entities of a level put together in `world` into `level`,
 /// instead of its links: what the file gives an id keeps it, parts get the
-/// next free ones.
+/// next free ones. Gives the ids with the names in the file.
 fn write_expanded(
     world: &mut World,
     entries: &[PrefabEntry],
     groups: &[Members],
     level: &mut Value,
-) -> Result<(), Error> {
+) -> Result<Vec<(u64, String)>, Error> {
     let by_name = named(groups.iter().flatten());
     let highest = entries.iter().filter_map(|e| Some(e.id?.index())).max().unwrap_or(0);
     let mut next = u64::from(highest);
     let mut ids = EntityNames::ids();
     let mut order = Vec::new();
+    let mut given = Vec::new();
     for (entry, members) in entries.iter().zip(groups) {
-        for (i, &(_, e)) in members.iter().enumerate() {
+        for (i, &(ref name, e)) in members.iter().enumerate() {
             let id = match entry.id {
                 Some(id) if i == 0 => id.to_bits(),
                 _ => {
@@ -213,6 +221,7 @@ fn write_expanded(
             };
             ids.insert(id.to_string(), e);
             order.push((id, e));
+            given.push((id, name.clone()));
         }
     }
     let ids = Rc::new(ids);
@@ -230,7 +239,7 @@ fn write_expanded(
             .collect::<Result<Vec<_>, Error>>()
     })?;
     level["entities"] = Value::Array(entities);
-    Ok(())
+    Ok(given)
 }
 
 /// The entity that `components` of a save hang theirs off, by its id.
@@ -286,7 +295,7 @@ fn same(a: &Value, b: &Value, near: bool) -> bool {
 }
 
 /// [`same`] for component `name`: transforms are worked out, and rounded.
-fn same_component(name: &str, a: &Value, b: &Value) -> bool {
+pub(super) fn same_component(name: &str, a: &Value, b: &Value) -> bool {
     same(a, b, ["Transform2D", "Transform3D"].contains(&name))
 }
 
@@ -398,7 +407,7 @@ fn round(v: f32) -> f32 {
     if v.abs() < 1e4 { r + 0.0 } else { v }
 }
 
-fn rounded2d(t: T2) -> T2 {
+pub(super) fn rounded2d(t: T2) -> T2 {
     T2 {
         position: t.position.map(round),
         rotation: round(t.rotation),
@@ -407,7 +416,7 @@ fn rounded2d(t: T2) -> T2 {
 }
 
 #[cfg(feature = "3d")]
-fn rounded3d(t: T3) -> T3 {
+pub(super) fn rounded3d(t: T3) -> T3 {
     T3 {
         position: t.position.map(round),
         rotation: glam::Quat::from_array(t.rotation.to_array().map(round)),
@@ -417,14 +426,14 @@ fn rounded3d(t: T3) -> T3 {
 
 /// Where the last tick put what a frame holds where it drew it.
 #[derive(Default)]
-struct Poses {
+pub(super) struct Poses {
     d2: HashMap<Entity, T2>,
     #[cfg(feature = "3d")]
     d3: HashMap<Entity, T3>,
 }
 
 impl Poses {
-    fn of(world: &World) -> Self {
+    pub(super) fn of(world: &World) -> Self {
         Self {
             d2: DrawnPoses::stepped(world),
             #[cfg(feature = "3d")]
@@ -444,7 +453,7 @@ impl Poses {
 
 /// How an entity's transforms are written.
 #[derive(Clone, Copy)]
-enum Place {
+pub(super) enum Place {
     /// As it stands. What its parent works out for it is left out.
     World,
     /// Relative to that entity, the root of the prefab file being written.
@@ -457,7 +466,7 @@ enum Place {
 }
 
 /// The components of `e` as a file has them, naming entities by `names`.
-fn content(
+pub(super) fn content(
     world: &World,
     e: Entity,
     names: &Rc<EntityNames>,
@@ -551,7 +560,7 @@ pub(crate) fn leave_out_placed(placed: Option<&str>, components: &mut Components
 }
 
 /// A prefab instance in the game's world: its root, and its parts by name.
-struct Instance {
+pub(super) struct Instance {
     root: Entity,
     path: String,
     parts: Vec<(String, Entity)>,
@@ -561,7 +570,7 @@ struct Instance {
 impl Instance {
     /// The instance `root` is the root of. None if it isn't one, or if its
     /// parts can't be told apart any more ([`PrefabParts`] was changed).
-    fn of(world: &World, root: Entity) -> Option<Self> {
+    pub(super) fn of(world: &World, root: Entity) -> Option<Self> {
         let record = world.get::<PrefabInstance>(root)?;
         let parts = world.get::<PrefabParts>(root).map_or(&[][..], |p| &p.0);
         if parts.len() != record.parts.len() {
@@ -590,7 +599,7 @@ impl Instance {
     }
 
     /// Its entities as a file that links to it under id `link` names them.
-    fn members(&self, link: &str) -> Members {
+    pub(super) fn members(&self, link: &str) -> Members {
         let parts = self.parts.iter().map(|(name, e)| (format!("{link}/{name}"), *e));
         std::iter::once((link.to_string(), self.root)).chain(parts).collect()
     }
@@ -934,6 +943,14 @@ pub(crate) fn came_back(world: &mut World, was: Entity, now: Entity) {
     back.ids.insert(now, id);
 }
 
+/// The entity that has the id `id` in the level's file.
+pub(super) fn entity_with_id(world: &World, id: Entity) -> Entity {
+    let back = world.get_resource::<CameBack>();
+    let back = back.filter(|c| c.load == reflect::world_loads(world));
+    let now = back.and_then(|c| c.ids.iter().find(|(e, was)| **was == id && world.is_alive(**e)));
+    now.map_or(id, |(e, _)| *e)
+}
+
 /// Both ways of [`CameBack`], for the entities being saved.
 struct Ids {
     ids: HashMap<Entity, Entity>,
@@ -1099,7 +1116,7 @@ impl Ctx {
                 Unit::Link(instance) => members.extend(instance.members(&id)),
             }
         }
-        let mut names = names_of(&members);
+        let mut names = names_of(members.iter().map(|(name, e)| (name, e)));
         names.only_these();
         let names = Rc::new(names);
         let inside: HashSet<Entity> = members.iter().map(|m| m.1).collect();

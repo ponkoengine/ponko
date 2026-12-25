@@ -984,8 +984,10 @@ Save an image in your editor and the running game shows the new version
 within a quarter of a second: textures loaded with `load_texture` are
 reloaded when their file changes, under the same handle, so every sprite
 using them updates by itself. Fonts (`load_font`) and sounds (`load_sound`)
-reload the same way, and so do [data files](data-files.md) and
-[3D models](3d.md#models-while-the-game-runs). A file that
+reload the same way, and so do [data files](data-files.md),
+[levels and prefabs](scenes.md#a-level-that-is-saved-while-the-game-runs),
+[Tiled and LDtk maps](tiles.md), [UI files](ui-files.md), shaders,
+materials and [3D models](3d.md#models-while-the-game-runs). A file that
 can't be read or decoded mid-save keeps the old version. It's on by default
 in debug builds and off in release builds; `Game::hot_reload(bool)` or
 `PONKO_HOT_RELOAD=1`/`0` changes that.

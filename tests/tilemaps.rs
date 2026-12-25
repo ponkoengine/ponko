@@ -248,15 +248,15 @@ fn files_that_are_not_levels_are_refused_with_the_reason() {
         ctx.assets.add_source(
             MemorySource::new("bad")
                 .with(
-                    "iso.tmx",
-                    r#"<map orientation="isometric" tilewidth="16" tileheight="16"/>"#,
+                    "spiral.tmx",
+                    r#"<map orientation="spiral" tilewidth="16" tileheight="16"/>"#,
                 )
                 .with("level.txt", "x")
                 .with("broken.tmx", "<map>"),
         );
         let o = LevelOptions::default();
         assert_eq!(
-            ctx.assets.load_level("iso.tmx", &o).unwrap_err().kind(),
+            ctx.assets.load_level("spiral.tmx", &o).unwrap_err().kind(),
             ErrorKind::Unsupported
         );
         assert_eq!(
@@ -1001,8 +1001,9 @@ fn a_loaded_save_and_the_level_respawned_without_its_saved_objects_make_the_leve
         reference_count,
         "every layer is back"
     );
-    // The plain objects come from the file; the coins' objects don't.
-    assert_eq!(world.query::<&LevelObject>().iter().count(), 3);
+    // The plain objects come from the file, and the saved coin has its own
+    // again; the collected one's doesn't come.
+    assert_eq!(world.query::<&LevelObject>().iter().count(), 4);
     // Saving again still holds only the coin.
     assert_eq!(world.save().unwrap()["entities"].as_array().unwrap().len(), 1);
 }
