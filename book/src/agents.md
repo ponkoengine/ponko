@@ -58,8 +58,9 @@ struct Health(f32);
 
 | Tool | Changes the game | What it's for |
 |---|---|---|
-| `list_instances` | | find running games |
-| `launch` | ✓ | build and start a game or example, or start an already built executable (`program`, e.g. a C or C++ game); headless and paused by default; `offscreen: true` draws it without a window, for `screenshot`. Release builds it makes get the engine's `control-env` feature; a release `program` built without it can't be driven (see [Turning it on](control.md#turning-it-on)) |
+| `list_instances` | | find running games; `launched_here` marks the ones this session started |
+| `launch` | ✓ | build and start a game or example, or start an already built executable (`program`, e.g. a C or C++ game); headless and paused by default; `offscreen: true` draws it without a window, for `screenshot`. Release builds it makes get the engine's `control-env` feature; a release `program` built without it can't be driven (see [Turning it on](control.md#turning-it-on)). The game [ends with the session](#games-an-agent-started) unless `keep` is true |
+| `launch_status` | | how the launches of this session are: starting (with the last line of the build), running, failed or ended; `wait_secs` waits for one, `cancel` ends it |
 | `instance_info` | | tick, sim time, paused, speed, fps, entity count, render CPU/GPU ms |
 | `instance_capabilities` | | what this game can do before you try: headless or windowed, compiled features, subsystems and why one is off, which tools don't work on it and why, the names of reflected types; `about` gives the details of one, such as a component's fields ([details](control.md#capabilities)) |
 | `world_summary` | | archetypes, entity counts, reflected components |
@@ -282,6 +283,25 @@ and every `ponko-mcp` reads that registry. So:
 
 A typical split: one agent edits gameplay code and relaunches the game, while
 a read-only agent watches system timings in a long-running instance.
+
+### Games an agent started
+
+The first release build of a game takes minutes, longer than some clients wait
+for an answer. `launch` with `wait: false` returns a `launch_id` at once, and
+`launch_status` tells how far it is. A launch whose client stopped waiting is
+found there too.
+
+While `launch`, `run_ticks`, `watch` or `run_input_scenario` waits, other tools
+are answered. A client that cancels such a call (`notifications/cancelled`)
+stops the build with its compilers, or takes back the ticks that did not run.
+One that asks for progress hears once a second how many ticks ran, or the last
+line of the build.
+
+A game ends with the `ponko-mcp` that launched it, however that ends, so
+nothing is left behind that uses a core or makes the next session choose
+between two games. `keep: true` leaves it running. A call to a launched game
+that is over says so, with its exit status and its last log lines, and
+`read_logs` still reads its log.
 
 ## A session
 

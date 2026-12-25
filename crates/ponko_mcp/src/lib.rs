@@ -43,11 +43,14 @@
 #![deny(missing_docs)]
 
 mod arguments;
+mod calls;
 mod capabilities;
+mod launches;
 
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead as _, BufReader, Write as _};
 use std::net::{SocketAddr, TcpStream};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -55,6 +58,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value};
+
+use calls::Call;
+use launches::{Launch, Launches};
 
 /// Builds a [`JsonValue`] from JSON-like syntax: `serde_json`'s `json!`
 /// macro, so a request can be written without depending on `serde_json`.
@@ -224,15 +230,6 @@ fn launch_features<'a>(args: &'a Value, control_env: Option<&'a str>) -> Vec<&'a
     list
 }
 
-/// Sets the caller's extra environment for a launched game, over the
-/// variables `launch` sets itself.
-fn apply_launch_env(cmd: &mut Command, env: &Map<String, Value>) {
-    for (key, value) in env {
-        let value = value.as_str().map_or_else(|| value.to_string(), str::to_string);
-        cmd.env(key, value);
-    }
-}
-
 /// Server settings.
 ///
 /// ```
@@ -268,6 +265,8 @@ struct Instance {
     file: PathBuf,
     /// Where its connection is kept between calls.
     connections: Connections,
+    /// If this server started it, for a word about its end.
+    launch: Option<Arc<Launch>>,
 }
 
 impl Instance {
@@ -337,7 +336,10 @@ impl Instance {
         msg["token"] = self.info["token"].clone();
         msg["wait_secs"] = json!(wait.as_secs_f64());
         let request = format!("{msg}\n");
-        let unreachable = |e: String| format!("instance `{}` is not reachable: {e}", self.name());
+        let unreachable = |e: String| {
+            (self.launch.as_ref().and_then(|l| l.why_gone()))
+                .unwrap_or_else(|| format!("instance `{}` is not reachable: {e}", self.name()))
+        };
         let key = self.connection_key();
         let kept = self.connections.take(&key).filter(Connection::is_open);
         let reused = kept.is_some();
@@ -532,6 +534,7 @@ fn discover_in(dir: &Path, connections: &Connections) -> Vec<Instance> {
             info,
             file: path,
             connections: connections.clone(),
+            launch: None,
         };
         // A game whose kept connection is open is running; others are
         // asked with a new connection.
@@ -582,7 +585,7 @@ fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "list_instances",
-            description: "List running Ponko games that have the control endpoint on (started with PONKO_CONTROL=1 or launched with `launch`). Shows id, name, pid, port, headless, cwd, start time.",
+            description: "List running Ponko games that have the control endpoint on (started with PONKO_CONTROL=1 or launched with `launch`). Shows id, name, pid, port, headless, cwd, start time, and whether this session launched it (`launched_here`).",
             writes: false,
             params: no_params,
             required: &[],
@@ -848,7 +851,7 @@ fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "launch",
-            description: "Build and start a game or example with `cargo run` (or start an executable that is already built, with `program`), with the control endpoint on, and wait until it is ready. Starts headless and paused by default, so you can inspect it and step it with run_ticks. Returns the new instance.",
+            description: "Build and start a game or example with `cargo run` (or start an executable that is already built, with `program`), with the control endpoint on, and wait until it is ready. Starts headless and paused by default, so you can inspect it and step it with run_ticks. Returns the new instance. A first release build takes minutes: with `wait: false` it returns a `launch_id` at once, for launch_status. The game ends with this session unless `keep` is true.",
             writes: true,
             params: || {
                 json!({
@@ -864,7 +867,22 @@ fn tools() -> Vec<Tool> {
                     "paused": { "type": "boolean", "description": "Start with the simulation paused (default true)" },
                     "env": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Extra environment variables, e.g. {\"BOIDS\": \"100000\"}" },
                     "args": { "type": "array", "items": { "type": "string" }, "description": "Arguments passed to the game" },
-                    "timeout_secs": { "type": "integer", "minimum": 1, "description": "How long to wait for build + start (default 600)" }
+                    "timeout_secs": { "type": "integer", "minimum": 1, "description": "How long the build and the start may take (default 600)" },
+                    "wait": { "type": "boolean", "description": "Wait until the game is ready (default true); false returns a `launch_id` at once" },
+                    "keep": { "type": "boolean", "description": "Leave the game running when this session ends (default false)" }
+                })
+            },
+            required: &[],
+        },
+        Tool {
+            name: "launch_status",
+            description: "How the games launched in this session are: starting (with the last line of the build), running (with the instance), failed (with the reason) or ended (with the exit status and last log lines). Of one launch, or of all, newest first.",
+            writes: false,
+            params: || {
+                json!({
+                    "launch_id": { "type": "string", "description": "The launch to tell about, from `launch` (default: all of them)" },
+                    "wait_secs": { "type": "integer", "minimum": 0, "description": "Wait up to this long for it to be ready or to fail (default 0; needs `launch_id`)" },
+                    "cancel": { "type": "boolean", "description": "End it: the build, or the game (needs `launch_id`)" }
                 })
             },
             required: &[],
@@ -1287,7 +1305,7 @@ fn tools() -> Vec<Tool> {
 /// unknown tool; empty for tools that work without one (or fall back).
 fn tool_methods(name: &str) -> Option<&'static [&'static str]> {
     Some(match name {
-        "list_instances" | "launch" | "read_logs" | "compare_images" => &[],
+        "list_instances" | "launch" | "launch_status" | "read_logs" | "compare_images" => &[],
         "instance_info" => &["info"],
         "instance_capabilities" => &["capabilities"],
         "world_summary" => &["world.summary"],
@@ -1402,7 +1420,7 @@ fn tool_availability(methods: &[Value], read_only: bool) -> Vec<Value> {
 
 fn tool_schema(t: &Tool) -> Value {
     let mut props = (t.params)();
-    if t.name != "list_instances" && t.name != "launch" {
+    if !matches!(t.name, "list_instances" | "launch" | "launch_status") {
         props.as_object_mut().unwrap().insert(
             "instance".into(),
             json!({ "type": ["string", "integer"], "description": INSTANCE_DOC }),
@@ -1449,8 +1467,8 @@ fn destructive(tool: &str) -> bool {
 /// ```
 pub struct Server {
     config: Config,
-    /// Log files of games this server launched, by launch id.
-    launched: HashMap<String, PathBuf>,
+    /// The games this server started. They end with it.
+    launches: Launches,
     /// The connections to games, kept between tool calls.
     connections: Connections,
 }
@@ -1461,14 +1479,21 @@ impl Server {
     pub fn new(config: Config) -> Self {
         Self {
             config,
-            launched: HashMap::new(),
+            launches: Launches::default(),
             connections: Connections::default(),
         }
     }
 
     /// Handles one JSON-RPC message. Returns the reply, or `None` for
-    /// notifications (which get no reply).
+    /// notifications (which get no reply). A tool that waits, such as
+    /// `launch`, holds it up until it is done; [`serve_stdio`] answers other
+    /// messages meanwhile.
     pub fn handle(&mut self, msg: &JsonValue) -> Option<JsonValue> {
+        self.answer(msg, &Call::default())
+    }
+
+    /// [`handle`](Self::handle), for a tool call that can be cancelled.
+    fn answer(&self, msg: &JsonValue, call: &Call) -> Option<JsonValue> {
         let id = msg.get("id").cloned();
         let method = msg.get("method").and_then(Value::as_str).unwrap_or("");
         let params = msg.get("params").cloned().unwrap_or(Value::Null);
@@ -1476,7 +1501,7 @@ impl Server {
             "initialize" => Ok(self.initialize(&params)),
             "ping" => Ok(json!({})),
             "tools/list" => Ok(json!({ "tools": self.visible_tools().iter().map(tool_schema).collect::<Vec<_>>() })),
-            "tools/call" => Ok(self.call_tool(&params)),
+            "tools/call" => Ok(self.call_tool(&params, call)),
             m if m.starts_with("notifications/") => return None,
             m => Err((-32601, format!("method not found: {m}"))),
         };
@@ -1510,7 +1535,7 @@ impl Server {
             .collect()
     }
 
-    fn call_tool(&mut self, params: &Value) -> Value {
+    fn call_tool(&self, params: &Value, call: &Call) -> Value {
         let name = params["name"].as_str().unwrap_or("");
         let sent = params.get("arguments").unwrap_or(&Value::Null);
         let visible = self.visible_tools();
@@ -1531,7 +1556,7 @@ impl Server {
                     Err(e) => json!({ "content": [{ "type": "text", "text": e }], "isError": true }),
                 };
             }
-            Some(_) => self.run_tool(name, &args),
+            Some(_) => self.run_tool(name, &args, call),
         };
         match result {
             Ok(v) => json!({
@@ -1544,6 +1569,12 @@ impl Server {
 
     /// Finds the instance an agent means.
     fn instance(&self, args: &Value) -> Result<Instance, String> {
+        let mut found = self.find_instance(args)?;
+        found.launch = self.launches.of(&found);
+        Ok(found)
+    }
+
+    fn find_instance(&self, args: &Value) -> Result<Instance, String> {
         let all = discover(&self.config.instances_dir, &self.connections);
         let wanted = match args.get("instance") {
             None | Some(Value::Null) => None,
@@ -1553,7 +1584,10 @@ impl Server {
         let Some(wanted) = wanted else {
             return match all.len() {
                 1 => Ok(all.into_iter().next().unwrap()),
-                0 => Err("no game is running with the control endpoint on; start one with `launch`, or run it with PONKO_CONTROL=1".into()),
+                0 => Err(match self.launches.gone(None) {
+                    Some((_, why)) => why,
+                    None => "no game is running with the control endpoint on; start one with `launch`, or run it with PONKO_CONTROL=1".into(),
+                }),
                 n => Err(format!(
                     "{n} games are running; pass `instance` (one of: {})",
                     all.iter().map(|i| format!("{} \"{}\"", i.id(), i.name())).collect::<Vec<_>>().join(", ")
@@ -1570,14 +1604,15 @@ impl Server {
         }
         match matches.len() {
             1 => Ok(matches.pop().unwrap()),
-            0 => Err(format!("no running instance `{wanted}`; see list_instances")),
+            0 => Err((self.launches.gone(Some(&wanted)).map(|(_, why)| why))
+                .unwrap_or_else(|| format!("no running instance `{wanted}`; see list_instances"))),
             _ => Err(format!(
                 "several instances match `{wanted}`; pass the id from list_instances"
             )),
         }
     }
 
-    fn run_tool(&mut self, name: &str, args: &Value) -> Result<Value, String> {
+    fn run_tool(&self, name: &str, args: &Value, call: &Call) -> Result<Value, String> {
         let pass = |keys: &[&str]| {
             let mut m = Map::new();
             for k in keys {
@@ -1592,7 +1627,11 @@ impl Server {
             "list_instances" => Ok(Value::Array(
                 discover(&self.config.instances_dir, &self.connections)
                     .iter()
-                    .map(Instance::public)
+                    .map(|i| {
+                        let mut v = i.public();
+                        v["launched_here"] = json!(self.launches.of(i).is_some());
+                        v
+                    })
                     .collect(),
             )),
             "instance_info" => {
@@ -1656,10 +1695,11 @@ impl Server {
             "set_camera" => self
                 .instance(args)?
                 .call("camera.set", pass(&["position", "zoom", "look_at"])),
-            "launch" => self.launch(args),
-            "run_ticks" => self.run_ticks(args),
-            "watch" => self.watch(args),
-            "run_input_scenario" => self.run_input_scenario(args),
+            "launch" => self.launch(args, call),
+            "launch_status" => self.launches.status(args, call),
+            "run_ticks" => self.run_ticks(args, call),
+            "watch" => self.watch(args, call),
+            "run_input_scenario" => self.run_input_scenario(args, call),
             "cancel_input_scenario" => self.instance(args)?.call("input.scenario.cancel", pass(&["reason"])),
             "pause" => self.instance(args)?.call("sim.pause", json!({})),
             "resume" => self.instance(args)?.call("sim.resume", json!({})),
@@ -1846,7 +1886,7 @@ impl Server {
         ]))
     }
 
-    fn run_ticks(&self, args: &Value) -> Result<Value, String> {
+    fn run_ticks(&self, args: &Value, call: &Call) -> Result<Value, String> {
         let ticks = args["ticks"]
             .as_u64()
             .filter(|t| *t > 0)
@@ -1855,7 +1895,7 @@ impl Server {
         let i = self.instance(args)?;
         let start = paused_tick(&i)?;
         let begun = Instant::now();
-        let info = step_and_wait(&i, start, ticks, deadline)?;
+        let info = step_and_wait(&i, start..start + ticks, &(start..start + ticks), deadline, call)?;
         Ok(json!({
             "ticks_run": info["tick"].as_u64().unwrap_or(0) - start,
             "seconds": begun.elapsed().as_secs_f64(),
@@ -1863,7 +1903,7 @@ impl Server {
         }))
     }
 
-    fn run_input_scenario(&self, args: &Value) -> Result<Value, String> {
+    fn run_input_scenario(&self, args: &Value, call: &Call) -> Result<Value, String> {
         let max_ticks = args["max_ticks"].as_u64().unwrap_or(MAX_SCENARIO_TICKS);
         let deadline = deadline_after(args["timeout_secs"].as_u64().unwrap_or(120));
         let scenario = args
@@ -1892,6 +1932,13 @@ impl Server {
             if !matches!(status["status"].as_str(), Some("pending" | "running")) {
                 return Ok(status);
             }
+            if call.is_cancelled() {
+                return Err("the call was cancelled".to_string());
+            }
+            let ran = status["ticks_run"].as_u64().unwrap_or(0);
+            call.progress(ran as f64, Some(duration as f64), || {
+                format!("{ran} of {duration} ticks")
+            });
             if Instant::now() > deadline {
                 return Err(format!(
                     "the scenario ran {} of {duration} ticks within the timeout",
@@ -1913,7 +1960,7 @@ impl Server {
         }
     }
 
-    fn watch(&self, args: &Value) -> Result<Value, String> {
+    fn watch(&self, args: &Value, call: &Call) -> Result<Value, String> {
         let ticks = args["ticks"]
             .as_u64()
             .filter(|t| *t > 0)
@@ -1942,6 +1989,7 @@ impl Server {
         let i = self.instance(args)?;
         let mut tick = paused_tick(&i)?;
         let end = tick + ticks;
+        let whole = tick..end;
         let sample = |i: &Instance, info: &Value, ms_per_tick: Value| -> Result<Value, String> {
             let mut out =
                 json!({ "tick": info["tick"], "entities": info["entities"], "wall_ms_per_tick": ms_per_tick });
@@ -1966,7 +2014,7 @@ impl Server {
         while tick < end {
             let step = every.min(end - tick);
             let begun = Instant::now();
-            let info = step_and_wait(&i, tick, step, deadline)?;
+            let info = step_and_wait(&i, tick..tick + step, &whole, deadline, call)?;
             // Wall time includes the polling round trips: an upper bound.
             let ms = begun.elapsed().as_secs_f64() * 1000.0 / step as f64;
             tick = info["tick"].as_u64().unwrap_or(end);
@@ -1975,7 +2023,7 @@ impl Server {
         Ok(json!({ "ticks_run": ticks, "every": every, "samples": samples }))
     }
 
-    fn launch(&mut self, args: &Value) -> Result<Value, String> {
+    fn launch(&self, args: &Value, call: &Call) -> Result<Value, String> {
         let flag = |k: &str| args[k].as_bool().unwrap_or(true);
         let cwd = args["cwd"]
             .as_str()
@@ -2016,78 +2064,28 @@ impl Server {
             }
             cmd.args(extra.iter().filter_map(Value::as_str));
         }
-        let launch_id = random_id();
-        cmd.env("PONKO_CONTROL", "1")
-            .env("PONKO_LAUNCH_ID", &launch_id)
-            .env("PONKO_INSTANCES_DIR", &self.config.instances_dir)
-            .env("PONKO_START_PAUSED", if flag("paused") { "1" } else { "0" })
-            .env("PONKO_INPUT_INJECTION", "1");
-        if flag("headless") {
-            cmd.env("HEADLESS", "1");
-        }
-        if args["offscreen"].as_bool().unwrap_or(false) {
-            cmd.env("PONKO_OFFSCREEN", "1");
-        }
-        if let Some(env) = args["env"].as_object() {
-            apply_launch_env(&mut cmd, env);
-        }
-        std::fs::create_dir_all(&self.config.logs_dir).map_err(|e| format!("can't create the logs dir: {e}"))?;
-        let log_path = self.config.logs_dir.join(format!("{launch_id}.log"));
-        let log = std::fs::File::create(&log_path).map_err(|e| format!("can't create the log file: {e}"))?;
-        let log2 = log.try_clone().map_err(|e| e.to_string())?;
-        let mut child = cmd
-            .stdin(Stdio::null())
-            .stdout(log)
-            .stderr(log2)
-            .spawn()
-            .map_err(|e| format!("could not run {}: {e}", program.unwrap_or("cargo")))?;
-        self.launched.insert(launch_id.clone(), log_path.clone());
-
-        let deadline = deadline_after(args["timeout_secs"].as_u64().unwrap_or(600));
-        loop {
-            if let Some(i) = discover(&self.config.instances_dir, &self.connections)
-                .into_iter()
-                .find(|i| i.info["launch_id"] == json!(launch_id))
-            {
-                // Reap the cargo process in the background when it exits.
-                std::thread::spawn(move || child.wait());
-                let mut v = i.public();
-                v["log_file"] = json!(log_path);
-                return Ok(v);
-            }
-            if let Ok(Some(status)) = child.try_wait() {
-                return Err(format!(
-                    "the game exited ({status}) before its control endpoint opened. Last log lines:\n{}",
-                    tail(&log_path, 40)
-                ));
-            }
-            if std::fs::read_to_string(&log_path).is_ok_and(|log| log.contains(CONTROL_ENV_IGNORED)) {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(format!(
-                    "the game is a release build that ignores PONKO_CONTROL, so its control endpoint never opens. \
-                     Build it with the engine's `control-env` feature (`launch` adds it to its own release builds \
-                     when the package depends on `ponko` directly; else pass `features: [\"<dependency>/control-env\"]`), \
-                     as a debug build, or have it call `control_endpoint(true)`. Last log lines:\n{}",
-                    tail(&log_path, 40)
-                ));
-            }
-            if Instant::now() > deadline {
-                let _ = child.kill();
-                // Reaped, so a timed-out launch leaves no zombie behind.
-                let _ = child.wait();
-                return Err(format!(
-                    "timed out waiting for the game to start. Last log lines:\n{}",
-                    tail(&log_path, 40)
-                ));
-            }
-            std::thread::sleep(Duration::from_millis(100));
+        let launch = self.launches.start(cmd, args, &self.config, &self.connections)?;
+        if flag("wait") {
+            self.launches.ready(&launch, call)
+        } else {
+            Ok(launch.report())
         }
     }
 
     fn read_logs(&self, args: &Value) -> Result<Value, String> {
         let lines = args["lines"].as_u64().unwrap_or(100) as usize;
-        let i = self.instance(args)?;
+        let i = match self.instance(args) {
+            Ok(i) => i,
+            // Of a game that is over, its file is still there.
+            Err(e) => {
+                let wanted = args.get("instance").filter(|v| !v.is_null());
+                let wanted = wanted.map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_string));
+                let Some((over, _)) = self.launches.gone(wanted.as_deref()) else {
+                    return Err(e);
+                };
+                return Ok(json!({ "log_file": over.log(), "text": tail(over.log(), lines), "ended": over.end() }));
+            }
+        };
         // The game keeps its own recent output: works for any game, also
         // mid-frame. Older engines don't have `logs.get`; then the log file
         // of a game started with `launch`.
@@ -2108,10 +2106,7 @@ impl Server {
         let Some(id) = i.info["launch_id"].as_str() else {
             return Err(kept.unwrap_err());
         };
-        let path = self
-            .launched
-            .get(id)
-            .cloned()
+        let path = (i.launch.as_ref().map(|l| l.log().to_path_buf()))
             .unwrap_or_else(|| self.config.logs_dir.join(format!("{id}.log")));
         Ok(json!({ "log_file": path, "text": tail(&path, lines) }))
     }
@@ -2123,7 +2118,12 @@ fn tail(path: &Path, lines: usize) -> String {
     all[all.len().saturating_sub(lines)..].join("\n")
 }
 
-/// Runs the server on stdin/stdout until stdin closes.
+/// Runs the server on stdin/stdout until stdin closes, then ends the games
+/// that `launch` started without `keep`.
+///
+/// Other messages are answered while a tool waits for a build or for ticks. A
+/// `notifications/cancelled` stops such a call, and one with a progress token
+/// tells how far it is.
 ///
 /// # Errors
 ///
@@ -2134,26 +2134,7 @@ fn tail(path: &Path, lines: usize) -> String {
 /// ponko_mcp::serve_stdio(ponko_mcp::Config::from_env()).unwrap();
 /// ```
 pub fn serve_stdio(config: Config) -> std::io::Result<()> {
-    let mut server = Server::new(config);
-    let stdin = std::io::stdin();
-    let mut stdout = std::io::stdout().lock();
-    for line in stdin.lock().lines() {
-        let line = line?;
-        if line.trim().is_empty() {
-            continue;
-        }
-        let reply = match serde_json::from_str::<Value>(&line) {
-            Ok(msg) => server.handle(&msg),
-            Err(e) => Some(
-                json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": format!("parse error: {e}") } }),
-            ),
-        };
-        if let Some(reply) = reply {
-            writeln!(stdout, "{reply}")?;
-            stdout.flush()?;
-        }
-    }
-    Ok(())
+    calls::serve(Server::new(config), std::io::stdin().lock(), std::io::stdout())
 }
 
 /// Standard base64 with padding (what MCP image content uses).
@@ -2199,16 +2180,29 @@ fn paused_tick(i: &Instance) -> Result<u64, String> {
     Ok(info["tick"].as_u64().unwrap_or(0))
 }
 
-/// Steps a paused game `ticks` ticks from `start` and waits for them; returns its `info`.
-fn step_and_wait(i: &Instance, start: u64, ticks: u64, deadline: Instant) -> Result<Value, String> {
-    i.call_until("sim.step", json!({ "ticks": ticks }), deadline)?;
+/// Runs the ticks `ticks` of a paused game and waits for them; returns its
+/// `info`. They are part of the ticks `whole` that `call` is for.
+fn step_and_wait(
+    i: &Instance,
+    ticks: Range<u64>,
+    whole: &Range<u64>,
+    deadline: Instant,
+    call: &Call,
+) -> Result<Value, String> {
+    let Range { start, end } = ticks;
+    let total = whole.end - whole.start;
+    i.call_until("sim.step", json!({ "ticks": end - start }), deadline)?;
     loop {
         let info = i.call_until("info", json!({}), deadline);
-        let late = Instant::now() > deadline;
+        let late = Instant::now() > deadline || call.is_cancelled();
+        let tick = info.as_ref().map_or(0, |i| i["tick"].as_u64().unwrap_or(0));
         match info {
-            Ok(info) if info["tick"].as_u64().unwrap_or(0) >= start + ticks => return Ok(info),
-            _ if late => return stop_steps(i, start, ticks),
-            Ok(_) => {}
+            Ok(info) if tick >= end => return Ok(info),
+            _ if late => return stop_steps(i, start, end - start),
+            Ok(_) => {
+                let ran = tick.saturating_sub(whole.start);
+                call.progress(ran as f64, Some(total as f64), || format!("{ran} of {total} ticks"));
+            }
             Err(e) => return Err(e),
         }
         std::thread::sleep(Duration::from_millis(2));
@@ -2276,6 +2270,7 @@ mod tests {
             info: json!({ "pid": 1, "port": port, "token": "t", "name": "fake" }),
             file: PathBuf::new(),
             connections: Connections::default(),
+            launch: None,
         };
         (instance, game)
     }
@@ -2522,7 +2517,7 @@ mod tests {
     fn launch_overrides_replace_the_launch_defaults_and_nothing_else() {
         let mut cmd = Command::new("game");
         cmd.env("PONKO_START_PAUSED", "1");
-        apply_launch_env(
+        launches::apply_env(
             &mut cmd,
             json!({"PONKO_START_PAUSED": "0", "UNITS": 400}).as_object().unwrap(),
         );
