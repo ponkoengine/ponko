@@ -24,11 +24,24 @@ fn floor(from: i32, to: i32) -> BlockMap {
 /// Where somebody is after each tick who walks on `map` from `at` at
 /// `velocity`, and whether it stood on something.
 fn walk(map: BlockMap, at: Vec3, velocity: Vec3, ticks: u64) -> Vec<(Vec3, bool)> {
+    walk_as(d3::Character::new(1.8, 0.3), map, at, velocity, ticks, |_| {})
+}
+
+/// [`walk`] as `who`, with more in the world, by `more`.
+fn walk_as(
+    who: d3::Character,
+    map: BlockMap,
+    at: Vec3,
+    velocity: Vec3,
+    ticks: u64,
+    more: impl Fn(&mut Ctx) + 'static,
+) -> Vec<(Vec3, bool)> {
     let mut world = Game::new("walk", 1, 1)
         .physics3d(vec3(0.0, -9.81, 0.0))
         .setup(move |ctx| {
+            more(ctx);
             ctx.world.spawn((d3::Transform::default(), map));
-            ctx.world.spawn((d3::Transform::at(at), d3::Character::new(1.8, 0.3)));
+            ctx.world.spawn((d3::Transform::at(at), who));
             ctx.world.insert_resource(Vec::<(Vec3, bool)>::new());
         })
         .sim_system(move |ctx: &mut Ctx| {
@@ -158,6 +171,22 @@ fn walls_stop_and_doors_let_through() {
         let way = walk(map, vec3(3.0, 0.05, 8.0), vec3(0.0, 0.0, -4.0), 200);
         assert_eq!(way.last().unwrap().0.z < -2.0, passes, "{name}");
     }
+}
+
+#[test]
+fn a_doorstep_is_climbed_where_the_door_leaves_no_room_for_a_higher_one() {
+    // The floor behind the door is 15 cm over the ground, and a character may
+    // climb 35 cm: with its head under the door it can't be lifted that far.
+    let mut map = BlockMap::new(vec3(2.0, 3.0, 2.0));
+    map.fill_floor(ivec3(0, 0, 0), ivec3(0, 0, 3), Some(Block::new("floor")));
+    map.set(ivec3(0, 0, 3), Some(Block::new("door").turned(2)));
+    let who = d3::Character::new(2.0, 0.4);
+    let way = walk_as(who, map, vec3(1.0, 0.0, 11.0), vec3(0.0, 0.0, -3.0), 150, |ctx| {
+        let ground = d3::Collider::cuboid(vec3(20.0, 1.0, 20.0));
+        ctx.world.spawn((d3::Transform::at(vec3(1.0, -0.65, 18.0)), ground));
+    });
+    let (at, stands) = *way.last().unwrap();
+    assert!(at.z < 6.0 && stands, "through the door, not at {at}");
 }
 
 #[test]
