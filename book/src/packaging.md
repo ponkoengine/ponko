@@ -616,7 +616,16 @@ and its canvas names the pack (`<canvas id="ponko" data-pack="assets.pack">`),
 which the engine fetches before setup. While the game loads, the page shows
 how much of the `.wasm` and the pack has arrived. With `--no-pack` the assets are loose
 (cooked) and `assets/index.json` lists the files under `assets/` the engine fetches
-instead. Put the folder on any static host. There is no smoke run for it: the
+instead. Put the folder on any static host.
+
+The page asks for `game.js`, `game_bg.wasm`, the pack and the worker script
+under an address that changes with their content (`game.js?v=1f0c2a9b7d`), so
+after an update nobody plays with a mix of old and new files, however long
+browsers and the host keep them. **Only `index.html` must not be kept**: it
+names the others. Most hosts have browsers ask again for it each time; where
+you set the headers yourself, send it with `Cache-Control: no-cache`.
+
+There is no smoke run for the folder: the
 browser runner in `web/smoke` is the engine's own test, not part of the command.
 
 #### Your own web page
@@ -633,7 +642,8 @@ fills in:
 | `{{TITLE}}` | the game's name |
 | `{{WASM_BYTES}}` | the size of `game_bg.wasm`, for a progress bar |
 | `<link rel="icon" href="data:,">` | the game's icon, if it has one |
-| `id="ponko"` on the canvas | also names the pack and its size (`data-pack`, `data-pack-bytes`) |
+| `id="ponko"` on the canvas | also names the pack and its size (`data-pack`, `data-pack-bytes`), and with threads the worker script (`data-worker`) |
+| `game.js` and `game_bg.wasm` at the end of a string | the same with the version (`"./game.js?v=1f0c2a9b7d"`) |
 
 The page needs that canvas, a `</head>`, and to start `./game.js`; the package
 command says what is missing. Other files it uses (a picture, a stylesheet)

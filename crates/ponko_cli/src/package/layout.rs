@@ -758,8 +758,19 @@ pub fn plan(
                 wasm_bytes,
                 icon_png.is_some(),
             );
+            let mut worker = WEB_WORKER.to_string();
+            // Missing in a test's plan.
+            for name in ["game.js", "game_bg.wasm"] {
+                if let Ok(bytes) = std::fs::read(dir.join(name)) {
+                    page = with_version(&page, name, &bytes);
+                    worker = with_version(&worker, name, &bytes);
+                }
+            }
+            if threads {
+                page = with_web_worker(&page, &worker);
+            }
             if let Some(pack) = pack {
-                page = with_web_pack(&page, pack.len());
+                page = with_web_pack(&page, pack);
             }
             if isolation_worker {
                 page = with_isolation_worker(&page);
@@ -794,7 +805,7 @@ pub fn plan(
             if threads {
                 entries.push(Entry {
                     path: top("ponko-worker.js"),
-                    source: Source::Text(WEB_WORKER.to_string()),
+                    source: Source::Text(worker),
                     executable: false,
                 });
                 // The game's own file at one of these places wins.
@@ -1424,14 +1435,40 @@ pub fn web_header_files() -> Vec<(&'static str, String)> {
     ]
 }
 
+/// The address of the file `name` for a page: another one for other `bytes`
+/// (`game.js?v=1f0c2a9b7d`), so that no browser or host answers with the
+/// file of an earlier upload.
+fn versioned(name: &str, bytes: &[u8]) -> String {
+    use sha2::Digest as _;
+    let hash = sha2::Sha256::digest(bytes);
+    let version: String = hash.iter().take(5).map(|b| format!("{b:02x}")).collect();
+    format!("{name}?v={version}")
+}
+
+/// `text`, a page or a script, with [`versioned`] addresses of the file
+/// `name` where it stands at the end of a string.
+fn with_version(text: &str, name: &str, bytes: &[u8]) -> String {
+    let file = versioned(name, bytes);
+    ['"', '\'', '`'].iter().fold(text.to_string(), |text, quote| {
+        text.replace(&format!("{name}{quote}"), &format!("{file}{quote}"))
+    })
+}
+
+/// The page with the game's canvas naming the worker script of a build with
+/// threads.
+fn with_web_worker(page: &str, worker: &str) -> String {
+    let file = versioned("ponko-worker.js", worker.as_bytes());
+    page.replacen(CANVAS_ID, &format!("{CANVAS_ID} data-worker=\"{file}\""), 1)
+}
+
 /// The page with the game's canvas naming its asset pack (`data-pack`),
 /// which the engine fetches, with HTTP range requests, before setup, and the
 /// pack's size for the progress bar.
-pub fn with_web_pack(page: &str, bytes: usize) -> String {
-    let pack = crate::pack::DEFAULT_PACK;
+pub fn with_web_pack(page: &str, pack: &[u8]) -> String {
+    let (file, bytes) = (versioned(crate::pack::DEFAULT_PACK, pack), pack.len());
     page.replacen(
         CANVAS_ID,
-        &format!("{CANVAS_ID} data-pack=\"{pack}\" data-pack-bytes=\"{bytes}\""),
+        &format!("{CANVAS_ID} data-pack=\"{file}\" data-pack-bytes=\"{bytes}\""),
         1,
     )
 }
@@ -1828,13 +1865,69 @@ mod tests {
         let err = check_web_page("<head></head>").unwrap_err();
         assert!(err.contains("<canvas id=\"ponko\""), "{err}");
 
-        let page = with_web_pack(&web_index(own, "Crabs & Co", 1234, false), 56);
+        let page = with_web_pack(&web_index(own, "Crabs & Co", 1234, false), &[7; 56]);
         assert!(page.contains("<title>Crabs &amp; Co</title>"), "{page}");
         assert!(page.contains("data-size=\"1234\""), "{page}");
         assert!(
-            page.contains("<canvas id=\"ponko\" data-pack=\"assets.pack\" data-pack-bytes=\"56\" class=\"big\">"),
+            page.contains(
+                "<canvas id=\"ponko\" data-pack=\"assets.pack?v=849e6994b0\" data-pack-bytes=\"56\" class=\"big\">"
+            ),
             "{page}"
         );
+    }
+
+    #[test]
+    fn a_web_package_asks_for_its_own_version_of_every_file() {
+        let dir = std::env::temp_dir().join(format!("ponko-web-versions-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let addresses = |script: &str, wasm: &str| {
+            std::fs::write(dir.join("game.js"), script).unwrap();
+            std::fs::write(dir.join("game_bg.wasm"), wasm).unwrap();
+            let plan = plan(
+                &game(),
+                &platform("wasm32-unknown-unknown"),
+                false,
+                Built::Web {
+                    dir: &dir,
+                    threads: true,
+                    isolation_worker: false,
+                },
+                "N",
+                None,
+                None,
+            )
+            .unwrap();
+            let text = |name: &str| match &plan.entries.iter().find(|e| e.path.ends_with(name)).unwrap().source {
+                Source::Text(t) => t.clone(),
+                other => panic!("{other:?}"),
+            };
+            let (page, worker) = (text("index.html"), text("ponko-worker.js"));
+            let version = |text: &str, before: &str| {
+                let at = text.find(before).unwrap_or_else(|| panic!("{before} in {text}")) + before.len();
+                text[at..at + 10].to_string()
+            };
+            let script = version(&page, "from \"./game.js?v=");
+            assert_eq!(
+                version(&worker, "from \"./game.js?v="),
+                script,
+                "one module for all threads"
+            );
+            [
+                script,
+                version(&page, "\"./game_bg.wasm?v="),
+                version(&page, "data-worker=\"ponko-worker.js?v="),
+            ]
+        };
+        let first = addresses("one", "wasm one");
+        assert_eq!(addresses("one", "wasm one"), first);
+        let wasm = addresses("one", "wasm two");
+        assert!(wasm[0] == first[0] && wasm[1] != first[1], "{first:?} {wasm:?}");
+        let script = addresses("two", "wasm two");
+        assert!(
+            script[0] != first[0] && script[1] == wasm[1] && script[2] != first[2],
+            "{first:?} {script:?}"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -1956,7 +2049,7 @@ mod tests {
             other => panic!("{other:?}"),
         };
         assert!(
-            page.contains(r#"<canvas id="ponko" data-pack="assets.pack" data-pack-bytes=""#),
+            page.contains(r#"<canvas id="ponko" data-pack="assets.pack?v="#),
             "{page}"
         );
     }

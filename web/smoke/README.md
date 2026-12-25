@@ -113,13 +113,13 @@ the template. The runner records both in `report.json`.
 
 ## Runtime failures
 
-`runtime-failures.mjs` stops the 2D fixture after it started, four ways,
+`runtime-failures.mjs` stops the 2D fixture four ways after it started, and once before,
 and checks that each reaches the page (the guide's
 [Failures while playing](../../book/src/web.md#failures-while-playing)):
 
 ```sh
 web/build.sh web_smoke
-node web/smoke/runtime-failures.mjs                       # all four cases
+node web/smoke/runtime-failures.mjs                       # all five cases
 node web/smoke/runtime-failures.mjs --case context-lost   # one of them
 # A lost WebGPU device where a WebGPU canvas presents (Chromium's new
 # headless mode; the headless shell loses the device by itself):
@@ -136,6 +136,9 @@ node web/smoke/runtime-failures.mjs --case device-lost --chromium-mode new \
   callback's `text` holds it.
 - `context-lost`: on WebGL2, the runner loses the canvas's context while
   the game runs: kind `ContextLost` and its message on the page.
+- `mixed-files`: `game.js` calls the wasm by the names of another build, as
+  after an update with an old file still in a cache: the page says that the
+  files are from two versions, not “Loading…” forever.
 - `device-lost`: on WebGPU, the runner destroys the game's `GPUDevice`
   while the game runs (no browser lets a page crash its GPU process; a
   destroyed device is lost the same way to the game): kind `DeviceLost`,

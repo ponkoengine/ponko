@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Failures while a web game runs (see README.md, "Runtime failures"): the
 // 2D fixture (web/build.sh web_smoke) in a headless browser, stopped four
-// ways after it started. Each must reach the page as the engine reported
+// ways after it started, and once before. Each must reach the page as the engine reported
 // it, through the generated template and through `onPonkoFailure`.
 //
 //   node web/smoke/runtime-failures.mjs --build
@@ -21,6 +21,9 @@
 //   the browser lost it first), the engine's sentence for that reason with
 //   the browser's words in it. Where the browser has no WebGPU (the game
 //   runs on WebGL2) the case is unsupported, not failed.
+// - mixed-files: a game.js that calls the wasm's functions by the names of
+//   another build, as after an update of the game with one of the old files
+//   still in a cache. The page says so instead of "Loading…".
 //
 // Exit codes as smoke.mjs: 0 passed, 1 failed, 2 unsupported (no browser,
 // or every case asked for was unsupported; --allow-unsupported makes that
@@ -36,10 +39,10 @@ import { LAUNCHERS, serve } from "./smoke.mjs";
 
 const USAGE =
   "usage: runtime-failures.mjs [--dir <site>] [--build] [--browser chromium|firefox|webkit]\n" +
-  "                            [--case runtime-panic|failure-text|context-lost|device-lost] [--out <dir>] [--timeout <s>]\n" +
+  "                            [--case runtime-panic|failure-text|context-lost|device-lost|mixed-files] [--out <dir>] [--timeout <s>]\n" +
   "                            [--chromium-mode shell|new] [--browser-arg <flag>]... [--allow-unsupported]";
 
-export const RUNTIME_CASES = ["runtime-panic", "failure-text", "context-lost", "device-lost"];
+export const RUNTIME_CASES = ["runtime-panic", "failure-text", "context-lost", "device-lost", "mixed-files"];
 
 /**
  * The failure's `reason` for a lost WebGPU device (`DeviceLostReason` in
@@ -92,6 +95,8 @@ export function expected(runtimeCase, lost = null) {
       const reason = deviceLostReason(lost?.reason);
       return { kind: "DeviceLost", message, text: null, reason, status: `The game stopped: ${message}`, report: "error" };
     }
+    case "mixed-files":
+      return { status: "Could not start the game: its files are from two different versions. Reload the page" };
     default:
       throw new UsageError(`unknown case ${runtimeCase} (${RUNTIME_CASES.join(", ")})`);
   }
@@ -131,6 +136,9 @@ export function checkRun(runtimeCase, seen) {
   const problems = [];
   if (runtimeCase === "device-lost" && !seen.lost) problems.push("the browser never resolved the game's device.lost");
   const want = expected(runtimeCase, seen.lost);
+  if (runtimeCase === "mixed-files") {
+    return seen.status?.startsWith(want.status) ? [] : [`the page shows ${JSON.stringify(seen.status)}, wanted ${JSON.stringify(want.status)} and more`];
+  }
   if (!(seen.ticks > 0)) problems.push(`the game never ran a tick before it stopped (ticks ${seen.ticks})`);
   if (seen.status !== want.status) problems.push(`the page shows ${JSON.stringify(seen.status)}, wanted ${JSON.stringify(want.status)}`);
   const failure = seen.failure;
@@ -278,10 +286,19 @@ async function runCase(browser, server, runtimeCase, args) {
         };
       });
     }
+    if (runtimeCase === "mixed-files") {
+      // wasm-bindgen's names of closures hold a hash of the build.
+      await context.route("**/game.js", async (route) => {
+        const script = await (await route.fetch()).text();
+        const other = script.replace(/\bwasm\.wasm_bindgen_[0-9a-f]{16}/g, "wasm.wasm_bindgen_0123456789abcdef");
+        if (other === script) throw new Error("game.js calls no function whose name another build would change");
+        await route.fulfill({ contentType: "text/javascript", body: other });
+      });
+    }
     const page = await context.newPage();
     page.on("console", (m) => lines.push(`${m.type()}: ${m.text()}`));
     page.on("pageerror", (e) => lines.push(`pageerror: ${e.message}`));
-    const query = runtimeCase === "context-lost" || runtimeCase === "device-lost" ? "" : `?smoke_case=${runtimeCase}`;
+    const query = ["context-lost", "device-lost", "mixed-files"].includes(runtimeCase) ? "" : `?smoke_case=${runtimeCase}`;
     await call(page.goto(`http://127.0.0.1:${server.address().port}/${query}`), "opening the page");
     const deadline = Date.now() + args.timeout * 1000;
     let seen = await look(page);

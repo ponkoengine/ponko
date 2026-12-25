@@ -88,6 +88,7 @@ test("coin_dash keeps its screens walk-through in the fixture", () => {
     "Escape=screen:Paused",
     "Q=screen:Title",
     "O=screen:Settings",
+    "ArrowLeft=screen:Settings",
     "Escape=screen:Title",
   ]);
   assert.deepEqual(args.features, []);
