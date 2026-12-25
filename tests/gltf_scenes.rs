@@ -1742,3 +1742,33 @@ fn the_parts_of_a_file_are_in_the_order_of_its_nodes() {
     nodes.push(named("spare wheel", 1));
     assert_eq!(load(&nodes), ["Paint", "Glass", "Lamps", "Rubber"]);
 }
+
+#[cfg(feature = "physics3d")]
+#[test]
+fn a_box_slanted_by_its_parents_scale_is_solid_where_it_is_seen() {
+    // A box turned by 45 degrees in a parent three times as wide: a flat
+    // diamond, 4.24 long and 1.41 across.
+    let (sin, cos) = std::f32::consts::FRAC_PI_8.sin_cos();
+    let solid = json!({ "ponko:collider": "trimesh" });
+    let group = json!({ "ponko:collider": "hull", "ponko:lod": [0.3, 0.05] });
+    for (parent, child) in [(json!({}), solid), (group, json!({}))] {
+        let nodes = json!([
+            { "name": "Wide", "children": [1, 2], "scale": [3.0, 1.0, 1.0], "extras": parent },
+            { "name": "Wide_LOD0", "mesh": 0, "rotation": [0.0, sin, 0.0, cos], "extras": child },
+            { "name": "Wide_LOD1", "mesh": 0 }
+        ]);
+        let file = TempAsset::with_contents("slant.gltf", &gltf_of_box(nodes, json!([]), Vec3::ZERO, Vec3::ONE));
+        game()
+            .physics3d(Vec3::ZERO)
+            .sim_system(|ctx: &mut Ctx| {
+                if ctx.time.sim_tick() == 2 {
+                    let at = [(2.12, 0.6), (2.12, -0.6), (3.6, 0.0), (3.6, 0.4), (0.6, -0.4)];
+                    let expected = [Some(1.0), Some(1.0), Some(1.0), None, None];
+                    assert_eq!(heights(ctx, &at), expected);
+                }
+            })
+            .run_headless_with(3, |ctx| {
+                ctx.spawn_prefab(file.name(), Transform::default()).unwrap();
+            });
+    }
+}

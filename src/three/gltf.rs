@@ -910,12 +910,14 @@ pub(crate) struct LoadedNode {
     /// Its `extras`, as the file has them (any JSON).
     pub extras: Option<serde_json::Value>,
     /// Its own mesh in its own space (children's meshes are theirs), each
-    /// part with its material; `None` without triangles.
+    /// part with its material; `None` without triangles. A node its
+    /// parents slant has the slant in its corners ([`skew`]).
     pub mesh: Option<NodeMesh>,
     /// Its light (`KHR_lights_punctual`), relative to the node.
     pub light: Option<ModelLight>,
     /// An earlier node (an index into [`LoadedNodes::nodes`]) with the
     /// same mesh: the file's same glTF mesh, with the same morph weights
+    /// and slant
     /// (never for a skinned node: each has a skeleton of its own).
     /// Its [`mesh`](Self::mesh) is a copy of that node's, so one uploaded
     /// mesh serves both.
@@ -931,6 +933,8 @@ pub(crate) struct NodeMesh {
     pub parts: Vec<(Range<u32>, usize)>,
     /// Its morph targets' default weights.
     pub morph_defaults: Vec<f32>,
+    /// The slant that is in `data` ([`skew`]); the identity without one.
+    pub skew: Mat4,
 }
 
 /// A file read node by node, by [`load_nodes`].
@@ -1108,7 +1112,10 @@ pub(crate) fn load_nodes(
     let mut nodes: Vec<LoadedNode> = Vec::new();
     // The first node of each glTF mesh (with its node's own morph weights,
     // which override the mesh's): later nodes copy its mesh.
-    let mut first_of_mesh: HashMap<(usize, Option<Vec<u32>>), usize> = HashMap::new();
+    let mut first_of_mesh: HashMap<(usize, Option<Vec<u32>>, [u32; 16]), usize> = HashMap::new();
+    // Where each node is in the scene: as the file says, and as its
+    // entity's Transform will have it.
+    let mut placed: Vec<(Mat4, Transform3D)> = Vec::new();
     // Each node's index in the file.
     let mut indices: Vec<usize> = Vec::new();
     let mut undrawn = 0;
@@ -1125,6 +1132,13 @@ pub(crate) fn load_nodes(
             rotation: Quat::from_array(r).normalize(),
             scale: Vec3::from(s),
         };
+        let matrix = Mat4::from_cols_array_2d(&node.transform().matrix());
+        let (exact, world) = match parent {
+            Some(p) => (placed[p].0 * matrix, crate::attach::compose3d(&placed[p].1, &local)),
+            None => (matrix, local),
+        };
+        placed.push((exact, world));
+        let skew = skew(exact, &world);
         let extras = node
             .extras()
             .as_ref()
@@ -1135,6 +1149,7 @@ pub(crate) fn load_nodes(
             (
                 m.index(),
                 node.weights().map(|w| w.iter().map(|x| x.to_bits()).collect()),
+                skew.to_cols_array().map(f32::to_bits),
             )
         });
         let key = key.filter(|_| node.skin().is_none());
@@ -1143,13 +1158,18 @@ pub(crate) fn load_nodes(
                 data: Arc::clone(&m.data),
                 parts: m.parts.clone(),
                 morph_defaults: m.morph_defaults.clone(),
+                skew: m.skew,
             });
             same_mesh_as = mesh.as_ref().map(|_| first);
         } else if let Some(m) = node.mesh().filter(|_| !hidden) {
             let targets = target_names(&m);
-            let binding = match node.skin() {
-                Some(skin) => Binding::Skin((0..skin.joints().count()).map(|i| i as u16).collect()),
-                None => Binding::None,
+            // A skin's joints put its corners where they go.
+            let (binding, skew) = match node.skin() {
+                Some(skin) => (
+                    Binding::Skin((0..skin.joints().count()).map(|i| i as u16).collect()),
+                    Mat4::IDENTITY,
+                ),
+                None => (Binding::None, skew),
             };
             let mut by_material: Vec<(usize, MeshData)> = Vec::new();
             for primitive in m.primitives() {
@@ -1167,7 +1187,7 @@ pub(crate) fn load_nodes(
                     }
                 };
                 let part = Part {
-                    matrix: dequantization(&dequantize, &m, &primitive),
+                    matrix: skew * dequantization(&dequantize, &m, &primitive),
                     binding: &binding,
                     targets: &targets,
                     mapping: mappings.get(material).copied().unwrap_or(UvMapping::PLAIN),
@@ -1191,6 +1211,7 @@ pub(crate) fn load_nodes(
                     data: Arc::new(data),
                     parts,
                     morph_defaults,
+                    skew,
                 });
             }
         }
@@ -1243,6 +1264,21 @@ pub(crate) fn load_nodes(
         motion,
         left_out,
     })
+}
+
+/// What a node's mesh needs on top of its entity's Transform, `world`, to
+/// be where the file puts it, `exact`: a parent scaled differently per axis
+/// slants a turned child, and a Transform holds no slant. The identity for
+/// a node a Transform can place, so nodes of one mesh go on sharing it.
+fn skew(exact: Mat4, world: &Transform3D) -> Mat4 {
+    let from_world = world.matrix().inverse();
+    let skew = from_world * exact;
+    let upright = Mat3::from_mat4(skew).abs_diff_eq(Mat3::IDENTITY, 0.005);
+    if upright || !skew.is_finite() {
+        Mat4::IDENTITY
+    } else {
+        skew
+    }
 }
 
 /// `n` of something.
@@ -3083,6 +3119,63 @@ mod tests {
                             "min": [0, 0, 0], "max": [1, 1, 0] }}]
         }}"#
         )
+    }
+
+    #[test]
+    fn a_child_turned_in_an_unevenly_scaled_parent_looks_the_same_in_a_scene_and_in_one_mesh() {
+        let nodes = r#""nodes": [
+            { "children": [1, 3, 4], "scale": [1, 3, 0.5], "translation": [5, 0, 0] },
+            { "children": [2], "mesh": 0, "rotation": [0, 0, 0.6, 0.8], "translation": [1, 1, 0] },
+            { "mesh": 0, "rotation": [0.6, 0, 0, 0.8], "translation": [0, 2, 1], "scale": [-1, 1, 2] },
+            { "mesh": 0, "translation": [0, 0, 4] },
+            { "mesh": 0, "translation": [0, 0, 6] }],"#;
+        let gltf = triangle_gltf(None).replace(
+            r#""nodes": [{ "mesh": 0, "translation": [0, 2, 0], "scale": [-1, 1, 1] }],"#,
+            nodes,
+        );
+        assert!(gltf.contains(nodes));
+        let whole = load("slant.gltf", gltf.as_bytes(), &mut |f| Err(f.to_string()), &|_| false).unwrap();
+        let scene = scene_of("slant.gltf", gltf.as_bytes());
+        let corners = scene_corners(&scene);
+        assert_eq!((whole.data.positions.len(), corners.len()), (12, 12));
+        for at in &corners {
+            assert!(whole.data.positions.iter().any(|p| p.distance(*at) < 1e-4), "{at}");
+        }
+        let shared: Vec<_> = scene.nodes.iter().map(|n| n.same_mesh_as).collect();
+        assert_eq!(
+            shared,
+            [None, None, None, None, Some(3)],
+            "only a slant needs a mesh of its own"
+        );
+    }
+
+    fn scene_of(name: &str, bytes: &[u8]) -> LoadedNodes {
+        let settings = Arc::new(ModelSettings::default());
+        load_nodes(
+            name,
+            bytes,
+            &mut |f| Err(f.to_string()),
+            &|_| false,
+            GpuFormats::default(),
+            &settings,
+        )
+        .unwrap()
+    }
+
+    /// Where a scene's entities put the corners of their meshes.
+    fn scene_corners(scene: &LoadedNodes) -> Vec<Vec3> {
+        let mut world: Vec<Transform3D> = Vec::new();
+        let mut out = Vec::new();
+        for node in &scene.nodes {
+            let at = node
+                .parent
+                .map_or(node.local, |p| crate::attach::compose3d(&world[p], &node.local));
+            world.push(at);
+            if let Some(mesh) = &node.mesh {
+                out.extend(mesh.data.positions.iter().map(|p| at.matrix().transform_point3(*p)));
+            }
+        }
+        out
     }
 
     #[test]

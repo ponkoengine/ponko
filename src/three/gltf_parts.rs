@@ -136,6 +136,9 @@ pub(super) struct Shape<'a> {
     /// mirror it.
     pub at: super::Transform3D,
     pub mesh: &'a super::MeshData,
+    /// The slant in `mesh`, taken out again: `at` is where the node is
+    /// under the collider's, whose own scale isn't in it.
+    pub skew: glam::Mat4,
     pub surfaces: crate::d3::Surfaces,
 }
 
@@ -152,11 +155,16 @@ pub(super) fn join(parts: &[Shape]) -> Result<crate::d3::CollisionMeshData, (usi
             kind,
             at,
             mesh,
+            skew,
             surfaces,
         },
     ) in parts.iter().enumerate()
     {
-        let moved = |by: Mat4| -> Vec<Vec3> { mesh.positions.iter().map(|&p| by.transform_point3(p)).collect() };
+        let upright = if *skew == Mat4::IDENTITY { *skew } else { skew.inverse() };
+        let moved = |by: Mat4| -> Vec<Vec3> {
+            let by = by * upright;
+            mesh.positions.iter().map(|&p| by.transform_point3(p)).collect()
+        };
         let shape = match kind {
             NodeCollider::Hull => CollisionMeshData::convex_hull(&moved(at.matrix()))
                 .map(|hull| (Vec3::ZERO, Quat::IDENTITY, hull))

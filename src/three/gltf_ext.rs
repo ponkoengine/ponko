@@ -1134,7 +1134,9 @@ fn decode_meshopt(source: &[u8], count: usize, stride: usize, mode: &str, filter
     let filter_ok = match filter {
         "NONE" => true,
         "OCTAHEDRAL" | "COLOR" => mode == "ATTRIBUTES" && (stride == 4 || stride == 8),
-        "QUATERNION" => mode == "ATTRIBUTES" && stride == 8,
+        // 16: Blender 5.3 writes an object's turns so, packed 8 bytes each
+        // at the front, the rest unused; its accessor reads them so too.
+        "QUATERNION" => mode == "ATTRIBUTES" && (stride == 8 || stride == 16),
         "EXPONENTIAL" => mode == "ATTRIBUTES",
         _ => return Err(format!("unknown meshopt filter {filter:?}")),
     };
@@ -1145,12 +1147,13 @@ fn decode_meshopt(source: &[u8], count: usize, stride: usize, mode: &str, filter
     }
     // SAFETY: `out` holds `count` elements of `stride` bytes, the strides
     // each filter accepts were checked above, and the filters only rewrite
-    // those elements in place.
+    // those elements in place: quaternions 8 bytes each, no more than
+    // their stride.
     unsafe {
         let data = out.as_mut_ptr().cast();
         match filter {
             "OCTAHEDRAL" => ffi::meshopt_decodeFilterOct(data, count, stride),
-            "QUATERNION" => ffi::meshopt_decodeFilterQuat(data, count, stride),
+            "QUATERNION" => ffi::meshopt_decodeFilterQuat(data, count, 8),
             "EXPONENTIAL" => ffi::meshopt_decodeFilterExp(data, count, stride),
             "COLOR" => ffi::meshopt_decodeFilterColor(data, count, stride),
             _ => {}
@@ -3229,6 +3232,28 @@ mod tests {
             data.normals
         );
         assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+    }
+
+    #[cfg(all(feature = "gltf-meshopt", not(target_arch = "wasm32")))]
+    #[test]
+    fn quaternions_packed_in_elements_twice_their_size_decompress() {
+        let turns = [[0.0f32, 0.0, 0.0, 1.0], [0.0, 0.6, 0.0, 0.8], [0.6, 0.0, 0.0, 0.8]];
+        let mut packed: Vec<[u8; 16]> = vec![[0xAB; 16]; 3];
+        for (i, turn) in meshopt::encode_filter_quat(&turns, 16).iter().enumerate() {
+            for (k, v) in turn.iter().enumerate() {
+                let at = i * 8 + k * 2;
+                packed[at / 16][at % 16..][..2].copy_from_slice(&v.to_le_bytes());
+            }
+        }
+        let source = meshopt::encode_vertex_buffer(&packed).unwrap();
+        let bytes = decode_meshopt(&source, 3, 16, "ATTRIBUTES", "QUATERNION").unwrap();
+        for (i, turn) in turns.iter().enumerate() {
+            for (k, v) in turn.iter().enumerate() {
+                let at = i * 8 + k * 2;
+                let got = f32::from(i16::from_le_bytes([bytes[at], bytes[at + 1]])) / 32767.0;
+                assert!((got - v).abs() < 1e-3, "turn {i}: {got} {v}");
+            }
+        }
     }
 
     #[cfg(all(feature = "gltf-meshopt", not(target_arch = "wasm32")))]
