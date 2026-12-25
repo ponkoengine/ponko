@@ -118,7 +118,7 @@ use super::{
     SkinOf, Transform3D, linear,
 };
 use crate::hierarchy::{Disabled, Hidden};
-use ponko_ecs::{Changed, Or, Tick, With, Without, World};
+use ponko_ecs::{Changed, Entity, Or, Tick, With, Without, World};
 
 /// The views a frame draws models into: the camera (view 0), then the
 /// shadow views (view `1 + v`). A thing's pass flags have bit `view` set
@@ -641,6 +641,7 @@ impl<'a> Source<'a> {
     #[inline]
     #[allow(clippy::too_many_arguments)]
     fn of(
+        entity: Entity,
         transform: &'a Transform3D,
         model: &'a Model,
         shadow: Option<&ShadowMesh>,
@@ -673,7 +674,8 @@ impl<'a> Source<'a> {
             // On none of the camera's layers: only its shadow shows.
             shadow_only: shadow_only.is_some()
                 || bits & culler.layers() == 0
-                || swap == Some(super::collect::SWAPPED_OUT),
+                || swap == Some(super::collect::SWAPPED_OUT)
+                || culler.leaves_out(entity),
             mesh: match swap {
                 Some(m) if m != super::collect::SWAPPED_OUT => m,
                 _ => model.mesh.id,
@@ -1130,6 +1132,8 @@ pub(crate) struct Tracked {
     /// The camera's layer reach the models were last worked out with (see
     /// `Frame3D::layer_reach`): all are worked out again when it changes.
     reach: Option<(u32, f32)>,
+    /// What the camera left out (see [`Culler::unseen`]).
+    unseen: Vec<Entity>,
     /// While more than half the models change every frame: every model is
     /// worked out each frame as if nothing was kept (the digest and what
     /// is kept would cost more than they save), except one in [`SAMPLE`],
@@ -1364,6 +1368,7 @@ impl Pass<'_> {
         >,
     ) -> u32 {
         let source = Source::of(
+            entity,
             t,
             m,
             shadow,
@@ -1513,11 +1518,14 @@ impl Tracked {
         let renumbered = std::mem::replace(&mut self.numbering, overrides.numbering) != overrides.numbering;
         // Everything is culled again when the views changed.
         let cull = culler.changed_since(&mut self.view);
-        let swapped = self.swaps != culler.mesh_swaps() || self.reach != culler.layer_reach();
+        let swapped =
+            self.swaps != culler.mesh_swaps() || self.reach != culler.layer_reach() || self.unseen != culler.unseen();
         if swapped {
             self.swaps.clear();
             self.swaps.extend_from_slice(culler.mesh_swaps());
             self.reach = culler.layer_reach();
+            self.unseen.clear();
+            self.unseen.extend_from_slice(culler.unseen());
         }
         let stale = std::mem::take(&mut self.stale);
         let how = How {
@@ -1986,6 +1994,7 @@ impl Tracked {
                         }
                     };
                     let source = Source::of(
+                        entity,
                         t,
                         m,
                         shadow,
@@ -2015,6 +2024,7 @@ impl Tracked {
         models.for_each(
             |(entity, t, m, shadow, skeleton, receives, material, parts, shadow_only, layers, lightmap, emissive)| {
                 let source = Source::of(
+                    entity,
                     t,
                     m,
                     shadow,

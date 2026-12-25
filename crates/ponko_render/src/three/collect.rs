@@ -273,6 +273,10 @@ pub struct Frame3D {
     /// bits and distance. Set before [`collect`](Self::collect); `None`
     /// for the main view.
     pub layer_reach: Option<(u32, f32)>,
+    /// The main view's entities around the camera
+    /// (`SceneSettings::around_camera`), sorted: drawn only into the shadow
+    /// maps. Set before [`collect`](Self::collect); empty for other views.
+    pub unseen: Vec<ponko_ecs::Entity>,
     /// A collect-only target camera's frame (`TargetCamera::collect_only`):
     /// set before [`collect`](Self::collect), which then brings only the
     /// plain models (what it keeps between frames) up to date with the
@@ -1151,6 +1155,7 @@ impl Frame3D {
             cull_box: self.cull_box,
             mesh_swaps: &self.mesh_swaps,
             layer_reach: self.layer_reach.filter(|&(bits, d)| bits != 0 && !d.is_nan()),
+            unseen: &self.unseen,
         };
         // `bounds`: the camera mesh's, and the shadow mesh's (`None`: no
         // shadow), as (center, radius) in model space.
@@ -1301,7 +1306,7 @@ impl Frame3D {
                 .copied()
                 .unwrap_or_default()
                 .intersects(camera.layers);
-            let f = if off_layers || world.has::<ShadowOnly>(e) {
+            let f = if off_layers || world.has::<ShadowOnly>(e) || culler.leaves_out(e) {
                 classify_uncounted(d.matrix, d.scale, d.bounds, caster) & !(1 | OCCLUDED)
             } else {
                 classify_at(d.matrix, d.scale, d.bounds, caster)
@@ -1400,7 +1405,8 @@ impl Frame3D {
                     let own_fade = own_fade.map_or(0.0, super::ModelFade::dither);
                     assets.draw_needs.note(t.scale, own_fade);
                     // On none of the camera's layers: only its shadows are drawn.
-                    let keep = if layers.copied().unwrap_or_default().0 & camera.layers.0 == 0 {
+                    let off_layers = layers.copied().unwrap_or_default().0 & camera.layers.0 == 0;
+                    let keep = if off_layers || culler.leaves_out(entity) {
                         !1
                     } else {
                         !0
@@ -1809,6 +1815,8 @@ pub struct Culler<'a> {
     mesh_swaps: &'a [(u32, u32)],
     /// A target camera's layer reach (see [`Frame3D::layer_reach`]).
     layer_reach: Option<(u32, f32)>,
+    /// Drawn only into the shadow maps (see [`Frame3D::unseen`]).
+    unseen: &'a [ponko_ecs::Entity],
 }
 
 /// A mesh swap's `to` that leaves the model out of the camera.
@@ -1952,6 +1960,17 @@ impl Culler<'_> {
     /// The camera's mesh swaps (see [`Frame3D::mesh_swaps`]).
     pub fn mesh_swaps(&self) -> &[(u32, u32)] {
         self.mesh_swaps
+    }
+
+    /// Whether the camera doesn't draw `e` (see [`Frame3D::unseen`]).
+    #[inline]
+    pub fn leaves_out(&self, e: ponko_ecs::Entity) -> bool {
+        !self.unseen.is_empty() && self.unseen.binary_search(&e).is_ok()
+    }
+
+    /// Everything [`leaves_out`](Self::leaves_out) is true for.
+    pub fn unseen(&self) -> &[ponko_ecs::Entity] {
+        self.unseen
     }
 
     /// The camera's layer reach (see [`Frame3D::layer_reach`]).

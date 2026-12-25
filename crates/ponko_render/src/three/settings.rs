@@ -168,6 +168,10 @@ pub struct SceneSettings {
     /// surfaces.
     #[doc(hidden)]
     pub shelters: Vec<super::PrecipitationCover>,
+    /// What the main camera is inside of, found by the engine's camera rigs:
+    /// it isn't drawn for that camera, and still casts its shadow.
+    #[doc(hidden)]
+    pub around_camera: Vec<ponko_ecs::Entity>,
     /// Automatic quality's policy, freeze and pins (the running controller
     /// lives on the context).
     #[doc(hidden)]
@@ -196,6 +200,7 @@ impl SceneSettings {
             views: Vec::new(),
             roofs: Vec::new(),
             shelters: Vec::new(),
+            around_camera: Vec::new(),
             view_model: None,
             precipitation: None,
             wind: super::Wind::default(),
