@@ -52,6 +52,8 @@ struct Look {
 
 struct Placed {
     set: String,
+    /// The material files of the walls, floors and slopes.
+    materials: [String; 3],
     size: Vec3,
     solid: bool,
     look: Look,
@@ -154,7 +156,10 @@ impl Placed {
 
     /// Whether its parts are made of the same blocks.
     fn made_as(&self, map: &BlockMap) -> bool {
-        self.set == map.set && self.size == map.cell_size() && self.solid == map.solid
+        self.set == map.set
+            && self.materials == map.materials()
+            && self.size == map.cell_size()
+            && self.solid == map.solid
     }
 }
 
@@ -237,6 +242,7 @@ fn catch_up(ctx: &mut Ctx, all: &mut BlockMaps, there: Vec<(Entity, BlockMap, Lo
         }
         let mut placed = placed.unwrap_or_else(|| Placed {
             set: map.set.clone(),
+            materials: map.materials().map(str::to_string),
             size: map.cell_size(),
             solid: map.solid,
             look: look.clone(),
@@ -332,11 +338,28 @@ fn dress(world: &mut World, e: Entity, look: &Look, local: Transform3D) {
 /// changed.
 fn renew(ctx: &mut Ctx, all: &mut BlockMaps, placed: &mut Placed, map: &BlockMap, e: Entity) {
     let mut layers = std::mem::take(&mut placed.layers);
-    for (layer, cells) in layers.iter_mut().zip(map.layers()) {
-        renew_layer(ctx, all, placed, layer, (e, map, cells));
+    let [walls, floor, slopes] = map.materials().map(|file| material(ctx, all, file));
+    let of_layers = [[walls, slopes], [floor, floor]];
+    for ((layer, cells), materials) in layers.iter_mut().zip(map.layers()).zip(of_layers) {
+        renew_layer(ctx, all, placed, layer, (e, map, cells), materials);
     }
     placed.layers = layers;
     placed.owned.changed(&mut ctx.world);
+}
+
+/// The material of `file`, or the grey one without a file or with one that
+/// can't be read.
+fn material(ctx: &mut Ctx, all: &mut BlockMaps, file: &str) -> Material {
+    if !file.is_empty() {
+        match ctx.gfx.file_material(file) {
+            Ok(material) => return material,
+            Err(e) => ponko_base::say!(Error, "error: {e}"),
+        }
+    }
+    match all.grey.filter(|m| ctx.gfx.is_live(*m)) {
+        Some(grey) => grey,
+        None => *all.grey.insert(grey_material(ctx)),
+    }
 }
 
 fn renew_layer(
@@ -345,6 +368,7 @@ fn renew_layer(
     placed: &Placed,
     layer: &mut Layer,
     (e, map, cells): (Entity, &BlockMap, &Cells),
+    materials: [Material; 2],
 ) {
     use std::hash::{Hash, Hasher};
     let names: Vec<u64> = cells
@@ -382,10 +406,6 @@ fn renew_layer(
     if todo.is_empty() {
         return;
     }
-    let grey = match all.grey.filter(|m| ctx.gfx.is_live(*m)) {
-        Some(grey) => grey,
-        None => *all.grey.insert(grey_material(ctx)),
-    };
     let set = set_of(ctx, all, &map.set, placed.size);
     let mut used: Vec<u32> = Vec::new();
     for (at, _) in &todo {
@@ -407,7 +427,7 @@ fn renew_layer(
         })
         .collect();
     for (at, key) in todo {
-        let built = build(cells, IVec3::from_array(at), placed.size, &pieces, grey);
+        let built = build(cells, IVec3::from_array(at), placed.size, &pieces, materials);
         let part = layer.parts.remove(&at);
         let part = show(
             ctx,

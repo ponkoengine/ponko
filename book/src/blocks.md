@@ -62,6 +62,22 @@ The grey blocks (`GREY_BLOCKS`):
 
 They have a line at every metre, so sizes can be seen.
 
+## Colours and pictures
+
+The grey blocks take [material files](materials.md): one for the walls, one for
+the floors, and one for the slopes of ramps and stairs, which make roofs. In the
+editor these are **Walls**, **Floor** and **Slopes** of the Block Map. From code:
+
+```rust
+# fn f(map: BlockMap) -> BlockMap {
+map.with_materials("materials/plaster.json", "materials/planks.json", "materials/tiles.json")
+# }
+# let _ = f;
+```
+
+An empty name leaves them grey. A material's picture goes on from one block to
+the next and repeats every 2 m; its `tiling` changes that.
+
 ## Walking through it
 
 A character walks over the seams between blocks without catching on them, and up

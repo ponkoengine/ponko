@@ -155,6 +155,17 @@ pub struct BlockMap {
     size: Vec3,
     /// Whether things bump into it.
     pub solid: bool,
+    /// The material file grey blocks are drawn with instead, but for floors
+    /// and slopes. Its picture repeats every 2 m.
+    #[field(asset = "material")]
+    pub walls: String,
+    /// The same for what [`set_floor`](Self::set_floor) puts there.
+    #[field(asset = "material")]
+    pub floor: String,
+    /// The same for the upper and lower sides of ramps and stairs, which
+    /// make roofs.
+    #[field(asset = "material")]
+    pub slopes: String,
     /// Which block is where: runs of cells along X, each its first cell and
     /// how many there are.
     #[serde(with = "saved")]
@@ -182,6 +193,7 @@ impl PartialEq for BlockMap {
     fn eq(&self, other: &Self) -> bool {
         let of = |map: &Self| (map.size, map.solid, map.cells.len(), map.floors.len());
         self.set == other.set
+            && self.materials() == other.materials()
             && of(self) == of(other)
             && self.cells().all(|(cell, b)| other.get(cell) == Some(b))
             && self.floors().all(|(cell, b)| other.floor(cell) == Some(b))
@@ -292,9 +304,37 @@ impl BlockMap {
             set: String::new(),
             size,
             solid: true,
+            walls: String::new(),
+            floor: String::new(),
+            slopes: String::new(),
             cells: Cells::default(),
             floors: Cells::default(),
         }
+    }
+
+    /// The material files of its walls, floors and slopes.
+    fn materials(&self) -> [&str; 3] {
+        [&self.walls, &self.floor, &self.slopes]
+    }
+
+    /// The same map with grey blocks drawn with these material files:
+    /// [`walls`](Self::walls), [`floor`](Self::floor) and
+    /// [`slopes`](Self::slopes). An empty name leaves them grey.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// let house = BlockMap::default().with_materials("materials/plaster.json", "materials/planks.json", "materials/tiles.json");
+    /// assert_eq!(house.slopes, "materials/tiles.json");
+    /// ```
+    #[must_use]
+    pub fn with_materials(
+        mut self,
+        walls: impl Into<String>,
+        floor: impl Into<String>,
+        slopes: impl Into<String>,
+    ) -> Self {
+        (self.walls, self.floor, self.slopes) = (walls.into(), floor.into(), slopes.into());
+        self
     }
 
     fn layers(&self) -> [&Cells; 2] {
