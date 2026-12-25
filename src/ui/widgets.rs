@@ -1467,7 +1467,9 @@ impl Ui {
     /// Let the player drag the node (with the pointer, or pick it up with
     /// confirm while it has focus) onto a [drop target](Ui::set_drop_target).
     /// A draggable node takes focus. Confirm picks it up instead of
-    /// pressing it; a pointer click without moving still presses a button.
+    /// pressing it, and a second one puts it back, which uses its
+    /// [action](Ui::set_action) if it has one; a pointer click without
+    /// moving still presses a button.
     /// ```
     /// let mut ui = ponko::ui::Ui::default();
     /// let root = ui.root().id();
@@ -2007,8 +2009,12 @@ impl Ui {
         if let Some(item) = self.widgets.carrying {
             self.sound_used(id);
             if id == item && self.is_where_taken(item) {
-                // Put it back where it was.
+                // Put it back where it was. One that has an action was
+                // meant to be used: a click does both, too.
                 self.widgets.carrying = None;
+                if self.action_of(id).is_some() {
+                    self.activate(id);
+                }
                 return;
             }
             if self.is_drop_target(id) {

@@ -171,6 +171,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::assets` | **tested** | [Asset sources: assets that don't live in `assets/`](asset-sources.md) |
 | `ponko::attach` | **tested** | [Attachments: things that follow things](attachments.md) |
 | `ponko::audio` | **tested** | [Sound](audio.md) |
+| `ponko::bag` | **tested** | [Bigger systems](cookbook/systems.md) |
 | `ponko::blocks` | **tested** | [Block maps: levels to walk in, built of blocks](blocks.md) |
 | `ponko::camera` | **tested** | [Several cameras: split screen and minimaps](viewports.md) |
 | `ponko::captions` | **experimental** | [Captions](captions.md) |

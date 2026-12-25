@@ -141,7 +141,7 @@ def rust_only_table():
             cells = [c.strip() for c in line.strip().strip('|').split('|')]
             if len(cells) < 3 or cells[0].startswith(('Rust feature', '---')):
                 continue
-            link = re.search(r'\(([a-z0-9-]+\.md)(?:#[^)]*)?\)', cells[1])
+            link = re.search(r'\(([a-z0-9/-]+\.md)(?:#[^)]*)?\)', cells[1])
             for name in re.findall(r'`([^`]+)`', cells[0]):
                 rows[name] = link.group(1) if link else None
         elif started:

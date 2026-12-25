@@ -1,6 +1,7 @@
 {
   "format": "ponko-ui",
   "version": 1,
+  "focus": "slots",
   "root": {
     "kind": "panel",
     "layout": { "width": 460, "gap": 12 },

@@ -698,6 +698,12 @@ impl Ui {
         self.show_value(at, slot);
     }
 
+    /// Whether something in the file of `screen` shows the value `name`.
+    pub(super) fn file_shows(&self, screen: UiId, name: &str) -> bool {
+        let file = self.files.open.iter().find(|f| f.root == screen);
+        file.is_some_and(|f| f.built.is_empty() || f.shows(name))
+    }
+
     /// Takes back a value of a row, which now shows an item without it.
     pub(super) fn unset(&mut self, screen: UiId, name: &str) {
         let Some(at) = self.files.open.iter().position(|f| f.root == screen) else {

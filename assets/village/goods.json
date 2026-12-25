@@ -1,0 +1,15 @@
+{
+  "format": "ponko-ui",
+  "version": 1,
+  "examples": { "name": "Slime jelly", "picture": "village/jelly.png", "price": 4, "can_buy": true },
+  "root": {
+    "kind": "row",
+    "layout": { "height": 52, "padding": 6, "gap": 10, "align": "center" },
+    "children": [
+      { "kind": "image", "texture": "{picture}", "layout": { "width": 40, "height": 40 } },
+      { "kind": "label", "text": "{name}", "layout": { "width": "fill" } },
+      { "kind": "label", "text": "{price}", "color": "title" },
+      { "kind": "button", "name": "buy", "text": "Buy", "action": "buy", "enabled": "{can_buy}", "layout": { "width": 72 } }
+    ]
+  }
+}

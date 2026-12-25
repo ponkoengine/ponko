@@ -754,6 +754,7 @@ bound nor listed here:
 | `KeyLabels::text` | [Key labels follow the keyboard layout](controllers.md#key-labels-follow-the-keyboard-layout) | Join the labels of `ponko_ctx_glyph_label` (`ctx::layout_glyph_label`) with `/`; the player's labels themselves are `ponko_ctx_key_label` |
 | `InputScenario::connect_gamepad` | [Backends and tests](controllers.md#backends-and-tests) | Scenarios are JSON in C and C++: a `gamepad_connected` step takes the same `info` object |
 | `Graphics::instance_cell_state` | [Streaming instance cells](3d.md#streaming-instance-cells) | The same: a cell added from C is on the GPU at once |
+| `Bag`, `Items`, `Ui::bags` | [A bag with slots](cookbook/systems.md#a-bag-with-slots) | Components hold no lists there: the recipe's bag has an entity for each slot, to copy and change |
 | `Ui::table`, `UiEvent::Sorted` | [Widget gallery](ui-widgets.md#tables-and-charts) | Not bound yet: a list (`add_list`) whose rows hold a label for each column, with a button for each header; the game sorts its data either way |
 | `Ui::line_chart`, `Ui::bar_chart`, `Ui::sparkline` | [Widget gallery](ui-widgets.md#tables-and-charts) | Not bound yet: draw a chart's lines and bars with the immediate UI's rectangles |
 | `Game::player_settings`, `Settings::set_volume`, `Settings::rebind` | [Player settings](player-settings.md) | Not bound yet: write the settings to `ponko_ctx_storage_write` yourself and apply them before the first frame |

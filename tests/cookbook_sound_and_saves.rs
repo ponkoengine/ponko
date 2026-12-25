@@ -220,9 +220,14 @@ fn f5_saves_the_world_and_f9_brings_it_back() {
             ctx.world.spawn((Health(7),));
         })
         .sim_system(quick_save_and_load)
-        .sim_system(|ctx: &mut Ctx| {
-            // Tick 5: the player gets hurt after saving.
-            if ctx.time.sim_tick() == 5 {
+        .sim_system({
+            let mut hurt = false;
+            move |ctx: &mut Ctx| {
+                // Tick 5: the player gets hurt after saving. Once: the clock is
+                // in the save, so tick 5 comes again after the load.
+                if ctx.time.sim_tick() != 5 || std::mem::replace(&mut hurt, true) {
+                    return;
+                }
                 ctx.world.query::<&mut Health>().for_each(|h| h.0 = 1);
             }
         })

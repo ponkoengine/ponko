@@ -2,10 +2,10 @@
 
 > **Maturity: [tested](../maturity.md).** Game: none. Tests:
 > `tests/cookbook_systems.rs` runs every recipe, and all of them together
-> with a save in the middle. Platforms: Linux, macOS and Windows, headless (the
+> with a save in the middle; `tests/bags.rs`. Platforms: Linux, macOS and Windows, headless (the
 > workspace tests in the list of checks). Graphics: not involved.
 
-What makes a game out of a prototype: a bag, a quest log and what the game remembers. They differ too much from game to game to be a part of the engine, so these are longer than the other recipes. Copy them and change them. Each is under a hundred lines, and they fit together: the [last one](#all-together) puts them into one game.
+What makes a game out of a prototype: a bag, a shop, a quest log and what the game remembers. The engine moves the stacks of a bag; the rest differs too much from game to game to be a part of it, so these are longer than the other recipes. Copy them and change them. Each is under a hundred lines, and they fit together: the [last one](#all-together) puts them into one game.
 
 They share three habits:
 
@@ -38,7 +38,21 @@ They share three habits:
 </div>
 </div>
 
-An item that the game no longer has stays in its slot, can be moved, and counts again when it is back in the file. With [hot reload](../data-files.md) on, a saved `items.json` changes the running game.
+`Bag` and `Items` come with the engine in Rust. `name`, `picture` and `stack` (99 without it) are what it uses; everything else about an item is for your game, `items.value::<u32>("key", "price")`. A bag is plain data, a resource or a component, and moves whole stacks or parts of them:
+
+| | |
+|---|---|
+| `bag.add(items, "wood", 5)` | fills begun stacks, then empty slots; returns how many didn't fit |
+| `bag.room_for(items, "wood")` | how many more would |
+| `bag.count("wood")`, `bag.has_all(&[("wood", 10), ("stone", 10)])` | what is there |
+| `bag.take("wood", 5)`, `bag.take_all(&[("wood", 10), ("stone", 10)])` | takes all of it, or nothing and returns `false`: what a recipe costs |
+| `bag.move_to(items, 0, 3)`, `bag.exchange(items, 0, &mut chest, 3)` | joins the same item as far as there is room, and swaps others |
+| `bag.send(items, 0, &mut chest)` | into any slots of the other bag |
+| `bag.halve(0)`, `bag.tidy(items)` | half of a stack into an empty slot; joined and sorted |
+
+An item that the game no longer has stays in its slot, can be moved, and counts again when it is back in the file; the log says once which it was, and `bag.unknown(items)` lists them. With [hot reload](../data-files.md) on, a saved `items.json` changes the running game. A level file can have chests with something in them, `"Bag": { "slots": [{ "id": "coin", "count": 20 }, null] }`, and items from a [spreadsheet](../tables.md) can be collected into `Items`.
+
+In C++ you copy the bag and change it.
 
 ## The bag on the screen
 
@@ -65,9 +79,23 @@ The menu is a grid of slots, `village/bag.json`, with `village/slot.json` for ea
 </div>
 </div>
 
-Dragging moves, joins or swaps. With a controller confirm picks a stack up, the arrows choose a slot and confirm lets go; cancel puts it back. A chest is a second list in the same file and a second `Bag`: ask for `dropped_row(screen, "slots", "chest")` too.
+`ctx.ui.bags` fills the lists and does what the player does in them, for one bag or several on one screen:
 
-An item that the game no longer has shows as "?".
+- **Dragging** moves, joins or swaps, also from one list to another. With a controller confirm picks a stack up, the arrows choose a slot in any of the lists and confirm lets go; cancel puts it back.
+- **A click on a slot**, or confirm twice, sends the stack to the other bag: the slot's `"action": "send"`. With one bag on the screen, `ctx.ui.action_row(screen, "slots/send")` is yours: eat it, hold it, [sell it](#a-shop).
+- **The button** with `"action": "split"` halves a stack.
+
+It returns `true` when something moved, for a sound. A slot's file has the values `full`, `name`, `picture`, `count`, `many` and whatever else is in `items.json`, such as `price`; `ctx.ui.bags_with` adds more, which slot of a tool bar is in the hand, say. An item that the game no longer has shows as "?".
+
+In C++ a chest is a second list in the same file and more slots: ask for `dropped_row(screen, "slots", "chest")` too.
+
+## A shop
+
+```rust
+{{#include ../../../tests/cookbook_systems.rs:shop}}
+```
+
+The goods are a list like any other, with a button in each row, and the bag below is `ctx.ui.bags` again. Coins are items too, so they are in the save, in chests and in loot without a line for it. A recipe for crafting is the same with `take_all`.
 
 ## Loot that doesn't fit
 

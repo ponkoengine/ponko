@@ -127,7 +127,7 @@ accepts the drop, it moves the node with `set_parent`, or with
 [`fly_to`](ui-animation.md#a-hand-of-cards), which lets it fly there from where it was
 let go.
 
-The cookbook has a whole one, with stacks, a menu made of files and saves:
+`Bag` and `ctx.ui.bags` are a whole one, with stacks, a menu made of files and saves:
 [A bag with slots](cookbook/systems.md#a-bag-with-slots).
 
 ## Events

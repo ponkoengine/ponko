@@ -249,7 +249,8 @@ What can be dragged says so in the row's file, `"draggable": true` or a value
 of the row, `"{full}"`. What it can be let go on says `"drop_target": true`.
 With a controller confirm picks it up, the arrows choose and confirm lets go.
 `ctx.ui.dropped_row(screen, "bag", "chest")` then gives the two rows, and the
-game moves the item: [a bag](cookbook/systems.md#the-bag-on-the-screen) to copy.
+game moves the item. For bags with stacks `ctx.ui.bags` does all of it:
+[the bag on the screen](cookbook/systems.md#the-bag-on-the-screen).
 
 A row can have a list itself, the quests of a day: `row.fill` fills it as
 `ctx.ui.fill` does the one around it, and `action_rows` gives both rows. Give it
