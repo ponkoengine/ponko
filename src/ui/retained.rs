@@ -428,6 +428,7 @@ pub enum UiEvent {
     /// let root = ui.root().layout(UiLayout::fill()).id();
     /// let slot = ui.button(root, "Potion").context_menu(["Use", "Drop"]).id();
     /// ui.push_modeless(root);
+    /// ui.frame(vec2(320.0, 240.0), &UiInput::default());
     /// ui.open_context_menu(slot);
     /// ui.frame(vec2(320.0, 240.0), &UiInput { direction: vec2(0.0, 1.0), ..Default::default() });
     /// ui.frame(vec2(320.0, 240.0), &UiInput { confirm: true, ..Default::default() });
@@ -482,6 +483,19 @@ pub enum UiEvent {
     /// assert!(ui.events().any(|e| e == UiEvent::AnimationDone(root)));
     /// ```
     AnimationDone(UiId),
+    /// A node that turns over ([`Ui::flip`]) is seen from the side and shows
+    /// its other side from now on: the moment for the sound of a card.
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::ui::{Ui, UiEvent, UiInput};
+    /// let mut ui = Ui::default();
+    /// let card = ui.root().id();
+    /// ui.push_modeless(card);
+    /// ui.flip(card, 0.2, |ui, card| ui.set_text(card, "Ace"));
+    /// ui.frame(vec2(320.0, 240.0), &UiInput { dt: 0.1, ..Default::default() });
+    /// assert!(ui.events().any(|e| e == UiEvent::Turned(card)));
+    /// ```
+    Turned(UiId),
     /// The player closed a floating window ([`Ui::window`]) with its close
     /// button, or with cancel while the focus was inside it. It is hidden,
     /// not removed: [`Ui::set_window_open`] shows it again.

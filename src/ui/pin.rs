@@ -132,7 +132,7 @@ impl UiWorldPin {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::ui::UiWorldPin;
-    /// let pin = UiWorldPin::new(World::new().spawn(()), vec2(0.0, -24.0));
+    /// let pin = UiWorldPin::new(World::new().spawn((d2::Transform::default(),)), vec2(0.0, -24.0));
     /// assert_eq!(pin.at_edges, None);
     /// ```
     #[must_use]
@@ -317,7 +317,7 @@ impl Ui {
     /// ```
     /// use ponko::prelude::*;
     /// let mut ui = ponko::ui::Ui::default();
-    /// let hero = World::new().spawn(());
+    /// let hero = World::new().spawn((d2::Transform::default(),));
     /// let tag = ui.label(ui.world_layer(), "Mia").pin_to(hero, vec2(0.0, -24.0)).id();
     /// assert_eq!(ui.world_pin(tag).unwrap().entity, hero);
     /// ```

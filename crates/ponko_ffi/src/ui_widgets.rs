@@ -983,8 +983,9 @@ pub unsafe extern "C" fn ponko_ctx_ui_set_max_length(
     })
 }
 
-/// Draws a node turned about its middle by `angle` radians, clockwise: its
-/// text, background and picture, not its children.
+/// Turns a node, and everything in it, around its pivot
+/// (`ponko_ctx_ui_set_pivot`; its middle by default) by `angle` radians,
+/// clockwise. It is clicked where it is drawn; its place in the layout stays.
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_set_rotation(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, 0, 0.5) } as u32, 1);
 /// ```
@@ -1303,6 +1304,7 @@ pub unsafe extern "C" fn ponko_ctx_ui_next_event_ex(
                     UiEvent::RowsShown(id) => (PONKO_UI_EVENT_ROWS_SHOWN, id, None, 0),
                     UiEvent::AnimationDone(id) => (PONKO_UI_EVENT_ANIMATION_DONE, id, None, 0),
                     UiEvent::LinkClicked(id, link) => (PONKO_UI_EVENT_LINK_CLICKED, id, None, u64::from(link)),
+                    UiEvent::Turned(id) => (PONKO_UI_EVENT_TURNED, id, None, 0),
                     _ => continue,
                 };
             };

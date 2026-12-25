@@ -97,8 +97,9 @@ pub fn fan(n: usize, angle: f32, radius: f32) -> Vec<(Vec2, f32)> {
 
 impl Ui {
     /// Turns the node over, as a card: it gets narrow until it is seen from
-    /// the side, `turn` changes what it shows, and it gets wide again, all in
-    /// `seconds`. Then [`UiEvent::AnimationDone`] is queued. With
+    /// the side, `turn` changes what it shows ([`UiEvent::Turned`] is queued),
+    /// and it gets wide again, all in `seconds`. Then
+    /// [`UiEvent::AnimationDone`] is queued. With
     /// [less movement](Ui::reduced_motion) `turn` runs at once.
     /// ```
     /// use ponko::prelude::*;
@@ -112,7 +113,7 @@ impl Ui {
         }
         self.finish_flip(id);
         if self.reduced_motion() || UiTransition::new(seconds).is_instant() {
-            turn(self, id);
+            self.turn_over(id, turn);
             self.events.push(UiEvent::AnimationDone(id));
             return;
         }
@@ -132,15 +133,20 @@ impl Ui {
     pub(super) fn finish_flip(&mut self, id: UiId) {
         if let Some(at) = self.motion.flips.iter().position(|f| f.node == id) {
             let flip = self.motion.flips.remove(at);
-            (flip.turn)(self, id);
+            self.turn_over(id, flip.turn);
         }
+    }
+
+    fn turn_over(&mut self, id: UiId, turn: impl FnOnce(&mut Ui, UiId)) {
+        turn(self, id);
+        self.events.push(UiEvent::Turned(id));
     }
 
     /// The flips that are halfway.
     pub(super) fn turn_flips(&mut self) {
         while let Some(at) = self.motion.flips.iter().position(|f| f.half <= self.motion.time) {
             let Flip { node, rest, turn, .. } = self.motion.flips.remove(at);
-            turn(self, node);
+            self.turn_over(node, turn);
             let open = UiTween::stretch(Vec2::ONE).from(vec2(0.0, 1.0));
             self.animate(node, open.seconds(rest).ease(Ease::OUT));
         }
@@ -163,8 +169,8 @@ impl Ui {
     /// use ponko::ui::{Ui, UiEvent};
     /// let mut ui = Ui::default();
     /// let root = ui.root().id();
-    /// let (hand, table) = (ui.panel(root).id(), ui.panel(root).drop_target(true).id());
-    /// let card = ui.button(hand, "Ace").draggable(true).id();
+    /// let (hand, table) = (ui.panel(root).id(), ui.panel(root).drop_target().id());
+    /// let card = ui.button(hand, "Ace").draggable().id();
     /// // When the game handles its events:
     /// let dropped: Vec<_> = ui.events().collect();
     /// for event in dropped {

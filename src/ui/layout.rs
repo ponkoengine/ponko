@@ -331,7 +331,7 @@ impl UiLayout {
     /// let bar = ui.panel(hud).layout(bar).id();
     /// ui.show_hud(hud);
     /// ui.layout(vec2(400.0, 800.0));
-    /// assert_eq!(ui.rect(bar).unwrap(), Rect::new(0.0, 680.0, 400.0, 800.0));
+    /// assert_eq!(ui.rect(bar).unwrap(), Rect::new(0.0, 720.0, 400.0, 80.0));
     /// ```
     pub fn bleed(mut self, on: bool) -> Self {
         self.fit.bleed = on;

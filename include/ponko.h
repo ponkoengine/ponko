@@ -756,6 +756,7 @@ typedef enum PonkoUiEventKind {
   PONKO_UI_EVENT_ROWS_SHOWN,
   PONKO_UI_EVENT_ANIMATION_DONE,
   PONKO_UI_EVENT_LINK_CLICKED,
+  PONKO_UI_EVENT_TURNED,
 } PonkoUiEventKind;
 
 typedef enum PonkoQualityAutotuneReason {
@@ -1788,6 +1789,8 @@ typedef enum PonkoUiProperty {
   PONKO_UI_PROPERTY_TEXT_COLOR,
   PONKO_UI_PROPERTY_WIDTH,
   PONKO_UI_PROPERTY_HEIGHT,
+  PONKO_UI_PROPERTY_ROTATION,
+  PONKO_UI_PROPERTY_STRETCH,
 } PonkoUiProperty;
 
 typedef enum PonkoUiRepeat {
@@ -4254,7 +4257,18 @@ typedef struct PonkoUiDrawn {
   float opacity;
   float scale;
   struct PonkoColor fill;
+  float rotation;
 } PonkoUiDrawn;
+
+typedef struct PonkoUiImage {
+  struct PonkoTexture texture;
+  struct PonkoRect region;
+} PonkoUiImage;
+
+typedef struct PonkoUiFanPlace {
+  struct PonkoVec2 offset;
+  float rotation;
+} PonkoUiFanPlace;
 
 typedef struct PonkoUiSounds {
   const struct PonkoSound *focus;
@@ -11444,6 +11458,64 @@ enum PonkoStatus ponko_ctx_ui_clock(struct PonkoCtx *ctx, uint64_t target, doubl
 enum PonkoStatus ponko_ctx_ui_set_reduced_motion(struct PonkoCtx *ctx, uint64_t target, bool on);
 
 enum PonkoStatus ponko_ctx_ui_reduced_motion(struct PonkoCtx *ctx, uint64_t target, bool *out_on);
+
+struct PonkoUiImage ponko_ui_sheet_image(struct PonkoSpriteSheet sheet, uint32_t index);
+
+enum PonkoStatus ponko_ui_fan(size_t count,
+                              float angle,
+                              float radius,
+                              struct PonkoUiFanPlace *out_places);
+
+enum PonkoStatus ponko_ctx_ui_set_image(struct PonkoCtx *ctx,
+                                        uint64_t target,
+                                        uint64_t id,
+                                        const struct PonkoUiImage *image);
+
+enum PonkoStatus ponko_ctx_ui_set_pivot(struct PonkoCtx *ctx,
+                                        uint64_t target,
+                                        uint64_t id,
+                                        struct PonkoVec2 pivot);
+
+enum PonkoStatus ponko_ctx_ui_pivot(struct PonkoCtx *ctx,
+                                    uint64_t target,
+                                    uint64_t id,
+                                    struct PonkoVec2 *out_pivot);
+
+enum PonkoStatus ponko_ctx_ui_rotation(struct PonkoCtx *ctx,
+                                       uint64_t target,
+                                       uint64_t id,
+                                       float *out_angle);
+
+enum PonkoStatus ponko_ctx_ui_flip(struct PonkoCtx *ctx,
+                                   uint64_t target,
+                                   uint64_t id,
+                                   float seconds,
+                                   const struct PonkoUiImage *other_side);
+
+enum PonkoStatus ponko_ctx_ui_fly_to(struct PonkoCtx *ctx,
+                                     uint64_t target,
+                                     uint64_t id,
+                                     uint64_t parent,
+                                     float seconds);
+
+enum PonkoStatus ponko_ctx_ui_set_glides(struct PonkoCtx *ctx,
+                                         uint64_t target,
+                                         uint64_t id,
+                                         float seconds);
+
+enum PonkoStatus ponko_ctx_ui_glides(struct PonkoCtx *ctx,
+                                     uint64_t target,
+                                     uint64_t id,
+                                     float *out_seconds);
+
+enum PonkoStatus ponko_ctx_ui_hovered(struct PonkoCtx *ctx, uint64_t target, uint64_t *out_id);
+
+enum PonkoStatus ponko_ctx_ui_children(struct PonkoCtx *ctx,
+                                       uint64_t target,
+                                       uint64_t id,
+                                       uint64_t *out_ids,
+                                       size_t capacity,
+                                       size_t *out_count);
 
 enum PonkoStatus ponko_ctx_ui_open(struct PonkoCtx *ctx,
                                    uint64_t target,

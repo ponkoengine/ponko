@@ -156,7 +156,8 @@ any other part; `ui.set_image(node, ..)` shows another one later.
 ```
 
 - `ui.flip(card, seconds, turn)` turns the card over. `turn` runs when it is
-  seen from the side and changes what it shows.
+  seen from the side and changes what it shows; `UiEvent::Turned(card)` is queued
+  at that moment, for a sound.
 - `ui.fly_to(card, parent, seconds)` is `set_parent`, but the card flies there
   from where it is drawn now, over everything else in its screen; its size and
   turn change on the way. It is laid out, and clicked, at its new place from the
@@ -174,6 +175,14 @@ any other part; `ui.set_image(node, ..)` shows another one later.
 Flips and flights that end queue `AnimationDone(card)`. With
 [less movement](#reduced-motion) nothing flies: every card is where it goes at once,
 with the right side up.
+
+In C++ the calls have the same names. A `flip` takes the other side's picture
+instead of a function; what else changes with it, a name on the card, is for the
+`turned` event:
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:ui_cards}}
+```
 
 Lifting the card that the pointer is over (`ui.hovered()`), or that has the focus
 of the keys or a controller, takes two tweens:

@@ -331,6 +331,10 @@ pub enum PonkoUiEventKind {
     /// is in `PonkoUiEventEx::index`, its target from `ponko_ctx_ui_link`).
     /// Only `ponko_ctx_ui_next_event_ex` reports it.
     PONKO_UI_EVENT_LINK_CLICKED,
+    /// A node that turns over is seen from the side (`id` is the node;
+    /// `ponko_ctx_ui_flip`): change what it shows now. Only
+    /// `ponko_ctx_ui_next_event_ex` reports it.
+    PONKO_UI_EVENT_TURNED,
 }
 
 /// A layout length. `kind` is a `PonkoUiLengthKind`.
