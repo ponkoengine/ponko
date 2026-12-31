@@ -289,6 +289,7 @@ from. What the others rest on is below the table.
 - [Introduction](introduction.md): This page introduces the guide; each feature chapter carries its own level.
 - [Getting started](getting-started.md): Setup steps; the features it uses carry their own levels.
 - [Key concepts](key-concepts.md): An overview of the ideas the other chapters build on; each feature it names carries its level on its own chapter.
+- [The calls on one page](cheatsheet.md): An overview; each call carries its level on the chapter that its heading links to.
 - [Conventions: units, axes, names](conventions.md): What names and numbers mean everywhere.
 - [Platformer](kit-platformer.md): One of the starter kits; "Starter kits" has their level.
 - [Top-down](kit-top-down.md): One of the starter kits; "Starter kits" has their level.

@@ -60,6 +60,7 @@ not measured again.
 | `introduction.md` | — | | | | |
 | `getting-started.md` | — | | | | |
 | `key-concepts.md` | — | | | | |
+| `cheatsheet.md` | — | | | | |
 | `conventions.md` | — | | | | |
 | `tutorial-2d.md` | — | | | | |
 | `tutorial-3d.md` | — | | | | |

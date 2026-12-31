@@ -131,6 +131,7 @@ When not to use Ponko:
 ## Learn
 
 - [The guide](https://ponko.dev/guide/) ([source](book/src/SUMMARY.md)), starting with [Getting started](https://ponko.dev/guide/getting-started.html)
+- [The calls on one page](https://ponko.dev/guide/cheatsheet.html): what nearly every game calls, to print and keep beside you
 - Tutorials: [a first 2D game](https://ponko.dev/guide/tutorial-2d.html), [a first 3D game](https://ponko.dev/guide/tutorial-3d.html)
 - [The cookbook](https://ponko.dev/guide/cookbook/index.html): small recipes, each compiled and run by a test
 - [The examples](examples/README.md), grouped by area

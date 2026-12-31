@@ -6,7 +6,7 @@ language = "en"
 src = "src"
 
 [output.html]
-additional-css = ["theme/lang-pair.css"]
+additional-css = ["theme/lang-pair.css", "theme/cheatsheet.css"]
 git-repository-url = "https://github.com/ponkoengine/ponko"
 edit-url-template = "https://github.com/ponkoengine/ponko/edit/main/book/{path}"
 # The website builds the guide into /guide/ (it overrides this).
