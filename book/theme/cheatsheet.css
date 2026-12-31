@@ -1,0 +1,17 @@
+/* "The calls on one page" on paper: two columns on two sides of A4 or Letter,
+   held sideways so that no line wraps. On the screen it looks like any other
+   chapter. */
+@page cheatsheet { size: landscape; margin: 9mm; }
+@media print {
+  body:has(.cheatsheet) { page: cheatsheet; }
+  main:has(.cheatsheet) > h1 { font-size: 15pt; margin: 0 0 1mm; }
+  main:has(.cheatsheet) > p { font-size: 8pt; line-height: 1.3; margin: 0 0 2mm; }
+  /* The note about the guide's version. */
+  main:has(.cheatsheet) > blockquote { display: none; }
+  .cheatsheet { columns: 2; column-gap: 5mm; font-size: 8pt; line-height: 1.3; }
+  .cheatsheet h2 { font-size: 10pt; margin: 0 0 1mm; }
+  .cheatsheet p { margin: 0 0 1mm; }
+  .cheatsheet pre { margin: 0 0 2.5mm; break-inside: avoid; }
+  .cheatsheet pre > code { font-size: 6.9pt; line-height: 1.3; padding: 1.5mm; }
+  .cheatsheet pre > .buttons { display: none; }
+}
