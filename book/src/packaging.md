@@ -716,7 +716,9 @@ driver 31.0.12027.9001, wgpu 30), one `Renderer3D::new` took 2.73–2.79 s
 with FXC and 0.94–1.00 s with DXC. With `WGPU_DEBUG=0`, the debug test
 used release compiler flags and took 3.63–4.18 s with FXC and 0.86–0.91 s
 with DXC. These are renderer initialization timings from the stereo render
-test. Packaged release-game startup timing is tracked in [issue #678][dxc-issue].
+test. A packaged 3D game starts in 3.64 s with DXC and in 13.01 s with the
+FXC opt-out (GTX 1650 SUPER, median of 9 runs, 2026-11-28;
+[issue #678][dxc-issue] has every run).
 
 On a GTX 1650 SUPER with a Ryzen 5 2600 (Windows 11, driver
 32.0.16.2124), the release `3d` example from launch to exit with
