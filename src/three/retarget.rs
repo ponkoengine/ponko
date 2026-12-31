@@ -399,15 +399,15 @@ impl HumanoidMap {
             .filter(|f| f.2 == Class::Spine && below_hips(f.1))
             .map(|f| f.1)
             .collect();
-        for side in 0..2 {
-            for (limb, bone) in LIMBS[side].iter().enumerate() {
+        for (side, limbs) in LIMBS.iter().enumerate() {
+            for (limb, bone) in limbs.iter().enumerate() {
                 let class = Class::Limb(side, limb);
                 map.set(*bone, pick(class).or_else(|| first(class).filter(|_| loose)));
             }
             // A "shoulder" is the collarbone, but where no other joint is
             // the upper arm, it's that one (`Clavicle_L`, `Shoulder_L`,
             // `Elbow_L`).
-            let [collar, upper, lower, ..] = LIMBS[side];
+            let [collar, upper, lower, ..] = *limbs;
             if let (None, Some(elbow)) = (map.get(upper), map.get(lower)) {
                 let shoulders = found.iter().filter(|f| f.2 == Class::Limb(side, 0));
                 let mut above = shoulders.map(|f| f.1).filter(|&j| is_ancestor(skeleton, j, elbow));
@@ -441,8 +441,8 @@ impl HumanoidMap {
             map.set(B::Chest, Some(spines[spines.len() / 2]));
             map.set(B::UpperChest, spines.last().copied());
         }
-        for side in 0..2 {
-            for (finger, segments) in FINGERS[side].iter().enumerate() {
+        for (side, fingers) in FINGERS.iter().enumerate() {
+            for (finger, segments) in fingers.iter().enumerate() {
                 let chain = found.iter().filter(|f| f.2 == Class::Finger(side, finger)).map(|f| f.1);
                 for (bone, joint) in segments.iter().zip(chain) {
                     map.set(*bone, Some(joint));

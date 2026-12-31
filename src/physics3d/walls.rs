@@ -92,10 +92,7 @@ impl Physics3D {
         const HIGH: f32 = 1e5;
         let lies = |_: rp::ColliderHandle, collider: &rp::Collider| self.lies_on(ground, collider);
         let filter = rp::QueryFilter::default().predicate(&lies);
-        let column = rp::Aabb::new(
-            to(Vec3::new(min.x, -HIGH, min.y)).into(),
-            to(Vec3::new(max.x, HIGH, max.y)).into(),
-        );
+        let column = rp::Aabb::new(to(Vec3::new(min.x, -HIGH, min.y)), to(Vec3::new(max.x, HIGH, max.y)));
         let pipeline = self.world.query_pipeline_with_filter(filter);
         out.extend(pipeline.intersect_aabb_conservative(column).map(|(_, collider)| {
             let around = collider.compute_aabb();

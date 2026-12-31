@@ -597,8 +597,8 @@ pub struct WaterDesc {
     pub follow_camera: bool,
     /// The waves.
     pub waves: Waves,
-    /// Strength of fine wind ripples in the surface normal. Defaults to
-    /// 1. Set to 0 for smooth reflections without changing the waves,
+    /// Strength of fine wind ripples in the surface normal. 1 is the
+    /// default. Set to 0 for smooth reflections without changing the waves,
     /// contact ripples or CPU height samples.
     pub wind_ripple_strength: f32,
     /// A current, in m/s along x and z, where there is no flow map.

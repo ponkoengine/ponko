@@ -71,8 +71,13 @@ struct Host {
 
 /// Starts this program again to run the test `name`, which is the game then.
 fn play(name: &str, copies: bool) -> Option<Host> {
+    play_with(name, copies, || {})
+}
+
+/// [`play`] for a host that does `wake` for each thing the game says.
+fn play_with(name: &str, copies: bool, wake: impl Fn() + Send + Sync + 'static) -> Option<Host> {
     let (device, queue, gpu) = gpu()?;
-    let shown = Shown::listen(&gpu, || {}).unwrap();
+    let shown = Shown::listen(&gpu, wake).unwrap();
     shown.set_screen(Screen::new(120, 80, 2.0));
     shown.set_focus(true);
     let game = Command::new(std::env::current_exe().unwrap())
@@ -183,6 +188,30 @@ fn another_program_shows_a_game_and_plays_it() {
 #[test]
 fn it_does_so_through_the_computers_memory_too() {
     plays("it_does_so_through_the_computers_memory_too", true);
+}
+
+#[test]
+fn a_host_that_hears_late_of_a_new_size_shows_the_game_all_the_same() {
+    if is_the_game() {
+        return;
+    }
+    let name = "a_host_that_hears_late_of_a_new_size_shows_the_game_all_the_same";
+    let slow = || std::thread::sleep(Duration::from_millis(40));
+    let Some(host) = play_with(name, false, slow) else {
+        return;
+    };
+    host.color("the first picture", BLUE);
+    // The pictures of most of these sizes are gone before the host looks.
+    for size in 0..60 {
+        host.shown.set_screen(Screen::new(100 + size, 80, 1.0));
+        for _ in 0..4 {
+            host.shown.next();
+            assert_eq!(host.shown.problem(), None);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    let last = host.until("the last size", |picture| picture.size == uvec2(159, 80));
+    assert_eq!((&last.middle()[..3], host.shown.problem()), (&BLUE[..], None));
 }
 
 #[test]

@@ -215,6 +215,8 @@ impl App {
                 self.do_request(request);
             }
         }
+        // Not only where a view is drawn: with the game in front none is.
+        self.editor.levels.iter_mut().for_each(Level::forget_gone);
         if self.editor.project.is_some() {
             dock::tidy(&self.editor, &mut self.dock, &mut self.open);
         }

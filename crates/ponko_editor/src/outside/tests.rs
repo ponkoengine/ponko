@@ -137,6 +137,20 @@ fn a_change_is_one_step_that_a_person_can_undo() {
 }
 
 #[test]
+fn what_an_undo_takes_away_is_not_selected_any_more() {
+    // No view is drawn here, as with the game in front.
+    let mut editor = editor("undo-selected");
+    ask(
+        &mut editor,
+        "editor.place",
+        json!({ "path": "lamp.json", "at": [2, 0, 1] }),
+    );
+    assert_eq!(editor.level().unwrap().selection.len(), 1);
+    editor.run("edit.undo");
+    assert_eq!(editor.level().unwrap().selection.ids(), [0; 0]);
+}
+
+#[test]
 fn what_cannot_be_done_says_what_would_have_been_right() {
     let mut editor = editor("words");
     ask(&mut editor, "editor.add", json!({ "what": "Cube" }));

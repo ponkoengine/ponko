@@ -139,7 +139,6 @@ impl AudioSource2D {
 
 /// Between a sound's plain stereo and its placed value.
 #[cfg_attr(not(feature = "audio"), allow(dead_code))]
-
 struct Voice {
     id: Playing,
     entity: Entity,

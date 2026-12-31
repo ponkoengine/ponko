@@ -425,8 +425,7 @@ impl Level {
         self.outside = None;
         self.doc.replace("Take the File's Version", doc);
         self.doc.mark_saved();
-        let doc = &self.doc;
-        self.selection.keep(|id| doc.entity(id).is_some());
+        self.forget_gone();
         recovery::forget(&self.path);
         self.kept = self.doc.revision();
         Ok(())
@@ -510,10 +509,9 @@ impl Level {
         if let (Some(stage), Some(around)) = (&mut self.stage, self.around.take()) {
             stage.surround(around);
         }
-        let doc = &mut self.doc;
-        self.selection.keep(|id| doc.entity(id).is_some());
+        self.forget_gone();
         let stage = self.stage.as_mut()?;
-        stage.sync(doc, &self.hidden);
+        stage.sync(&mut self.doc, &self.hidden);
         Some(stage)
     }
 
@@ -645,9 +643,16 @@ impl Level {
         }
     }
 
+    /// Lets go of selected entities that aren't there any more.
+    pub fn forget_gone(&mut self) {
+        let doc = &self.doc;
+        self.selection.keep(|id| doc.entity(id).is_some());
+    }
+
     /// Selects what an undo or redo touched, and shows it. One that only
     /// changed tiles leaves the selection.
     pub fn select_touched(&mut self, touched: Option<Vec<Id>>) {
+        self.forget_gone();
         if let Some(touched) = touched.filter(|touched| !touched.is_empty()) {
             self.selection
                 .set(touched.into_iter().filter(|&id| self.doc.entity(id).is_some()));

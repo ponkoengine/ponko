@@ -338,7 +338,8 @@ impl DepthOfField {
         } else {
             0.0
         };
-        if tilt == 0.0 || !(fov_y > 0.0 && fov_y < std::f32::consts::PI) || !(aspect > 0.0) {
+        let sees = fov_y > 0.0 && fov_y < std::f32::consts::PI && aspect > 0.0;
+        if tilt == 0.0 || !sees {
             return [0.0, 0.0];
         }
         let half_y = (fov_y * 0.5).tan();
