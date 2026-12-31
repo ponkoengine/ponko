@@ -263,7 +263,8 @@ impl Audio {
     }
     pub fn fade_out(&mut self, id: u64, seconds: f32) {
         if let Some(v) = self.playing.get_mut(&id) {
-            v.fade_out = Some(seconds);
+            // Asked for again, whichever ends sooner.
+            v.fade_out = Some(v.fade_out.map_or(seconds, |left| left.min(seconds)));
         }
     }
     pub fn set_priority(&mut self, _id: u64, _priority: u8) {}
