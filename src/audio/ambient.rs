@@ -356,6 +356,17 @@ fn hysteresis(reach: f64) -> f64 {
     1.0 + reach * 0.02
 }
 
+/// The cells a point heard up to `reach` is filed in: first and last along
+/// x, then along z.
+fn point_cells(p: DVec3, reach: f64) -> (i32, i32, i32, i32) {
+    (
+        cell_index(p.x - reach),
+        cell_index(p.x + reach),
+        cell_index(p.z - reach),
+        cell_index(p.z + reach),
+    )
+}
+
 /// Calls `visit` with each cell piece `part` of `shape` is heard from at
 /// `reach`, each cell once in a row. The same arguments always visit the
 /// same cells, so removing undoes adding.
@@ -380,7 +391,17 @@ fn for_each_cell(shape: &AmbientShape, part: u32, reach: f64, mut visit: impl Fn
         }
     };
     match shape {
-        AmbientShape::Point(_) | AmbientShape::Region { .. } => square(a, b, reach, &mut visit),
+        // The corners too, which it isn't heard from: a point that moves is
+        // filed anew only when its square covers other cells.
+        AmbientShape::Point(p) => {
+            let (x0, x1, z0, z1) = point_cells(*p, reach);
+            for x in x0..=x1 {
+                for z in z0..=z1 {
+                    visit((x, z));
+                }
+            }
+        }
+        AmbientShape::Region { .. } => square(a, b, reach, &mut visit),
         AmbientShape::Polyline(_) => {
             // Walk along the segment half a cell at a time, filing the
             // cells around each step: a long diagonal segment files a
@@ -565,16 +586,7 @@ impl Audio {
         };
         let refile = match (&slot.emitter.as_ref().map(|e| &e.shape), &shape) {
             (Some(AmbientShape::Point(old)), AmbientShape::Point(new)) => {
-                let pad = slot.reach;
-                let span = |p: DVec3| {
-                    (
-                        cell_index(p.x - pad),
-                        cell_index(p.x + pad),
-                        cell_index(p.z - pad),
-                        cell_index(p.z + pad),
-                    )
-                };
-                !(old.is_finite() && new.is_finite()) || span(*old) != span(*new)
+                !(old.is_finite() && new.is_finite()) || point_cells(*old, slot.reach) != point_cells(*new, slot.reach)
             }
             _ => true,
         };
