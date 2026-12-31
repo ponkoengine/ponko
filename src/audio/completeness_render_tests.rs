@@ -317,11 +317,17 @@ fn pan_moves_a_loaded_or_streamed_sound_between_the_speakers() {
     for sound in loaded_and_streamed(&mut audio) {
         let voice = audio.play_ex(sound, LOOP.with_pan(-1.0));
         assert!(heard(&mut audio, &out, 400.0));
-        let [left, right] = sides(&run(&mut audio, &out, 0.1));
-        assert!(left > 0.2 && right < 0.01, "{left} {right}");
+        // A stream's decoder may fall behind the test: waited for.
+        let only = |audio: &mut Audio, side: usize| {
+            (0..100).any(|_| {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+                let heard = sides(&run(audio, &out, 0.05));
+                heard[side] > 0.2 && heard[1 - side] < 0.01
+            })
+        };
+        assert!(only(&mut audio, 0), "on the left");
         audio.set_pan(voice, 1.0, 0.1);
-        let [left, right] = sides(&run(&mut audio, &out, 0.3));
-        assert!(left < 0.01 && right > 0.2, "{left} {right}");
+        assert!(only(&mut audio, 1), "on the right");
         audio.stop(voice);
         run(&mut audio, &out, 0.1);
     }
@@ -366,6 +372,31 @@ fn a_pitch_shift_changes_the_pitch_and_not_the_tempo() {
 }
 
 #[test]
+fn a_sound_on_a_full_bus_is_heard_at_once_if_it_matters_more_or_the_other_is_ending() {
+    for stopped in [false, true] {
+        let (mut audio, out) = mixer();
+        let shots = audio.bus("shots");
+        audio.set_bus_voice_limit(shots, Some(1));
+        let (far, near) = (sine(&mut audio, 400.0, 0.4, 2.0), sine(&mut audio, 1000.0, 0.4, 2.0));
+        let quiet = SoundParams { volume: 0.2, ..LOOP };
+        let old = audio.play_on(far, if stopped { LOOP } else { quiet }, shots, AudioEffects::default());
+        run(&mut audio, &out, 0.1);
+        if stopped {
+            audio.fade_out(old, 0.5);
+        }
+        let new = audio.play_on(near, LOOP, shots, AudioEffects::default());
+        assert!(
+            !audio.is_virtual(new),
+            "heard from its first sample, stopped: {stopped}"
+        );
+        assert_eq!(audio.is_virtual(old), !stopped);
+        // One that matters less waits for its place.
+        let less = audio.play_on(far, quiet, shots, AudioEffects::default());
+        assert!(audio.is_virtual(less));
+    }
+}
+
+#[test]
 fn a_paused_bus_holds_its_sounds_where_they_are() {
     let (mut audio, out) = mixer();
     let (world, menu) = (audio.bus("world"), audio.bus("menu"));
@@ -391,6 +422,37 @@ fn a_paused_bus_holds_its_sounds_where_they_are() {
     assert!(amplitude(&resumed, 600.0) > 0.35);
     let moved = audio.backend.voice_position(voice.0).unwrap();
     assert!((moved - held - 0.2).abs() < 0.03, "carried on from {held}: {moved}");
+}
+
+#[test]
+fn a_sound_faded_out_while_paused_is_over_before_the_pause_ends() {
+    for (bus_pause, seconds) in [(true, 0.0), (true, 0.3), (false, 0.0), (false, 0.3)] {
+        let (mut audio, out) = mixer();
+        let world = audio.bus("world");
+        let rain = sine(&mut audio, 400.0, 0.4, 2.0);
+        let voice = audio.play_on(rain, LOOP, world, AudioEffects::default());
+        audio.follow_pause(false, Vec::new);
+        run(&mut audio, &out, 0.2);
+        let pause = |audio: &mut Audio, on| {
+            if bus_pause {
+                audio.pause_bus(world, on);
+            } else {
+                audio.follow_pause(on, Vec::new);
+            }
+        };
+        pause(&mut audio, true);
+        run(&mut audio, &out, 0.2);
+        audio.fade_out(voice, seconds);
+        run(&mut audio, &out, 0.5);
+        assert!(!audio.is_playing(voice), "over, bus {bus_pause}, {seconds} s");
+        pause(&mut audio, false);
+        let after = run(&mut audio, &out, 0.1);
+        let peak = after.iter().fold(0.0f32, |peak, f| peak.max(f[0].abs()));
+        assert!(
+            peak < 1e-3,
+            "nothing of it is left: {peak}, bus {bus_pause}, {seconds} s"
+        );
+    }
 }
 
 #[test]
@@ -849,6 +911,37 @@ fn a_lost_device_moves_sound_to_the_default_and_back_when_it_returns() {
         back |= audio.device_events() == [AudioDeviceEvent::Switched("B speakers".into())];
     }
     assert!(back);
+    let (id, b) = latest(&devices);
+    assert_eq!(id, "B");
+    assert!(amplitude(&run(&mut audio, &b, 0.2), 400.0) > 0.35);
+}
+
+#[test]
+fn a_chosen_device_that_wont_open_leaves_the_default_playing_until_it_does() {
+    let (mut audio, devices) = devices();
+    // Another program has it for itself.
+    devices.lock().unwrap().busy = Some("B".into());
+    audio.set_output_device(Some("B")).unwrap();
+    let tone = sine(&mut audio, 400.0, 0.4, 4.0);
+    audio.play_ex(tone, LOOP);
+    let (id, a) = latest(&devices);
+    assert_eq!(id, "A", "the default meanwhile");
+    for _ in 0..60 * 30 {
+        audio.advance_mixer(1.0 / 60.0);
+        assert!(audio.device_events().is_empty(), "nothing changed");
+    }
+    assert_eq!(devices.lock().unwrap().opened.len(), 1, "the default was left alone");
+    assert!(amplitude(&run(&mut audio, &a, 0.2), 400.0) > 0.35, "still heard on it");
+    let refused = devices.lock().unwrap().refused;
+    assert!((2..=6).contains(&refused), "tried less and less often: {refused}");
+    // The other program let go of it.
+    devices.lock().unwrap().busy = None;
+    let mut events = Vec::new();
+    for _ in 0..60 * 17 {
+        audio.advance_mixer(1.0 / 60.0);
+        events.extend(audio.device_events().to_vec());
+    }
+    assert_eq!(events, [AudioDeviceEvent::Switched("B speakers".into())]);
     let (id, b) = latest(&devices);
     assert_eq!(id, "B");
     assert!(amplitude(&run(&mut audio, &b, 0.2), 400.0) > 0.35);

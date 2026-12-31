@@ -148,8 +148,8 @@ impl Default for Limits {
 
 impl Audio {
     /// A voice just asked for: heard at once if there is room for it, or
-    /// if it outranks the weakest voice heard (which goes virtual).
-    /// Otherwise it starts virtual and the next frame's ranking decides.
+    /// if it outranks the weakest voice heard, of its own bus if that one is
+    /// full (the weakest goes virtual). Otherwise it starts virtual and the next frame's ranking decides.
     pub(crate) fn admit(&mut self, id: u64) {
         let Some(new) = self.candidate(id) else {
             return;
@@ -162,11 +162,13 @@ impl Audio {
         if new.audibility <= SILENT && !new.paused {
             return;
         }
-        // The real voices: how many, how many on its bus, and the weakest.
+        // The real voices: how many, how many on its bus, and the weakest
+        // of all and of its bus. One that stops makes room, as in `rank`.
         let (mut real, mut on_bus) = (0u32, 0u32);
         let mut weakest: Option<Candidate> = None;
+        let mut weakest_on_bus: Option<Candidate> = None;
         for (&other, v) in &self.playing {
-            if other == id || v.exempt || v.real.is_none() || v.over() {
+            if other == id || v.exempt || v.stopping || v.real.is_none() || v.over() {
                 continue;
             }
             real += 1;
@@ -179,6 +181,9 @@ impl Audio {
             if weakest.is_none_or(|w| outranks(&w, &c)) {
                 weakest = Some(c);
             }
+            if c.bus == new.bus && weakest_on_bus.is_none_or(|w| outranks(&w, &c)) {
+                weakest_on_bus = Some(c);
+            }
         }
         let bus_full = self
             .buses
@@ -187,8 +192,7 @@ impl Audio {
             .is_some_and(|l| on_bus >= l);
         if real < self.limits.voice_limit && !bus_full {
             self.realize(id);
-        } else if !bus_full
-            && let Some(w) = weakest
+        } else if let Some(w) = if bus_full { weakest_on_bus } else { weakest }
             && outranks(&new, &w)
         {
             self.virtualize(w.id);
@@ -249,6 +253,12 @@ impl Audio {
                 continue;
             }
             let paused = v.held || v.waits || self.buses.paused(v.bus);
+            // Silent already: over now, not when its paused track goes on
+            // and gets to stopping it.
+            if paused && v.stopping && v.gain.value <= 0.0 {
+                ended.push((id, true));
+                continue;
+            }
             // What waits for the browser stays where it is, but its fades
             // go on. A video's soundtrack follows the picture.
             if locked && v.params.looping {
@@ -297,7 +307,11 @@ impl Audio {
             v.position = wrap(next, meta, v.params.looping);
         }
         for &(id, stopped) in &ended {
-            self.end(id, stopped);
+            if let Some(real) = self.end(id, stopped).and_then(|v| v.real)
+                && real.handle.state() != PlaybackState::Stopped
+            {
+                self.retire(real, VOICE_FADE);
+            }
         }
         self.limits.ended = ended;
         if matches!(self.manager, Some(Some(_))) {
