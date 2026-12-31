@@ -280,8 +280,9 @@ The project's list of checks (`scripts/checks.yml`, which maintainers run
 locally; there is no CI) covers the tests on Linux, macOS and Windows, the
 browser target (WebGPU with a WebGL2 fallback) and small web builds in
 headless Chromium, Firefox and WebKit (see [Web builds](web.md)). That does not mean that every desktop
-feature works on every browser. Mobile and
-consoles are not currently validated release targets.
+feature works on every browser. Mobile is not
+a validated release target yet, and there is [no console
+support](consoles.md).
 [STABILITY.md](../../STABILITY.md)
 says what to expect of a release: a 0.x release may break the API and the C
 ABI.

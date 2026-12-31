@@ -201,6 +201,7 @@ not measured again.
 | `web-threads.md` | — | | | | |
 | `ios.md` | 0.2.1 | `9ea329d7` | an agent | 120-tick smoke, mute variable, safe-area figures match `scripts/ios-simulator.sh`; the simulator run itself was not repeated |  |
 | `android.md` | 0.2.1 | `9ea329d7` | an agent | version code formula, SDK 30/36, 16 KiB pages match `ponko_cli`; **wrong**: "a 3D game on a phone starts at `GraphicsQuality::Low` and lets the autotuner move the render scale": nothing picks a preset per platform, and `set_quality` pins the two settings the autotuner moves; the emulator run was not repeated | #PR |
+| `consoles.md` | — | | | | |
 | `ember-hop.md` | — | | | | |
 | `shard-grove.md` | — | | | | |
 | `legions.md` | — | | | | |

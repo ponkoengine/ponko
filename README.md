@@ -124,7 +124,8 @@ When not to use Ponko:
 - You want a large ecosystem of plugins, tutorials and people to ask. Use Bevy.
 - You need the API to stay put. Ponko is 0.x: every release may break code
   written for the one before.
-- You are shipping on consoles. They are not supported.
+- You are shipping on consoles. They are not supported
+  ([what stands in the way](https://ponko.dev/guide/consoles.html)).
 - You need an engine with shipped games and a large team behind it. Ponko has
   two maintainers and no shipped games yet.
 

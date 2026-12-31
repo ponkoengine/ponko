@@ -300,6 +300,7 @@ from. What the others rest on is below the table.
 - [Troubleshooting](troubleshooting.md): The first problems people hit and their fixes; the features involved carry their own levels.
 - [Coming from Bevy](from-bevy.md): A translation table for Bevy users; the features it maps to carry their own levels.
 - [Ponko vs Bevy vs Unity](comparison.md): A comparison with other engines; the levels of the features it names are on their own chapters and in the list of levels.
+- [PlayStation, Xbox and Switch](consoles.md): It says what is missing for a kind of machine the engine doesn't run on.
 - [The C ABI](c-abi.md): The rules for the names, shapes and version of the C ABI (issue #390).
 - [API reference](api.md): Where the API reference is.
 - [Naming](naming.md): Naming rules; nothing to rate.
