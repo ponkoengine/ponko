@@ -437,7 +437,7 @@ the build twice and opens each in a new browser context:
     must each run on two or more of them, and never on the page's thread;
   - at least two of the engine's own parallel passes must go through the
     frame pool's runner (`passes_shared`), among them the retained 3D
-    culling of 20,000 models (`three/shared_cull`, which must also find
+    culling of 20,000 models (`three/cull_kept`, which must also find
     models to draw), the drawing of 256 2D skeletons
     (`skeleton2d/shared_draw`), the moves of 32 3D characters
     (`physics3d/shared_characters`) and a small light bake

@@ -296,7 +296,7 @@ the ones under half a millisecond are not.
 | [Hierarchy](hierarchy.md) update (`hierarchy/shared_level`) | 20,000 attached children | the frame pool, when a level would take 0.4 ms on the page's thread ([thresholds](#when-sharing-out-pays)) | 0.57 | 0.60 |
 | [Spatial grid](spatial.md) rebuild (`spatial/shared_rebuild`) | 200,000 entries | the frame pool | 1.37 | 1.70 |
 | [Flow field](pathfinding.md) directions (`flow/shared_directions`) | 256 × 256 cells | the frame pool | 0.92 | 1.30 |
-| 3D culling, retained (`three/shared_cull`) | 20,000 models | the frame pool | 0.36 | 0.90 |
+| 3D culling, retained (`three/cull_kept`) | 20,000 models | the frame pool | 0.36 | 0.90 |
 | 2D skeleton drawing (`skeleton2d/shared_draw`) | 1,024 skeletons of two sprites | the frame pool, from 512 skeletons (64 natively) | 0.26 | 0.30 |
 | 3D character moves (`physics3d/shared_characters`) | 600 characters walking | the frame pool, from 512 characters (16 natively) | 6.98 | 2.59 |
 | [Light baking](3d-bake.md#baked-lighting) (`three/shared_bake`): gathering, smoothing, probes | a floor, a ball and a wall, 16 samples | the frame pool | 21.9 | 52.3 |

@@ -23,7 +23,7 @@
 //! both from `assets/`. It publishes which threads ran each, for the runner
 //! (see `common/web_smoke.rs`):
 //!
-//! `{"fixture":"web_threads","ticks":160,"threads":7,"isolated":true,"par_threads":7,"par_on_page":false,"batch_threads":4,"batch_threaded_runs":160,"hier_shared":true,"passes_shared":["flow/shared_directions","spatial/shared_rebuild","three/shared_cull",...],"pass_ms":{"spatial/shared_rebuild":4.1,...},"frame3d":[...],"save_bytes":...,"wait_off_page":true,"job_off_page":true,"group":"ready","group_off_page":true,"group_bytes":966,"checksum":...}`
+//! `{"fixture":"web_threads","ticks":160,"threads":7,"isolated":true,"par_threads":7,"par_on_page":false,"batch_threads":4,"batch_threaded_runs":160,"hier_shared":true,"passes_shared":["flow/shared_directions","spatial/shared_rebuild","three/cull_kept",...],"pass_ms":{"spatial/shared_rebuild":4.1,...},"frame3d":[...],"save_bytes":...,"wait_off_page":true,"job_off_page":true,"group":"ready","group_off_page":true,"group_bytes":966,"checksum":...}`
 //!
 //! `threads` is what the engine started (`ponko::web::threads()`, 0 when it
 //! runs on the page's thread alone); `par_threads` and `batch_threads`
@@ -33,7 +33,7 @@
 //! level out (the engine's `hierarchy/shared_level` scope, timed over 20
 //! ticks with profiling on); `passes_shared` lists the engine's passes
 //! that went through the frame pool's runner, by the scope each opens there
-//! (`spatial/shared_rebuild`, `flow/shared_directions`, `three/shared_cull`,
+//! (`spatial/shared_rebuild`, `flow/shared_directions`, `three/cull_kept`,
 //! `skeleton2d/shared_draw`, `physics3d/shared_characters`,
 //! `three/shared_bake`; and `reflect/shared_save`, which must not open
 //! on the web, where the save stays on the page's thread); `pass_ms` is each
@@ -130,7 +130,7 @@ const PROFILED_FROM: u64 = 90;
 const ENGINE_PASSES: [&str; 7] = [
     "spatial/shared_rebuild",
     "flow/shared_directions",
-    "three/shared_cull",
+    "three/cull_kept",
     "reflect/shared_save",
     "skeleton2d/shared_draw",
     "physics3d/shared_characters",
@@ -144,7 +144,7 @@ const PASS_TIMES: [&str; 8] = [
     "hierarchy/shared_level",
     "spatial/shared_rebuild",
     "flow/shared_directions",
-    "three/shared_cull",
+    "three/cull_kept",
     "reflect/save",
     "skeleton2d/shared_draw",
     "physics3d/shared_characters",
@@ -741,7 +741,7 @@ fn engine_passes(s: &mut Check, tick: u64, timed: bool) {
         s.time("spatial/shared_rebuild", grid_ms);
         s.time("flow/shared_directions", flow_ms);
         #[cfg(all(feature = "3d", feature = "bench-internals"))]
-        s.time("three/shared_cull", cull_ms);
+        s.time("three/cull_kept", cull_ms);
     }
 }
 

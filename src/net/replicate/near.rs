@@ -646,6 +646,7 @@ fn body(world: &World, e: Entity) -> Option<BodyKind> {
     None
 }
 
+#[allow(clippy::needless_return)] // needed when 2D physics is in the build too
 fn set_body(world: &mut World, e: Entity, kind: BodyKind) {
     #[cfg(feature = "physics3d")]
     if let Some(body) = world.get_mut::<crate::d3::RigidBody>(e) {
@@ -671,6 +672,7 @@ fn speed(world: &World, e: Entity) -> Vec3 {
 }
 
 /// Makes `e` faster `by` as much, or, unless it goes on, as fast as `by`.
+#[allow(clippy::needless_return)] // needed when 2D physics is in the build too
 fn push(world: &mut World, e: Entity, by: Vec3, goes_on: bool) {
     #[cfg(feature = "physics3d")]
     if world.has::<crate::d3::RigidBody>(e) {
