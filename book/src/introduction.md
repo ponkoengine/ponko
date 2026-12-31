@@ -22,8 +22,8 @@ explains the tradeoffs; Ponko does not claim feature parity or overall superiori
 
 ## Start small, scale when needed
 
-A small game can keep state in a closure. This example loads `assets/crab.png`,
-moves it with the arrow keys, and quits on Escape:
+This whole game loads `assets/crab.png`, moves it with the arrow keys, and
+quits on Escape:
 
 <div class="lang-pair">
 <div>
@@ -31,19 +31,28 @@ moves it with the arrow keys, and quits on Escape:
 ```rust
 use ponko::prelude::*;
 
+struct Crab {
+    picture: Texture,
+    place: Vec2,
+}
+
 fn main() {
-    Game::new("My Game", 800, 600)
-        .setup(|ctx| {
-            let crab = ctx.gfx.load_texture("crab.png");
-            let mut pos = vec2(400.0, 300.0);
-            move |ctx: &mut Ctx| {
-                if ctx.input.key_down(Key::Right) { pos.x += 200.0 * ctx.time.dt(); }
-                if ctx.input.key_down(Key::Left) { pos.x -= 200.0 * ctx.time.dt(); }
-                if ctx.input.key_pressed(Key::Escape) { ctx.quit(); }
-                ctx.gfx.draw(crab, pos);
-            }
-        })
-        .run();
+    Game::new("My Game", 800, 600).setup(setup).system(frame).run();
+}
+
+// Runs once, when the game starts.
+fn setup(ctx: &mut Ctx) {
+    let picture = ctx.gfx.load_texture("crab.png");
+    ctx.world.insert_resource(Crab { picture, place: vec2(400.0, 300.0) });
+}
+
+// Runs every frame.
+fn frame(ctx: &mut Ctx) {
+    if ctx.input.key_pressed(Key::Escape) { ctx.quit(); }
+    let crab = ctx.world.resource_mut::<Crab>();
+    if ctx.input.key_down(Key::Right) { crab.place.x += 200.0 * ctx.time.dt(); }
+    if ctx.input.key_down(Key::Left) { crab.place.x -= 200.0 * ctx.time.dt(); }
+    ctx.gfx.draw(crab.picture, crab.place);
 }
 ```
 
