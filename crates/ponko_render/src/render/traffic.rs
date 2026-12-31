@@ -292,6 +292,9 @@ pub struct WriteBatch {
     /// staging buffer is being filled for, and the bytes of it the held
     /// buffers' copies still read. Each upload goes after them.
     used: (u64, u64),
+    /// The hold (see [`hold`]) of the last upload, for copies recorded on
+    /// another thread, which doesn't know of it.
+    hold: Option<u64>,
     kept: KeptBuffers,
     /// Kept buffers whose copies wait for [`record`](Self::record).
     filled: Vec<Kept>,
@@ -660,6 +663,7 @@ impl WriteBatch {
     /// wait in held buffers.
     #[doc(hidden)]
     pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        self.hold = held_generation();
         if self.copies.is_empty() || self.bytes.is_empty() {
             self.bytes.clear();
             return;
@@ -669,7 +673,7 @@ impl WriteBatch {
             self.filled.push(kept);
             return;
         }
-        let hold = held_generation();
+        let hold = self.hold;
         // Texture copies read rows from a multiple of the row alignment.
         let mut at = match hold {
             Some(hold) if self.used.0 == hold => self
@@ -715,7 +719,8 @@ impl WriteBatch {
         !self.copies.is_empty()
     }
 
-    /// Records the uploaded writes' copies into place, first in `encoder`.
+    /// Records the uploaded writes' copies into place, first in `encoder`,
+    /// on any thread.
     #[doc(hidden)]
     pub fn record(&mut self, encoder: &mut wgpu::CommandEncoder) {
         for copy in &self.copies {
@@ -757,7 +762,8 @@ impl WriteBatch {
             }
         }
         self.copies.clear();
-        let hold = held_generation();
+        // Writes of a frame that wasn't drawn go into a later hold.
+        let hold = held_generation().or(self.hold);
         let recorded = self.filled.drain(..).map(|k| Kept { hold, ..k });
         self.kept.recorded.extend(recorded);
     }
