@@ -152,10 +152,10 @@ impl Machine {
         let names = |m: &file::Machine| m.states.iter().map(|s| s.name.clone()).collect::<Vec<_>>();
         let mut layers = Vec::new();
         for layer in &read.layers {
-            let mut of = |e: String| format!("layer \"{}\": {e}", layer.name);
+            let of = |e: String| format!("layer \"{}\": {e}", layer.name);
             layers.push(Over {
                 name: layer.name.clone(),
-                graph: graph_of(&layer.machine, &mut missing).map_err(&mut of)?,
+                graph: graph_of(&layer.machine, &mut missing).map_err(of)?,
                 states: names(&layer.machine),
                 mask: mask(skeleton.shared_joints(), &layer.joints, &layer.name, &mut missing),
                 weight: layer.weight,

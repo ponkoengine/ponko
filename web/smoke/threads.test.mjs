@@ -62,7 +62,7 @@ const isolatedRun = {
   passes_shared: [
     "spatial/shared_rebuild",
     "flow/shared_directions",
-    "three/shared_cull",
+    "three/cull_kept",
     "skeleton2d/shared_draw",
     "physics3d/shared_characters",
     "three/shared_bake",
@@ -152,8 +152,8 @@ test("an isolated run passes only when workers ran the queries, batches and jobs
   assert.deepEqual(failed, [`the asset group from assets/ didn't load (failed: "crab.png" not found in assets/)`]);
   const without = (name) => isolatedRun.passes_shared.filter((p) => p !== name);
   // One of the engine's passes is not "at least two".
-  assert.deepEqual(checkIsolated({ ...isolatedRun, passes_shared: ["three/shared_cull"] }), [
-    "the engine's own passes that went through the frame pool's runner: three/shared_cull, not at least 2",
+  assert.deepEqual(checkIsolated({ ...isolatedRun, passes_shared: ["three/cull_kept"] }), [
+    "the engine's own passes that went through the frame pool's runner: three/cull_kept, not at least 2",
     "skeleton2d/shared_draw didn't go through the frame pool's runner",
     "physics3d/shared_characters didn't go through the frame pool's runner",
     "three/shared_bake didn't go through the frame pool's runner",
@@ -165,8 +165,8 @@ test("an isolated run passes only when workers ran the queries, batches and jobs
     ]);
   }
   // The 3D culling and the save must each go there, by name.
-  assert.deepEqual(checkIsolated({ ...isolatedRun, passes_shared: without("three/shared_cull") }), [
-    "the 3D culling didn't go through the frame pool's runner (three/shared_cull)",
+  assert.deepEqual(checkIsolated({ ...isolatedRun, passes_shared: without("three/cull_kept") }), [
+    "the 3D culling didn't go through the frame pool's runner (three/cull_kept)",
   ]);
   // The JSON save must stay on the page's thread, where it is faster.
   assert.deepEqual(checkIsolated({ ...isolatedRun, passes_shared: [...isolatedRun.passes_shared, "reflect/shared_save"] }), [

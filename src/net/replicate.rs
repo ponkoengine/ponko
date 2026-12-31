@@ -1462,7 +1462,8 @@ struct TooLarge;
 /// One more piece of an event; the whole `EVENT` message with the last one.
 fn join_pieces(pieces: &mut Vec<u8>, kind: u8, piece: &[u8]) -> Result<Option<Vec<u8>>, TooLarge> {
     if pieces.len() + piece.len() > MAX_EVENT_MESSAGE {
-        *pieces = Vec::new();
+        // Gives the memory back, which `clear` would keep.
+        *pieces = Vec::default();
         return Err(TooLarge);
     }
     pieces.extend_from_slice(piece);

@@ -253,8 +253,10 @@ web-sys = { version = "0.3.107", features = ["Navigator", "Clipboard", "MediaQue
 orx-parallel-wasm-allocator = "0.2.1"
 
 # Every test build pays for these, whatever it tests: what takes long to
-# compile and few tests need belongs in a crate of its own.
-[dev-dependencies]
+# compile and few tests need belongs in a crate of its own. Not for the
+# browser: no test runs there, but the examples do, and Cargo builds them with
+# these too (the renderer's test helpers don't compile for it).
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 ponko_audio = { path = "crates/ponko_audio", version = "0.2.0", features = ["test-support"] }
 ponko_text = { path = "crates/ponko_text", version = "0.2.0", features = ["test-support"] }
 # The offscreen tests wait for the GPU.

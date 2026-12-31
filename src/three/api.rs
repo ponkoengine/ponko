@@ -3081,7 +3081,7 @@ impl Ctx {
 
     /// [`collect_views_of`](Self::collect_views_of) with this frame's
     /// reflection probes.
-    #[cfg(any(test, feature = "bench-internals"))]
+    #[cfg(any(test, all(feature = "bench-internals", not(target_arch = "wasm32"))))]
     pub(crate) fn collect_views(&mut self, skins: &super::SkinFrame, fallback: Option<Material>) {
         let captures = self.capture_cameras();
         self.collect_views_of(skins, fallback, &captures);

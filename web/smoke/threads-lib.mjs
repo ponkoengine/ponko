@@ -68,7 +68,7 @@ export const PASSES = [
   "hierarchy/shared_level",
   "spatial/shared_rebuild",
   "flow/shared_directions",
-  "three/shared_cull",
+  "three/cull_kept",
   "reflect/save",
   "skeleton2d/shared_draw",
   "physics3d/shared_characters",
@@ -173,7 +173,7 @@ export function checkIsolated(state) {
     `the engine's own passes that went through the frame pool's runner: ${passes.length ? passes.join(", ") : "none"}, not at least 2`,
   );
   // Sized by the frame pool's threads, not rayon's (1 on the page).
-  expect(passes.includes("three/shared_cull"), "the 3D culling didn't go through the frame pool's runner (three/shared_cull)");
+  expect(passes.includes("three/cull_kept"), "the 3D culling didn't go through the frame pool's runner (three/cull_kept)");
   // The JSON save stays on the page's thread: shared out, the browser's
   // one allocator lock made it about 10 times slower.
   expect(!passes.includes("reflect/shared_save"), "the JSON world save went to the frame pool's workers (reflect/shared_save), where it is slower");
