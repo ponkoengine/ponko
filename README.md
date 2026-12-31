@@ -7,7 +7,7 @@ as plain code, with rendering, physics, UI, audio and networking in one crate.
 [![docs.rs](https://img.shields.io/docsrs/ponko)](https://docs.rs/ponko/)
 [![License: MIT or Apache-2.0](https://img.shields.io/crates/l/ponko.svg)](#license-and-credits)
 
-| [Coin Dash](book/src/packaging.md) | [Ember Hop](book/src/ember-hop.md) | [Shard Grove](book/src/shard-grove.md) |
+| [Coin Dash](https://ponko.dev/guide/packaging.html) | [Ember Hop](https://ponko.dev/guide/ember-hop.html) | [Shard Grove](https://ponko.dev/guide/shard-grove.html) |
 |---|---|---|
 | ![Coin Dash: the player on a grass field among coins](book/src/images/coin-dash.jpg) | ![Ember Hop: the ember spirit in a cave](book/src/images/ember-hop.jpg) | ![Shard Grove: the warden and a crawler in the grove](book/src/images/shard-grove.jpg) |
 
@@ -16,7 +16,7 @@ The three reference games ship with the engine as examples, and the test suite p
 ## Try it
 
 You need Rust 1.95 or newer. On Linux, also `libasound2-dev` and `libudev-dev`
-([Getting started](book/src/getting-started.md) has the details).
+([Getting started](https://ponko.dev/guide/getting-started.html) has the details).
 
 ```sh
 cargo install ponko_cli
@@ -58,28 +58,28 @@ fn frame(ctx: &mut Ctx) {
 ```
 
 Most examples also build for the web: `web/build.sh battle` writes
-`target/web/battle/`, ready to serve ([Web builds](book/src/web.md) lists what
+`target/web/battle/`, ready to serve ([Web builds](https://ponko.dev/guide/web.html) lists what
 it needs). The [web gallery](https://examples.ponko.dev/) has 49 of them on
 pages of their own, to play in the browser.
 
 ## What you get
 
-The word in bold is the feature's [maturity level](book/src/maturity.md).
+The word in bold is the feature's [maturity level](https://ponko.dev/guide/maturity.html).
 Nothing is **proven** today: that needs the reference games' runs recorded on
 Linux, macOS and Windows, and only macOS and a Linux container are recorded
 (#474, #500), so the features the reference games use are **tested** until
 then.
 
-- **Tested:** an archetype ECS, systems and a fixed-step clock ([Entities, components, queries](book/src/ecs.md)).
-- **Tested:** 2D drawing, sprite sheets, Tiled tilemaps, text and the camera ([Drawing](book/src/drawing.md)).
-- **Tested:** 2D physics, 3D physics, characters and vehicles ([Physics](book/src/physics.md), [3D physics](book/src/physics3d.md)).
-- **Tested:** a 3D renderer with PBR materials, glTF, skinned animation, shadows, terrain and water ([3D](book/src/3d.md)).
-- **Tested:** retained UI, saves, headless runs and sound ([UI](book/src/ui.md), [Headless runs and testing](book/src/headless.md), [Sound](book/src/audio.md)).
-- **Tested:** replication and lockstep on loopback; web builds; a C API and C++17 wrapper ([Multiplayer](book/src/multiplayer.md), [Web builds](book/src/web.md), [C and C++](book/src/c-cpp.md)).
+- **Tested:** an archetype ECS, systems and a fixed-step clock ([Entities, components, queries](https://ponko.dev/guide/ecs.html)).
+- **Tested:** 2D drawing, sprite sheets, Tiled tilemaps, text and the camera ([Drawing](https://ponko.dev/guide/drawing.html)).
+- **Tested:** 2D physics, 3D physics, characters and vehicles ([Physics](https://ponko.dev/guide/physics.html), [3D physics](https://ponko.dev/guide/physics3d.html)).
+- **Tested:** a 3D renderer with PBR materials, glTF, skinned animation, shadows, terrain and water ([3D](https://ponko.dev/guide/3d.html)).
+- **Tested:** retained UI, saves, headless runs and sound ([UI](https://ponko.dev/guide/ui.html), [Headless runs and testing](https://ponko.dev/guide/headless.html), [Sound](https://ponko.dev/guide/audio.html)).
+- **Tested:** replication and lockstep on loopback; web builds; a C API and C++17 wrapper ([Multiplayer](https://ponko.dev/guide/multiplayer.html), [Web builds](https://ponko.dev/guide/web.html), [C and C++](https://ponko.dev/guide/c-cpp.html)).
 
 ## Measured
 
-Three rows of the [scoreboard against Bevy 0.20.1](book/src/performance.md#ponko-vs-bevy-the-scoreboard)
+Three rows of the [scoreboard against Bevy 0.20.1](https://ponko.dev/guide/performance.html#ponko-vs-bevy-the-scoreboard)
 ([`bench/compare/results/scoreboard.md`](bench/compare/results/scoreboard.md)):
 a MacBook Pro with an Apple M4 Max, macOS 27.2.1, Metal, release builds, the
 median of three runs, in milliseconds per frame or tick.
@@ -96,7 +96,7 @@ date: with Vulkan, Bevy drew the skinned characters faster (8.35 against
 machine has not run it since
 ([#719](https://github.com/ponkoengine/ponko/issues/719)). The
 [method](bench/compare/README.md), the other rows and the Windows tables are
-on the [benchmarks page](book/src/performance.md).
+on the [benchmarks page](https://ponko.dev/guide/performance.html).
 
 ## Status, and when not to use it
 
@@ -111,13 +111,16 @@ result. What is recorded today:
 
 | System | What is recorded |
 |---|---|
-| macOS, Apple silicon (M4 Max, Metal) | The whole list that applies to a Mac, with the package smoke runs of the reference games and the browser checks: [check results: macOS](book/src/check-results/macos.md) |
-| Windows 11, AMD (Ryzen 5 3600, Radeon RX Vega; DirectX 12 and Vulkan) | The render and example fixes found there (#494, #496, #600, #606), [Shard Grove's frame-time baseline](bench/shard_grove/windows-ryzen5-3600-rx-vega/README.md) and the [scoreboard against Bevy](book/src/performance.md#windows-desktop-ryzen-5-3600-radeon-rx-vega-directx-12-and-vulkan). A record of the whole list on Windows is not in the repository yet. |
-| Linux | Supported. The recorded run of the whole list is next: [#500](https://github.com/ponkoengine/ponko/issues/500) |
+| macOS, Apple silicon (M4 Max, Metal) | The whole list that applies to a Mac, with the package smoke runs of the reference games and the browser checks: [check results: macOS](https://ponko.dev/guide/check-results/macos.html) |
+| Windows 11, AMD (Ryzen 5 3600, Radeon RX Vega; DirectX 12 and Vulkan) | The render and example fixes found there (#494, #496, #600, #606), [Shard Grove's frame-time baseline](bench/shard_grove/windows-ryzen5-3600-rx-vega/README.md) and the [scoreboard against Bevy](https://ponko.dev/guide/performance.html#windows-desktop-ryzen-5-3600-radeon-rx-vega-directx-12-and-vulkan). A record of the whole list on Windows is not in the repository yet. |
+| Linux | The list in a container with Mesa's software drivers, on 2026-12-07: [check results: Linux](https://ponko.dev/guide/check-results/linux.html). A run on a real desktop is next: [#500](https://github.com/ponkoengine/ponko/issues/500) |
 
 When not to use Ponko:
 
-- You want a visual editor. Use Godot.
+- You want to make the whole game in a visual editor. Use Godot. `ponko editor`
+  makes levels, terrain, materials and menus and plays the game, but it is
+  experimental, no game has been built with it yet, the rules of the game stay
+  code, and you can add commands to it but no panels of your own.
 - You want a large ecosystem of plugins, tutorials and people to ask. Use Bevy.
 - You need the API to stay put. Ponko is 0.x: every release may break code
   written for the one before.
@@ -127,12 +130,12 @@ When not to use Ponko:
 
 ## Learn
 
-- [The guide](https://ponko.dev/guide/) ([source](book/src/SUMMARY.md)), starting with [Getting started](book/src/getting-started.md)
-- Tutorials: [a first 2D game](book/src/tutorial-2d.md), [a first 3D game](book/src/tutorial-3d.md)
-- [The cookbook](book/src/cookbook/index.md): small recipes, each compiled and run by a test
+- [The guide](https://ponko.dev/guide/) ([source](book/src/SUMMARY.md)), starting with [Getting started](https://ponko.dev/guide/getting-started.html)
+- Tutorials: [a first 2D game](https://ponko.dev/guide/tutorial-2d.html), [a first 3D game](https://ponko.dev/guide/tutorial-3d.html)
+- [The cookbook](https://ponko.dev/guide/cookbook/index.html): small recipes, each compiled and run by a test
 - [The examples](examples/README.md), grouped by area
 - [The API reference](https://docs.rs/ponko/) on docs.rs
-- [Coming from Bevy](book/src/from-bevy.md) and [Ponko vs Bevy vs Unity](book/src/comparison.md)
+- [Coming from Bevy](https://ponko.dev/guide/from-bevy.html) and [Ponko vs Bevy vs Unity](https://ponko.dev/guide/comparison.html)
 - [Project vision](PROJECT_VISION.md), [roadmap](ROADMAP.md) and [architecture](ARCHITECTURE.md)
 
 ## Community and contributing
@@ -151,22 +154,24 @@ the [code of conduct](CODE_OF_CONDUCT.md), and report vulnerabilities as
 Leon Mamić owns Ponko and directs and reviews the work. Damjan Pavličević is
 a second maintainer who helps with it. Much of the code is written by AI
 coding agents under that direction, and most commits on `main` name an agent
-as co-author. Every change passes the same checks whoever wrote it, as
-[AGENTS.md](AGENTS.md) and [`scripts/checks.yml`](scripts/checks.yml) list
-them: formatting, `cargo test --workspace`, clippy with warnings denied, Miri
+as co-author. The same rules hold whoever wrote a change:
+[AGENTS.md](AGENTS.md) says which checks to run before a merge, and
+[`scripts/checks.yml`](scripts/checks.yml) lists all of them: formatting, `cargo test --workspace`, clippy with warnings denied, Miri
 for the unsafe code in the ECS and elsewhere, AddressSanitizer and
 UndefinedBehaviorSanitizer for the C API, the fuzz targets in
-[`fuzz/`](fuzz/README.md), and the guide's code snippets. There is no CI: the
-checks run on maintainers' machines, and the runs are recorded in the guide
-([check results: macOS](book/src/check-results/macos.md)).
+[`fuzz/`](fuzz/README.md), and the guide's code snippets. There is no CI, so
+nothing stops a change that skipped one, and `main` has been broken for hours
+that way ([#1081](https://github.com/ponkoengine/ponko/pull/1081)). Full runs
+on maintainers' machines are recorded in the guide
+([check results: macOS](https://ponko.dev/guide/check-results/macos.html)).
 
 ## Tools for coding agents
 
 - `ponko-mcp` is an MCP server: an agent can launch a game headless, step it, and read and change its components.
 - It also takes screenshots, profiles frames and records traces.
 - `ponko new` writes an `AGENTS.md` into every new project, and an `.mcp.json` that registers the server into every new game.
-- An acceptance suite of six game-development tasks checks the tools at each release.
-- [Working with AI agents](book/src/agents.md) has the setup and the recorded runs.
+- An acceptance suite of twelve game-development tasks checks the tools at each release.
+- [Working with AI agents](https://ponko.dev/guide/agents.html) has the setup and the recorded runs.
 
 ## License and credits
 
@@ -178,4 +183,4 @@ inclusion are licensed under both on the same terms.
 The reference games use CC0 art, sound and music by Kenney, Quaternius, Poly
 Haven and OpenGameArt artists (credits in each game's `CONTENT-NOTICES.txt`).
 
-Formerly Crabby Engine; the [naming chapter](book/src/naming.md) maps the old names to the new ones.
+Formerly Crabby Engine; the [naming chapter](https://ponko.dev/guide/naming.html) maps the old names to the new ones.

@@ -82,10 +82,13 @@ struct Health(f32);
 | `why_no_contact` | | why two colliders don't touch, in words: their [layers](physics.md#collision-layers) pass through each other, neither can move, one is a sensor, how far apart they are |
 | `debug_draw` | | turn [debug drawing](debug-draw.md), the engine's debug views (colliders, navmesh, bounds, lights, hierarchy) and the game's own toggles on or off, e.g. before a screenshot |
 | `call_game_method` | ✓ | call a method the game or a plugin added to its control endpoint ([plugins](plugins.md#control-methods)); `instance_capabilities` lists them, marked `added` |
+| `console_help` | | the commands and variables of the game's [developer console](control.md#developer-console), with their arguments |
+| `run_console` | ✓ | run one line in that console and read what it prints |
 | `list_events` | | event types the game shows tools, and how many are in flight |
 | `subscribe_events` / `take_events` | | collect [events](events.md) while ticks run, then see what happened (each with its tick) |
 | `read_logs` | | recent stdout/stderr of any running game, also one you started yourself ([logs](control.md#logs)); pass `next` back as `since` for only new lines |
 | `screenshot` | | the next frame as an image the agent can look at: of a game with a window, or a headless one launched with `offscreen: true` |
+| `compare_images` | | how much two PNG files differ, or a file and the screen now, with an optional heatmap: did a change alter the picture? |
 | `record_clip` | | a few frames of the next seconds side by side in one image, with the time of each: to see how something moves. The game has to be drawn, as for `screenshot`, and running |
 | `set_camera` | | move or zoom the camera (`look_at`, `zoom`, `position`), e.g. before a screenshot |
 | `run_ticks` | ✓ | run exactly N ticks of a paused sim and wait |
@@ -104,6 +107,7 @@ struct Health(f32);
 | `despawn_prefab` | ✓ | remove a placed prefab with its children |
 | `pick_entity` | | what is under a window point of a 3D game, as a click there would pick it, and where that point's ray meets the ground |
 | `scene_hierarchy` | | entities as a tree: what each hangs off and how (attached, joint, skin, prefab part); all or one and what hangs off it, down to a `depth`, paged |
+| `image_limits` | | the largest picture the game loads (side and decoded bytes), and the limits of mod packs and other sources |
 | `list_assets` | | what can be placed: the meshes, prefabs and scenes in `assets/`, and materials |
 | `place_asset` | ✓ | drop a glTF mesh or a prefab into the scene at a point, or where a window point's ray meets the ground, optionally on the grid |
 | `transform_entities` | ✓ | move, turn and scale entities as an editor's gizmo does (world or local axes, snapping), as one undo step |

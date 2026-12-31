@@ -76,9 +76,12 @@ modularity and remote inspection are also available in other engines.
 Ponko uses Rust functions or closures taking `&mut Ctx`; a system that
 [declares what it uses](system-access.md) can take a restricted view instead.
 The same engine has a C ABI and C++17 wrapper. Ordinary games start with
-`Game::new`, optional builder settings, and `run`; no plugin framework or
-large visual editor is required, and `ponko new` makes a project from a
-template. See [getting started](getting-started.md) for a complete game and
+`Game::new`, optional builder settings, and `run`; no plugin framework is
+required, and `ponko new` makes a project from a template. A visual editor is
+optional: [`ponko editor`](new-editor.md) makes 2D and 3D levels, tilemaps,
+terrain, materials and menus, and plays the game. It is experimental: no game
+has been built with it yet, the rules of a game stay code, and a project can
+add commands to it but no panels of its own. See [getting started](getting-started.md) for a complete game and
 [C and C++](c-cpp.md) for the equivalent native API.
 
 Bevy is also a code-first Rust engine. Its `App`, systems and plugins form
