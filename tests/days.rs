@@ -1,6 +1,8 @@
 //! Days and seasons of a 2D game: the clock (`DayClock`), light by the hour
 //! (`LevelLook::hours_2d`), and tilesets with the picture of a season
 //! (`Ctx::set_tileset_picture`).
+// A default and then the fields that differ: what reads best here.
+#![allow(clippy::field_reassign_with_default)]
 
 use ponko::assets::MemorySource;
 use ponko::look::HourOfLight;

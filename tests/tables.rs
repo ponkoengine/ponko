@@ -138,8 +138,8 @@ fn saving_the_file_changes_the_running_game_and_a_mistake_keeps_the_rows() {
                 .unwrap()
                 .push(ctx.world.resource::<Table<Item>>()["bow"].price);
             match ctx.time.sim_tick() {
-                2 => common::reload::rewrite(&file, &ITEMS.replace("65", "7O")),
-                5 => common::reload::rewrite(&file, &ITEMS.replace("65", "70")),
+                2 => common::reload::rewrite(&file, ITEMS.replace("65", "7O")),
+                5 => common::reload::rewrite(&file, ITEMS.replace("65", "70")),
                 _ => {}
             }
         })

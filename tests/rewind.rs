@@ -425,12 +425,12 @@ fn a_panel_in_the_world_keeps_its_ui() {
             let [buy, sell] = *ctx.world.resource::<[Shop; 2]>();
             let tick = ctx.time.sim_tick();
             if asked == 0 {
-                let mut at = ctx.world.get_mut::<Transform>(buy.0).expect("it is there");
+                let at = ctx.world.get_mut::<Transform>(buy.0).expect("it is there");
                 at.position.x = tick as f32;
             }
             match (tick, asked) {
                 (10, 0) => {
-                    let mut panel = ctx.world.get_mut::<UiPanel>(buy.0).expect("it is there");
+                    let panel = ctx.world.get_mut::<UiPanel>(buy.0).expect("it is there");
                     panel.ui.set_text(buy.1, "Sold out");
                     ctx.world.despawn(sell.0);
                 }

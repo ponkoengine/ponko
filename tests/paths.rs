@@ -257,7 +257,7 @@ fn a_road_its_traffic_and_its_noise_follow_the_same_line() {
     );
     let road = road.expect("a road along the path");
     let half = path.at(path.length() / 2.0).position;
-    let near = road.positions.iter().map(|p| Vec3::from(*p).distance(half));
+    let near = road.positions.iter().map(|p| (*p).distance(half));
     assert!(near.fold(f32::INFINITY, f32::min) < 2.5);
     let noise = AmbientShape::from(&path).nearest(half.as_dvec3());
     assert!(noise.as_vec3().distance(half) < 0.01);

@@ -397,7 +397,8 @@ mod tests {
         let mut ids = SlotIds::default();
         let last = INDEX_MASK - 1;
         assert_eq!(ids.make(last as usize, "mesh"), last, "the last slot there is");
-        assert_eq!(u32::MAX & INDEX_MASK, INDEX_MASK, "NONE's slot");
+        let none = u32::MAX;
+        assert_eq!(none & INDEX_MASK, INDEX_MASK, "NONE's slot");
         let next = std::panic::catch_unwind(move || ids.make(INDEX_MASK as usize, "mesh"));
         let message = *next.expect_err("NONE's slot given out").downcast::<String>().unwrap();
         assert!(message.contains("no mesh slot left"), "{message}");

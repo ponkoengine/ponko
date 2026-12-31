@@ -264,7 +264,7 @@ fn loading_bar(ctx: &mut Ctx) {
         .draw_rect(Rect::new(100.0, 280.0, 600.0 * done, 40.0), Color::WHITE);
     if let Some(error) = ctx.assets.group_error(group) {
         ctx.gfx
-            .draw_text(&error.to_string(), vec2(100.0, 340.0), 20.0, Color::RED);
+            .draw_text(error.to_string(), vec2(100.0, 340.0), 20.0, Color::RED);
     }
 }
 // ANCHOR_END: loading_screen

@@ -168,7 +168,7 @@ fn files_name_the_layer() {
         } }"#,
     );
     let mut shot = None;
-    let mut world = game().run_headless_with(1, |ctx| {
+    let world = game().run_headless_with(1, |ctx| {
         shot = Some(ctx.spawn_prefab(prefab.name(), d2::Transform::default()).unwrap());
     });
     let collider = world.get::<d2::Collider>(shot.unwrap()).unwrap();
@@ -177,7 +177,7 @@ fn files_name_the_layer() {
     assert!(saved.contains(r#""layer":"bullet""#), "{saved}");
 
     // What an editor offers: the game's own names.
-    let list = component_list(&mut world).to_string();
+    let list = component_list(&world).to_string();
     let names = r#""enum":["default","player","enemy","bullet","wall","ghost"]"#;
     assert!(list.contains(names), "{list}");
 }

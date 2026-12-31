@@ -286,7 +286,9 @@ pub struct PonkoGridItem {
 pub(crate) unsafe trait SameLayout<B>: Copy {}
 macro_rules! same_layout {
     ($c:ty, $rust:ty $(, $cf:ident = $rf:ident)*) => {
+        // SAFETY: the assertions below compare size, alignment and offsets.
         unsafe impl SameLayout<$rust> for $c {}
+        // SAFETY: the same, the other way round.
         unsafe impl SameLayout<$c> for $rust {}
         const _: () = {
             assert!(size_of::<$c>() == size_of::<$rust>());

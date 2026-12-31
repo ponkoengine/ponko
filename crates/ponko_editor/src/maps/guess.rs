@@ -207,7 +207,7 @@ mod tests {
                 return Rgba([0; 4]);
             }
             let n = (x / step * 7 + y / step * 13) as u8;
-            let noise = (x * 31 ^ y * 17) as u8 % 24;
+            let noise = ((x * 31) ^ (y * 17)) as u8 % 24;
             let color = [
                 n.wrapping_mul(23),
                 200u8.wrapping_sub(n.wrapping_mul(11)),

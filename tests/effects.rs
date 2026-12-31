@@ -56,7 +56,7 @@ fn allocations_of_a_thousand_effects() -> f64 {
             let tick = ctx.time.sim_tick();
             if tick < 600 {
                 ctx.play_effect(&dust, vec2(tick as f32, 0.0));
-                if tick % 3 != 0 {
+                if !tick.is_multiple_of(3) {
                     ctx.play_effect(&sparks, Vec3::ZERO).facing(Vec3::X);
                 }
             }

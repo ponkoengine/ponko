@@ -241,22 +241,6 @@ impl PipelineStats {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn hit_rate_is_one_before_any_lookup() {
-        assert_eq!(PipelineStats::default().hit_rate(), 1.0);
-        let p = PipelineStats {
-            hits: 3,
-            misses: 1,
-            ..Default::default()
-        };
-        assert_eq!(p.hit_rate(), 0.75);
-    }
-}
-
 /// The game's shader whose pipelines were built last, on any thread.
 static SHADER: Mutex<String> = Mutex::new(String::new());
 
@@ -278,4 +262,20 @@ pub fn shader_built(name: &str) {
 pub fn take_shader_built(into: &mut String) {
     let mut last = SHADER.lock().unwrap_or_else(PoisonError::into_inner);
     std::mem::swap(into, &mut last);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hit_rate_is_one_before_any_lookup() {
+        assert_eq!(PipelineStats::default().hit_rate(), 1.0);
+        let p = PipelineStats {
+            hits: 3,
+            misses: 1,
+            ..Default::default()
+        };
+        assert_eq!(p.hit_rate(), 0.75);
+    }
 }

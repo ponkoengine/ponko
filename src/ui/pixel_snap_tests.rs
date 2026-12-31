@@ -30,7 +30,7 @@ fn ctx(scale_factor: f32) -> Ctx {
 fn letters_alone(ctx: &mut Ctx) {
     let theme = crate::ui::UiTheme {
         text_halo: false,
-        ..ctx.ui.theme().clone()
+        ..*ctx.ui.theme()
     };
     ctx.ui.set_theme(theme);
 }

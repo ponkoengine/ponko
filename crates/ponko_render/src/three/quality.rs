@@ -810,6 +810,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::field_reassign_with_default)]
     fn shadow_sun_size_sets_how_fast_contact_hardening_edges_widen() {
         let mut l = Lighting::default();
         l.shadow_filter = ShadowFilter::Softest;

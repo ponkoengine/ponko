@@ -121,7 +121,7 @@ pub unsafe extern "C" fn ponko_ctx_set_day_clock(ctx: *mut PonkoCtx, clock: *con
         let clock = clock.as_ref().map(|c| to_c::<_, DayClock>(*c));
         ctx_access(ctx, |c| {
             match clock {
-                Some(clock) => _ = c.world.insert_resource(clock),
+                Some(clock) => c.world.insert_resource(clock),
                 None => _ = c.world.remove_resource::<DayClock>(),
             }
             Ok(())

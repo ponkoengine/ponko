@@ -220,6 +220,7 @@ fn fight(ctx: &mut Ctx) {
 }
 
 /// Every entity with a transform, and the parts each boss lists.
+#[allow(clippy::type_complexity)]
 fn family(world: &mut World) -> (Vec<Entity>, Vec<(usize, Vec<Entity>, usize)>) {
     let mut all: Vec<Entity> = world.query::<Entity>().filter::<With<Transform>>().iter().collect();
     all.sort_unstable();

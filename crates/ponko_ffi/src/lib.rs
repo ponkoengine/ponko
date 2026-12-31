@@ -26,6 +26,8 @@
 #![warn(missing_docs)]
 // docs.rs: "Available on crate feature X only" on feature-gated items.
 #![cfg_attr(docsrs, feature(doc_cfg))]
+// A default and then the fields that differ: what reads best here.
+#![allow(clippy::field_reassign_with_default)]
 
 mod access;
 mod actions;

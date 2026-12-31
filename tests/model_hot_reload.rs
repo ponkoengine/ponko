@@ -246,7 +246,7 @@ fn a_prop_exported_again_changes_under_its_handles() {
                 Box::new({
                     let name = name.clone();
                     move |ctx, (levels, material, picture): &(MeshLevels, Material, Option<Texture>)| {
-                        assert_eq!(ctx.assets.reloaded_files(), [name.clone()]);
+                        assert_eq!(ctx.assets.reloaded_files(), std::slice::from_ref(&name));
                         assert_eq!(ctx.gfx.load_mesh(&name), levels.levels[0].mesh);
                         assert_eq!(radius(ctx, levels.levels[0].mesh), 3.0);
                         assert_eq!(radius(ctx, levels.levels[1].mesh), 2.0);

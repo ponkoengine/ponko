@@ -72,7 +72,7 @@ fn a_slice_of_a_sheet_repeats_without_seams_at_whole_zooms() {
             for x in 0..240 {
                 let got = shown.at(x, y);
                 let (px, py) = (x / 4, y / 4);
-                let border = px < 2 || px >= 58 || !(2..22).contains(&py);
+                let border = !(2..58).contains(&px) || !(2..22).contains(&py);
                 let stripe = if (px.wrapping_sub(2)) % 12 < 6 { GREEN } else { BLUE };
                 let wanted = if border { RED } else { stripe };
                 if smooth {

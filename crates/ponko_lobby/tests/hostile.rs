@@ -5,6 +5,8 @@
 //! Everything runs in memory on a simulated clock (the same protocol,
 //! framing and reliability layer as UDP), and the heap of the whole process
 //! (server and every client) is counted by the allocator below.
+// A default and then the fields that differ: what reads best here.
+#![allow(clippy::field_reassign_with_default)]
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicIsize, Ordering};

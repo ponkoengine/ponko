@@ -1093,10 +1093,7 @@ pub const TITLE_VIEW: Rect = Rect {
 /// Whether the title scene is what the camera shows: on the title and end
 /// screens.
 pub fn title_shown(ctx: &Ctx) -> bool {
-    match screen(&ctx.world) {
-        Screen::Title | Screen::Finished => true,
-        _ => false,
-    }
+    matches!(screen(&ctx.world), Screen::Title | Screen::Finished)
 }
 
 /// Frame system: the title scene's camera, additive glows, the dark of a lost

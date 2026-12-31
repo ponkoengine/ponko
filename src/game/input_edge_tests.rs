@@ -410,7 +410,7 @@ fn resume_with(pause: Pause, fps: f64, at: u32, press: InputEvent, release: Inpu
         window_frame(&mut game, &mut ctx, &mut clock, 1.0 / fps);
     }
     *ctx.world.resource_mut::<Hero>() = Hero::default();
-    ctx.input.feed(press.clone());
+    ctx.input.feed(press);
     window_frame(&mut game, &mut ctx, &mut clock, 1.0 / fps);
     if ctx.ui.top_screen().is_none() {
         ctx.time.resume();
@@ -418,7 +418,7 @@ fn resume_with(pause: Pause, fps: f64, at: u32, press: InputEvent, release: Inpu
     for _ in 0..10 {
         window_frame(&mut game, &mut ctx, &mut clock, 1.0 / fps);
     }
-    ctx.input.feed(release.clone());
+    ctx.input.feed(release);
     window_frame(&mut game, &mut ctx, &mut clock, 1.0 / fps);
     ctx.time.resume();
     for _ in 0..30 {
@@ -461,7 +461,7 @@ fn the_press_that_chose_resume_is_not_the_games() {
         for fps in [30.0, 60.0, 240.0] {
             for at in 0..4 {
                 for (press, release) in &choices {
-                    let hero = resume_with(pause, fps, at, press.clone(), release.clone());
+                    let hero = resume_with(pause, fps, at, *press, *release);
                     let what = format!("{press:?}, {pause:?}, {fps} fps, frame {at}: {hero:?}");
                     assert_eq!((hero.jumps, hero.shots, hero.held), (0, 0, 0), "{what}");
                     assert!(hero.walked > 0, "a held direction walks on: {what}");

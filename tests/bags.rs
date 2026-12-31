@@ -148,8 +148,8 @@ fn on_screen(chest: Bag, bag: Bag, ticks: u64, each: impl Fn(&mut Ctx, u64) + Se
             });
         })
         .run_headless(ticks);
-    let seen = seen.lock().unwrap().clone();
-    seen
+
+    seen.lock().unwrap().clone()
 }
 
 /// A place in slot `item` of a list, away from the button in its middle.

@@ -1986,7 +1986,7 @@ fn cut<'t>(gfx: &mut Graphics, text: &'t str, font: Font, size: f32, width: f32)
     let (mut fits, mut wide) = (0, ends.len());
     while wide - fits > 1 {
         let middle = usize::midpoint(fits, wide);
-        if gfx.measure_text_ex(&part(middle), font, size).x <= width {
+        if gfx.measure_text_ex(part(middle), font, size).x <= width {
             fits = middle;
         } else {
             wide = middle;

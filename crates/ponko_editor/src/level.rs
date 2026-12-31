@@ -871,8 +871,9 @@ mod tests {
     #[test]
     fn a_level_never_shown_is_framed_when_it_is() {
         let mut level = Level::open(&file("never_shown"), "main.json").unwrap();
-        level.lock(&level.doc.ids().to_vec(), true);
-        level.hide(&level.doc.ids().to_vec(), true);
+        let all = level.doc.ids().to_vec();
+        level.lock(&all, true);
+        level.hide(&all, true);
         let seen = level.view();
         level.set_view(&seen);
         assert_eq!(
