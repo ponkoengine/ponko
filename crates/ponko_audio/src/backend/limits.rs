@@ -53,6 +53,13 @@ impl Fade {
             self.value = target;
         }
     }
+    /// Moves to 0 over `seconds`, or as it already does if that is sooner:
+    /// asked for again and again, it still gets there.
+    fn out(&mut self, seconds: f32) {
+        let rate = if self.target == 0.0 { self.rate } else { 0.0 };
+        self.to(0.0, seconds);
+        self.rate = self.rate.max(rate);
+    }
     /// One frame of `dt` seconds along. Whether the value changed.
     pub fn advance(&mut self, dt: f32) -> bool {
         if self.value == self.target {
@@ -348,9 +355,10 @@ impl Audio {
         self.limits.scratch = scratch;
     }
 
-    /// Fades voice `id`'s volume (1: as played) over `seconds`.
+    /// Fades voice `id`'s volume (1: as played) over `seconds`. One that
+    /// fades out goes on doing so.
     pub fn set_volume(&mut self, id: u64, volume: f32, seconds: f32) {
-        if let Some(v) = self.playing.get_mut(&id) {
+        if let Some(v) = self.playing.get_mut(&id).filter(|v| !v.stopping) {
             v.gain.to(volume.max(0.0), seconds);
             if seconds <= 0.0 {
                 let (volume, pan, speed) = v.heard();
@@ -394,14 +402,14 @@ impl Audio {
             // halves add up; the frame it reaches 0 the voice stops.
             Some(real) => {
                 v.stopping = true;
-                v.gain.to(0.0, seconds);
+                v.gain.out(seconds);
                 if seconds <= 0.0 {
                     real.handle.stop(Tween::default());
                 }
             }
             None if self.headless && seconds > 0.0 => {
                 v.stopping = true;
-                v.gain.to(0.0, seconds);
+                v.gain.out(seconds);
             }
             None => {
                 self.end(id, true);

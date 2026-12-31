@@ -344,6 +344,45 @@ fn every_sound_that_ends_is_told_once_and_whether_it_was_cut_off() {
     assert!(of(looping).is_empty(), "{told:?}");
 }
 
+#[test]
+fn a_sound_that_fades_out_ends_whatever_is_asked_of_it_meanwhile() {
+    // A game that sets its engine's volume every frame, and one that asks
+    // for the fade as long as the player is out of the car.
+    let ended = |offline: bool, each: fn(&mut Ctx, Playing)| {
+        let world = Game::new("audio", 1, 1)
+            .sim_system(move |ctx: &mut Ctx| {
+                let engine = *ctx.world.resource::<Playing>();
+                let _ = ctx.audio.render_offline(1.0 / 60.0);
+                if ctx.audio.is_playing(engine) {
+                    each(ctx, engine);
+                    *ctx.world.resource_mut::<u64>() = ctx.time.sim_tick();
+                }
+            })
+            .run_headless_with(60, move |ctx| {
+                if offline {
+                    ctx.audio.open_offline(48_000);
+                }
+                let hum = ctx.audio.create(1000, &[0.1; 100]);
+                let engine = ctx.audio.play_ex(hum, SoundParams::default().with_looping(true));
+                ctx.audio.fade_out(engine, 0.2);
+                ctx.world.insert_resource(engine);
+                ctx.world.insert_resource(0u64);
+            });
+        *world.resource::<u64>()
+    };
+    for offline in [false, true] {
+        let volume = ended(offline, |ctx, engine| ctx.audio.set_volume(engine, 0.8, 0.0));
+        assert!(
+            (9..=20).contains(&volume),
+            "offline {offline}: heard until tick {volume}"
+        );
+        let again = ended(offline, |ctx, engine| ctx.audio.fade_out(engine, 0.2));
+        assert!((9..=20).contains(&again), "offline {offline}: heard until tick {again}");
+        let sooner = ended(offline, |ctx, engine| ctx.audio.fade_out(engine, 0.05));
+        assert!(sooner <= 8, "offline {offline}: heard until tick {sooner}");
+    }
+}
+
 #[cfg(feature = "audio")]
 #[test]
 fn a_sound_file_in_memory_plays_and_shows_its_samples() {

@@ -51,7 +51,8 @@ fn finite(v: f32, fallback: f32) -> f32 {
 impl Audio {
     /// Fades a playing sound to `volume` (1 is the volume it was played at)
     /// over `seconds` (0: at once). For a sound in the 3D world it scales
-    /// what distance leaves of it. Nothing happens once it ended.
+    /// what distance leaves of it. Nothing happens once it ended or while
+    /// it [fades out](Self::fade_out).
     ///
     /// A crossfade between two sounds is one fading out while the other
     /// fades in from 0:
@@ -128,7 +129,8 @@ impl Audio {
         self.backend.voice_position(playing.0).map(|at| at as f32)
     }
 
-    /// Fades a playing sound out over `seconds`, then stops it.
+    /// Fades a playing sound out over `seconds`, then stops it. It can't be
+    /// called off; asked for again, whichever fade ends sooner counts.
     ///
     /// ```
     /// # use ponko::prelude::*;
