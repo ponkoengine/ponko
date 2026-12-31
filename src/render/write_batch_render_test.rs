@@ -244,6 +244,8 @@ enum Frames {
     Apart,
     /// Held (`traffic::hold`) and submitted together, writes batched.
     Held,
+    /// Held, and recorded on another thread, as a frame with much to draw is.
+    HeldRecordedElsewhere,
     /// Together, in one `Queue::submit`, writes made straight to wgpu.
     Raw,
 }
@@ -256,7 +258,8 @@ fn two_frames(how: Frames) -> Option<[Vec<u8>; 2]> {
     let len = 2 * BATCHED_WRITE_BYTES as u64;
     let uniform = buffer(device, len);
     let read = [buffer(device, len), buffer(device, len)];
-    if how == Frames::Held {
+    let held = matches!(how, Frames::Held | Frames::HeldRecordedElsewhere);
+    if held {
         traffic::hold(queue);
     }
     let mut writes = WriteBatch::default();
@@ -278,7 +281,11 @@ fn two_frames(how: Frames) -> Option<[Vec<u8>; 2]> {
             writes.upload(device, queue);
         }
         let mut encoder = device.create_command_encoder(&Default::default());
-        writes.record(&mut encoder);
+        if how == Frames::HeldRecordedElsewhere {
+            std::thread::scope(|s| s.spawn(|| writes.record(&mut encoder)).join().unwrap());
+        } else {
+            writes.record(&mut encoder);
+        }
         encoder.copy_buffer_to_buffer(&uniform, 0, out, 0, len);
         match how {
             Frames::Raw => raw.push(encoder.finish()),
@@ -286,7 +293,9 @@ fn two_frames(how: Frames) -> Option<[Vec<u8>; 2]> {
         }
     }
     match how {
-        Frames::Held => assert_eq!(traffic::release(), (2, 1), "two command buffers, one submission"),
+        Frames::Held | Frames::HeldRecordedElsewhere => {
+            assert_eq!(traffic::release(), (2, 1), "two command buffers, one submission")
+        }
         Frames::Raw => {
             queue.submit(raw);
         }
@@ -307,10 +316,10 @@ fn held_frames_each_read_their_own_writes() {
         );
         assert!(read[256..512].iter().all(|&b| b == value), "frame {frame}'s big write");
     }
-    let Some(together) = two_frames(Frames::Held) else {
-        return;
-    };
-    assert!(together == apart, "held and submitted together, the same");
+    for how in [Frames::Held, Frames::HeldRecordedElsewhere] {
+        let Some(together) = two_frames(how) else { return };
+        assert!(together == apart, "held and submitted together, the same");
+    }
     // Negative control: writes made straight to wgpu all land ahead of one
     // submission, so the first frame reads the second one's.
     let Some(raw) = two_frames(Frames::Raw) else { return };
@@ -318,6 +327,35 @@ fn held_frames_each_read_their_own_writes() {
         raw[0][..64].iter().all(|&b| b == 2),
         "in one submission without the batch, frame 0 reads frame 1's uniform"
     );
+}
+
+#[test]
+fn writes_of_a_frame_that_was_not_drawn_can_go_into_a_later_hold() {
+    let Some(gpu) = gpu() else { return };
+    let (device, queue) = (&gpu.device, &gpu.queue);
+    let to = buffer(device, 64);
+    let mut writes = WriteBatch::default();
+    let gather = |writes: &mut WriteBatch, value: u8| {
+        assert!(traffic::begin_batch(std::mem::take(writes), device));
+        queue.uploading(Upload::Uniforms).write_buffer(&to, 0, &[value; 64]);
+        *writes = traffic::end_batch();
+        writes.upload(device, queue);
+    };
+    let record = |writes: &mut WriteBatch| {
+        let mut encoder = device.create_command_encoder(&Default::default());
+        writes.record(&mut encoder);
+        traffic::submit(queue, [encoder.finish()]);
+    };
+    traffic::hold(queue);
+    gather(&mut writes, 1);
+    traffic::release();
+    traffic::hold(queue);
+    record(&mut writes);
+    gather(&mut writes, 2);
+    record(&mut writes);
+    assert_eq!(traffic::release(), (2, 1));
+    traffic::take();
+    assert_eq!(traffic::read_back(device, queue, &to, 0, 64), [2; 64]);
 }
 
 #[test]
