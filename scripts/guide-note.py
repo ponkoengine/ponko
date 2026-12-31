@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # The project's home is the one line in PROJECT_URL (see scripts/project-url.py).
 REPO_URL = (ROOT / "PROJECT_URL").read_text(encoding="utf-8").strip()
 CHANGELOG_URL = f"{REPO_URL}/blob/main/CHANGELOG.md"  # BLOB of project-url.py
+FRONT = "introduction.md"
 
 
 def engine_version(root=ROOT):
@@ -35,6 +36,11 @@ def make_note(version):
         f'Its examples compile against `ponko = {{ git = "{REPO_URL}" }}`; '
         f"[the changelog]({CHANGELOG_URL}) says what each release has."
     )
+
+
+def make_front_note(version):
+    """The front page's note: one sentence, for someone who reads the first page of all."""
+    return f"For Ponko {version} and what came after it."
 
 
 def current_note(root=ROOT):
@@ -54,8 +60,10 @@ def add_note(content, note):
     return quote + "\n\n" + content
 
 
-def transform(book, note):
-    """Add the note to every chapter with a file, in place; returns the book."""
+def transform(book, note, front_note):
+    """Add the note to every chapter with a file, in place; returns the book.
+
+    The front page (`FRONT`) gets `front_note` instead."""
 
     def walk(entries):
         for entry in entries:
@@ -63,7 +71,8 @@ def transform(book, note):
             if chapter is None:
                 continue
             if chapter.get("path"):
-                chapter["content"] = add_note(chapter["content"], note)
+                front = chapter["path"] == FRONT
+                chapter["content"] = add_note(chapter["content"], front_note if front else note)
             walk(chapter.get("sub_items", []))
 
     walk(book.get("items", book.get("sections", [])))
@@ -77,7 +86,7 @@ def preprocess():
     sys.stdin.reconfigure(encoding="utf-8")
     sys.stdout.reconfigure(encoding="utf-8")
     _context, book = json.load(sys.stdin)
-    json.dump(transform(book, current_note()), sys.stdout, ensure_ascii=False)
+    json.dump(transform(book, current_note(), make_front_note(engine_version())), sys.stdout, ensure_ascii=False)
     return 0
 
 
@@ -96,6 +105,7 @@ def selftest():
     assert add_note("no title", "note").startswith("> note\n\nno title")
     book = {
         "items": [
+            {"Chapter": {"path": FRONT, "content": "# Guide\n", "sub_items": []}},
             {"Chapter": {"path": "a.md", "content": "# A\n", "sub_items": [
                 {"Chapter": {"path": "sub/b.md", "content": "# B\n", "sub_items": []}},
                 {"Chapter": {"path": None, "content": "# Draft\n", "sub_items": []}},
@@ -103,8 +113,10 @@ def selftest():
             "Separator",
         ]
     }
-    transform(book, "Which version? note")
-    top = book["items"][0]["Chapter"]
+    transform(book, "Which version? note", make_front_note("0.2.0"))
+    front = book["items"][0]["Chapter"]["content"]
+    assert front == "# Guide\n\n> For Ponko 0.2.0 and what came after it.\n", front
+    top = book["items"][1]["Chapter"]
     assert "Which version?" in top["content"] and "Which version?" in top["sub_items"][0]["Chapter"]["content"]
     assert top["sub_items"][1]["Chapter"]["content"] == "# Draft\n", "draft chapters are left alone"
     print("guide-note.py: self-test passed")

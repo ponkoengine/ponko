@@ -1,29 +1,33 @@
-# Ponko
+# The Ponko guide
 
 <!-- Maturity: not a feature. This page introduces the guide; each feature
      chapter carries its own level. -->
 
-Ponko is a general-purpose 2D/3D game engine in Rust, with C and C++ bindings.
-It aims to combine serious game-engine capabilities, measured performance,
-clear code-first APIs and practical AI-assisted development. Large simulations
-are a strength, alongside ordinary 2D and 3D games.
+Ponko is a free engine for 2D and 3D games that you write as plain Rust, C or
+C++.
 
-You do not need a large visual editor. Start with `Game::new()`, setup code and
-systems; use external asset tools and the optional runtime inspector when they
-help. Modular internals should support an integrated experience: common things
-work immediately, advanced things can be customized, and neither requires
-understanding the whole engine.
+[![Crab Cove: a crab in front of a pond, with coins above the ground](images/crab-cove.jpg)](https://examples.ponko.dev/tutorial_2d/)
 
-Read the [project vision](../../PROJECT_VISION.md),
-[architecture](../../ARCHITECTURE.md),
-and [roadmap](../../ROADMAP.md) for direction,
-current limitations and planned work. The [Bevy and Unity comparison](comparison.md)
-explains the tradeoffs; Ponko does not claim feature parity or overall superiority.
+**This is the game that the first tutorial builds.**
+[Play it in the browser](https://examples.ponko.dev/tutorial_2d/), or
+[build it](tutorial-2d.md).
 
-## Start small, scale when needed
+| I want to … | |
+|---|---|
+| **make my first game** | [Getting started](getting-started.md), then [the 2D tutorial](tutorial-2d.md): a level, coins, sound and a menu |
+| make a 3D game | [The 3D tutorial](tutorial-3d.md): a character, a camera, light and physics |
+| begin with a game that already runs | [Starter kits](kits.md): a platformer, a top-down game, an adventure, first person |
+| build levels with the mouse | [The editor](new-editor.md) |
+| find out how to do one thing | [The cookbook](cookbook/index.md): short recipes that run |
+| look up a call | [The calls on one page](cheatsheet.md) |
+| switch from Bevy | [Coming from Bevy](from-bevy.md) |
+| use C or C++ | [C and C++](c-cpp.md) |
+| let a coding agent run my game | [Working with AI agents](agents.md) |
+| know if it fits | [What works today and how well it is tested](maturity.md), and [Ponko next to Bevy and Unity](comparison.md) |
 
-This whole game loads `assets/crab.png`, moves it with the arrow keys, and
-quits on Escape:
+## This is a whole game
+
+It loads `assets/crab.png`, moves it with the arrow keys and quits on Escape:
 
 <div class="lang-pair">
 <div>
@@ -66,50 +70,24 @@ fn frame(ctx: &mut Ctx) {
 </div>
 </div>
 
-The C++ wrapper provides `ponko::` through `ponko.hpp`. Continue with [Getting started](getting-started.md) for installation
-and the paired API examples.
+[Getting started](getting-started.md) takes you from an empty folder to this
+program.
 
-Grow into [entities and systems](ecs.md), fixed-step simulation and parallel
-queries as needed. A [headless run](headless.md) advances simulation without a
-window or GPU. Configure a minimal build with Cargo features when those
-dependencies should also be omitted. Parallel query iteration is built in,
-and systems that declare what they use can opt into
-[running at the same time](parallel-systems.md).
+## How to read this guide
 
-## Current tools and future goals
+"Start here" in the table of contents is short and meant to be read in order.
+Everything after it is for looking up: a chapter for each part of the engine,
+in any order. Press `S` to search all of them.
 
-Ponko includes a wgpu 2D/3D renderer, physics integrations, scenes/prefabs,
-audio, UI, networking and native bindings. Feature availability and platform
-limits vary; use the relevant chapters and roadmap before relying on a complete
-workflow. Renderer restructuring and stronger ECS scheduling are gradual
-improvements to existing systems, not replacements already delivered.
+At the top of a chapter stands how well its subject is
+[tested](maturity.md). The guide follows the newest code; the note under each
+title says which release that is.
 
-[AI-agent tools](agents.md) can launch a game, inspect reflected state, step
-exact ticks, read logs and measure performance. For visual checks, launch a
-windowed instance and request a screenshot. A useful loop is: edit, launch,
-run a fixed scenario, inspect state and timings, correct, and repeat with
-evidence. The [agent acceptance suite](agents.md#the-agent-acceptance-suite)
-replays twelve tasks through these tools and scores them; reliable autonomous
-creation of complete games remains a goal.
+## More about Ponko
 
-## How this book is laid out
-
-- **Guide:** practical chapters for game code, assets, rendering, simulation and tools.
-- **Reference:** benchmarks, public APIs, compatibility and contribution guidance.
-
-Every page is searchable: press `S` or click the magnifying glass. Use
-[performance measurements](performance.md) to understand specific workloads;
-benchmark results do not establish a general engine ranking.
-
-## Status and compatibility
-
-Formerly Crabby Engine; [Naming and compatibility](naming.md) maps the old
-names to the new ones. This guide follows `main`; an installed release may
-differ. Ponko is at 0.x:
-[STABILITY.md](../../STABILITY.md)
-says what a release may change and what it keeps (API and ABI, MSRV, saved
-worlds, MCP and determinism).
-
-Ask a question, share an idea or show what you made in
-[GitHub Discussions](https://github.com/ponkoengine/ponko/discussions). Help
-improve the engine through [Contributing](../../CONTRIBUTING.md).
+- Ask a question or show what you made in
+  [GitHub Discussions](https://github.com/ponkoengine/ponko/discussions).
+- [Contributing](../../CONTRIBUTING.md) says how to help.
+- [Stability](../../STABILITY.md) says what a release may change.
+- [Vision](../../PROJECT_VISION.md), [architecture](../../ARCHITECTURE.md) and
+  [roadmap](../../ROADMAP.md) are for people who work on the engine.
