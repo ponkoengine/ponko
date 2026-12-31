@@ -90,13 +90,13 @@ fn graph(rng: &mut Rng, s: &Skeleton, moved: f32) -> Arc<AnimationGraph> {
 /// root motion.
 fn animator(kind: usize, graphs: &[Arc<AnimationGraph>], s: &Skeleton) -> Animator {
     let mut a = Animator::new(graphs[kind % graphs.len()].clone());
-    if kind % 3 > 0 {
+    if !kind.is_multiple_of(3) {
         let mut layer = AnimationLayer::new(graphs[0].clone());
         layer.weight = 0.7;
         if kind % 3 == 2 {
             layer.mode = LayerBlend::Additive;
         }
-        layer.mask = JointMask::descendants(s, "arm.l").filter(|_| kind % 2 == 0);
+        layer.mask = JointMask::descendants(s, "arm.l").filter(|_| kind.is_multiple_of(2));
         a.add_layer(layer);
     }
     a.extract_root_motion = kind % 4 == 3;

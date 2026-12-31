@@ -1,6 +1,8 @@
 //! A save knows where the player looked: the 3D camera rigs come back with
 //! the world.
 #![cfg(feature = "3d")]
+// A default and then the fields that differ: what reads best here.
+#![allow(clippy::field_reassign_with_default)]
 
 mod common;
 

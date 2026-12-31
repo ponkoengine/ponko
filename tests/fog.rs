@@ -141,7 +141,7 @@ fn it_follows_those_who_move_turn_change_sides_and_leave() {
                     let i = u64::from(e.index());
                     t.position += Vec2::from_angle(i as f32 + tick as f32 * 0.1) * 0.7;
                     t.rotation += 0.2;
-                    if (tick + i) % 17 == 0 {
+                    if (tick + i).is_multiple_of(17) {
                         team.0 = (team.0 + 1) % 3;
                     }
                     if tick == 40 && i % 4 == 0 {

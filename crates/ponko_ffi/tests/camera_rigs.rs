@@ -1,6 +1,9 @@
 //! Camera rigs through the C ABI: the smoothing helpers, the shake, the 2D
 //! follow camera and pixel-perfect 2D, the 3D orbit, first- and
 //! third-person cameras, and screen/world conversion, in headless games.
+// A default and then the fields that differ: what reads best here.
+#![allow(clippy::field_reassign_with_default)]
+
 #[path = "common/short.rs"]
 mod short;
 use ponko_ffi::*;

@@ -11,6 +11,8 @@
 //! `HEADLESS=1` takes each car to a flat test track instead, without a
 //! window: how fast it gets, how soon it stops, and whether it stays on its
 //! wheels in a turn at half of its top speed.
+// A default and then the fields that differ: what reads best here.
+#![allow(clippy::field_reassign_with_default)]
 
 use ponko::attach::Attached3D;
 #[cfg(feature = "3d")]

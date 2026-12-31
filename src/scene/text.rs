@@ -162,7 +162,7 @@ mod tests {
     fn a_link_to_a_prefab_with_a_name_and_a_place_is_one_line() {
         let link = json!({ "entity": 12, "prefab": "prefabs/skeleton.json", "components": {
             "EntityName": "The skeleton at the bridge over the river",
-            "Transform3D": { "position": [-12.25, 0.5, 103.75], "rotation": [0.0, 0.7071068, 0.0, 0.7071068],
+            "Transform3D": { "position": [-12.25, 0.5, 103.75], "rotation": [0.0, 0.6, 0.0, 0.8],
                 "scale": [1.25, 1.25, 1.25] } } });
         assert_eq!(write(&link).lines().count(), 1);
         let mut other = link;

@@ -783,8 +783,7 @@ mod three {
                     ctx.world
                         .spawn((Transform::at(vec3(0.0, 0.0, 0.9)), RigidBody::fixed(), wall));
                 });
-            let n = *seen.borrow();
-            n
+            *seen.borrow()
         };
         assert_eq!(left_out(1.9, 0.9), 2, "the hero and the sword");
         assert_eq!(left_out(1.9, 0.0), 0, "always drawn");

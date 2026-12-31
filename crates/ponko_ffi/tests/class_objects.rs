@@ -190,7 +190,7 @@ fn touches_from_c_come_in_the_order_asked_for() {
                 ponko_component_register(w, c"Enemy".as_ptr(), 4, 4, &mut (*user).enemy),
                 PONKO_OK
             );
-            let mut ball = |x: f32, tag: u32, size: usize| {
+            let ball = |x: f32, tag: u32, size: usize| {
                 let at = PonkoTransform2D {
                     position: PonkoVec2 { x, y: 0.0 },
                     ..Default::default()

@@ -106,6 +106,7 @@ fn lengths(heard: &[Vec<SoundStarted>]) -> Vec<Vec<f32>> {
 
 #[test]
 fn every_device_has_the_sounds_and_code_makes_none() {
+    #[allow(clippy::type_complexity)]
     let steps: &[(fn(&mut Ctx), &[f32])] = &[
         (|ctx| key(ctx, Key::Down), &[FOCUS]), // on the first button
         (|ctx| key(ctx, Key::Down), &[FOCUS]),

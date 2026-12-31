@@ -1619,8 +1619,8 @@ mod reloads {
         for &step in &steps[..steps.len().min(6)] {
             tell(folder.change(step));
         }
-        for file in 0..3 {
-            std::fs::write(dir.0.join(NAMES[file]), folder.json(file)).expect("written");
+        for (file, name) in NAMES.iter().enumerate() {
+            std::fs::write(dir.0.join(name), folder.json(file)).expect("written");
         }
         tell("the level is loaded".into());
         // What each save makes of the files, then what the game has.

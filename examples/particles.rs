@@ -86,7 +86,7 @@ struct Shells;
 /// Throws out a shell four times a second.
 fn eject(ctx: &mut Ctx) {
     use ponko::particles::ParticleSpawn;
-    if ctx.time.sim_tick() % 15 != 0 {
+    if !ctx.time.sim_tick().is_multiple_of(15) {
         return;
     }
     let side = Rng::new(ctx.time.sim_tick()).range(1.0, 2.0);

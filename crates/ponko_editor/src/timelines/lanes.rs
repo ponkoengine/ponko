@@ -421,6 +421,7 @@ impl Lanes<'_> {
     }
 
     /// Everything the mouse does with them; `response` is of all lanes.
+    #[allow(clippy::too_many_arguments)]
     pub fn mouse(
         &self,
         ui: &Ui,

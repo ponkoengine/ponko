@@ -180,7 +180,7 @@ fn a_tile_says_how_it_holds_things() {
             assert_eq!(set_to(holds, cut), ((holds, cut), true));
         }
     }
-    assert_eq!(set_to(Holds::Nothing, Cut::Whole).1, false, "nothing is left of it");
+    assert!(!set_to(Holds::Nothing, Cut::Whole).1, "nothing is left of it");
 }
 
 #[test]

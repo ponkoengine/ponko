@@ -370,7 +370,7 @@ impl Lights2DBench {
                 &batches,
             );
         }
-        let lighting = self.frame.on.then(|| Lighting {
+        let lighting = self.frame.on.then_some(Lighting {
             lights: &self.lights,
             frame: &self.frame,
             normal_maps: &self.normal_maps,

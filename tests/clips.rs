@@ -112,7 +112,7 @@ fn read_gif(path: &Path) -> Vec<Picture> {
             usize::from(frame.width),
         );
         for (y, row) in frame.buffer.chunks_exact(width * 4).enumerate() {
-            for (x, pixel) in row.chunks_exact(4).enumerate().filter(|(_, p)| p[3] > 0) {
+            for (x, pixel) in row.as_chunks::<4>().0.iter().enumerate().filter(|(_, p)| p[3] > 0) {
                 let i = ((top + y) * size[0] + left + x) * 4;
                 canvas[i..i + 4].copy_from_slice(pixel);
             }
@@ -152,7 +152,7 @@ fn a_recording_is_evenly_timed_on_a_slow_machine() {
                 _ => {}
             }
             // Some frames take long.
-            if ctx.time.frame() % 7 == 0 {
+            if ctx.time.frame().is_multiple_of(7) {
                 std::thread::sleep(Duration::from_millis(30));
             }
             saved.extend(ctx.events.read::<ClipSaved>().iter().map(|s| s.error.clone()));
@@ -263,7 +263,9 @@ fn a_recorded_input_becomes_a_clip_with_sound() {
 
     let sound = std::fs::read(clip.join("sound.wav")).unwrap();
     let samples: Vec<i16> = sound[44..]
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|s| i16::from_le_bytes([s[0], s[1]]))
         .collect();
     assert_eq!(samples.len(), 48_000, "as long as the pictures");

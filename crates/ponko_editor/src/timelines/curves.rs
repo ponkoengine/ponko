@@ -356,14 +356,12 @@ fn egui_zero() -> eframe::egui::Vec2 {
     eframe::egui::Vec2::ZERO
 }
 
+/// A line, which of its track's numbers it shows, and its points.
+type Drawn<'l> = (&'l Line, usize, Vec<(f32, f32)>);
+
 /// The lines of the tracks: by the places of their points and their values.
-fn lines_to_draw<'l>(
-    open: &Open,
-    lines: &'l [Line],
-    track: Track,
-    rect: Rect,
-) -> Vec<(&'l Line, usize, Vec<(f32, f32)>)> {
-    let mut out: Vec<(&Line, usize, Vec<(f32, f32)>)> = Vec::new();
+fn lines_to_draw<'l>(open: &Open, lines: &'l [Line], track: Track, rect: Rect) -> Vec<Drawn<'l>> {
+    let mut out = Vec::new();
     for line in lines {
         let Some(of) = open.timeline.tracks.get(line.track) else {
             continue;
@@ -396,9 +394,12 @@ fn lines_to_draw<'l>(
     out
 }
 
+/// The place and the values at both ends.
+type Ends = [(f32, Vec<f32>); 2];
+
 /// The two ends of the way that begins at key `pick`, and how it goes there;
 /// `None` for one without handles.
-fn way(json: &Value, (track, index): Pick) -> Option<([(f32, Vec<f32>); 2], Ease)> {
+fn way(json: &Value, (track, index): Pick) -> Option<(Ends, Ease)> {
     let keys = file::on(file::tracks(json).get(track)?);
     let (from, to) = (keys.get(index)?, keys.get(index + 1)?);
     // A smooth one follows its neighbours, not handles.

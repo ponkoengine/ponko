@@ -5,6 +5,8 @@
 //! ```sh
 //! cargo run -p ponko_lobby --example custom_rules
 //! ```
+// A default and then the fields that differ: what reads best here.
+#![allow(clippy::field_reassign_with_default)]
 
 use std::time::Duration;
 

@@ -145,6 +145,7 @@ impl Stand {
     }
 
     /// The other way: what a key says for `now`.
+    #[allow(clippy::wrong_self_convention)]
     pub fn from_here(&self, value: &Property, now: &KeyValue) -> KeyValue {
         match (self, value) {
             (Self::Flat(home), Property::Position) => {
@@ -493,12 +494,12 @@ impl<'l> Laying<'l> {
             (Who::Own(id), Some(word)) => Some((*id, word)),
             _ => None,
         };
-        if let Some((id, word)) = &own {
-            if self.loose.contains(&(*id, word.clone())) {
-                // It stays so when it is changed once more.
-                self.catches.values.entry(*id).or_default().insert(word.clone());
-                return;
-            }
+        if let Some((id, word)) = &own
+            && self.loose.contains(&(*id, word.clone()))
+        {
+            // It stays so when it is changed once more.
+            self.catches.values.entry(*id).or_default().insert(word.clone());
+            return;
         }
         let from_home = (who == root && places(value))
             .then(|| self.home(tx.doc(), who))

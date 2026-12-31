@@ -69,11 +69,11 @@ fn at_shot(doc: &Document, root: &Who, shot: &Shot, own: Eye) -> Option<Eye> {
 pub fn camera(open: &Open, doc: &Document, own: Option<Eye>, flat: bool) -> Option<Eye> {
     let root = open.root.as_ref()?;
     let tracks = open.timeline.tracks.iter().filter(|track| !track.muted);
-    let shots = tracks.filter_map(|track| match &track.kind {
+    let mut shots = tracks.filter_map(|track| match &track.kind {
         TrackKind::Shots(shots) if !shots.is_empty() => Some(shots),
         _ => None,
     });
-    let shots = shots.last()?;
+    let shots = shots.next_back()?;
     let own = own.unwrap_or(if flat {
         Eye::Flat {
             center: Vec2::ZERO,

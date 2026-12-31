@@ -2,6 +2,8 @@
 //! client address from the proxy's `X-Forwarded-For` header, but only when
 //! `LobbyLimits::trusted_proxies` names the proxy. The proxy here is a small
 //! TCP forwarder on this machine that adds the header, as Caddy or nginx do.
+// A default and then the fields that differ: what reads best here.
+#![allow(clippy::field_reassign_with_default)]
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};

@@ -362,7 +362,7 @@ mod tests {
         // The letters alone, without the soft edge that reaches past them.
         let theme = crate::ui::UiTheme {
             text_halo: false,
-            ..ctx.ui.theme().clone()
+            ..*ctx.ui.theme()
         };
         ctx.ui.set_theme(theme);
         ctx.update_touch_controls();

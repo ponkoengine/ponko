@@ -1793,13 +1793,13 @@ mod startup_tests {
             borderless.physical_position,
             "its monitor is there"
         );
-        let first = startup_settings(defaults(), Ok(borderless), &[laptop.clone()]);
+        let first = startup_settings(defaults(), Ok(borderless), std::slice::from_ref(&laptop));
         assert_eq!(first.physical_position, Some(IVec2::new(160, 90)), "centered");
         assert_eq!((first.size, first.decorations), (Vec2::new(1600.0, 900.0), false));
         // Far away on every side, also at the ends of what a file can hold.
         for p in [(6000, 200), (-5000, 0), (0, -900), (0, 1080), (i32::MAX, i32::MIN)] {
             for decorations in [true, false] {
-                let (at, size) = opens(p, (800.0, 600.0), decorations, &[laptop.clone()]);
+                let (at, size) = opens(p, (800.0, 600.0), decorations, std::slice::from_ref(&laptop));
                 assert_eq!((at, size), (IVec2::new(560, 240), Vec2::new(800.0, 600.0)), "{p:?}");
             }
         }

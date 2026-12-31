@@ -415,7 +415,7 @@ fn credits(ctx: &mut Ctx) {
         .layout(UiLayout::row(200.0).vertical())
         .name("credits")
         .id();
-    ctx.ui.label(area, &"a line\n".repeat(200));
+    ctx.ui.label(area, "a line\n".repeat(200));
     let back = ctx
         .ui
         .button(root, "Back")

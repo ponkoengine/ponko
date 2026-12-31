@@ -1,5 +1,7 @@
 //! A lobby server and clients in memory, on a simulated clock.
 #![allow(dead_code)]
+// A default and then the fields that differ: what reads best here.
+#![allow(clippy::field_reassign_with_default)]
 
 use std::time::Duration;
 

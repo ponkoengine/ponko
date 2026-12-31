@@ -608,7 +608,7 @@ mod tests {
         let mut grid = Grid::default();
         grid.reach(ivec2(-3, -20), ivec2(5, 2));
         for (i, cell) in [ivec2(-3, -20), ivec2(5, 2), ivec2(0, 0)].into_iter().enumerate() {
-            grid.set(cell, 7 + i as u32 | FLIP_D);
+            grid.set(cell, (7 + i as u32) | FLIP_D);
         }
         let whole = grid.part(grid.origin, grid.origin + grid.size - 1);
         for coding in [Coding::Csv, Coding::Plain, Coding::Zlib, Coding::Gzip] {

@@ -602,6 +602,7 @@ fn a_placed_tile_brings_its_class_and_properties_to_the_object() {
         );
         ctx.spawn_level_with("map.tmx", Vec2::ZERO, coin_options()).unwrap();
     });
+    #[allow(clippy::type_complexity)]
     let mut found: Vec<(u32, String, Option<i64>, Option<String>, bool)> = world
         .query::<(&LevelObject, Option<&Pickup>)>()
         .iter()

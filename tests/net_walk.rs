@@ -2,6 +2,8 @@
 //! ride platforms at once, 100 ms from the server and with lost packets, and
 //! the server never has to correct them.
 #![cfg(all(feature = "physics", feature = "physics3d"))]
+// A default and then the fields that differ: what reads best here.
+#![allow(clippy::field_reassign_with_default)]
 
 use ponko::d2;
 use ponko::d3;
@@ -333,7 +335,7 @@ fn a_3d_level_with_100_ms_of_delay_has_no_corrections() {
                     // Onto the platform, to ride it.
                     (pad.run, pad.side) = (i8::from(tick % 75 < 15), 1);
                 }
-                pad.jump = tick % 61 == 0;
+                pad.jump = tick.is_multiple_of(61);
                 ctx.net.replication.set_input(pad);
             })
             .system(move |ctx: &mut Ctx| {

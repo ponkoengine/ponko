@@ -248,7 +248,7 @@ fn place_name(field: &Field, i: usize) -> String {
     if let Some(name) = field.schema["x-ponko-names"][i].as_str() {
         return name.to_string();
     }
-    let ways: &[&str] = match field.component.as_ref() {
+    let ways: &[&str] = match field.component {
         "Joint3D" => &WAYS,
         "Joint2D" => &FLAT_WAYS,
         _ => &[],

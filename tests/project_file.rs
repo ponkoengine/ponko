@@ -204,7 +204,7 @@ fn the_file_on_the_disk_counts_and_its_changes_do_while_it_runs() {
             if ctx.time.sim_tick() == 2 {
                 common::reload::rewrite(
                     &edited,
-                    &text(r#""title": "Changed", "physics": { "gravity": [0, -50], "layers": ["crab"] }"#),
+                    text(r#""title": "Changed", "physics": { "gravity": [0, -50], "layers": ["crab"] }"#),
                 );
             }
         })
@@ -245,7 +245,7 @@ fn a_change_of_the_keys_counts_at_once_and_leaves_what_the_code_and_the_player_b
             if ctx.time.sim_tick() == 2 {
                 ctx.settings.rebind("duck", Key::V).unwrap();
                 ctx.input.set_action("boost", Action::button(Key::B));
-                common::reload::rewrite(&edited, &map(Key::J, "zoom"));
+                common::reload::rewrite(&edited, map(Key::J, "zoom"));
             }
             log.borrow_mut().push(ctx.input.actions().clone());
         })
@@ -359,7 +359,7 @@ fn the_window_and_the_games_settings_change_while_it_runs() {
             if ctx.time.sim_tick() == 2 {
                 let changed =
                     r#""window": { "size": [800, 600], "fit": "scale", "resizable": false }, "game": { "lives": 7 }"#;
-                common::reload::rewrite(&edited, &text(changed));
+                common::reload::rewrite(&edited, text(changed));
             }
         })
         .run_headless(5);

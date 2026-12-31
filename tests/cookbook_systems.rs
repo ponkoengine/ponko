@@ -280,7 +280,7 @@ fn follow_quests(ctx: &mut Ctx) {
         let (bag, flags) = (world.resource::<Bag>(), world.resource::<Flags>());
         for quest in &world.resource::<Quests>().quests {
             let at = log.0.entry(quest.id.clone()).or_default();
-            let mut died = &died[..];
+            let mut died = died;
             // `while`: what the player did long ago counts at once.
             while let Some(step) = quest.steps.get(at.step) {
                 let done = match &step.goal {

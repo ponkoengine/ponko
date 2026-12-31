@@ -67,7 +67,7 @@ fn crate_at(id: u32, tick: u32) -> NavObstacle {
     let mut o = match id {
         // Shuts the whole width between two walls and the tiles it is on, and
         // opens it again.
-        0 if tick / 40 % 2 == 0 => NavObstacle::cuboid(vec3(0.0, 0.5, -2.5), vec3(4.0, 1.0, 6.0)),
+        0 if (tick / 40).is_multiple_of(2) => NavObstacle::cuboid(vec3(0.0, 0.5, -2.5), vec3(4.0, 1.0, 6.0)),
         0 => NavObstacle::cuboid(vec3(0.0, 40.0, 0.0), Vec3::ONE),
         _ => {
             let row = (id % 6) as f32 * 5.0 - 12.5;
