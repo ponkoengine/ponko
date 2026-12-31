@@ -52,6 +52,9 @@ fn desc() -> TerrainHeightMapDesc {
 }
 
 fn plain(ctx: &mut Ctx) {
+    // One sample, asked for: a device that can't multisample smooths the
+    // edges of a frame asking for more, and these tests look at single pixels.
+    ctx.scene3d.post.msaa = 1;
     ctx.scene3d.sky.atmosphere = false;
     ctx.scene3d.lighting.shadows = false;
     ctx.scene3d.sky.fog_end = 1.0e6;

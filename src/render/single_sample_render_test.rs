@@ -322,6 +322,11 @@ fn gl_depth_reads_draw_the_frame_the_depth_binding_does() {
         let (Some(mut gl), Some(mut native)) = (Rig::gl_depth(samples), Rig::new(samples)) else {
             return;
         };
+        if native.renderer.copies_scene_depth().0 {
+            return crate::render::render_test_support::skip(
+                "this device has only the GL path, nothing to compare with",
+            );
+        }
         for rig in [&mut gl, &mut native] {
             scene(rig);
             let effect = rig.renderer.create_effect(&rig.device, "near", NEAR_GREEN).unwrap();

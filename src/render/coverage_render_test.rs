@@ -264,6 +264,9 @@ fn coverage_counts(pixels: &[u8]) -> (usize, usize, usize) {
 #[test]
 fn multisampled_cutouts_get_soft_edges_without_holes() {
     let Some(mut rig) = Rig::new(4) else { return };
+    if !crate::render::render_test_support::needs(&rig.device, crate::render::GpuFeature::Multisampling) {
+        return;
+    }
     diagonal_cutout(&mut rig);
     let (bg, inside, between) = coverage_counts(&rig.draw());
     // About half the screen on each side of the diagonal.

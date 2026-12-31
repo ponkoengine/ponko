@@ -758,12 +758,8 @@ impl Renderer {
         }
     }
 
-    /// The device (the tests of a lost GPU and of Direct3D's shaders).
-    #[cfg(all(
-        any(test, feature = "test-support"),
-        feature = "gpu-tests",
-        any(windows, feature = "bench-internals")
-    ))]
+    /// The device (tests).
+    #[cfg(all(any(test, feature = "test-support"), feature = "gpu-tests"))]
     #[doc(hidden)]
     pub fn device(&self) -> &wgpu::Device {
         &self.device
@@ -2455,6 +2451,7 @@ impl Renderer {
         let Some(texture) = self.three().resources.texture_array(slot).cloned() else {
             return;
         };
+        let layers = &*stored_layers(layers, self.device.adapter_info().backend);
         for (i, rgba) in layers.iter().enumerate() {
             self.queue.uploading(Upload::Textures).write_texture(
                 wgpu::TexelCopyTextureInfo {
@@ -2491,7 +2488,7 @@ impl Renderer {
 
     #[cfg(feature = "3d")]
     fn upload_texture_array(&mut self, width: u32, height: u32, layers: &[&[u8]], linear: bool) -> wgpu::Texture {
-        let layers = &*stored_layers(layers, self.device.adapter_info().backend == wgpu::Backend::Gl);
+        let layers = &*stored_layers(layers, self.device.adapter_info().backend);
         let size = wgpu::Extent3d {
             width,
             height,
@@ -3370,6 +3367,7 @@ impl Renderer {
     /// format) with their mipmaps; returns its id among the 3D arrays.
     #[cfg(all(feature = "3d", feature = "compressed-textures"))]
     pub fn create_compressed_texture_array(&mut self, slot: u32, layers: &[&super::block_format::CompressedImage]) {
+        let layers = &*stored_layers(layers, self.device.adapter_info().backend);
         let texture = super::blocks::upload(&self.device, &self.queue, "3d compressed texture array", layers, false);
         self.three().add_texture_array_at(slot, &texture);
     }
@@ -5810,16 +5808,20 @@ mod msaa_tests {
     }
 }
 
-/// The layers a texture array is made with. wgpu's GL backend (WebGL2, `gl`)
-/// makes a one-layer array an ordinary 2D texture, which shaders can't read
-/// as an array (it reads as nothing): there it gets a second layer, a copy
-/// of the first, which a read past the last layer returns anyway.
+/// The layers a texture array is made with: `layers`, and on wgpu's GL
+/// backend (WebGL2, `gl`), which makes an array of one layer or of six
+/// something shaders can't read as an array (see `gpu3d::array_layers`), a
+/// copy of the last, which a read past the last layer returns anyway.
 #[cfg(feature = "3d")]
-fn stored_layers<'s, 'a>(layers: &'s [&'a [u8]], gl: bool) -> std::borrow::Cow<'s, [&'a [u8]]> {
-    if gl && layers.len() == 1 {
-        std::borrow::Cow::Owned(vec![layers[0], layers[0]])
-    } else {
-        std::borrow::Cow::Borrowed(layers)
+pub(super) fn stored_layers<T: Copy>(layers: &[T], backend: wgpu::Backend) -> std::borrow::Cow<'_, [T]> {
+    let count = super::gpu3d::array_layers(backend, layers.len() as u32) as usize;
+    match layers.last() {
+        Some(&last) if count > layers.len() => {
+            let mut stored = layers.to_vec();
+            stored.resize(count, last);
+            std::borrow::Cow::Owned(stored)
+        }
+        _ => std::borrow::Cow::Borrowed(layers),
     }
 }
 
@@ -5828,15 +5830,18 @@ mod stored_layer_tests {
     use super::stored_layers;
 
     #[test]
-    fn one_layer_arrays_get_a_second_copy_on_gl_only() {
-        let (a, b): (&[u8], &[u8]) = (&[1, 2, 3, 4], &[5, 6, 7, 8]);
-        assert_eq!(&*stored_layers(&[a], true), &[a, a]);
-        assert_eq!(&*stored_layers(&[a], false), &[a]);
+    fn arrays_gl_would_take_for_something_else_get_their_last_layer_twice() {
+        use wgpu::Backend::{Gl, Metal};
+        assert_eq!(&*stored_layers(&['a'], Gl), &['a', 'a']);
+        assert_eq!(&*stored_layers(&['a'], Metal), &['a']);
         assert_eq!(
-            &*stored_layers(&[a, b], true),
-            &[a, b],
+            &*stored_layers(&['a', 'b'], Gl),
+            &['a', 'b'],
             "two layers are an array already"
         );
+        let six = ['a', 'b', 'c', 'd', 'e', 'f'];
+        assert_eq!(&*stored_layers(&six, Gl), &['a', 'b', 'c', 'd', 'e', 'f', 'f']);
+        assert_eq!(&*stored_layers(&six, Metal), &six);
     }
 }
 

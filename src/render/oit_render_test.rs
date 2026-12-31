@@ -1385,6 +1385,9 @@ fn of(errors: &[Error], method: Method) -> Error {
 #[test]
 fn weighted_oit_trades_sorting_errors_for_wider_tint_errors() {
     let Some(gpu) = support::gpu() else { return };
+    if !support::needs_depth_loads(&gpu.device, "depth peeling, the reference,") {
+        return;
+    }
     let rig = Rig::new(gpu, SIZE);
     let results = measure(&rig);
     for (scene, layers, errors) in results.iter().filter(|r| r.0 != "crossing_glass_model") {
@@ -1469,6 +1472,9 @@ fn weighted_oit_needs_only_webgl2_limits_and_one_blend_state() {
     let [sum, weight] = weighted_targets().map(Option::unwrap);
     assert_eq!(sum.blend, weight.blend, "WebGL2 can't blend each target its own way");
     let Some(full) = support::gpu() else { return };
+    if !support::needs_depth_loads(&full.device, "depth peeling, in the same rig,") {
+        return;
+    }
     let webgl2 = crate::render::GpuTier::WebGl2.device_limits(wgpu::Limits::default());
     let Some(limited) = support::gpu_with(|_| {
         Ok(wgpu::DeviceDescriptor {

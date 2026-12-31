@@ -35,7 +35,16 @@ impl Rig {
             ],
         });
         let white = Self::texture(&device, &queue, [255; 4], 1);
-        let renderer = Renderer3D::new(&device, &layout, wgpu::TextureFormat::Rgba8Unorm, 0, &white, 4, true);
+        let white_array = Self::array(&device, &queue, [255; 4]);
+        let renderer = Renderer3D::new(
+            &device,
+            &layout,
+            wgpu::TextureFormat::Rgba8Unorm,
+            0,
+            &white_array,
+            4,
+            true,
+        );
         let view = white.create_view(&Default::default());
         let sampler = device.create_sampler(&Default::default());
         let dummy = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -66,12 +75,22 @@ impl Rig {
     }
 
     fn texture(device: &wgpu::Device, queue: &wgpu::Queue, rgba: [u8; 4], mips: u32) -> wgpu::Texture {
+        Self::layers(device, queue, rgba, mips, 1)
+    }
+
+    /// The same colour as a texture array.
+    fn array(device: &wgpu::Device, queue: &wgpu::Queue, rgba: [u8; 4]) -> wgpu::Texture {
+        let layers = crate::render::render_test_support::array_layers(device, 1);
+        Self::layers(device, queue, rgba, 1, layers)
+    }
+
+    fn layers(device: &wgpu::Device, queue: &wgpu::Queue, rgba: [u8; 4], mips: u32, layers: u32) -> wgpu::Texture {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("material test texture"),
             size: wgpu::Extent3d {
                 width: 2,
                 height: 2,
-                depth_or_array_layers: 1,
+                depth_or_array_layers: layers,
             },
             mip_level_count: mips,
             sample_count: 1,
@@ -87,16 +106,16 @@ impl Rig {
                     mip_level: mip,
                     ..texture.as_image_copy()
                 },
-                &rgba.repeat((size * size) as usize),
+                &rgba.repeat((size * size * layers) as usize),
                 wgpu::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(4 * size),
-                    rows_per_image: None,
+                    rows_per_image: Some(size),
                 },
                 wgpu::Extent3d {
                     width: size,
                     height: size,
-                    depth_or_array_layers: 1,
+                    depth_or_array_layers: layers,
                 },
             );
         }
@@ -275,11 +294,12 @@ fn uniform_updates_reuse_bindings_and_resource_changes_sample_new_textures() {
     desc.arrays[0] = Some(0);
     rig.update(id, &desc, true);
     assert_eq!(rig.pixel(id, true), [102, 255, 255, 255]);
-    rig.renderer.add_texture_array(&red);
+    let red_array = Rig::array(&rig.device, &rig.queue, [255, 0, 0, 255]);
+    rig.renderer.add_texture_array(&red_array);
     rig.update(id, &desc, true);
     assert_eq!(rig.pixel(id, true), [102, 0, 0, 255]);
     rig.update(id, &desc, false);
-    let blue = Rig::texture(&rig.device, &rig.queue, [0, 0, 255, 255], 1);
+    let blue = Rig::array(&rig.device, &rig.queue, [0, 0, 255, 255]);
     desc.arrays[0] = Some(rig.renderer.add_texture_array(&blue));
     rig.update(id, &desc, true);
     assert_eq!(rig.pixel(id, true), [0, 0, 255, 255]);
@@ -325,5 +345,58 @@ fn material_update_cpu_cost() {
             "200 materials/frame, rebuild={rebuild}, 5 warmup + 100 frames: CPU p50={:.3}ms p95={:.3}ms",
             times[49], times[94]
         );
+    }
+}
+
+/// A shader reads every layer of a texture array whatever their number,
+/// also one, and six square ones, which OpenGL would otherwise make a plain
+/// texture and a cube map.
+#[test]
+fn a_material_reads_the_last_layer_of_an_array_of_any_length() {
+    use crate::prelude::*;
+    for layers in [1u8, 2, 6, 7, 12] {
+        let Some(mut ctx) = crate::render::render_test_support::offscreen_ctx((32, 32)) else {
+            return;
+        };
+        ctx.scene3d.sky.atmosphere = false;
+        ctx.scene3d.post.tonemap = crate::render::Tonemap::None;
+        ctx.scene3d.post.bloom = 0.0;
+        // Green in the last layer, red in the others.
+        let red = [255, 0, 0, 255].repeat(16);
+        let green = [0, 255, 0, 255].repeat(16);
+        let images: Vec<&[u8]> = (1..=layers)
+            .map(|l| if l == layers { &*green } else { &*red })
+            .collect();
+        let array = ctx
+            .gfx
+            .create_texture_array(4, 4, &images, crate::three::TextureKind::Color);
+        let shader = ctx.gfx.create_shader(
+            "last layer",
+            &format!(
+                "fn surface(s: Surface) -> Surface {{
+                    var o = s;
+                    o.unlit = true;
+                    o.albedo = textureSample(custom_array0, material_sampler, s.uv, {}).rgb;
+                    return o;
+                }}",
+                layers - 1
+            ),
+        );
+        let material = ctx
+            .gfx
+            .create_material(
+                MaterialDesc::default()
+                    .with_shader(shader)
+                    .with_custom_arrays([Some(array), None, None]),
+            );
+        let cube = ctx.gfx.create_mesh(&crate::render::MeshData::cube(4.0), material);
+        ctx.world
+            .spawn((crate::d3::Transform::default(), crate::render::Model::new(cube)));
+        ctx.scene3d.camera.position = vec3(0.0, 0.0, 5.0);
+        ctx.scene3d.camera.look_at(Vec3::ZERO);
+        ctx.render_frame();
+        let image = crate::render::camera_relative_views_render_test::capture(&mut ctx);
+        let [r, g, b, _] = image.pixel(16, 16);
+        assert!(r < 20 && g > 200 && b < 20, "{layers} layers: [{r}, {g}, {b}]");
     }
 }

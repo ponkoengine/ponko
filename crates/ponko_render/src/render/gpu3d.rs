@@ -269,9 +269,13 @@ pub(crate) fn gl_has_no_multisampled_textures(backend: wgpu::Backend) -> bool {
 /// a second layer that nothing reads, as `stored_layers` in `gpu.rs` does
 /// for texture arrays made from data. (A sun with one shadow cascade so
 /// costs a second, unused map on GL; every preset has two or more.)
+///
+/// It also takes every square texture of 6, 12, 18... layers for a cube map
+/// (wgpu's `is_cube_compatible`), which an array sampler can't read either:
+/// those get a layer more too.
 pub(super) fn array_layers(backend: wgpu::Backend, layers: u32) -> u32 {
-    if backend == wgpu::Backend::Gl {
-        layers.max(2)
+    if backend == wgpu::Backend::Gl && (layers <= 1 || layers.is_multiple_of(6)) {
+        layers + 1
     } else {
         layers
     }
@@ -282,15 +286,17 @@ mod array_layer_tests {
     use super::array_layers;
 
     #[test]
-    fn one_layer_arrays_get_a_second_layer_on_gl_only() {
-        assert_eq!(array_layers(wgpu::Backend::Gl, 1), 2);
+    fn arrays_gl_would_take_for_something_else_get_a_layer_more_there() {
+        assert_eq!(array_layers(wgpu::Backend::Gl, 1), 2, "not a plain 2D texture");
+        assert_eq!(array_layers(wgpu::Backend::Gl, 6), 7, "not a cube map");
+        assert_eq!(array_layers(wgpu::Backend::Gl, 12), 13, "nor an array of them");
         assert_eq!(
             array_layers(wgpu::Backend::Gl, 4),
             4,
             "more than one layer is an array already"
         );
         assert_eq!(array_layers(wgpu::Backend::Metal, 1), 1);
-        assert_eq!(array_layers(wgpu::Backend::Vulkan, 1), 1);
+        assert_eq!(array_layers(wgpu::Backend::Vulkan, 6), 6);
     }
 }
 
@@ -1799,6 +1805,7 @@ impl Renderer3D {
             };
         let views = baked.map(|baked| {
             let (header_layers, page_layers) = baked.layers();
+            let page_layers = array_layers(device.adapter_info().backend, page_layers);
             let size = (baked.header_side, baked.header_rows);
             let header = array(
                 "3d baked lighting",
@@ -2519,9 +2526,13 @@ impl Renderer3D {
 
     /// The sun's shadow map as the GPU holds it now: every cascade's depth,
     /// layer after layer (tests: what a kept shadow view still shows).
+    /// `None` on a device that can't copy a depth texture (OpenGL).
     #[cfg(any(test, feature = "test-support"))]
     #[doc(hidden)]
-    pub fn shadow_map_bytes(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Vec<u8> {
+    pub fn shadow_map_bytes(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Option<Vec<u8>> {
+        if !crate::render::render_test_support::has_depth_copies(device) {
+            return None;
+        }
         let map = &self.shadows.map;
         let (width, height, layers) = (map.width(), map.height(), map.depth_or_array_layers());
         let row = width * 4;
@@ -2553,7 +2564,7 @@ impl Renderer3D {
         queue.submit([encoder.finish()]);
         readback.map_async(wgpu::MapMode::Read, .., |r| r.unwrap());
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        readback.get_mapped_range(..).unwrap().to_vec()
+        Some(readback.get_mapped_range(..).unwrap().to_vec())
     }
 
     /// Every material pipeline key built so far (tests).

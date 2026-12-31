@@ -1,6 +1,6 @@
 //! Real opaque-scene refraction, compared with air and a thin wall.
 use super::super::regression_stage::{Setup, Stage, assert_similar};
-use super::super::render_test_support::Tolerance;
+use super::super::render_test_support::{Tolerance, skip};
 use super::{frame_checks::last_features, passes::Features};
 use crate::d3::Transform;
 use crate::prelude::*;
@@ -48,6 +48,9 @@ fn transmission_bends_background_rays_and_skips_the_copy_when_out_of_view() {
     let Some(mut stage) = stage(Setup::default()) else {
         return;
     };
+    if stage.info.backend == wgpu::Backend::Gl {
+        return skip("needs the refraction image's mip levels, which the GL backend draws without");
+    }
     backdrop(&mut stage);
     let air = stage.image();
     assert!(!last_features().unwrap().contains(Features::SPLIT));

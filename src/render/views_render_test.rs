@@ -11,7 +11,7 @@ use super::render_test_support::*;
 use super::views::WindowViews;
 use crate::camera::{RenderLayers, Viewport};
 use crate::prelude::*;
-use crate::render::AntiAliasing;
+use crate::render::{AntiAliasing, GpuFeature};
 use crate::three::{Camera3D, Scene3D, SkyLight, linear};
 
 /// Draws one frame of the stage's main camera and `ctx.scene3d.views` into
@@ -285,6 +285,11 @@ fn a_minimap_shows_icons_on_its_layer_the_main_camera_leaves_out() {
     );
     stage.ctx.scene3d.camera.layers = RenderLayers::ALL.without(1);
 
+    // The map's small shapes are mostly edges, which the reference has
+    // multisampled.
+    if !needs(&stage.device, GpuFeature::Multisampling) {
+        return stage.finish();
+    }
     check_reference(
         "views_minimap",
         &frame(&mut stage, &mut windows, true),

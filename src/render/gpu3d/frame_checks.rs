@@ -130,6 +130,9 @@ mod render_tests {
     #[test]
     fn cut_outs_get_their_coverage_pass_in_the_main_view_and_in_target_cameras() {
         let Some(mut rig) = cube() else { return };
+        if !crate::render::render_test_support::needs(&rig.device, crate::render::GpuFeature::Multisampling) {
+            return;
+        }
         rig.draw();
         let plain = last_features().unwrap();
         assert!(plain.contains(Features::MSAA.with(Features::SUN_SHADOWS)), "{plain}");

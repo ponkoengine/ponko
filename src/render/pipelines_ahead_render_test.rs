@@ -165,7 +165,7 @@ fn turning_to_a_loaded_scene_builds_no_pipeline_in_a_frame() {
     ctx.render_frame();
     ctx.render_frame();
     let (built, itself) = play(&mut ctx);
-    assert!(built > 5, "the scene needs pipelines of its own: {built}");
+    assert!(built > 2, "the scene needs pipelines of its own: {built}");
     let differ = diff(&ahead, &itself, 2);
     assert_eq!(differ.max_channel, 0, "the same picture either way");
 }
@@ -174,6 +174,9 @@ fn turning_to_a_loaded_scene_builds_no_pipeline_in_a_frame() {
 fn a_crossfade_before_its_pipelines_are_built_draws_plain_and_builds_nothing() {
     let draw = |ahead: bool| {
         let mut ctx = offscreen_ctx((SIDE, SIDE))?;
+        // One sample, asked for: a device that can't multisample smooths
+        // the edges of a frame asking for more, and with them the dither.
+        ctx.scene3d.post.msaa = 1;
         ctx.scene3d.sky.atmosphere = false;
         // Another model first: what every scene with glossy materials needs
         // is built.

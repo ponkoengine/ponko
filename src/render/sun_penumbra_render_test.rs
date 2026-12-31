@@ -120,6 +120,9 @@ fn pole_edges(stage: &mut Stage) -> (f32, f32) {
 #[test]
 fn contact_hardening_shadows_are_sharp_at_the_casters_foot_and_soft_far_from_it() {
     let Some(mut stage) = new_stage(MEASURE) else { return };
+    if !needs_depth_loads(&stage.device, "contact-hardening shadows") {
+        return;
+    }
     pole(&mut stage, ShadowFilter::ContactHardening);
     let (foot, tip) = pole_edges(&mut stage);
     // At 3 degrees the sun's disc seen from the pole is 0.052 wide per unit
@@ -188,6 +191,9 @@ fn contact_hardening_edges_keep_their_world_width_whatever_the_cascade() {
     // fixed filter's isn't.
     let tip = |filter, cascades| {
         let mut stage = new_stage(MEASURE)?;
+        if !needs_depth_loads(&stage.device, "contact-hardening shadows") {
+            return None;
+        }
         pole(&mut stage, filter);
         stage.ctx.scene3d.lighting.shadow_cascades = cascades;
         let (_, tip) = pole_edges(&mut stage);
@@ -265,6 +271,9 @@ fn border_edges(stage: &mut Stage) -> (f32, f32) {
 #[test]
 fn contact_hardening_edges_dont_jump_where_cascades_meet() {
     let Some(mut stage) = new_stage(MEASURE) else { return };
+    if !needs_depth_loads(&stage.device, "contact-hardening shadows") {
+        return;
+    }
     beam(&mut stage, ShadowFilter::ContactHardening);
     let (near, far) = border_edges(&mut stage);
     eprintln!("contact-hardening edge: {near:.3} in the near cascade, {far:.3} in the far one");
@@ -292,6 +301,9 @@ fn contact_hardening_references_the_pole_and_the_cascade_border() {
     let Some(mut stage) = new_stage((SIZE, SIZE)) else {
         return;
     };
+    if !needs_depth_loads(&stage.device, "contact-hardening shadows") {
+        return;
+    }
     pole(&mut stage, ShadowFilter::ContactHardening);
     let image = stage.settled(3);
     check_reference(
@@ -376,6 +388,9 @@ fn contact_hardening_follows_the_held_sun_direction() {
     let Some(mut stage) = new_stage((SIZE, SIZE)) else {
         return;
     };
+    if !needs_depth_loads(&stage.device, "contact-hardening shadows") {
+        return;
+    }
     pole(&mut stage, ShadowFilter::ContactHardening);
     stage.ctx.scene3d.lighting.shadow_sun_step = 0.08;
     let before = stage.settled(3);
@@ -446,6 +461,9 @@ fn the_gl_backend_draws_contact_hardening_as_the_fixed_filter() {
     let Some(mut other) = new_stage((SIZE, SIZE)) else {
         return;
     };
+    if !needs_depth_loads(&other.device, "the control's contact-hardening shadows") {
+        return stage.finish();
+    }
     pole(&mut other, ShadowFilter::ContactHardening);
     let real = other.settled(3);
     assert_differs(&real, &fixed, SAME_PICTURE, "contact-hardening off the GL backend");

@@ -146,7 +146,8 @@ fn identical_shaders_share_one_compile_and_one_pipeline_set() {
     // The plain one- and double-sided sets, with 4x multisampling's two
     // alpha-to-coverage pipelines each.
     assert_eq!(after.variant_sets - before.variant_sets, 2);
-    assert_eq!(after.pipelines - before.pipelines, 20);
+    let pipelines = if renderer.samples > 1 { 20 } else { 16 };
+    assert_eq!(after.pipelines - before.pipelines, pipelines);
     assert_eq!(after.key_bytes - before.key_bytes, RED.len());
 }
 
@@ -648,6 +649,9 @@ fn sample_changes_wait_for_pending_shader_reloads_to_settle() {
     let Some((device, mut renderer)) = rig() else {
         return;
     };
+    if !crate::render::render_test_support::needs(&device, crate::render::GpuFeature::Multisampling) {
+        return;
+    }
     let id = renderer.create_shader(&device, "pending.wgsl", RED).unwrap();
     renderer.defer_checks = true;
     renderer

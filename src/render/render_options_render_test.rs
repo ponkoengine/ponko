@@ -471,6 +471,9 @@ fn the_game_settings_reach_the_renderer_before_and_after_3d_is_made() {
 #[test]
 fn multisampling_falls_back_to_the_most_the_gpu_takes_below_the_request() {
     let Some(mut ctx) = offscreen_game() else { return };
+    if !crate::render::render_test_support::needs(renderer(&ctx).device(), crate::render::GpuFeature::Multisampling) {
+        return;
+    }
     // The offscreen renderer takes 1 and 4: 8 and 2 fall back to 4.
     for (wanted, used) in [(8, 4), (2, 4), (4, 4), (3, 4)] {
         ctx.scene3d.post.msaa = wanted;

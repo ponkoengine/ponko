@@ -570,7 +570,7 @@ fn stencil_materials_draw_on_the_webgl2_path() {
 
     // A scene reader splits the transparent pass off: the depth with its
     // stencil bits is copied and read as a float texture, and the pass
-    // tests the stencil without writing it.
+    // writes the stencil.
     let mut rig = Rig::webgl2().unwrap();
     let shader = rig.ctx.gfx.create_shader("reader", SCENE_READER);
     rig.renderer.create_shader(&rig.device, "reader", SCENE_READER).unwrap();
@@ -581,12 +581,17 @@ fn stencil_materials_draw_on_the_webgl2_path() {
         ..Default::default()
     }));
     rig.spawn(lake, vec3(-2.5, 2.5, 0.0), Vec3::ONE);
-    let (single, _) = strips_in(&mut rig, Some(Stencil::once(1))).unwrap();
+    let (single, crossed) = strips_in(&mut rig, Some(Stencil::once(1))).unwrap();
     assert_eq!(rig.renderer.shaders.depth_format(), stencil::STENCIL_FORMAT);
-    assert!(rig.renderer.stencil_read_only, "the transparent pass was split off");
+    assert!(rig.renderer.splits_transparent(), "the transparent pass was split off");
+    assert!(!rig.renderer.stencil_read_only, "it writes the stencil");
     assert!(
         rig.renderer.targets.as_ref().unwrap().depth_copy.is_some(),
         "the depth was copied"
     );
     assert!(single[0] > 40, "the stencil strip shows: {single:?}");
+    assert!(
+        blend_once(single, crossed),
+        "the crossing blends once beside the scene reader: {single:?} vs {crossed:?}"
+    );
 }

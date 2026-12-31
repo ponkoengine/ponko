@@ -124,8 +124,7 @@ impl StencilFace {
 ///   with the other transparent surfaces; `order` doesn't apply. They
 ///   write the stencil too while a transparent material that reads the
 ///   scene behind it is on screen: the pass then reads a copy of the scene
-///   depth, made each such frame (not on the GL backend, where that pass
-///   tests the stencil without writing it).
+///   depth, made each such frame.
 ///
 /// Scenes without stencil materials draw exactly as before: the depth
 /// target gets its stencil bits only once a material asks for them.

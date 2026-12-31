@@ -98,11 +98,14 @@ thread_local! {
 }
 
 impl UploadTimer {
-    /// `None` if the GPU can't do timestamp queries, or (after one
+    /// `None` if the GPU can't do timestamp queries or has no compute shaders
+    /// (OpenGL: the timestamps are written around an empty one), or (after one
     /// warning) if this process already holds all the timestamp query sets
     /// the engine takes (see `query_sets.rs`).
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Option<Self> {
-        if !device.features().contains(wgpu::Features::TIMESTAMP_QUERY) {
+        if !device.features().contains(wgpu::Features::TIMESTAMP_QUERY)
+            || device.limits().max_compute_workgroups_per_dimension == 0
+        {
             return None;
         }
         let lease = super::query_sets::lease(device, queue, "GPU upload timer")?;

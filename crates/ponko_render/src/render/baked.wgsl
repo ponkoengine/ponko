@@ -45,8 +45,11 @@ fn baked_at(i: f32) -> vec4<f32> {
 // (not one the material set there itself).
 fn baked_has_pages() -> bool {
     let pages = baked_at(4.0);
+    let made = u32(max(pages.y, 2.0));
+    let layers = textureNumLayers(custom_array1);
+    // On OpenGL 6, 12, 18... layers would be a cube map: one more is made.
     return pages.y > 0.5 && f32(textureDimensions(custom_array1).x) == pages.x
-        && f32(textureNumLayers(custom_array1)) == max(pages.y, 2.0);
+        && (layers == made || (made % 6u == 0u && layers == made + 1u));
 }
 
 // The baked indirect light at a surface at `world` facing `n` with

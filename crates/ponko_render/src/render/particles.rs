@@ -254,16 +254,32 @@ impl Particles {
             },
             count: None,
         };
+        // As the renderer makes it: on OpenGL the depth is a float texture,
+        // with one sample read through a sampler.
+        let float_depth = device.adapter_info().backend == wgpu::Backend::Gl;
+        let depth = if float_depth {
+            wgpu::TextureSampleType::Float { filterable: false }
+        } else {
+            wgpu::TextureSampleType::Depth
+        };
+        let sampler = wgpu::BindGroupLayoutEntry {
+            binding: 2,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
+            count: None,
+        };
+        let entries = [
+            texture(0, wgpu::TextureSampleType::Float { filterable: true }),
+            texture(1, depth),
+            sampler,
+        ];
         let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("particle test scene"),
-            entries: &[
-                texture(0, wgpu::TextureSampleType::Float { filterable: true }),
-                texture(1, wgpu::TextureSampleType::Depth),
-            ],
+            entries: &entries[..if float_depth && samples <= 1 { 3 } else { 2 }],
         });
         let scene = SceneDepth {
             layout: &layout,
-            adapt: &|source| super::gpu3d::for_samples(source, samples, false).into_owned(),
+            adapt: &|source| super::gpu3d::for_samples(source, samples, float_depth).into_owned(),
         };
         Self::new(
             device,

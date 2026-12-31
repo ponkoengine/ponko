@@ -426,8 +426,7 @@ impl Renderer3D {
         if split && self.depth_copy.is_none() && self.stencil.blended_writer() {
             self.depth_copy = Some(super::depth_copy::DepthCopy::new(device, self.samples));
         }
-        // The GL backend's copy predates this and keeps its read-only pass.
-        let copied = !self.float_depth && self.targets.as_ref().is_some_and(|t| t.depth_copy.is_some());
+        let copied = self.targets.as_ref().is_some_and(|t| t.depth_copy.is_some());
         self.stencil_read_only = self.stencil.any() && split && !copied;
     }
 
