@@ -243,6 +243,9 @@ pub(crate) struct OutputState {
     /// The chosen device is gone: the default plays while the engine
     /// looks for it.
     missing: bool,
+    /// Seconds between two looks for the missing device: more each time it
+    /// is there but won't open.
+    look: f32,
     /// There is no device: the engine keeps trying to open one, this many
     /// seconds after the last try.
     retry: Option<f32>,
@@ -267,6 +270,7 @@ impl OutputState {
             chosen: None,
             current: None,
             missing: false,
+            look: RETRY_SECONDS,
             retry: None,
             since: 0.0,
             events: Vec::new(),
@@ -280,15 +284,36 @@ impl OutputState {
         if let Some(chosen) = self.chosen.clone() {
             opened = self.outputs.open(Some(&chosen));
             self.missing = opened.is_none();
+            self.look = RETRY_SECONDS;
         }
         let opened = opened.or_else(|| self.outputs.open(None));
         let Some(opened) = opened else {
             self.current = None;
             return None;
         };
+        Some(self.take(opened))
+    }
+    /// `opened` is the output from now on.
+    fn take(&mut self, opened: Opened) -> Manager {
         self.current = opened.device;
         self.offline = opened.buffer;
-        Some(opened.manager)
+        opened.manager
+    }
+    /// Opens the missing chosen device if it is back, next to the default
+    /// that plays, which goes on if it won't open.
+    fn open_missing(&mut self) -> Option<Opened> {
+        let chosen = self.chosen.clone()?;
+        if !self.list().iter().any(|d| names(d, &chosen)) {
+            self.look = RETRY_SECONDS;
+            return None;
+        }
+        let opened = self.outputs.open(Some(&chosen));
+        if opened.is_some() {
+            self.missing = false;
+        } else {
+            self.look = (self.look * 2.0).min(MAX_RETRY_SECONDS);
+        }
+        opened
     }
     pub fn list(&mut self) -> Vec<AudioDevice> {
         self.outputs.list()
@@ -341,8 +366,14 @@ impl Audio {
     /// and the music going on from where they are. Whether a device opened;
     /// if not, the engine keeps trying.
     pub(crate) fn open_output(&mut self) -> bool {
-        let music_at = self.music_position();
         let opened = self.output.open_chosen();
+        self.play_on_output(opened)
+    }
+
+    /// Every voice and the music go on from where they are on `opened`.
+    /// Whether there is one; if not, the engine keeps trying.
+    fn play_on_output(&mut self, opened: Option<Manager>) -> bool {
+        let music_at = self.music_position();
         let ok = opened.is_some();
         self.manager = Some(opened);
         self.tracks.push(&self.buses);
@@ -427,18 +458,21 @@ impl Audio {
                 self.switched();
             }
         }
-        let wait = match self.output.retry {
-            None if self.output.missing => Some(RETRY_SECONDS),
-            retry => retry,
-        };
-        if wait.is_some_and(|wait| self.output.since >= wait) {
+        if let Some(wait) = self.output.retry {
+            // Nothing plays: any device will do.
+            if self.output.since >= wait {
+                self.output.since = 0.0;
+                if self.reopen() {
+                    self.switched();
+                }
+            }
+        } else if self.output.missing && self.output.since >= self.output.look {
+            // The default plays: only the chosen one is better.
             self.output.since = 0.0;
-            let back = match self.output.chosen.clone() {
-                // The default plays: only the chosen one is better.
-                Some(chosen) if self.output.retry.is_none() => self.output.list().iter().any(|d| names(d, &chosen)),
-                _ => true,
-            };
-            if back && self.reopen() {
+            if let Some(opened) = self.output.open_missing() {
+                self.close_output();
+                let manager = self.output.take(opened);
+                self.play_on_output(Some(manager));
                 self.switched();
             }
         }
@@ -529,6 +563,11 @@ pub mod fake {
         pub opened: Vec<(String, Output)>,
         /// Outputs open as `PONKO_MUTE` opens the device's.
         pub muted: bool,
+        /// The device that is there but won't open, as one another program
+        /// has for itself.
+        pub busy: Option<String>,
+        /// How often `busy` was tried.
+        pub refused: u32,
     }
     #[derive(Clone, Default)]
     pub struct FakeOutputs(pub Arc<Mutex<Devices>>);
@@ -551,6 +590,10 @@ pub mod fake {
                 Some(wanted) => devices.list.iter().find(|d| names(d, wanted))?.clone(),
                 None => devices.list.iter().find(|d| d.default)?.clone(),
             };
+            if devices.busy.as_ref() == Some(&found.id) {
+                devices.refused += 1;
+                return None;
+            }
             let (manager, buffer) = Manager::buffer_with(48_000, main_track(devices.muted))?;
             let reader = crate::dsp::buffer::Output {
                 renderer: buffer.renderer.clone(),
