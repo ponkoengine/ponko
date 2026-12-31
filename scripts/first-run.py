@@ -2,7 +2,7 @@
 """A new user's first run of a published release, from crates.io only.
 
     first-run.py VERSION [--dir DIR] [--templates 2d,3d,headless,server,plugin]
-                         [--window] [--dry-run]
+                         [--programs] [--window] [--dry-run]
     first-run.py selftest
 
 Run it on each OS after `cargo publish` (RELEASING.md, step 5.5), from
@@ -14,9 +14,14 @@ what a user sees. It does what getting-started.md tells a new user to do:
 2. `ponko new` each template, with the engine dependency set to exactly
    VERSION (a candidate, 0.2.0-rc.1, is never picked by `"0.2"`), then
    `cargo test` in each; the headless one also runs (`TICKS=60 cargo run`).
-3. "Your first game": `cargo new`, `cargo add ponko@=VERSION`, the guide's
-   first program in src/main.rs and a `cargo build`. With `--window` it also
-   runs it (it opens a window; press Escape).
+3. "Your first game": `cargo new`, `cargo add ponko@=VERSION`, the first
+   program of the README, the guide's front page and Getting started in
+   src/main.rs (each different one in turn) and a `cargo build`. With
+   `--window` it also runs them (each opens a window; press Escape).
+
+`--programs` does only step 3, in a minute or two: run it whenever one of
+those programs changes, with the newest release's version. What stands next
+to `cargo add ponko` has to compile with what that command installs.
 
 Every step prints its command; the first failure stops the run and the exit
 code is 1. `--dry-run` prints the commands without running them. DIR defaults
@@ -40,11 +45,21 @@ SEMVER = re.compile(r"^\d+\.\d+\.\d+(-rc\.[1-9]\d*)?$")
 
 
 
-def first_game():
-    """The guide's first program: the first whole one of getting-started.md."""
-    with open(os.path.join(ROOT, "book", "src", "getting-started.md"), encoding="utf-8") as f:
-        programs = re.findall(r"(?s)```rust\n(use ponko::prelude::\*;\n\nfn main\(\).*?)```", f.read())
-    return next(p for p in programs if 'load_texture("crab.png")' in p)
+# Where a newcomer finds a first program next to `cargo add ponko`.
+FIRST_PROGRAMS = ("README.md", "book/src/introduction.md", "book/src/getting-started.md")
+
+
+def first_games():
+    """{program: [pages]}: the first whole program of each of FIRST_PROGRAMS."""
+    found = {}
+    for page in FIRST_PROGRAMS:
+        with open(os.path.join(ROOT, page), encoding="utf-8") as f:
+            programs = re.findall(r"(?s)```rust\n(use ponko::prelude::\*;\n.*?)```", f.read())
+        program = next((p for p in programs if "fn main()" in p and 'load_texture("crab.png")' in p), None)
+        if program is None:
+            raise SystemExit(f"first-run: {page} has no first program that loads crab.png")
+        found.setdefault(program, []).append(page)
+    return found
 
 
 def pixel_png():
@@ -95,37 +110,38 @@ class Runner:
         return result.stdout or ""
 
 
-def first_run(version, root, templates, window, dry_run):
+def first_run(version, root, templates, window, dry_run, programs_only=False):
     r = Runner(dry_run)
     if not dry_run:
         os.makedirs(root, exist_ok=True)
     cli_root = os.path.join(root, "cli")
     ponko = os.path.join(cli_root, "bin", "ponko.exe" if os.name == "nt" else "ponko")
 
-    # 1. The command-line tool.
-    r.run(["cargo", "install", "ponko_cli", "--version", f"={version}", "--locked",
-           "--root", cli_root], cwd=root)
-    said = r.run([ponko, "--version"], cwd=root, capture=True)
-    if not dry_run and version not in said:
-        raise SystemExit(f"first-run: `ponko --version` says {said.strip()!r}, not {version}")
+    if not programs_only:
+        # 1. The command-line tool.
+        r.run(["cargo", "install", "ponko_cli", "--version", f"={version}", "--locked",
+               "--root", cli_root], cwd=root)
+        said = r.run([ponko, "--version"], cwd=root, capture=True)
+        if not dry_run and version not in said:
+            raise SystemExit(f"first-run: `ponko --version` says {said.strip()!r}, not {version}")
 
-    # 2. Each template, against exactly this release.
-    for kind in templates:
-        name = f"game-{kind}"
-        project = os.path.join(root, name)
-        r.run([ponko, "new", name, f"--{kind}"], cwd=root)
-        manifest = os.path.join(project, "Cargo.toml")
-        print(f"# pin ponko = \"={version}\" in {manifest}")
-        if not dry_run:
-            with open(manifest, encoding="utf-8") as f:
-                text, changed = pin_engine(f.read(), version)
-            if not changed:
-                raise SystemExit(f"first-run: no `ponko` dependency in {manifest}")
-            with open(manifest, "w", encoding="utf-8") as f:
-                f.write(text)
-        r.run(["cargo", "test"], cwd=project)
-        if kind == "headless":
-            r.run(["cargo", "run"], cwd=project, env={"TICKS": "60"})
+        # 2. Each template, against exactly this release.
+        for kind in templates:
+            name = f"game-{kind}"
+            project = os.path.join(root, name)
+            r.run([ponko, "new", name, f"--{kind}"], cwd=root)
+            manifest = os.path.join(project, "Cargo.toml")
+            print(f"# pin ponko = \"={version}\" in {manifest}")
+            if not dry_run:
+                with open(manifest, encoding="utf-8") as f:
+                    text, changed = pin_engine(f.read(), version)
+                if not changed:
+                    raise SystemExit(f"first-run: no `ponko` dependency in {manifest}")
+                with open(manifest, "w", encoding="utf-8") as f:
+                    f.write(text)
+            r.run(["cargo", "test"], cwd=project)
+            if kind == "headless":
+                r.run(["cargo", "run"], cwd=project, env={"TICKS": "60"})
 
     # 3. "Your first game", by hand.
     game = os.path.join(root, "my_game")
@@ -133,18 +149,20 @@ def first_run(version, root, templates, window, dry_run):
     r.run(["cargo", "add", f"ponko@={version}"], cwd=game)
     # The guide saves the picture in assets/ next to Cargo.toml, where the
     # engine looks for it; anywhere else `--window` stops at "not found".
-    print(f"# write the guide's first program to {game}/src/main.rs and assets/crab.png")
     if not dry_run:
-        with open(os.path.join(game, "src", "main.rs"), "w", encoding="utf-8") as f:
-            f.write(first_game())
         os.makedirs(os.path.join(game, "assets"), exist_ok=True)
         with open(os.path.join(game, "assets", "crab.png"), "wb") as f:
             f.write(pixel_png())
-    r.run(["cargo", "build"], cwd=game)
-    if window:
-        r.run(["cargo", "run"], cwd=game)
-    print(f"first-run: {version} works from crates.io ({', '.join(templates)} and the first game)."
-          f" Delete {root} when done.")
+    for program, pages in first_games().items():
+        print(f"# write the first program of {', '.join(pages)} to {game}/src/main.rs")
+        if not dry_run:
+            with open(os.path.join(game, "src", "main.rs"), "w", encoding="utf-8") as f:
+                f.write(program)
+        r.run(["cargo", "build"], cwd=game)
+        if window:
+            r.run(["cargo", "run"], cwd=game)
+    checked = "the first programs" if programs_only else f"{', '.join(templates)} and the first programs"
+    print(f"first-run: {version} works from crates.io ({checked}). Delete {root} when done.")
 
 
 def selftest():
@@ -167,7 +185,8 @@ def selftest():
         kinds.append(kind)
         i += 12 + n
     assert kinds == [b"IHDR", b"IDAT", b"IEND"], kinds
-    assert first_game().endswith("}\n")
+    games = first_games()
+    assert all(p.endswith("}\n") for p in games) and sum(map(len, games.values())) == len(FIRST_PROGRAMS)
     print("first-run.py selftest: ok")
 
 
@@ -179,7 +198,9 @@ def main():
     p.add_argument("--dir", help="where to make the projects (default: a new temporary folder)")
     p.add_argument("--templates", default=",".join(TEMPLATES),
                    help=f"comma-separated, from {', '.join(TEMPLATES)}")
-    p.add_argument("--window", action="store_true", help="also run the first game (opens a window)")
+    p.add_argument("--programs", action="store_true",
+                   help="only the first programs of the README and the guide, not the tool and the templates")
+    p.add_argument("--window", action="store_true", help="also run the first programs (each opens a window)")
     p.add_argument("--dry-run", action="store_true", help="print the commands only")
     a = p.parse_args()
     version = a.version.removeprefix("v")
@@ -195,7 +216,7 @@ def main():
                      if a.dry_run else tempfile.mkdtemp(prefix=f"ponko-first-run-{version}-"))
     if a.dir and not a.dry_run and os.path.isdir(a.dir) and os.listdir(a.dir):
         p.error(f"{a.dir} is not empty")
-    first_run(version, os.path.abspath(root), templates, a.window, a.dry_run)
+    first_run(version, os.path.abspath(root), templates, a.window, a.dry_run, a.programs)
 
 
 if __name__ == "__main__":

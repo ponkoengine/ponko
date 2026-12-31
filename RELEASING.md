@@ -27,8 +27,13 @@ release branch (`v0.1.1` on `release-0.1`, see
    `Cargo.lock` (`cargo check --workspace`).
    Also update the dependency lines the guide and the project templates
    show (`ponko = "X.Y"` in `book/src/getting-started.md`, both tutorials and
-   `crates/ponko_cli/templates/*/Cargo.toml.liquid`); the check in step 3 names
-   any that is left. The "Which version?" note under every guide title needs no
+   `crates/ponko_cli/templates/*/Cargo.toml.liquid`) and the tag in the
+   `cargo generate … --tag vX.Y.Z` lines (`getting-started.md` and
+   `crates/ponko_cli/README.md`); the check in step 3 names any that is left.
+   What stands next to `cargo add ponko` is code for the version that command
+   installs: the first programs of `README.md`, `book/src/introduction.md` and
+   `book/src/getting-started.md` compile with the newest release and with
+   `main`, and Getting started's **not in X.Y.Z** notes name the newest release. The "Which version?" note under every guide title needs no
    edit: `scripts/guide-note.py` reads the version from the root `Cargo.toml`.
 3. `python3 scripts/release-check.py check vX.Y.Z` lists what still disagrees
    (it does not need the tag to exist), and `cargo publish --workspace
@@ -145,8 +150,10 @@ release branch (`v0.1.1` on `release-0.1`, see
       run it again: crates already published are skipped. Then check, on
       macOS, Linux and Windows, what a new user gets from crates.io:
       `python3 scripts/first-run.py X.Y.Z` (installs `ponko_cli`, makes and
-      tests each template against exactly that version, builds the guide's
-      first program). Linux may be the `first-run` marker of the
+      tests each template against exactly that version, builds the first
+      programs of the README and the guide). Between releases, a change to one
+      of those programs is checked the same way against the newest release:
+      `python3 scripts/first-run.py X.Y.Z --programs`. Linux may be the `first-run` marker of the
       [release-time CI](#release-time-ci).
    6. **Redeploy the website** (https://ponko.dev/, which builds the guide
       from `main`; its own repository, `ponkoengine/ponko-website`): retry

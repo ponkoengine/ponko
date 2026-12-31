@@ -210,19 +210,25 @@ def release_notes(section, link=None):
 
 
 # Where the docs and templates write the engine's own version requirement.
-PIN_FILES = ("README.md", "book/src/*.md", "book/src/*/*.md",
+PIN_FILES = ("README.md", "book/src/*.md", "book/src/*/*.md", "crates/ponko_cli/README.md",
              "crates/ponko_cli/templates/*/Cargo.toml.liquid", "crates/ponko_cli/templates/*/README.md")
 PIN = re.compile(r'^\s*ponko\s*=\s*(?:\{\s*version\s*=\s*)?"(\d+\.\d+)(?:\.\d+)?(?:-rc\.\d+)?"', re.M)
+# `cargo generate ... --tag vX.Y.Z`: the templates of `main` don't fit the engine on crates.io.
+TEMPLATE_TAG = re.compile(r"(cargo generate\b[^\n]*? --tag v)(\d+\.\d+\.\d+(?:-rc\.\d+)?)")
 
 
 def pin_problems(version, texts):
-    """Messages for each `ponko = "X.Y"` line in `texts` ({name: text}) that is not `version`'s minor."""
+    """Messages for each `ponko = "X.Y"` line in `texts` ({name: text}) that is not `version`'s minor,
+    and each cargo-generate line that takes the templates of another release."""
     minor = ".".join(version.split("-")[0].split(".")[:2])
     out = []
     for name, text in sorted(texts.items()):
         for found in PIN.finditer(text):
             if found.group(1) != minor:
                 out.append(f'{name} tells people to depend on ponko "{found.group(1)}", not "{minor}"')
+        for found in TEMPLATE_TAG.finditer(text):
+            if found.group(2) != version:
+                out.append(f"{name} takes the cargo-generate templates of v{found.group(2)}, not v{version}")
     return out
 
 
@@ -247,7 +253,8 @@ def bumped(version, files, names):
     pins (pin_texts()); names: the publishable crates. A publishable crate's
     `[package] version` becomes `version`, every one-line requirement on a
     sibling (`ponko_ecs = { path = ..., version = "..." }`, in any manifest)
-    too, and each `ponko = "X.Y"` pin the version's minor. A candidate's pins
+    too, each `ponko = "X.Y"` pin the version's minor, and each cargo-generate
+    line the version's tag. A candidate's pins
     name the candidate itself (`ponko = "0.2.0-rc.1"`): Cargo never picks a
     pre-release for `"0.2"`, so a project made by `ponko new` of the candidate,
     or from the guide, would not build until the release. `"0.2.0-rc.1"`
@@ -265,6 +272,7 @@ def bumped(version, files, names):
             new = sibling.sub(lambda m: m.group(1) + version + m.group(2), new)
         else:
             new = PIN.sub(lambda m: re.sub(r'"[^"]+"$', f'"{pin}"', m.group(0)), new)
+            new = TEMPLATE_TAG.sub(lambda m: m.group(1) + version, new)
         if new != text:
             out[name] = new
     return out
@@ -633,6 +641,11 @@ def selftest():
     assert final["book/src/3d.md"] == 'x\nponko = { version = "0.2", features = ["3d"] }\nponko = "0.2"\n', \
         "the release puts the minor back"
     assert pin_problems("0.2.0", {k: v for k, v in final.items() if k.endswith(".md")}) == []
+    generate = "cargo generate --git https://example.com/ponko --tag v0.1.0 templates/2d\n"
+    assert pin_problems("0.2.0", {"a.md": generate}) == [
+        "a.md takes the cargo-generate templates of v0.1.0, not v0.2.0"]
+    assert bumped("0.2.0", {"a.md": generate}, {"ponko"})["a.md"] == generate.replace("v0.1.0", "v0.2.0")
+    assert TEMPLATE_TAG.search(pin_texts()["book/src/getting-started.md"]), "the guide's line names a release"
     real = license_problems()
     assert real == [], f"the sub-crates' license files: {real}"
     names = {n for n, _, _ in crates()}

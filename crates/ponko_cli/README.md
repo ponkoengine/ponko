@@ -35,7 +35,7 @@ The templates are also usable with
 [cargo-generate](https://github.com/cargo-generate/cargo-generate):
 
 ```sh
-cargo generate --git https://github.com/ponkoengine/ponko crates/ponko_cli/templates/2d
+cargo generate --git https://github.com/ponkoengine/ponko --tag v0.2.0 crates/ponko_cli/templates/2d
 ```
 
 - Getting started: <https://ponko.dev/guide/getting-started.html>

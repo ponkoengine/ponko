@@ -83,8 +83,12 @@ instead (for features that are only on `main` so far, see below).
 
 The same templates work with
 [cargo-generate](https://github.com/cargo-generate/cargo-generate), if you
-have it: `cargo generate --git https://github.com/ponkoengine/ponko
-crates/ponko_cli/templates/2d` (or `3d`, `headless`).
+have it. `--tag` takes the templates of the release, which fit the engine on
+crates.io (without it you get those of `main`):
+
+```sh
+cargo generate --git https://github.com/ponkoengine/ponko --tag v0.2.0 crates/ponko_cli/templates/2d   # or 3d, headless
+```
 
 ### The fast debug profile
 
@@ -138,9 +142,10 @@ Its API reference is [on docs.rs](https://docs.rs/ponko/latest/ponko/).
 **This guide matches the `main` branch**, which can be ahead of the release on
 crates.io: the note under every page's title names the version `main` is at and
 says how many changes it has that no release has yet. A section or call that is
-only on `main` says so: **not in 0.2.0**, on `main` for 0.3.0. Everything else,
-the tutorials included, works with the newest release from crates.io.
-To use `main`, depend on it instead:
+only on `main` says so where that has been noticed: **not in 0.2.0**, on `main`
+for 0.3.0. The program below works with both. If another one doesn't compile
+with the release, that is the likely reason, and `main` is the way to follow
+it. To use `main`, depend on it instead:
 `ponko = { git = "https://github.com/ponkoengine/ponko" }` (or
 `cargo add ponko --git https://github.com/ponkoengine/ponko`); the guide's
 examples compile against that line. The [changelog](../../CHANGELOG.md) lists
@@ -159,20 +164,28 @@ the build):
 ```rust
 use ponko::prelude::*;
 
-fn main() {
-    Game::new("My Game", 800, 600)
-        .setup(|ctx| {
-            let crab = ctx.gfx.load_texture("crab.png");
-            let mut pos = vec2(400.0, 300.0);
+struct Crab {
+    picture: Texture,
+    place: Vec2,
+}
 
-            move |ctx: &mut Ctx| {
-                if ctx.input.key_down(Key::Right) { pos.x += 200.0 * ctx.time.dt(); }
-                if ctx.input.key_down(Key::Left)  { pos.x -= 200.0 * ctx.time.dt(); }
-                if ctx.input.key_pressed(Key::Escape) { ctx.quit(); }
-                ctx.gfx.draw(crab, pos);
-            }
-        })
-        .run();
+fn main() {
+    Game::new("My Game", 800, 600).setup(setup).system(frame).run();
+}
+
+// Runs once, when the game starts.
+fn setup(ctx: &mut Ctx) {
+    let picture = ctx.gfx.load_texture("crab.png");
+    ctx.world.insert_resource(Crab { picture, place: vec2(400.0, 300.0) });
+}
+
+// Runs every frame.
+fn frame(ctx: &mut Ctx) {
+    if ctx.input.key_pressed(Key::Escape) { ctx.quit(); }
+    let crab = ctx.world.resource_mut::<Crab>();
+    if ctx.input.key_down(Key::Right) { crab.place.x += 200.0 * ctx.time.dt(); }
+    if ctx.input.key_down(Key::Left) { crab.place.x -= 200.0 * ctx.time.dt(); }
+    ctx.gfx.draw(crab.picture, crab.place);
 }
 ```
 
@@ -215,12 +228,31 @@ is the one that says what is wrong. A project from `ponko new` (above) needs
 no picture: the sprites of its level show the built-in `shape:square` and
 `shape:circle`.
 
-`setup` runs once and returns a closure that runs every frame. In C++, the
-per-frame code is a frame `system` and the state lives in variables it
-captures. Variables you
-create in `setup` and move into the closure are your game state. For small
-games that's all you need; when things grow, move to
+`setup` runs once, `frame` is a system that runs every frame, and `Crab` is
+what the game remembers in between: a resource, a value the world holds one
+of. In C++ the state lives in variables the system captures. For small games
+that's all you need; when things grow, move to
 [entities and systems](ecs.md).
+
+On `main` (**not in 0.2.0**), `setup` may also return a closure that runs
+every frame, and the variables moved into it are the state. Many small
+examples in this guide are written that way:
+
+```rust
+# use ponko::prelude::*;
+# fn main() {
+Game::new("My Game", 800, 600)
+    .setup(|ctx| {
+        let crab = ctx.gfx.load_texture("crab.png");
+        let mut x = 400.0;
+        move |ctx: &mut Ctx| {
+            x += 20.0 * ctx.time.dt();
+            ctx.gfx.draw(crab, vec2(x, 300.0));
+        }
+    })
+    .run();
+# }
+```
 
 Everything here comes in with `use ponko::prelude::*;`: `Game`, `Ctx`,
 `Vec2`, `Color`, `Key`, the ECS types and the common components. Add
