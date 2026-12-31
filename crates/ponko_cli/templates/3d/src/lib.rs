@@ -9,6 +9,10 @@ use ponko::options::OptionsPage;
 use ponko::prelude::*;
 use serde::{Deserialize, Serialize};
 
+// Which project this is, so that cargo doesn't take a copy of it for this one:
+// see `.cargo/config.toml`.
+const _: Option<&str> = option_env!("PONKO_PROJECT");
+
 /// Numbers to tune without recompiling, loaded from `assets/settings.json`.
 /// In debug builds, saving the file changes them in the running game.
 #[derive(Serialize, Deserialize)]

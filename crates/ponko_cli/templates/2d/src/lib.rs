@@ -9,6 +9,10 @@ use ponko::options::OptionsPage;
 use ponko::prelude::*;
 use serde::{Deserialize, Serialize};
 
+// Which project this is, so that cargo doesn't take a copy of it for this one:
+// see `.cargo/config.toml`.
+const _: Option<&str> = option_env!("PONKO_PROJECT");
+
 /// The size of the playing field, in world units. A window of any size, and a
 /// phone, shows all of it.
 pub const ARENA: Vec2 = Vec2::new(800.0, 600.0);

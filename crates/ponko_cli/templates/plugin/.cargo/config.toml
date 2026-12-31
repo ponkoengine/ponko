@@ -8,3 +8,9 @@
 # To keep everything in this project's target/, delete the line `build-dir`.
 [build]
 build-dir = "{cargo-cache-home}/ponko-build"
+# In that one folder cargo takes two projects with the same name, such as two
+# copies of this one, for the same, and may give one the other's program. The
+# line with PONKO_PROJECT in src/lib.rs has it look at this folder too. Another
+# crate that you add to the project needs that line as well.
+[env]
+PONKO_PROJECT = { value = "", relative = true, force = true }

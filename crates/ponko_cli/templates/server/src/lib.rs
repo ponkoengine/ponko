@@ -13,6 +13,10 @@ use ponko::server::{LogLevel, ServerStatus, log};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+// Which project this is, so that cargo doesn't take a copy of it for this one:
+// see `.cargo/config.toml`.
+const _: Option<&str> = option_env!("PONKO_PROJECT");
+
 /// Numbers to tune without recompiling, loaded from `assets/settings.json`.
 #[derive(Serialize, Deserialize)]
 pub struct Settings {
