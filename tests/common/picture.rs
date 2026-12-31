@@ -69,8 +69,8 @@ pub fn read(texture: &wgpu::Texture, device: &wgpu::Device, queue: &wgpu::Queue)
     let bytes = buffer.slice(..).get_mapped_range().unwrap();
     let pixels = bytes
         .chunks_exact(row as usize)
-        .flat_map(|r| r[..size.x as usize * 4].chunks_exact(4))
-        .map(|p| [p[0], p[1], p[2], p[3]])
+        .flat_map(|r| r[..size.x as usize * 4].as_chunks::<4>().0)
+        .copied()
         .collect();
     Picture { size, pixels }
 }

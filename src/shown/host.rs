@@ -23,6 +23,8 @@ use crate::render::Gpu;
 const WAITING: usize = 4096;
 /// How long somebody who connects may take to say who they are.
 const PATIENCE: Duration = Duration::from_secs(5);
+/// How long after pictures that can't be found the next may still come.
+const OTHERS_COME: Duration = Duration::from_secs(2);
 
 /// A game that is shown here; see the [module](super).
 pub struct Shown {
@@ -43,7 +45,8 @@ struct State {
     /// The connection to the game, once it has said who it is.
     game: Option<TcpStream>,
     ended: bool,
-    problem: Option<String>,
+    /// Since when there are no pictures, and why.
+    problem: Option<(Instant, String)>,
     screen: Option<Screen>,
     focus: bool,
     quiet: bool,
@@ -156,9 +159,15 @@ impl Shown {
     }
 
     /// Why there are no pictures, if something is wrong with them.
+    ///
+    /// Pictures of a size that the game has already left, or of a game that
+    /// has just ended, are gone too when a busy host looks for them: so it
+    /// is only a problem once a running game has made no others for a while.
     #[must_use]
     pub fn problem(&self) -> Option<String> {
-        self.link.state().problem.clone()
+        let state = self.link.state();
+        let (since, why) = state.problem.as_ref()?;
+        (since.elapsed() > OTHERS_COME && !state.ended).then(|| why.clone())
     }
 
     /// The screen the game has from now on. Each other size makes new
@@ -499,10 +508,9 @@ impl Link {
                             state.gallery = Some(Arc::new(gallery));
                             state.problem = None;
                         }
-                        // The next ones may be on their way already.
                         Err(problem) => {
                             state.gallery = None;
-                            state.problem = Some(problem);
+                            state.problem = Some((Instant::now(), problem));
                         }
                     }
                 }
