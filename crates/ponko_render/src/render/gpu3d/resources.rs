@@ -1530,8 +1530,12 @@ pub struct MaterialBindings {
 
 /// The sampler every material reads its images through: repeating,
 /// trilinear, and anisotropic up to `anisotropy` samples (1, 2, 4, 8 or 16;
-/// 1 is plain trilinear filtering).
+/// 1 is plain trilinear filtering). A software driver filters plainly at any
+/// level: Mesa's reads black from an anisotropic sampler where the
+/// coordinates don't change over the pixels (a mesh without any), and the
+/// samples would cost it the most.
 pub(super) fn material_sampler(device: &wgpu::Device, anisotropy: u16) -> wgpu::Sampler {
+    let software = device.adapter_info().device_type == wgpu::DeviceType::Cpu;
     device.create_sampler(&wgpu::SamplerDescriptor {
         label: Some("3d material sampler"),
         address_mode_u: wgpu::AddressMode::Repeat,
@@ -1539,7 +1543,7 @@ pub(super) fn material_sampler(device: &wgpu::Device, anisotropy: u16) -> wgpu::
         mag_filter: wgpu::FilterMode::Linear,
         min_filter: wgpu::FilterMode::Linear,
         mipmap_filter: wgpu::MipmapFilterMode::Linear,
-        anisotropy_clamp: anisotropy.max(1),
+        anisotropy_clamp: if software { 1 } else { anisotropy.max(1) },
         ..Default::default()
     })
 }
