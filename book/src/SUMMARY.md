@@ -177,6 +177,7 @@
   - [Threads on the web](web-threads.md)
 - [iOS: games on iPhone and iPad](ios.md)
 - [Android: games on phones and tablets](android.md)
+- [PlayStation, Xbox and Switch](consoles.md)
 
 # Complete games
 
