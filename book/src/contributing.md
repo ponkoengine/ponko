@@ -545,10 +545,13 @@ Doc examples are tests: run them with `cargo test -p <crate> --doc` (the
 
 Nothing runs `scripts/checks.yml` by itself: a maintainer runs it on their own
 machine, and records what ran there, on what hardware and toolchain, and what
-passed, failed, was skipped or needs a person. The records:
+passed, failed, was skipped or needs a person. What is recorded today:
 
-- [macOS](check-results/macos.md)
-- [Linux](check-results/linux.md), in a container with software drivers
+| System | What is recorded |
+|---|---|
+| macOS, Apple silicon (M4 Max, Metal) | The whole list that applies to a Mac, with the package smoke runs of the reference games and the browser checks: [check results: macOS](check-results/macos.md) |
+| Windows 11, AMD (Ryzen 5 3600, Radeon RX Vega; DirectX 12 and Vulkan) | The render and example fixes found there ([#494](https://github.com/ponkoengine/ponko/issues/494), [#496](https://github.com/ponkoengine/ponko/issues/496), [#600](https://github.com/ponkoengine/ponko/issues/600), [#606](https://github.com/ponkoengine/ponko/issues/606)), [Shard Grove's frame-time baseline](../../bench/shard_grove/windows-ryzen5-3600-rx-vega/README.md) and the [scoreboard against Bevy](performance.md#windows-desktop-ryzen-5-3600-radeon-rx-vega-directx-12-and-vulkan). A record of the whole list on Windows is not in the repository yet. |
+| Linux | The list in a container with Mesa's software drivers, on 2026-12-07: [check results: Linux](check-results/linux.md). A run on a real desktop is next: [#500](https://github.com/ponkoengine/ponko/issues/500) |
 
 ## Tests on a busy machine
 

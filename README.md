@@ -1,22 +1,23 @@
 # Ponko
 
-Ponko is a free, open-source Rust engine for 2D and 3D games that you write
-as plain code, with rendering, physics, UI, audio and networking in one crate.
+**A free engine for 2D and 3D games that you write as plain Rust, C or C++.**
+Graphics, physics, UI, sound, saves and networking come in one crate. The same
+game runs on Windows, macOS, Linux and in the browser, and can be tested
+without a window.
 
 [![crates.io](https://img.shields.io/crates/v/ponko.svg)](https://crates.io/crates/ponko)
 [![docs.rs](https://img.shields.io/docsrs/ponko)](https://docs.rs/ponko/)
 [![License: MIT or Apache-2.0](https://img.shields.io/crates/l/ponko.svg)](#license-and-credits)
 
-| [Coin Dash](https://ponko.dev/guide/packaging.html) | [Ember Hop](https://ponko.dev/guide/ember-hop.html) | [Shard Grove](https://ponko.dev/guide/shard-grove.html) |
+## Play something made with it, in your browser
+
+| <a href="https://examples.ponko.dev/coin_dash/"><img src="book/src/images/coin-dash.jpg" width="270" alt="Coin Dash: the player on a grass field among coins"></a> | <a href="https://examples.ponko.dev/ember_hop/"><img src=".github/ember-hop.gif" width="270" alt="Ember Hop: the ember spirit hops through a cave"></a> | <a href="https://examples.ponko.dev/shard_grove/"><img src="book/src/images/shard-grove.jpg" width="270" alt="Shard Grove: the warden and a crawler in the grove"></a> |
 |---|---|---|
-| ![Coin Dash: the player on a grass field among coins](book/src/images/coin-dash.jpg) | ![Ember Hop: the ember spirit in a cave](book/src/images/ember-hop.jpg) | ![Shard Grove: the warden and a crawler in the grove](book/src/images/shard-grove.jpg) |
+| **[Play Coin Dash](https://examples.ponko.dev/coin_dash/)** · [code](examples/coin_dash) | **[Play Ember Hop](https://examples.ponko.dev/ember_hop/)** · [code](examples/ember_hop) · [how it is built](https://ponko.dev/guide/ember-hop.html) | **[Play Shard Grove](https://examples.ponko.dev/shard_grove/)** · [code](examples/shard_grove) · [how it is built](https://ponko.dev/guide/shard-grove.html) |
 
-The three reference games ship with the engine as examples, and the test suite plays them.
+[Many more](https://examples.ponko.dev/), from one sprite to armies of 20,000.
 
-## Try it
-
-You need Rust 1.95 or newer. On Linux, also `libasound2-dev` and `libudev-dev`
-([Getting started](https://ponko.dev/guide/getting-started.html) has the details).
+## Make your own
 
 ```sh
 cargo install ponko_cli
@@ -24,10 +25,15 @@ ponko new my_game
 cd my_game && cargo run
 ```
 
-To start by hand, run `cargo new my_game && cd my_game && cargo add ponko`,
-save a picture as `assets/crab.png` next to `Cargo.toml` (for example
-[the engine's own](https://raw.githubusercontent.com/ponkoengine/ponko/main/assets/crab.png)),
-and put this in `src/main.rs`:
+A window opens with a small game in it.
+[The first tutorial](https://ponko.dev/guide/tutorial-2d.html) goes on from
+there to a platformer with coins, sound and a menu. You need Rust 1.95 or
+newer, and on Linux two packages
+([which ones](https://ponko.dev/guide/getting-started.html)).
+
+## What the code looks like
+
+A whole game: a crab that walks with the arrow keys.
 
 ```rust
 use ponko::prelude::*;
@@ -57,77 +63,61 @@ fn frame(ctx: &mut Ctx) {
 }
 ```
 
-Most examples also build for the web: `web/build.sh battle` writes
-`target/web/battle/`, ready to serve ([Web builds](https://ponko.dev/guide/web.html) lists what
-it needs). The [web gallery](https://examples.ponko.dev/) has 49 of them on
-pages of their own, to play in the browser.
+To run this one, make a project with `cargo new my_game && cd my_game && cargo add ponko`
+and save a picture as `assets/crab.png` next to `Cargo.toml` (for example
+[the engine's own](https://raw.githubusercontent.com/ponkoengine/ponko/main/assets/crab.png)).
+
+## Is it for you?
+
+**Yes, if** you like to write a game as code, want one crate instead of
+twenty, and don't mind being early.
+
+**Not yet, if** you
+- want to make the whole game in a visual editor (use Godot): `ponko editor`
+  makes levels and plays the game, but it is experimental and the rules stay code;
+- need many plugins, tutorials and people to ask (use Bevy);
+- can't change your code when a new version comes, or ship on
+  [consoles](https://ponko.dev/guide/consoles.html);
+- need an engine with released games and a large team: Ponko has two maintainers and no released game yet.
 
 ## What you get
 
-The word in bold is the feature's [maturity level](https://ponko.dev/guide/maturity.html).
-Nothing is **proven** today: that needs the reference games' runs recorded on
-Linux, macOS and Windows, and only macOS and a Linux container are recorded
-(#474, #500), so the features the reference games use are **tested** until
-then.
+- An archetype [ECS](https://ponko.dev/guide/ecs.html), systems and a fixed-step clock
+- [2D](https://ponko.dev/guide/drawing.html): sprites, sprite sheets, tilemaps, text, lights and a camera
+- [3D](https://ponko.dev/guide/3d.html): PBR materials, glTF, skinned animation, shadows, terrain and water
+- [Physics in 2D](https://ponko.dev/guide/physics.html) and [3D](https://ponko.dev/guide/physics3d.html), with characters and vehicles
+- [UI](https://ponko.dev/guide/ui.html), [sound](https://ponko.dev/guide/audio.html), [saves](https://ponko.dev/guide/storage.html) and an [editor](https://ponko.dev/guide/new-editor.html) for levels
+- [Multiplayer](https://ponko.dev/guide/multiplayer.html): replication, lockstep and rollback
+- [Headless runs](https://ponko.dev/guide/headless.html): tests that play the game, with no window and no GPU
+- [Web builds](https://ponko.dev/guide/web.html), and a [C API with a C++17 wrapper](https://ponko.dev/guide/c-cpp.html)
 
-- **Tested:** an archetype ECS, systems and a fixed-step clock ([Entities, components, queries](https://ponko.dev/guide/ecs.html)).
-- **Tested:** 2D drawing, sprite sheets, Tiled tilemaps, text and the camera ([Drawing](https://ponko.dev/guide/drawing.html)).
-- **Tested:** 2D physics, 3D physics, characters and vehicles ([Physics](https://ponko.dev/guide/physics.html), [3D physics](https://ponko.dev/guide/physics3d.html)).
-- **Tested:** a 3D renderer with PBR materials, glTF, skinned animation, shadows, terrain and water ([3D](https://ponko.dev/guide/3d.html)).
-- **Tested:** retained UI, saves, headless runs and sound ([UI](https://ponko.dev/guide/ui.html), [Headless runs and testing](https://ponko.dev/guide/headless.html), [Sound](https://ponko.dev/guide/audio.html)).
-- **Tested:** replication and lockstep on loopback; web builds; a C API and C++17 wrapper ([Multiplayer](https://ponko.dev/guide/multiplayer.html), [Web builds](https://ponko.dev/guide/web.html), [C and C++](https://ponko.dev/guide/c-cpp.html)).
+Each chapter says how well its part is tested; [the list](https://ponko.dev/guide/maturity.html) has them all.
 
 ## Measured
 
-Three rows of the [scoreboard against Bevy 0.20.1](https://ponko.dev/guide/performance.html#ponko-vs-bevy-the-scoreboard)
-([`bench/compare/results/scoreboard.md`](bench/compare/results/scoreboard.md)):
-a MacBook Pro with an Apple M4 Max, macOS 27.2.1, Metal, release builds, the
-median of three runs, in milliseconds per frame or tick.
+Three rows of the [scoreboard against Bevy 0.20.1](https://ponko.dev/guide/performance.html#ponko-vs-bevy-the-scoreboard),
+on a MacBook Pro with an Apple M4 Max (macOS, Metal, release builds): the
+median of three runs in November 2026, in milliseconds per frame or tick.
 
-| Workload | Ponko | Bevy | Measured |
-|---|---:|---:|---|
-| ECS: iterate 1M entities (one archetype) | 0.165 | 0.390 | 2026-11-22, `5e5af4ee` and uncommitted changes |
-| Sprites: 100k moving, one frame drawn | 1.10 | 11.6 | 2026-11-22, `5e5af4ee` and uncommitted changes |
-| 3D: 1,000 skinned characters with a sun shadow | 2.38 | 3.83 | 2026-11-26, `431fae00` |
+| Workload | Ponko | Bevy |
+|---|---:|---:|
+| ECS: iterate 1M entities (one archetype) | 0.165 | 0.390 |
+| Sprites: 100k moving, one frame drawn | 1.10 | 11.6 |
+| 3D: 1,000 skinned characters with a sun shadow | 2.38 | 3.83 |
 
-Bevy has a pipelined renderer, which Ponko lacks. One Windows row is out of
-date: with Vulkan, Bevy drew the skinned characters faster (8.35 against
-8.72 ms) in a run made before Ponko's skinning was batched, and that
-machine has not run it since
-([#719](https://github.com/ponkoengine/ponko/issues/719)). The
-[method](bench/compare/README.md), the other rows and the Windows tables are
-on the [benchmarks page](https://ponko.dev/guide/performance.html).
+On a Windows desktop with Vulkan, Bevy drew the skinned characters faster
+(8.35 against 8.72 ms), in a run that
+[hasn't been repeated](https://github.com/ponkoengine/ponko/issues/719) since
+that part of Ponko changed. The [method](bench/compare/README.md), the
+revisions and all the rows are on the
+[benchmarks page](https://ponko.dev/guide/performance.html).
 
-## Status, and when not to use it
+## Status
 
 Ponko is at 0.2.0, released on 2026-12-07; `main` becomes 0.3.0 and already
-has its breaking changes. There is no 0.2.1. Its first
-commit is from 2026-11-02 and its first release, 0.0.1, from 2026-11-08.
-[STABILITY.md](STABILITY.md) says what a release may change.
-
-There is no CI: a maintainer runs the list of checks
-([`scripts/checks.yml`](scripts/checks.yml)) on a machine and records the
-result. What is recorded today:
-
-| System | What is recorded |
-|---|---|
-| macOS, Apple silicon (M4 Max, Metal) | The whole list that applies to a Mac, with the package smoke runs of the reference games and the browser checks: [check results: macOS](https://ponko.dev/guide/check-results/macos.html) |
-| Windows 11, AMD (Ryzen 5 3600, Radeon RX Vega; DirectX 12 and Vulkan) | The render and example fixes found there (#494, #496, #600, #606), [Shard Grove's frame-time baseline](bench/shard_grove/windows-ryzen5-3600-rx-vega/README.md) and the [scoreboard against Bevy](https://ponko.dev/guide/performance.html#windows-desktop-ryzen-5-3600-radeon-rx-vega-directx-12-and-vulkan). A record of the whole list on Windows is not in the repository yet. |
-| Linux | The list in a container with Mesa's software drivers, on 2026-12-07: [check results: Linux](https://ponko.dev/guide/check-results/linux.html). A run on a real desktop is next: [#500](https://github.com/ponkoengine/ponko/issues/500) |
-
-When not to use Ponko:
-
-- You want to make the whole game in a visual editor. Use Godot. `ponko editor`
-  makes levels, terrain, materials and menus and plays the game, but it is
-  experimental, no game has been built with it yet, the rules of the game stay
-  code, and you can add commands to it but no panels of your own.
-- You want a large ecosystem of plugins, tutorials and people to ask. Use Bevy.
-- You need the API to stay put. Ponko is 0.x: every release may break code
-  written for the one before.
-- You are shipping on consoles. They are not supported
-  ([what stands in the way](https://ponko.dev/guide/consoles.html)).
-- You need an engine with shipped games and a large team behind it. Ponko has
-  two maintainers and no shipped games yet.
+has its breaking changes. [STABILITY.md](STABILITY.md) says what a release may
+change. Most of the testing happens on macOS. What has been checked on which
+system is [in the guide](https://ponko.dev/guide/contributing.html#runs-of-the-list-of-checks).
 
 ## Learn
 
