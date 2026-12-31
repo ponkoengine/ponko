@@ -405,3 +405,29 @@ fn positions_stay_exact_a_thousand_kilometres_out() {
         },
     );
 }
+
+#[test]
+fn an_emitter_that_moves_is_heard_wherever_it_comes_near() {
+    // A tram with its hum on it, and somebody at a stop on its way.
+    let stop = vec3(260.0, 0.0, 260.0);
+    frames(
+        40,
+        move |ctx| {
+            listen_at(ctx, stop);
+            let hum = level(ctx, 0.2);
+            let tram = AmbientEmitter::new(hum, point(56.0, 56.0)).with_settings(reach(200.0));
+            let tram = ctx.audio.add_ambient(tram);
+            ctx.world.insert_resource(Ids(vec![tram]));
+        },
+        move |ctx, frame| {
+            let tram = ids(ctx)[0];
+            let along = |frame: u64| 56.0 + 5.0 * frame as f64;
+            if frame > 0 {
+                let away = DVec3::new(along(frame - 1), 0.0, along(frame - 1)).distance(stop.as_dvec3());
+                let heard = ctx.audio.ambient_heard(tram);
+                assert_eq!(heard.is_some(), away < 200.0, "{away} m away");
+            }
+            ctx.audio.set_ambient_shape(tram, point(along(frame), along(frame)));
+        },
+    );
+}
