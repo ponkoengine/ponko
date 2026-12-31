@@ -110,7 +110,8 @@ The manifest:
 | `debuggable` | signed with the debug key? | debug builds only; it lets the emulator check pass variables (below) |
 | `appCategory="game"`, `isGame` | the engine | the system's game settings, and Android 16 keeps a game's orientation on large screens |
 | `enableOnBackInvokedCallback="false"` | the engine | Back reaches the game as an event (Android 16's predictive Back would leave first) |
-| `configChanges` (rotation, size, keyboard, density, ...), `launchMode` `singleTask` | the engine | the game follows a rotation or a resize itself instead of being restarted |
+| `INTERNET` permission | the engine | without it no connection opens; Android asks the player nothing about it |
+| `configChanges` (rotation, size, keyboard, density, language, font size, ...), `launchMode` `singleTask` | the engine | the game goes on through a rotation, a resize or a changed setting instead of being restarted |
 | `screenOrientation` | `orientation` | `any` is `fullUser`, `landscape` `userLandscape`, `portrait` `userPortrait`: the player's rotation lock is kept |
 | `windowSoftInputMode="adjustNothing"`, a full-screen theme | the engine | the keyboard covers the game, which keeps its text above it ([below](#the-keyboard-the-safe-area-and-turning-the-phone)) |
 | `glEsVersion` 3.0 required | the engine | the least the renderer draws with |

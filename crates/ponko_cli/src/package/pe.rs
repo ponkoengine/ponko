@@ -36,6 +36,20 @@ pub fn opens_a_console(exe: &[u8]) -> Result<bool, String> {
     Ok(exe.u16(Headers::read(exe)?.optional + 68)? == 3)
 }
 
+/// The files of Microsoft's C and C++ runtime that the program loads
+/// (`VCRUNTIME140.dll`): Windows doesn't come with them, and without them the
+/// program doesn't start.
+pub fn needs_runtime(exe: &[u8]) -> Result<Vec<String>, String> {
+    let mut files = Headers::read(exe)?.imports(exe)?;
+    files.retain(|file| {
+        let file = file.to_ascii_lowercase();
+        ["vcruntime", "msvcp", "concrt", "vcomp"]
+            .iter()
+            .any(|start| file.starts_with(start))
+    });
+    Ok(files)
+}
+
 /// The program with an icon, a name and a version in it. Resources it
 /// already has (the game's own build script made them) are kept: an icon or
 /// a version among them is not replaced.
@@ -250,6 +264,27 @@ impl Headers {
             }
         }
         Ok(tree)
+    }
+
+    /// The DLLs that the program can't start without.
+    fn imports(&self, exe: &[u8]) -> Result<Vec<String>, String> {
+        let mut files = Vec::new();
+        let rva = exe.u32(self.directories + 8)?;
+        if rva == 0 {
+            return Ok(files);
+        }
+        let mut at = self.file_offset(exe, rva)?;
+        // 20 bytes each, their names' address in them; one of zeros ends them.
+        loop {
+            let name = exe.u32(at + 12)?;
+            if name == 0 {
+                return Ok(files);
+            }
+            let name = exe.get(self.file_offset(exe, name)?..).ok_or_else(cut_off)?;
+            let len = name.iter().position(|b| *b == 0).ok_or_else(cut_off)?;
+            files.push(String::from_utf8_lossy(&name[..len]).into_owned());
+            at += 20;
+        }
     }
 
     /// The place in the file of an address in the loaded program.
@@ -491,6 +526,25 @@ mod tests {
             put(&mut exe, section + at, value);
         }
         exe
+    }
+
+    #[test]
+    fn a_program_says_which_c_runtime_it_needs() {
+        let mut exe = program();
+        assert_eq!(needs_runtime(&exe).unwrap(), Vec::<String>::new(), "no imports");
+        // The section loads at 0x1000 and is at 0x200 in the file.
+        put(&mut exe, 0x98 + 112 + 8, 0x1000);
+        for (i, name) in ["KERNEL32.dll", "VCRUNTIME140.dll", "VCRUNTIME140_1.dll"]
+            .iter()
+            .enumerate()
+        {
+            let at = 0x80 + i * 0x20;
+            put(&mut exe, 0x200 + i * 20 + 12, 0x1000 + at as u32);
+            exe[0x200 + at..0x200 + at + name.len()].copy_from_slice(name.as_bytes());
+        }
+        assert_eq!(needs_runtime(&exe).unwrap(), ["VCRUNTIME140.dll", "VCRUNTIME140_1.dll"]);
+        exe.truncate(0x210);
+        assert!(needs_runtime(&exe).is_err(), "cut off");
     }
 
     #[test]

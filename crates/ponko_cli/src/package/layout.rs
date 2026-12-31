@@ -1055,9 +1055,17 @@ pub fn android_version_code(version: &str) -> Result<u32, String> {
     Ok(code as u32)
 }
 
+/// What may change around the running game without Android making its
+/// activity again, which would end the game: all that Android 11, the oldest
+/// a package is made with, knows of. So neither another language or font size
+/// nor a phone that changes to another country's network ends it.
+const ANDROID_CONFIG_CHANGES: &str = "mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|\
+    screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|colorMode|fontScale";
+
 /// The apk's `AndroidManifest.xml`: a NativeActivity app (no Java code)
-/// that runs `lib/<abi>/libmain.so`, full screen, that handles rotation,
-/// resizing and the keyboard itself instead of being restarted.
+/// that runs `lib/<abi>/libmain.so`, full screen, that may use the network
+/// (Android asks nobody about that) and handles rotation, resizing, the
+/// keyboard and changed settings itself instead of being restarted.
 pub fn android_manifest(game: &Game, debuggable: bool, icon: bool) -> Result<String, String> {
     let package = android_package(&game.id)?;
     let code = android_version_code(&game.version)?;
@@ -1075,6 +1083,8 @@ pub fn android_manifest(game: &Game, debuggable: bool, icon: bool) -> Result<Str
     android:versionCode="{code}"
     android:versionName="{version}">
     <uses-sdk android:minSdkVersion="{ANDROID_MIN_SDK}" android:targetSdkVersion="{ANDROID_TARGET_SDK}" />
+    <!-- Without it no socket opens: online play, a leaderboard, the editor's connection. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <!-- wgpu draws with Vulkan, or OpenGL ES 3 where Vulkan is missing. -->
     <uses-feature android:glEsVersion="0x00030000" android:required="true" />
     <application
@@ -1092,7 +1102,7 @@ pub fn android_manifest(game: &Game, debuggable: bool, icon: bool) -> Result<Str
             android:launchMode="singleTask"
             android:screenOrientation="{orientation}"
             android:resizeableActivity="true"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode"
+            android:configChanges="{ANDROID_CONFIG_CHANGES}"
             android:windowSoftInputMode="adjustNothing"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
             <meta-data android:name="android.app.lib_name" android:value="{library}" />
@@ -2479,7 +2489,9 @@ mod tests {
             r#"android:appCategory="game""#,
             r#"android:name="android.app.NativeActivity""#,
             r#"android:screenOrientation="userLandscape""#,
-            "orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden",
+            // Online play, and nothing the player does ends the game.
+            r#"<uses-permission android:name="android.permission.INTERNET" />"#,
+            r#"android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|colorMode|fontScale""#,
             r#"android:windowSoftInputMode="adjustNothing""#,
             r#"<meta-data android:name="android.app.lib_name" android:value="main" />"#,
             "android.intent.category.LAUNCHER",
