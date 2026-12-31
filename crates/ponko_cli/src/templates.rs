@@ -394,8 +394,8 @@ mod tests {
     /// measured: optimized dependencies with line tables only, syn left
     /// unoptimized, and the linker notes in `.cargo/config.toml`, which set
     /// nothing until a line is uncommented (so a project builds the same on
-    /// every system out of the box). The one line that counts shares the
-    /// built engine between projects.
+    /// every system out of the box). The lines that count share the built
+    /// engine between projects and keep their own code apart.
     #[test]
     fn game_templates_have_the_measured_fast_build_settings() {
         for kind in Kind::ALL.into_iter().filter(|kind| *kind != Kind::Plugin) {
@@ -422,11 +422,67 @@ mod tests {
                 .collect();
             assert_eq!(
                 set,
-                ["[build]", "build-dir = \"{cargo-cache-home}/ponko-build\""],
+                [
+                    "[build]",
+                    "build-dir = \"{cargo-cache-home}/ponko-build\"",
+                    "[env]",
+                    "PONKO_PROJECT = { value = \"\", relative = true, force = true }",
+                ],
                 "templates/{}/.cargo/config.toml",
                 kind.folder()
             );
         }
+    }
+
+    /// In the folder that all projects are built in, cargo takes two copies
+    /// of a project for one. The templates' config and the line in their
+    /// `src/lib.rs` have it build each from its own files.
+    #[test]
+    fn copies_of_a_project_run_their_own_code() {
+        const LINE: &str = "\nconst _: Option<&str> = option_env!(\"PONKO_PROJECT\");\n";
+        for kind in Kind::ALL {
+            let lib = kind.text("src/lib.rs");
+            assert_eq!(lib.matches(LINE).count(), 1, "templates/{}", kind.folder());
+        }
+        let folder = std::env::temp_dir().join(format!("ponko-copies-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let shared = folder.join("build").to_string_lossy().replace('\\', "/");
+        let config = Kind::TwoD.text(".cargo/config.toml");
+        let config = config.replace("{cargo-cache-home}/ponko-build", &shared);
+        assert!(config.contains(&shared));
+        let write = |copy: &str, file: &str, text: &str| {
+            let path = folder.join(copy).join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        for copy in ["one", "two"] {
+            let manifest = "[package]\nname = \"twin\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[workspace]\n";
+            write(copy, "Cargo.toml", manifest);
+            write(copy, ".cargo/config.toml", &config);
+            write(
+                copy,
+                "src/lib.rs",
+                &format!("{LINE}pub const NAME: &str = \"{copy}\";\n"),
+            );
+            write(copy, "src/main.rs", "fn main() { print!(\"{}\", twin::NAME) }\n");
+        }
+        // Both were written before either is built, so only the line tells
+        // cargo that there is something to do.
+        for copy in ["one", "two", "one"] {
+            let ran = std::process::Command::new(env!("CARGO"))
+                .args(["run", "--quiet", "--offline"])
+                .current_dir(folder.join(copy))
+                .env_remove("CARGO_TARGET_DIR")
+                .env_remove("CARGO_BUILD_TARGET_DIR")
+                .env_remove("CARGO_BUILD_BUILD_DIR")
+                // As in a program that `cargo run` started.
+                .env("PONKO_PROJECT", "another")
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&ran.stdout);
+            assert_eq!(said, copy, "{}", String::from_utf8_lossy(&ran.stderr));
+        }
+        let _ = std::fs::remove_dir_all(&folder);
     }
 
     /// All of the engine's default features, the inspector as the game's own

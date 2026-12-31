@@ -1677,6 +1677,15 @@ folder for all your projects:
 ```toml
 [build]
 build-dir = "{cargo-cache-home}/ponko-build"
+
+[env]
+PONKO_PROJECT = { value = "", relative = true, force = true }
+```
+
+and their `src/lib.rs` has a line that goes with it:
+
+```rust
+const _: Option<&str> = option_env!("PONKO_PROJECT");
 ```
 
 Two projects from the 3D template, one after the other, `cargo build` on the
@@ -1692,6 +1701,12 @@ The program and what `ponko package` makes are in the project's own `target/`
 as ever. What to know about the folder (`~/.cargo/ponko-build`, or in
 `CARGO_HOME`):
 
+- **Your own crates need that line in `src/lib.rs`.** In one folder cargo
+  takes two projects with the same name for the same: two copies or Git
+  worktrees of a game, or two games that are both called `game`. Without the
+  line, one of them may run the program of the other. With it, cargo sees that
+  the project's folder is another and compiles the game's crate again,
+  not the engine. A crate that you add to the project needs the line as well.
 - **Projects take turns.** Cargo locks the folder while it builds, so a second
   project waits ("Blocking waiting for file lock on build directory"), and so
   does a build while an editor's code checker works.
@@ -1708,8 +1723,7 @@ as ever. What to know about the folder (`~/.cargo/ponko-build`, or in
   project's own `target/` ([Shipping on Steam](steam.md)).
 
 A project that should keep everything to itself loses the line `build-dir`. A
-project made by hand, or before the templates had it, gets it by adding the
-two lines.
+project made by hand gets the shared folder by adding all of these lines.
 
 ### Where a clean build goes
 

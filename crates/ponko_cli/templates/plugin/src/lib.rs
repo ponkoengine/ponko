@@ -23,6 +23,10 @@
 use ponko::prelude::*;
 use ponko::reflect::JsonValue;
 
+// Which project this is, so that cargo doesn't take a copy of it for this one:
+// see `.cargo/config.toml`.
+const _: Option<&str> = option_env!("PONKO_PROJECT");
+
 /// The debug toggle that draws each pulse as a circle around its
 /// `ponko::d2::Transform`: `ctx.debug.set_toggle`, or the control
 /// endpoint's `debug.draw` method.

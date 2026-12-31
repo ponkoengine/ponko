@@ -20,6 +20,10 @@ pub use level::Level;
 pub use player::Player;
 pub use things::Coin;
 
+// Which project this is, so that cargo doesn't take a copy of it for this one:
+// see `.cargo/config.toml`.
+const _: Option<&str> = option_env!("PONKO_PROJECT");
+
 /// Where a new run starts.
 pub const FIRST_LEVEL: &str = "levels/meadow.json";
 pub const HEARTS: u32 = 4;
