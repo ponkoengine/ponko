@@ -294,6 +294,18 @@ fn web_thread_flags() -> Vec<String> {
         .collect()
 }
 
+/// What a program for `triple` compiles with so that it starts on any
+/// machine: Microsoft's C runtime in it, which Windows doesn't come with.
+/// `RUSTFLAGS` and `build.rustflags` come after it, so a project can say
+/// `-C target-feature=-crt-static` there.
+fn platform_flags(triple: &str) -> Vec<String> {
+    if triple.ends_with("-windows-msvc") {
+        ["-C", "target-feature=+crt-static"].map(str::to_string).to_vec()
+    } else {
+        Vec::new()
+    }
+}
+
 /// The toolchain a web build with threads uses (it rebuilds the standard
 /// library with `-Zbuild-std`): `PONKO_WEB_TOOLCHAIN`, else `nightly`.
 fn web_threads_toolchain(env: impl Fn(&str) -> Option<String>) -> String {
@@ -758,6 +770,15 @@ fn windows_program(
                 .into(),
         );
     }
+    if let Ok(needs) = exe.as_deref().map_err(String::clone).and_then(pe::needs_runtime)
+        && !needs.is_empty()
+    {
+        notes.push(format!(
+            "{file} starts only where Microsoft's Visual C++ runtime is installed ({}), which Windows doesn't come with; \
+             `ponko package` puts it in the program when it builds it",
+            needs.join(", ")
+        ));
+    }
     match exe.and_then(|exe| pe::with_resources(&exe, &about)) {
         Ok(exe) => entry.source = layout::Source::Bytes(exe),
         Err(e) => notes.push(format!("{file} has no icon, name and version in it: {e}")),
@@ -869,6 +890,7 @@ fn build(
         };
     }
     let mut added = remap_flags(options, project, triple)?;
+    added.extend(platform_flags(triple));
     if options.threads {
         added.extend(web_thread_flags());
     }
@@ -1836,6 +1858,21 @@ mod tests {
         ] {
             let err = parse(args).unwrap_err();
             assert!(err.contains(needle), "{args:?}: {err}");
+        }
+    }
+
+    #[test]
+    fn a_windows_program_has_the_c_runtime_in_it() {
+        for triple in ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"] {
+            assert_eq!(platform_flags(triple), ["-C", "target-feature=+crt-static"]);
+        }
+        // MinGW's is in Windows, and Linux has its own.
+        for triple in [
+            "x86_64-pc-windows-gnu",
+            "x86_64-unknown-linux-gnu",
+            "aarch64-apple-darwin",
+        ] {
+            assert!(platform_flags(triple).is_empty(), "{triple}");
         }
     }
 

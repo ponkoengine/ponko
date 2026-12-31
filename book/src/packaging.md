@@ -670,6 +670,12 @@ window. An icon or a version that the game's own build script put there is
 kept. It happens before the [signing hook](#signing-and-notarizing-the-hook)
 runs.
 
+Microsoft's C runtime is put into the program (`+crt-static`), because
+Windows doesn't come with it: without that, a player who never installed the
+Visual C++ runtime would only see that `VCRUNTIME140.dll` was not found. A
+program built in another way (`--no-build`) may still need it, and the
+command says so.
+
 A Rust program is a console program unless its `main.rs` starts with
 
 ```rust,ignore
