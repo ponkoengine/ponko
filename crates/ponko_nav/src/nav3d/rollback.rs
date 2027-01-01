@@ -29,7 +29,8 @@ struct Moment {
 }
 
 /// From now on a world's snapshots hold the state of its navmesh.
-pub(crate) fn keep_in_snapshots(world: &mut World) {
+#[doc(hidden)]
+pub fn keep_in_snapshots(world: &mut World) {
     world.snapshot_resource_part::<NavMesh3D, Option<Moment>>(
         |nav| nav.state.as_ref().map(NavState::moment),
         |nav, then| {

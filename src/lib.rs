@@ -206,7 +206,6 @@ pub mod error;
 pub mod events;
 pub mod flow;
 pub mod fog;
-mod formation;
 /// Forces the engine's passes with a size threshold to share their work out
 /// or not, for threshold sweeps. Unstable (`bench-internals`).
 #[doc(hidden)]

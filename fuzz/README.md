@@ -50,7 +50,7 @@ the sender or channel, and whether to write a valid header first (see that
 file). `control`, `cooked_texture` and `navmesh` use `ponko::__fuzz` too (the
 dispatcher, the texture decoders and the sealed body of a navmesh file are
 internal), with unit tests in `src/control.rs`, `src/assets.rs` and
-`src/nav3d/save.rs`. The `control` target runs in a
+`crates/ponko_nav/src/nav3d/save.rs`. The `control` target runs in a
 temporary folder of its own, since requests may write files below the
 folder the game runs in.
 

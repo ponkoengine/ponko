@@ -1048,6 +1048,7 @@ impl NavState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_mesh::MeshData;
     fn grid_for(size: f32, s: &NavBakeSettings) -> Result<TileGrid, NavBakeError> {
         let h = size / 2.0;
         TileGrid::new(&[-h, 0.0, -h, h, 0.0, h], s)

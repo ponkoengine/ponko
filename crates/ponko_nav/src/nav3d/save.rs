@@ -28,12 +28,11 @@
 //! query follows) and every layer is decoded and checked against its entry.
 
 use super::carve::{CachedLayer, LayerCache};
-use super::{NavBakeSettings, NavMesh3D, NavSource, NavState, check_settings};
-use crate::ctx::Ctx;
-use crate::error::{Error, ErrorKind};
+use super::{Files, NavBakeSettings, NavMesh3D, NavSource, NavState, check_settings};
 use glam::{Vec2, Vec3};
 use navmesh_rs::detour::{self, content_hash};
 use navmesh_rs::{Limits, Workspace, tilecache};
+use ponko_base::error::{Error, ErrorKind};
 
 const MAGIC: &[u8; 8] = b"PONKONAV";
 /// Version 5: the layout above. No other version loads: bake again.
@@ -238,7 +237,7 @@ impl NavMesh3D {
     /// mesh carves like the baked one). The same inputs and settings give the
     /// same bytes on any machine. It is in the coordinates it was baked in:
     /// a mesh loaded after the world origin has shifted
-    /// ([`origin::shift`](crate::origin::shift)) is placed as if it hadn't,
+    /// (`origin::shift`) is placed as if it hadn't,
     /// so load it before shifting, as the shifts it lived through are not
     /// in the file.
     ///
@@ -295,7 +294,7 @@ impl NavMesh3D {
 
     /// Loads a navmesh saved with [`to_bytes`](Self::to_bytes) from an added
     /// asset source or the `assets/` folder (what
-    /// [`Graphics::try_load_baked_lighting`](crate::gfx::Graphics::try_load_baked_lighting)
+    /// `Graphics::try_load_baked_lighting`
     /// does for baked lighting). Insert the result as the world's resource.
     ///
     /// # Errors
@@ -310,13 +309,8 @@ impl NavMesh3D {
     ///     assert_eq!(err.kind(), ErrorKind::NotFound);
     /// });
     /// ```
-    pub fn load(ctx: &Ctx, path: &str) -> Result<Self, Error> {
-        let bytes = ctx
-            .assets
-            .asset_sources
-            .find(path)?
-            .into_bytes()
-            .map_err(|e| e.with_path(path))?;
+    pub fn load(files: &impl Files, path: &str) -> Result<Self, Error> {
+        let bytes = files.read(path)?;
         Self::from_bytes(&bytes).map_err(|e| e.with_path(path))
     }
 }
@@ -522,7 +516,7 @@ impl NavState {
 #[doc(hidden)]
 pub fn fuzz_navmesh(data: &[u8]) -> Option<bool> {
     use super::{NavAgent3D, NavObstacle3D, step_world};
-    use crate::d3::Transform as Transform3D;
+    use ponko_base::transform::Transform3D;
     use ponko_ecs::World;
 
     let _ = NavMesh3D::from_bytes(data);
@@ -580,8 +574,8 @@ pub fn fuzz_navmesh(data: &[u8]) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::d3::Transform as Transform3D;
-    use crate::render::MeshData;
+    use crate::test_mesh::MeshData;
+    use ponko_base::transform::Transform3D;
 
     fn floor(size: f32) -> NavSource {
         NavSource::from_mesh(&MeshData::plane(size), Transform3D::default())

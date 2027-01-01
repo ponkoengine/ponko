@@ -9,7 +9,7 @@ before using the list to evaluate API changes.
 
 | Public function | Source | Coverage status |
 |---|---|---|
-| `ponko::ai::best` | `src/ai/utility.rs:182` | unexecuted |
+| `ponko::ai::best` | `crates/ponko_nav/src/ai/utility.rs:182` | unexecuted |
 | `ponko::assets::AssetSource::size` | `src/assets.rs:167` | unexecuted |
 | `ponko::assets::PackSource::is_empty` | `src/assets/pack.rs:566` | unexecuted |
 | `ponko::audio::Song::beats_per_bar` | `src/audio/music.rs:125` | unexecuted |

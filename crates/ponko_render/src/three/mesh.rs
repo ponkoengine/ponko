@@ -140,6 +140,15 @@ pub struct MorphFrame {
     pub weight: f32,
 }
 
+impl ponko_base::mesh::TriangleMesh for MeshData {
+    fn positions(&self) -> &[Vec3] {
+        &self.positions
+    }
+    fn indices(&self) -> &[u32] {
+        &self.indices
+    }
+}
+
 impl MeshData {
     /// A cube `size` wide, centered on the origin, with each face's texture
     /// coordinates covering the whole image.

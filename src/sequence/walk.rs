@@ -185,9 +185,7 @@ impl Walk {
             NavAgentStatus::AsNearAsPossible | NavAgentStatus::NoRoute | NavAgentStatus::InvalidSettings => {
                 self.arrive(ctx);
             }
-            NavAgentStatus::Moving | NavAgentStatus::Crossing | NavAgentStatus::Idle | NavAgentStatus::NoNavMesh => {
-                return Some(false);
-            }
+            _ => return Some(false), // on its way, or not asked yet
         }
         Some(true)
     }

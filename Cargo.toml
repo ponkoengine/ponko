@@ -57,14 +57,12 @@ ponko_input = { path = "crates/ponko_input", version = "0.2.0" }
 ponko_text = { path = "crates/ponko_text", version = "0.2.0" }
 ponko_ui = { path = "crates/ponko_ui", version = "0.2.0" }
 ponko_world = { path = "crates/ponko_world", version = "0.2.0" }
+ponko_nav = { path = "crates/ponko_nav", version = "0.2.0" }
 ponko_reflect = { path = "crates/ponko_reflect", version = "0.2.0" }
 ponko_render = { path = "crates/ponko_render", version = "0.2.0" }
 # Player keys (src/net/player_key.rs): a keyed hash, as `ponko_net` uses.
 siphasher = "1.0.4"
 ponko_aseprite = { path = "crates/ponko_aseprite", version = "0.2.0", optional = true }
-navmesh-rs = { version = "0.2.6", optional = true, default-features = false, features = ["std", "libm", "recast", "detour", "crowd-world", "tilecache", "polyref64"] }
-# Obstacle turns use the same platform-independent sin/cos as the navmesh backend.
-libm = { version = "0.2.16", optional = true }
 renet = "2.0.0"
 ponko_ecs = { path = "crates/ponko_ecs", version = "0.2.0", features = ["serde", "derive"] }
 # `#[derive(Replicate)]` (exported as `ponko::net::Replicate`).
@@ -321,7 +319,7 @@ bench-internals = ["ponko_base/bench-internals", "ponko_ui/bench-internals", "po
 # changes nothing outside `cargo test`.
 gpu-tests = ["3d", "window", "ponko_render/gpu-tests"]
 # Pure Rust Recast baking and Detour queries; no window, Bevy or async runtime.
-navmesh = ["3d", "dep:navmesh-rs", "dep:libm"]
+navmesh = ["3d", "ponko_nav/navmesh"]
 default = ["audio", "window", "inspector", "gamepad", "image-jpeg", "clips"]
 # A window and GPU rendering (winit + wgpu). Off: `Game::run_headless` only,
 # for simulation servers and CI; drawing calls do nothing, `Game::run` panics.
@@ -681,7 +679,7 @@ name = "web_video"
 required-features = ["video"]
 
 [workspace]
-members = [".", "crates/ponko_base", "crates/ponko_input", "crates/ponko_text", "crates/ponko_ui", "crates/ponko_world", "crates/ponko_audio", "crates/ponko_anim", "crates/ponko_net", "crates/ponko_reflect", "crates/ponko_render", "crates/ponko_image_diff", "crates/ponko_ecs", "crates/ponko_macros", "crates/ponko_bench", "crates/ponko_mcp", "crates/ponko_ffi", "crates/ponko_unity", "crates/ponko_cli", "crates/ponko_aseprite", "crates/ponko_lobby", "crates/ponko_editor"]
+members = [".", "crates/ponko_base", "crates/ponko_input", "crates/ponko_text", "crates/ponko_ui", "crates/ponko_world", "crates/ponko_nav", "crates/ponko_audio", "crates/ponko_anim", "crates/ponko_net", "crates/ponko_reflect", "crates/ponko_render", "crates/ponko_image_diff", "crates/ponko_ecs", "crates/ponko_macros", "crates/ponko_bench", "crates/ponko_mcp", "crates/ponko_ffi", "crates/ponko_unity", "crates/ponko_cli", "crates/ponko_aseprite", "crates/ponko_lobby", "crates/ponko_editor"]
 
 [workspace.package]
 edition = "2024"

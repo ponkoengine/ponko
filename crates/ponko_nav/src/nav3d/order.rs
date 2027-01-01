@@ -2,7 +2,6 @@
 //! order itself is in [`crate::orders`].
 
 use super::{NavAgent3D, NavAgentStatus, NavMesh3D, NavRules, NavState, Reach, Search, Transform3D, detour};
-use crate::ctx::Ctx;
 use crate::formation::{self, Arrangement, Unit};
 use crate::orders::{self, GroupOrder, Groups, Part, Walking};
 use glam::{Vec2, Vec3};
@@ -45,48 +44,20 @@ impl NavAgent3D {
     }
 }
 
-/// # Orders to units
-impl Ctx {
-    /// Sends a group of [`NavAgent`](NavAgent3D)s to `target`: each gets a
-    /// place of its own, on ground that leads to the target, and takes one it
-    /// reaches without crossing the others.
-    ///
-    /// Sets their [`destination`](NavAgent3D::destination), so a new order, or
-    /// a destination of your own, takes an agent out of this one. A single
-    /// agent goes to the target itself. One that stands on its place, or can't
-    /// get closer in the crowd, stays there and stops pushing.
-    ///
-    /// `None`, and nobody moves, when `target` is more than 5 m from the
-    /// [`NavMesh`](NavMesh3D), or none of `units` is an agent with a
-    /// transform.
-    /// ```
-    /// use ponko::d3::{NavAgent, NavMesh, Transform};
-    /// use ponko::flow::Formation;
-    /// use ponko::prelude::*;
-    /// # let floor = ponko::nav::NavSource::from_mesh(&ponko::render::MeshData::plane(20.0), Transform::default());
-    /// # Game::new("orders", 1, 1).run_headless_with(1, |ctx| {
-    /// # ctx.world.insert_resource(NavMesh::bake(&[floor], Default::default()).unwrap());
-    /// let squad: Vec<Entity> = (0..5)
-    ///     .map(|i| ctx.world.spawn((Transform::at(Vec3::X * i as f32), NavAgent::default())))
-    ///     .collect();
-    /// let order = ctx.order_move(&squad, vec3(0.0, 0.0, 6.0), Formation::Loose).unwrap();
-    /// assert_eq!(order.places().len(), 5);
-    /// assert!(!ctx.order_done(order.id));
-    /// # });
-    /// ```
-    pub fn order_move(
-        &mut self,
-        units: &[Entity],
-        target: Vec3,
-        arrangement: impl Into<Arrangement>,
-    ) -> Option<GroupOrder<Vec3>> {
-        let tick = self.time.sim_tick();
-        // Out of the resource while the agents are looked at, as in a step.
-        let mut nav = self.world.get_resource_mut::<NavMesh3D>()?.state.take()?;
-        let order = give(&mut self.world, &mut nav, tick, units, target, &arrangement.into());
-        self.world.resource_mut::<NavMesh3D>().state = Some(nav);
-        order
-    }
+/// `Ctx::order_move`, in tick `tick`.
+#[doc(hidden)]
+pub fn order_move(
+    world: &mut World,
+    tick: u64,
+    units: &[Entity],
+    target: Vec3,
+    arrangement: &Arrangement,
+) -> Option<GroupOrder<Vec3>> {
+    // Out of the resource while the agents are looked at, as in a step.
+    let mut nav = world.get_resource_mut::<NavMesh3D>()?.state.take()?;
+    let order = give(world, &mut nav, tick, units, target, arrangement);
+    world.resource_mut::<NavMesh3D>().state = Some(nav);
+    order
 }
 
 fn flat(p: Vec3) -> Vec2 {

@@ -169,7 +169,8 @@ impl NavLink {
         self
     }
 
-    pub(crate) fn shift_origin(&mut self, delta: Vec3) {
+    #[doc(hidden)]
+    pub fn shift_origin(&mut self, delta: Vec3) {
         self.from -= delta;
         self.to -= delta;
     }

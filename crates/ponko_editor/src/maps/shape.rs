@@ -110,7 +110,7 @@ impl Lay {
 impl Map {
     pub fn lay(&self) -> Lay {
         let (shape, cell, first) =
-            TileShape::of_tiled(&self.head).unwrap_or((TileShape::Square, Vec2::splat(16.0), Vec2::ZERO));
+            ponko::tilemap::tiled_cells(&self.head).unwrap_or((TileShape::Square, Vec2::splat(16.0), Vec2::ZERO));
         Lay { shape, cell, first }
     }
 

@@ -18,10 +18,7 @@
 
 #![deny(missing_docs)]
 
-use crate::ctx::Ctx;
-use crate::d3::Transform as Transform3D;
 use crate::orders::{Groups, Part};
-use crate::render::MeshData;
 use area::{Filters, is_plain};
 pub use area::{NavArea, NavRules, NavZone};
 use changes::{Area, Changes, Layout};
@@ -30,10 +27,15 @@ use link::{Crossing, Links};
 pub use link::{NavCrossing, NavLink, NavLinkKind};
 use navmesh_rs::crowd::world::{AgentHandle, CrowdWorld, CrowdWorldParams, Goal, MAX_WORLD_AGENTS};
 use navmesh_rs::{Budget, Budgeted, Limits, Workspace, bake, crowd, detour, recast, tilecache};
+#[doc(hidden)]
+pub use order::order_move;
+use ponko_base::mesh::TriangleMesh;
+use ponko_base::transform::Transform3D;
 use ponko_ecs::Component;
 use ponko_ecs::{Entity, World};
 use rebake::Level;
-pub(crate) use rollback::keep_in_snapshots;
+#[doc(hidden)]
+pub use rollback::keep_in_snapshots;
 use serde::{Deserialize, Serialize};
 use shape::Footprint;
 pub use shape::{NavConvexPolygon, NavObstacleShape};
@@ -60,6 +62,52 @@ static NEXT_MESH: AtomicU64 = AtomicU64::new(1);
 
 /// Search nodes and corridor polygons one path may use.
 const SEARCH_LIMIT: usize = 8192;
+
+/// A level with solid things in it, for [`NavSource::from_level`]: the engine's
+/// `Ctx`.
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` has no 3D colliders to bake",
+    note = "`NavMesh::bake_level` and `NavSource::from_level` take the `Ctx` and need ponko's feature `physics3d`"
+)]
+pub trait Level3D {
+    /// A source for each solid collider that stands still.
+    fn nav_sources(&mut self) -> Vec<NavSource>;
+}
+
+/// Who walks over a mesh, for [`NavBakeSettings::for_character`]: the engine's
+/// `d3::Character`.
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is no character",
+    note = "`NavBakeSettings::for_character` takes a `d3::Character`"
+)]
+pub trait Walker {
+    /// How large it is, and what it climbs.
+    fn size(&self) -> WalkerSize;
+}
+
+/// The size of a [`Walker`].
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug)]
+pub struct WalkerSize {
+    /// How wide it is from its middle, in metres.
+    pub radius: f32,
+    /// How high it is, in metres.
+    pub height: f32,
+    /// The highest step it takes, in metres.
+    pub step_height: f32,
+    /// The steepest slope it climbs, in radians.
+    pub max_slope: f32,
+}
+
+/// Where files come from, for [`NavMesh3D::load`]: the engine's `Ctx`.
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(message = "`{Self}` reads no asset files", note = "`NavMesh::load` takes the `Ctx`")]
+pub trait Files {
+    /// The bytes of the asset `path`.
+    fn read(&self, path: &str) -> Result<Vec<u8>, ponko_base::error::Error>;
+}
 
 /// World-space, counter-clockwise triangle soup; include walls and ceilings too.
 ///
@@ -96,15 +144,16 @@ impl NavSource {
     /// assert_eq!(source.triangles[0][0].y, 1.0);
     /// ```
     #[must_use]
-    pub fn from_mesh(mesh: &MeshData, transform: Transform3D) -> Self {
-        let mut triangles = Vec::with_capacity(mesh.indices.len() / 3);
-        if !mesh.indices.len().is_multiple_of(3) {
+    pub fn from_mesh(mesh: &impl TriangleMesh, transform: Transform3D) -> Self {
+        let (positions, indices) = (mesh.positions(), mesh.indices());
+        let mut triangles = Vec::with_capacity(indices.len() / 3);
+        if !indices.len().is_multiple_of(3) {
             return Self::from_triangles(vec![[Vec3::NAN; 3]]);
         }
-        for indices in mesh.indices.as_chunks::<3>().0 {
+        for indices in indices.as_chunks::<3>().0 {
             let mut tri = [Vec3::ZERO; 3];
             for (v, &index) in tri.iter_mut().zip(indices) {
-                let Some(&p) = mesh.positions.get(index as usize) else {
+                let Some(&p) = positions.get(index as usize) else {
                     return Self::from_triangles(vec![[Vec3::NAN; 3]]);
                 };
                 *v = transform.position + transform.rotation * (p * transform.scale);
@@ -119,9 +168,8 @@ impl NavSource {
 
     /// Every collider in the world that stands still, as
     /// [`NavMesh::bake_level`](NavMesh3D::bake_level) takes them.
-    #[cfg(feature = "physics3d")]
-    pub fn from_level(ctx: &mut Ctx) -> Vec<Self> {
-        crate::physics3d_impl::nav::level_sources(ctx)
+    pub fn from_level(level: &mut impl Level3D) -> Vec<Self> {
+        level.nav_sources()
     }
 
     fn from_triangles(triangles: Vec<[Vec3; 3]>) -> Self {
@@ -170,7 +218,7 @@ pub struct NavBakeSettings {
     /// ```
     pub agent_height: f32,
     /// The highest step on a path, as a character's
-    /// [`step_height`](crate::d3::Character::step_height); defaults to 0.35.
+    /// `step_height`; defaults to 0.35.
     /// It counts in whole cells, rounded down, so it must be at least
     /// `cell_height`.
     /// ```
@@ -241,7 +289,7 @@ impl NavBakeSettings {
     ///
     /// For characters of several sizes on one mesh, give it the largest
     /// radius and height and the smallest step and slope of them. The
-    /// scale of the character's entity isn't part of a [`Character`]: give
+    /// scale of the character's entity isn't part of a `d3::Character`: give
     /// a character of the size it has in the world.
     ///
     /// ```
@@ -252,11 +300,9 @@ impl NavBakeSettings {
     /// let nav = ponko::d3::NavMesh::bake(&[floor], NavBakeSettings::for_character(&hero)).unwrap();
     /// assert!(nav.find_path(vec3(-3.0, 0.0, 0.0), vec3(3.0, 0.0, 0.0)).is_ok());
     /// ```
-    ///
-    /// [`Character`]: crate::d3::Character
-    #[cfg(feature = "physics3d")]
     #[must_use]
-    pub fn for_character(character: &crate::d3::Character) -> Self {
+    pub fn for_character(character: &impl Walker) -> Self {
+        let character = character.size();
         let usual = Self::default();
         let step = character.step_height.max(0.0);
         let cell_height = (step / 8.0).clamp(0.02, usual.cell_height);
@@ -368,9 +414,9 @@ impl std::fmt::Display for NavBakeError {
 }
 impl std::error::Error for NavBakeError {}
 
-impl From<NavBakeError> for crate::error::Error {
+impl From<NavBakeError> for ponko_base::error::Error {
     fn from(e: NavBakeError) -> Self {
-        Self::new(crate::error::ErrorKind::Invalid, e.to_string())
+        Self::new(ponko_base::error::ErrorKind::Invalid, e.to_string())
     }
 }
 
@@ -576,7 +622,7 @@ struct NavState {
     origin: Vec3,
     /// A game point less the same point of the mesh: minus `origin` after
     /// the bake, and further by however far the world origin has shifted
-    /// since ([`ponko::origin::shift`](crate::origin::shift)). The mesh
+    /// since (`ponko::origin::shift`). The mesh
     /// keeps its own coordinates; positions are turned at every way in and
     /// out (queries, agents, obstacles), so nothing is baked again.
     offset: Vec3,
@@ -645,9 +691,9 @@ impl NavMesh3D {
         })
     }
     /// Bakes the level that is in the world: every solid
-    /// [`d3::Collider`](crate::d3::Collider) that stands still (alone, or with
-    /// a [`RigidBody::fixed`](crate::d3::RigidBody::fixed)) and every
-    /// [`d3::TerrainCollider`](crate::d3::TerrainCollider). What foes should
+    /// `d3::Collider` that stands still (alone, or with
+    /// a `RigidBody::fixed`) and every
+    /// `d3::TerrainCollider`. What foes should
     /// walk around needs a collider, as it does to stop the player; sensors,
     /// characters and moving bodies are left out (a [`NavArea`] on an entity
     /// makes its collider that kind of ground, and its sensor a zone). Call it
@@ -670,13 +716,23 @@ impl NavMesh3D {
     ///
     /// Those of [`bake`](Self::bake): a level without such colliders has no
     /// triangles.
-    #[cfg(feature = "physics3d")]
-    pub fn bake_level(ctx: &mut Ctx, settings: NavBakeSettings) -> Result<Self, NavBakeError> {
-        Self::bake(&NavSource::from_level(ctx), settings)
+    pub fn bake_level(level: &mut impl Level3D, settings: NavBakeSettings) -> Result<Self, NavBakeError> {
+        Self::bake(&NavSource::from_level(level), settings)
+    }
+    /// Notes that the game moved the agents itself in this tick.
+    #[doc(hidden)]
+    pub fn set_stepped(&mut self) {
+        self.stepped = true;
+    }
+    /// Whether the game did, since this was last asked.
+    #[doc(hidden)]
+    pub fn take_stepped(&mut self) -> bool {
+        std::mem::take(&mut self.stepped)
     }
     /// Calls `f` with both ends of every polygon edge (shared edges once per
     /// polygon), for debug drawing's navmesh view.
-    pub(crate) fn for_each_edge(&self, mut f: impl FnMut(Vec3, Vec3)) {
+    #[doc(hidden)]
+    pub fn for_each_edge(&self, mut f: impl FnMut(Vec3, Vec3)) {
         let Some(state) = &self.state else { return };
         let mesh = &state.mesh;
         for i in 0..mesh.max_tiles() as usize {
@@ -827,7 +883,8 @@ impl NavMesh3D {
     }
     /// The world origin moved by `delta` (`origin::shift`): the mesh's own
     /// coordinates stay, and the game's are measured `delta` further.
-    pub(crate) fn shift_origin(&mut self, delta: Vec3) {
+    #[doc(hidden)]
+    pub fn shift_origin(&mut self, delta: Vec3) {
         if let Some(state) = &mut self.state {
             state.offset += delta;
         }
@@ -850,7 +907,7 @@ impl NavMesh3D {
         self.state.as_mut().map_or(Ok(0), |s| s.update_carving(budget))
     }
     /// What the crowd has done since this mesh was baked: the steps
-    /// [`step_navmesh3d`] ran for agents with
+    /// `systems::step_navmesh3d` ran for agents with
     /// [`avoidance`](NavAgent3D::avoidance), how many agents they moved and the
     /// work they took. Counts, not times, so a test can tell "every agent
     /// moved every tick, and the work per agent didn't grow with the crowd"
@@ -1483,11 +1540,12 @@ impl NavObstacle3D {
         self
     }
     /// The world origin moved by `delta` (`origin::shift`).
-    pub(crate) fn shift_origin(&mut self, delta: Vec3) {
+    #[doc(hidden)]
+    pub fn shift_origin(&mut self, delta: Vec3) {
         self.center -= delta;
     }
     /// Creates an unturned box of this `size` around `center`, as
-    /// [`Collider::cuboid`](crate::d3::Collider::cuboid)'s. Invalid values
+    /// `Collider::cuboid`'s. Invalid values
     /// block the entire mesh.
     /// ```
     /// # use ponko::prelude::*;
@@ -1623,7 +1681,7 @@ pub struct NavAgent3D {
     /// ```
     #[field(unit = "m", limit = 0.0..)]
     pub neighbour_distance: f32,
-    /// Progress kept by [`step_navmesh3d`]: the current path, the crowd slot
+    /// Progress kept by `systems::step_navmesh3d`: the current path, the crowd slot
     /// and the speed reached. Opaque; fill it with `..Default::default()`.
     /// Copying it along with a clone is fine: the step notices it belongs to
     /// another entity and plans again. A save holds the path, so an agent
@@ -1813,7 +1871,7 @@ pub enum NavAgentStatus {
 
 impl NavAgent3D {
     /// Whether it is walking, has arrived or can't get there, as of the last
-    /// [`step_navmesh3d`]: a destination set since then isn't in it yet.
+    /// `systems::step_navmesh3d`: a destination set since then isn't in it yet.
     /// ```
     /// use ponko::d3::{NavAgent, NavAgentStatus, NavMesh, Transform};
     /// use ponko::prelude::*;
@@ -1833,13 +1891,13 @@ impl NavAgent3D {
         self.state.status
     }
     /// How fast it goes and where to, in metres per second, as of the last
-    /// [`step_navmesh3d`]: its length is the speed for a walk animation.
+    /// `systems::step_navmesh3d`: its length is the speed for a walk animation.
     #[must_use]
     pub fn velocity(&self) -> Vec3 {
         self.state.velocity
     }
     /// How far it has left to go along its route, in metres, as of the last
-    /// [`step_navmesh3d`]; 0 without a route. With
+    /// `systems::step_navmesh3d`; 0 without a route. With
     /// [`avoidance`](Self::avoidance) it goes along the next four corners and
     /// straight on from there: exact near the end, a little short before.
     #[must_use]
@@ -1849,7 +1907,8 @@ impl NavAgent3D {
     /// The world origin moved by `delta` (`origin::shift`): the destination
     /// and the progress along the path move with the agent's transform, so
     /// it walks on without planning again.
-    pub(crate) fn shift_origin(&mut self, delta: Vec3) {
+    #[doc(hidden)]
+    pub fn shift_origin(&mut self, delta: Vec3) {
         if let Some(d) = &mut self.destination {
             *d -= delta;
         }
@@ -1923,101 +1982,15 @@ impl NavAgentState {
     }
 }
 
-/// Moves the navigation agents. The game runs it every tick at the end of
-/// [`Phase::AfterPhysics`](crate::game::Phase::AfterPhysics)
-/// ([`Systems::STEP_NAVMESH3D`](crate::game::Systems::STEP_NAVMESH3D)), so a
-/// destination set by a simulation system counts in the same tick. Add it
-/// where you want it instead, or call it from a system of yours in every
-/// tick, and the game doesn't run its own. The game's own step holds while
-/// the 3D physics is paused (`ctx.physics3d.pause()`).
-///
-/// Without a [`NavMesh`](NavMesh3D) resource the agents stand still, with the
-/// status [`NoNavMesh`](NavAgentStatus::NoNavMesh), and a warning says so once.
-/// Each tick gathers the obstacle components, plans
-/// for the agents that need it, then moves them all. An agent plans when its
-/// destination changes, after a teleport or a new mesh, and when an obstacle
-/// closed its route or opened what may be a shorter one; it keeps its speed.
-/// Agents with no route retry when something opens. No window/GPU is required.
-/// ```
-/// use ponko::prelude::*;
-/// Game::new("server", 1, 1).run_headless_with(1, |ctx| {
-///     let source = ponko::nav::NavSource::from_mesh(&ponko::render::MeshData::plane(20.0), ponko::d3::Transform::default());
-///     ctx.world.insert_resource(ponko::d3::NavMesh::bake(&[source], ponko::nav::NavBakeSettings::default()).unwrap());
-///     ctx.world.spawn((ponko::d3::Transform::default(), ponko::d3::NavAgent::default()));
-/// });
-/// ```
-pub fn step_navmesh3d(ctx: &mut Ctx) {
-    let dt = ctx.time.dt();
-    step_world(&mut ctx.world, dt);
-    if let Some(nav) = ctx.world.get_resource_mut::<NavMesh3D>() {
-        nav.stepped = true;
-    }
-}
-
-/// The engine's own step: not in a tick in which one of the game's systems
-/// called [`step_navmesh3d`], and not while the 3D physics is paused.
-pub(crate) fn step_unless_the_game_did(ctx: &mut Ctx) {
-    #[cfg(feature = "physics3d")]
-    let held = ctx.physics3d.is_paused();
-    #[cfg(not(feature = "physics3d"))]
-    let held = false;
-    let stepped = match ctx.world.get_resource_mut::<NavMesh3D>() {
-        Some(nav) => std::mem::take(&mut nav.stepped),
-        None => false,
-    };
-    if !stepped && !held {
-        let dt = ctx.time.dt();
-        step_world(&mut ctx.world, dt);
-    }
-}
-
-/// What [`step_navmesh3d`] uses, as a declaration: it writes the
-/// [`NavMesh3D`] resource (obstacles, carving and the crowd live in it),
-/// reads the timestep ([`Service::Time`](crate::access::Service::Time)),
-/// reads [`NavObstacle3D`] and [`NavLink`], and writes [`d3::Transform`](crate::d3::Transform) and
-/// [`NavAgent3D`].
-/// Nothing else: no events, commands, physics or drawing.
-///
-/// Add the step with it to have
-/// [`Game::access_report`](crate::game::Game::access_report) list what it touches
-/// and debug builds check that it stays inside it. The step keeps `&mut Ctx`
-/// and its place in the order; see [`access`](crate::access).
-///
-/// ```
-/// use ponko::prelude::*;
-/// use ponko::systems;
-///
-/// let game = Game::new("server", 1, 1).add(
-///     Phase::AfterPhysics,
-///     systems::step_navmesh3d.access(systems::step_navmesh3d_access()),
-/// );
-/// # let _ = game;
-/// ```
-///
-/// The [`Service`](crate::access::Service) entries of the declaration are
-/// documentation: they appear in the report, but services are not recorded,
-/// so nothing checks them at run time. Components, resources and events are
-/// checked in debug builds.
-#[must_use]
-pub fn step_navmesh3d_access() -> crate::access::SystemAccess {
-    use crate::access::{Service, SystemAccess};
-    SystemAccess::new()
-        .read_service(Service::Time)
-        .write_resource::<NavMesh3D>()
-        .read::<NavObstacle3D>()
-        .read::<NavLink>()
-        .write::<Transform3D>()
-        .write::<NavAgent3D>()
-}
-
-/// [`step_navmesh3d`] without a `Ctx`: the [`NavMesh3D`] resource, the agent
+/// Moves the navigation agents on by `dt` seconds: the [`NavMesh3D`] resource, the agent
 /// and obstacle components, and the timestep are all it uses.
 ///
 /// The baked state moves out of the resource for the step, so [`step`] can
 /// borrow it alongside the world's agent queries, and goes back right after.
 /// While it is out the resource reads as empty, but nothing else runs then:
 /// `step` doesn't touch resources.
-fn step_world(world: &mut World, dt: f32) {
+#[doc(hidden)]
+pub fn step_world(world: &mut World, dt: f32) {
     if !dt.is_finite() || dt <= 0.0 {
         return;
     }
@@ -2078,7 +2051,7 @@ fn say_off_the_mesh(told: &mut bool, entity: Entity, at: Vec3) {
 }
 
 /// One navigation tick on explicit inputs: the baked state, the world whose
-/// [`NavObstacle3D`] it reads and whose [`d3::Transform`](crate::d3::Transform) / [`NavAgent3D`] it
+/// [`NavObstacle3D`] it reads and whose [`d3::Transform`](ponko_base::transform::Transform3D) / [`NavAgent3D`] it
 /// moves, and a positive, finite timestep.
 fn step(nav: &mut NavState, world: &mut World, dt: f32) {
     nav.scratch.clear();
@@ -2675,6 +2648,7 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_mesh::MeshData;
     use glam::Vec2;
 
     const DT: f32 = 0.02;
@@ -2718,7 +2692,7 @@ mod tests {
     }
 
     #[test]
-    fn the_core_step_needs_only_its_inputs_and_matches_the_ctx_system() {
+    fn the_core_step_needs_only_its_inputs_and_matches_the_step_of_a_world() {
         // The core, on explicit state and a world without the resource.
         let mut nav = baked().state.unwrap();
         let mut world = World::new();
@@ -2728,23 +2702,18 @@ mod tests {
             step(&mut nav, &mut world, DT);
         }
 
-        // The public system, through a Ctx and the resource.
-        let mut ctx = Ctx::new(f64::from(DT), Vec2::ZERO);
-        ctx.world.insert_resource(baked());
-        let wrapped = agents(&mut ctx.world);
+        // The step of a world, through the resource.
+        let mut kept = World::new();
+        kept.insert_resource(baked());
+        let wrapped = agents(&mut kept);
         for _ in 0..150 {
-            ctx.set_in_sim(true);
-            step_navmesh3d(&mut ctx);
-            ctx.set_in_sim(false);
+            step_world(&mut kept, DT);
         }
 
         let moved = positions(&world, &bare);
         assert!(moved.iter().zip(&before).all(|(a, b)| a != b), "every agent walked");
-        assert_eq!(moved, positions(&ctx.world, &wrapped));
-        assert!(
-            ctx.world.resource::<NavMesh3D>().state.is_some(),
-            "the state is put back"
-        );
+        assert_eq!(moved, positions(&kept, &wrapped));
+        assert!(kept.resource::<NavMesh3D>().state.is_some(), "the state is put back");
     }
 
     #[test]
@@ -2764,33 +2733,38 @@ mod tests {
     }
 
     /// The mesh of [`baked`] and the agents of [`agents`] around `at`.
-    fn far_scene(ctx: &mut Ctx, at: Vec3) -> Vec<Entity> {
+    fn far_scene(world: &mut World, at: Vec3) -> Vec<Entity> {
         let source = NavSource::from_mesh(&MeshData::plane(20.0), Transform3D::at(at));
-        ctx.world
-            .insert_resource(NavMesh3D::bake(&[source], NavBakeSettings::default()).unwrap());
-        let entities = agents(&mut ctx.world);
-        ctx.world.query::<&mut NavObstacle3D>().for_each(|o| o.center += at);
+        world.insert_resource(NavMesh3D::bake(&[source], NavBakeSettings::default()).unwrap());
+        let entities = agents(world);
+        world.query::<&mut NavObstacle3D>().for_each(|o| o.center += at);
         for &e in &entities {
-            ctx.world.get_mut::<Transform3D>(e).unwrap().position += at;
-            let agent = ctx.world.get_mut::<NavAgent3D>(e).unwrap();
+            world.get_mut::<Transform3D>(e).unwrap().position += at;
+            let agent = world.get_mut::<NavAgent3D>(e).unwrap();
             agent.destination = agent.destination.map(|d| d + at);
         }
         entities
     }
 
-    fn tick(ctx: &mut Ctx, n: usize) {
+    fn tick(world: &mut World, n: usize) {
         for _ in 0..n {
-            ctx.set_in_sim(true);
-            step_navmesh3d(ctx);
-            ctx.set_in_sim(false);
+            step_world(world, DT);
         }
     }
 
-    fn places(ctx: &Ctx, entities: &[Entity]) -> Vec<Vec3> {
+    fn places(world: &World, entities: &[Entity]) -> Vec<Vec3> {
         entities
             .iter()
-            .map(|&e| ctx.world.get::<Transform3D>(e).unwrap().position)
+            .map(|&e| world.get::<Transform3D>(e).unwrap().position)
             .collect()
+    }
+
+    /// What `origin::shift` does to a navmesh and its agents.
+    fn shift_all(world: &mut World, delta: Vec3) {
+        world.query::<&mut Transform3D>().for_each(|t| t.position -= delta);
+        world.resource_mut::<NavMesh3D>().shift_origin(delta);
+        world.query::<&mut NavAgent3D>().for_each(|a| a.shift_origin(delta));
+        world.query::<&mut NavObstacle3D>().for_each(|o| o.shift_origin(delta));
     }
 
     const FAR: Vec3 = Vec3::new(40960.0, 0.0, -24576.0);
@@ -2800,20 +2774,20 @@ mod tests {
     /// `follow` false the mesh is told nothing moved, the negative
     /// control); else the origin left at zero.
     fn walked_far(shift: bool, follow: bool) -> Vec<Vec3> {
-        let mut ctx = Ctx::new(f64::from(DT), Vec2::ZERO);
-        let far = far_scene(&mut ctx, FAR);
-        tick(&mut ctx, 40);
+        let mut world = World::new();
+        let far = far_scene(&mut world, FAR);
+        tick(&mut world, 40);
         if shift {
-            let before = ctx.world.resource::<NavMesh3D>().state.as_ref().unwrap().offset;
-            crate::origin::shift(&mut ctx, FAR);
+            let before = world.resource::<NavMesh3D>().state.as_ref().unwrap().offset;
+            shift_all(&mut world, FAR);
             if !follow {
                 // The mesh keeps the offset it had before the shift.
-                ctx.world.resource_mut::<NavMesh3D>().state.as_mut().unwrap().offset = before;
+                world.resource_mut::<NavMesh3D>().state.as_mut().unwrap().offset = before;
             }
         }
-        tick(&mut ctx, 60);
+        tick(&mut world, 60);
         let back = if shift { Vec3::ZERO } else { FAR };
-        places(&ctx, &far).into_iter().map(|p| p - back).collect()
+        places(&world, &far).into_iter().map(|p| p - back).collect()
     }
 
     /// Where the crowd agents of `far_scene` around `at` are after 100
@@ -2821,19 +2795,19 @@ mod tests {
     /// coordinates of its sources, as before bakes were measured from
     /// their middle (the negative control).
     fn crowd_walked(at: Vec3, from_zero: bool) -> Vec<Vec3> {
-        let mut ctx = Ctx::new(f64::from(DT), Vec2::ZERO);
-        let entities = far_scene(&mut ctx, at);
+        let mut world = World::new();
+        let entities = far_scene(&mut world, at);
         if from_zero {
             let source = NavSource::from_mesh(&MeshData::plane(20.0), Transform3D::at(at));
             let state = NavState::bake_from(&[source], NavBakeSettings::default(), Some(Vec3::ZERO)).unwrap();
-            ctx.world.insert_resource(NavMesh3D {
+            world.insert_resource(NavMesh3D {
                 state: Some(state),
                 stepped: false,
             });
         }
-        tick(&mut ctx, 100);
+        tick(&mut world, 100);
         let crowd: Vec<Entity> = entities.into_iter().step_by(2).collect();
-        places(&ctx, &crowd).into_iter().map(|p| p - at).collect()
+        places(&world, &crowd).into_iter().map(|p| p - at).collect()
     }
 
     #[test]
@@ -2915,7 +2889,7 @@ mod tests {
     fn agents_far_out_walk_on_across_an_origin_shift_as_at_the_origin() {
         let shifted = walked_far(true, true);
         let unshifted = walked_far(false, false);
-        let mut home = Ctx::new(f64::from(DT), Vec2::ZERO);
+        let mut home = World::new();
         let near = far_scene(&mut home, Vec3::ZERO);
         tick(&mut home, 100);
         let home = places(&home, &near);
@@ -2965,12 +2939,11 @@ mod tests {
 
     #[test]
     fn a_shifted_nav_mesh_answers_queries_and_takes_obstacles_in_the_games_coordinates() {
-        let mut ctx = Ctx::new(f64::from(DT), Vec2::ZERO);
+        let mut world = World::new();
         let source = NavSource::from_mesh(&MeshData::plane(20.0), Transform3D::at(Vec3::new(8192.0, 0.0, 0.0)));
-        ctx.world
-            .insert_resource(NavMesh3D::bake(&[source], NavBakeSettings::default()).unwrap());
-        crate::origin::shift(&mut ctx, Vec3::new(8192.0, 0.0, 0.0));
-        let nav = ctx.world.resource_mut::<NavMesh3D>();
+        world.insert_resource(NavMesh3D::bake(&[source], NavBakeSettings::default()).unwrap());
+        shift_all(&mut world, Vec3::new(8192.0, 0.0, 0.0));
+        let nav = world.resource_mut::<NavMesh3D>();
         let path = nav
             .find_path(Vec3::new(-5.0, 0.0, 0.0), Vec3::new(5.0, 0.0, 0.0))
             .unwrap();
