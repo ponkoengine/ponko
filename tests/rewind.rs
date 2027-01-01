@@ -452,3 +452,46 @@ fn a_panel_in_the_world_keeps_its_ui() {
     assert_eq!(shows(&world, buy).as_deref(), Some("Sold out"));
     assert_eq!(shows(&world, sell).as_deref(), Some("Sell"));
 }
+
+#[test]
+fn a_sequence_goes_back_to_the_step_it_was_at() {
+    let seen = Hashes::default();
+    let game = |back: bool| {
+        let into = seen.clone();
+        Game::new("rewind", 100, 100)
+            .setup(|ctx: &mut Ctx| {
+                ctx.rewind.keep_seconds(5.0);
+                ctx.world.reflect::<Shot>();
+                ctx.world
+                    .spawn((d2::Transform::default(), ponko::hierarchy::EntityName::new("gate")));
+                let scene = Sequence::new()
+                    .wait(0.3)
+                    .tween("gate", Tween::move_by(vec2(0.0, 50.0)).seconds(0.4))
+                    .call(|ctx| _ = ctx.world.spawn((Shot(9),)))
+                    .walk_to("gate", vec3(30.0, 50.0, 0.0), 60.0)
+                    .wait(0.2);
+                ctx.sequences.play("gate", &scene);
+            })
+            .sim_system(move |ctx: &mut Ctx| {
+                let over = ctx.events.read::<SequenceDone>().len() as u32;
+                let entry = (ctx.time.sim_tick(), world_hash(&ctx.world), over);
+                let mut into = into.lock().expect("one thread");
+                into.push(entry);
+                // From the walk to the tween, from after the end to the wait.
+                match into.len() {
+                    55 if back => ctx.rewind.to(25),
+                    140 if back => ctx.rewind.to(5),
+                    _ => {}
+                }
+            })
+    };
+    game(false).run_headless(120);
+    let once = ticks(&seen);
+    assert_eq!(once.iter().map(|entry| entry.2).sum::<u32>(), 1, "it ends");
+    game(true).run_headless(240);
+    let again = ticks(&seen);
+    for entry in again.iter().filter(|entry| entry.0 < 120) {
+        assert_eq!(entry, &once[entry.0 as usize], "tick {}", entry.0);
+    }
+    assert_eq!(again.iter().map(|entry| entry.2).sum::<u32>(), 2, "it ended twice");
+}

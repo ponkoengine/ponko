@@ -107,7 +107,8 @@ In C++ the steps have the same names, and `ctx.play_sequence`,
 that it is over.
 
 Pausing the game, `ctx.hold_timers(true)` and slow motion hold or slow the sequences
-too: they run in the simulation, so a replay plays them the same way.
+too: they run in the simulation, so a replay plays them the same way,
+and a [rewind](rewind.md) or a [rollback](rollback.md) puts them back at the step they were at.
 
 ## What it belongs to
 

@@ -12,6 +12,7 @@ pub(crate) struct GameState {
     pub(crate) tick: u64,
     pub(crate) world: WorldSnapshot,
     pub(crate) events: EventsState,
+    pub(crate) sequences: crate::sequence::SequencesState,
     #[cfg(feature = "physics")]
     pub(crate) physics: crate::physics::PhysicsState,
     #[cfg(feature = "physics3d")]
@@ -27,10 +28,10 @@ pub(crate) struct GameState {
 }
 
 impl GameState {
-    /// About how many bytes it holds on the heap: the world, the events and
-    /// the physics, without what the components own themselves.
+    /// About how many bytes it holds on the heap: the world, the events,
+    /// the sequences and the physics, without what the components own themselves.
     pub(crate) fn heap_bytes(&self) -> usize {
-        let bytes = self.world.heap_bytes() + self.events.heap_bytes();
+        let bytes = self.world.heap_bytes() + self.events.heap_bytes() + self.sequences.heap_bytes();
         #[cfg(feature = "physics")]
         let bytes = bytes + self.physics.heap_bytes();
         #[cfg(feature = "physics3d")]

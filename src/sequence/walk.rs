@@ -11,6 +11,7 @@ use crate::tween::{TweenValue, Tweened};
 const GIVE_UP: f64 = 1.0;
 
 /// Somebody on the way.
+#[derive(Clone)]
 pub(super) struct Walk {
     who: Entity,
     to: TweenValue,
