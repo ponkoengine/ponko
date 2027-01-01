@@ -4792,7 +4792,11 @@ impl Game {
                 }
             }
         }
-        let keeps_window = self.player_part.is_some() && self.own_folder();
+        #[cfg(all(feature = "clips", not(target_arch = "wasm32")))]
+        let for_clip = self.clip_run.is_some(); // it has its window already
+        #[cfg(not(all(feature = "clips", not(target_arch = "wasm32"))))]
+        let for_clip = false;
+        let keeps_window = self.player_part.is_some() && self.own_folder() && !for_clip;
         if self.restore_window || self.first_window.is_some() || keeps_window {
             let settings = self.first_window_settings(&ctx.storage, &ctx.window.monitors(), true);
             ctx.set_window_size(settings.size);

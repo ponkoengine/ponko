@@ -17,7 +17,7 @@
   }
  ],
  "layers": [
-  {"id": 1, "name": "dusk", "type": "imagelayer", "image": "../art/dusk.png", "imagewidth": 320, "imageheight": 180, "x": 0, "y": 0, "offsetx": -160, "offsety": -90, "parallaxx": 0, "parallaxy": 0, "repeatx": true, "opacity": 1, "visible": true},
+  {"id": 1, "name": "dusk", "type": "imagelayer", "image": "../art/dusk.png", "imagewidth": 320, "imageheight": 280, "x": 0, "y": 0, "offsetx": -160, "offsety": -190, "parallaxx": 0, "parallaxy": 0, "repeatx": true, "opacity": 1, "visible": true},
   {"id": 2, "name": "dusk_far", "type": "imagelayer", "image": "../art/dusk_far.png", "imagewidth": 320, "imageheight": 200, "x": 0, "y": 0, "offsetx": 0, "offsety": 16, "parallaxx": 0.15, "parallaxy": 0.15, "repeatx": true, "opacity": 1, "visible": true},
   {"id": 3, "name": "dusk_near", "type": "imagelayer", "image": "../art/dusk_near.png", "imagewidth": 320, "imageheight": 200, "x": 0, "y": 0, "offsetx": 0, "offsety": 40, "parallaxx": 0.35, "parallaxy": 0.35, "repeatx": true, "opacity": 1, "visible": true},
   {"id": 4, "name": "Decoration", "type": "tilelayer", "x": 0, "y": 0, "width": 34, "height": 17, "opacity": 1, "visible": true, "data": [
