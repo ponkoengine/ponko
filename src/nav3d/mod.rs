@@ -196,7 +196,9 @@ pub struct NavBakeSettings {
     /// ```
     pub cell_size: f32,
     /// Vertical voxel height; defaults to 0.05. A level can be 8191 of them
-    /// high.
+    /// high. Agents stand on the level's largest flat floor, and on every floor
+    /// that is whole cells above or below it; on other ground they can be up
+    /// to one cell above it.
     /// ```
     /// # use ponko::prelude::*;
     /// assert_eq!(ponko::nav::NavBakeSettings::default().cell_height, 0.05);
@@ -903,7 +905,7 @@ impl NavState {
                 s.step_height
             );
         }
-        let grid = carve::TileGrid::new(&level.verts, &s)?;
+        let grid = carve::TileGrid::new(&level.verts, &s)?.with_bottom(heights.0);
         let config = rebake::config(&s, &grid);
         let volumes = level.volumes();
         let input = level.input(&volumes);

@@ -58,6 +58,11 @@ impl TileGrid {
             border: border(s),
         })
     }
+    /// The same, with its cells counted up from `bottom`.
+    pub(super) fn with_bottom(mut self, bottom: f32) -> Self {
+        self.origin[1] = bottom;
+        self
+    }
     /// The grid of a mesh that is there, `tiles` long and wide.
     pub(super) fn of(mesh: &detour::NavMeshParams, tiles: [i32; 2], s: &NavBakeSettings) -> Self {
         Self {
@@ -124,7 +129,11 @@ impl TileGrid {
             let key = vec![bake::TileKey { x, z }];
             let mut job = bake::BakeJob::new(&level, config, &layout, key, bake::JobOptions::default())?;
             job.run_parallel()?;
-            Ok(job.next_ready().expect("a job that is done has its tile"))
+            let mut tile = job.next_ready().expect("a job that is done has its tile");
+            if let Some(data) = &mut tile.data {
+                put_on_ground(data, config.recast.cs, config.recast.ch);
+            }
+            Ok(tile)
         };
         // All of them before the first error, so that it is always the same one.
         let tiles: Vec<Result<_, bake::BakeError>> = keys.par_iter().map(tile).collect();
@@ -628,9 +637,43 @@ fn build_tile(
         build_bv_tree: true,
         ..detour::NavMeshCreateParams::default()
     };
-    detour::create_nav_mesh_data_with_spare_links(&params, link::LINKS_PER_TILE)
-        .map(Some)
-        .map_err(error)
+    let mut data = detour::create_nav_mesh_data_with_spare_links(&params, link::LINKS_PER_TILE).map_err(error)?;
+    put_on_ground(&mut data, p.cs, p.ch);
+    Ok(Some(data))
+}
+
+/// Takes one cell off the heights inside the polygons of a baked tile. The
+/// backend, like Recast, lifts those points by a cell and leaves the corners
+/// where the ground is. Agents would hover.
+fn put_on_ground(data: &mut [u8], cs: f32, ch: f32) {
+    // The numbers of the tile's header, and the sizes of what follows it.
+    const POINTS: usize = 10;
+    const TRIANGLES: usize = 11;
+    const NODES: usize = 12;
+    const LINKS: usize = 13;
+    const POINT: usize = 12;
+    const TRIANGLE: usize = 4;
+    const NODE: usize = 16;
+    let count = |i: usize| {
+        let bytes = data.get(i * 4..i * 4 + 4).and_then(|b| b.first_chunk::<4>());
+        bytes.map_or(0, |b| u32::from_le_bytes(*b) as usize)
+    };
+    // Counted from the end, where the tile's own links would be.
+    debug_assert_eq!(count(LINKS), 0, "a bake makes no links");
+    let nodes = data.len() - count(NODES) * NODE;
+    let points = nodes - count(TRIANGLES) * TRIANGLE - count(POINTS) * POINT;
+    let points = points..points + count(POINTS) * POINT;
+    for point in data[points].as_chunks_mut::<POINT>().0 {
+        let y = f32::from_le_bytes([point[4], point[5], point[6], point[7]]) - ch;
+        point[4..8].copy_from_slice(&y.to_le_bytes());
+    }
+    // The boxes that searches look through reach down to there as well: three
+    // numbers for the lower corner, in cells of the ground.
+    let down = (ch / cs).ceil() as u16;
+    for node in data[nodes..].as_chunks_mut::<NODE>().0 {
+        let y = u16::from_le_bytes([node[2], node[3]]).saturating_sub(down);
+        node[2..4].copy_from_slice(&y.to_le_bytes());
+    }
 }
 
 /// The detail mesh of a layer's polygons: Recast's detail builder run on the

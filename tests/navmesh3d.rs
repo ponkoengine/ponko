@@ -12,6 +12,7 @@ use ponko::prelude::*;
 #[allow(unused_imports)]
 #[cfg(feature = "3d")]
 use ponko::render::MeshData;
+use std::sync::{Arc, Mutex};
 
 fn source(mesh: MeshData, position: Vec3) -> NavSource {
     NavSource::from_mesh(&mesh, Transform3D::at(position))
@@ -987,11 +988,11 @@ fn carved_tiles_keep_detail_heights_on_a_hill() {
     assert!(drain_carving(&mut nav, 1) > 0);
     assert!(is_carved(&nav, center + Vec3::Y * hill_height(center.x, center.z)));
     let after = surface_error(&nav, center, 1.6, 3.0);
-    // As close to the ground as an ordinary bake's detail mesh (about 0.25 m
-    // here: the voxel floor, the sample error and 1.2 m sample spacing).
+    // As close to the ground as an ordinary bake's detail mesh, give or take
+    // the cell of 0.05 m that carving counts heights in.
     let plain = surface_error(&bake(&[hill()]), center, 1.6, 3.0);
     assert!(
-        before <= plain + 0.03 && after <= plain + 0.03 && after < 0.3,
+        before <= plain + 0.05 && after <= plain + 0.05 && after < 0.12,
         "ordinary {plain}, before {before}, after {after}"
     );
 }
@@ -1529,4 +1530,86 @@ fn agents_that_have_nowhere_to_walk_say_so_once() {
     }
     let beside = said("no navmesh below it at [77, 3, 0]");
     assert_eq!(beside.iter().map(|m| m.count).sum::<u32>(), 2, "{beside:?}");
+}
+
+/// How far over the ground an agent is, at most and at least, that walks from
+/// `from` to `to` over `level`, whose ground is at `height`.
+fn over_the_ground(
+    level: &[NavSource],
+    s: NavBakeSettings,
+    [from, to]: [Vec3; 2],
+    height: impl Fn(Vec3) -> f32 + Send + 'static,
+) -> [f32; 2] {
+    let seen = Arc::new(Mutex::new([f32::INFINITY, f32::NEG_INFINITY]));
+    let (level, out) = (level.to_vec(), seen.clone());
+    let mut world = Game::new("ground", 1, 1)
+        .sim_system(move |ctx: &mut Ctx| {
+            if ctx.time.sim_tick() < 2 {
+                return;
+            }
+            let mut agents = ctx.world.query::<(&NavAgent3D, &Transform3D)>();
+            let (_, t) = agents.iter().next().unwrap();
+            let over = t.position.y - height(t.position);
+            let mut seen = out.lock().unwrap();
+            *seen = [seen[0].min(over), seen[1].max(over)];
+        })
+        .run_headless_with(400, move |ctx| {
+            ctx.world.insert_resource(NavMesh3D::bake(&level, s).unwrap());
+            let agent = NavAgent3D {
+                destination: Some(to),
+                ..Default::default()
+            };
+            ctx.world.spawn((Transform3D::at(from), agent));
+        });
+    let mut agents = world.query::<(&NavAgent3D, &Transform3D)>();
+    let (_, t) = agents.iter().next().unwrap();
+    assert!((t.position - to).with_y(0.0).length() < 0.5, "it is at {}", t.position);
+    *seen.lock().unwrap()
+}
+
+#[test]
+fn agents_stand_on_the_floor() {
+    for cell in [0.05, 0.25] {
+        for top in [0.0f32, 0.03, 1.37] {
+            for carving in [false, true] {
+                // A floor of any thickness, with a hollow beside it.
+                let level = [
+                    source(MeshData::cuboid(vec3(12.0, 0.73, 12.0)), Vec3::Y * (top - 0.365)),
+                    source(MeshData::plane(4.0), vec3(20.0, top - 2.111, 0.0)),
+                ];
+                let s = NavBakeSettings::default().with_cell_height(cell).with_carving(carving);
+                let way = [vec3(-4.0, top, -4.0), vec3(4.0, top, 3.0)];
+                let over = over_the_ground(&level, s, way, move |_| top);
+                assert!(
+                    over[0] > -0.001 && over[1] < 0.01,
+                    "cells of {cell}, floor at {top}, carving {carving}: {over:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn agents_on_a_slope_are_not_in_the_ground() {
+    /// 30 degrees up along x.
+    fn hill(p: Vec3) -> f32 {
+        p.x * 30f32.to_radians().tan()
+    }
+    let corner = |x: f32, z: f32| vec3(x, hill(vec3(x, 0.0, z)), z);
+    let slope = MeshData {
+        positions: vec![
+            corner(-8.0, -8.0),
+            corner(-8.0, 8.0),
+            corner(8.0, 8.0),
+            corner(8.0, -8.0),
+        ],
+        indices: vec![0, 1, 2, 0, 2, 3],
+        ..Default::default()
+    };
+    for carving in [false, true] {
+        let s = NavBakeSettings::default().with_carving(carving);
+        let way = [corner(-5.0, -4.0), corner(5.0, 4.0)];
+        let over = over_the_ground(&[source(slope.clone(), Vec3::ZERO)], s, way, hill);
+        assert!(over[0] > -0.02 && over[1] < 0.2, "carving {carving}: {over:?}");
+    }
 }
