@@ -33,6 +33,13 @@ fn all_files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     files
 }
 
+/// What came of a save that is written in the background.
+fn saved_later(ctx: &mut Ctx) -> Result<(), Error> {
+    ctx.save_world("s").unwrap();
+    ctx.storage.finish_saves();
+    ctx.storage.take_write_errors().pop().map_or(Ok(()), Err)
+}
+
 #[test]
 fn a_value_that_cannot_be_saved_fails_every_save_by_name_and_keeps_the_old_slot() {
     let dir = std::env::temp_dir().join(format!("ponko-save-integrity-{}", std::process::id()));
@@ -41,12 +48,12 @@ fn a_value_that_cannot_be_saved_fails_every_save_by_name_and_keeps_the_old_slot(
         ctx.world.reflect::<Seen>();
         ctx.world.reflect_resource::<Explored>();
         ctx.world.insert_resource(Explored::default());
-        ctx.save_world("s").unwrap();
+        ctx.save_world_now("s").unwrap();
         let before = all_files(&dir);
         let refused = |ctx: &mut Ctx, named: &str| {
             for result in [
-                ctx.save_world("s"),
-                ctx.save_world_in_background("s").unwrap().wait(),
+                ctx.save_world_now("s"),
+                saved_later(ctx),
                 ctx.save_world_by_region("s").unwrap().wait().map(drop),
                 ctx.save_scene("test-integrity-refused.json"),
             ] {
@@ -100,7 +107,7 @@ fn infinity_and_nan_come_back_from_both_formats_and_the_backup() {
             ctx.storage.set_save_format(format);
             // Twice: the second save's backup has to be good too.
             for _ in 0..2 {
-                ctx.save_world("s").unwrap();
+                ctx.save_world_now("s").unwrap();
                 ctx.world.despawn(e);
                 ctx.load_world("s").unwrap();
                 let c = ctx.world.get::<Cooldown>(e).unwrap();
@@ -144,7 +151,7 @@ fn a_reference_to_an_entity_that_was_not_saved_never_finds_a_later_one() {
         let shot = ctx.world.spawn((Targets(vec![]),));
         ctx.world.despawn(shot);
         let turret = ctx.world.spawn((Targets(vec![scenery, shot, cart]),));
-        ctx.save_world("s").unwrap();
+        ctx.save_world_now("s").unwrap();
         ids = Some((cart, turret, vec![scenery, shot, cart]));
     });
     let (cart, turret, aims) = ids.unwrap();
@@ -243,7 +250,7 @@ fn a_loaded_slot_goes_on_with_the_simulation_clock() {
         .sim_system(|ctx: &mut Ctx| {
             if ctx.time.sim_tick() == 600 {
                 ctx.world.spawn((ReadyAt(ctx.time.sim_time() + 2.0),));
-                ctx.save_world("file").unwrap();
+                ctx.save_world_now("file").unwrap();
                 ctx.save_world_by_region("regions").unwrap().wait().unwrap();
             }
         })

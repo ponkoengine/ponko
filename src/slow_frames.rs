@@ -47,6 +47,8 @@ const NAMED_MS: f32 = 1.0;
 pub enum SlowCauseKind {
     /// Files were read while the game ran.
     Loading,
+    /// The world was saved, and the game waited for it.
+    Saving,
     /// A system did more than usual.
     System,
     /// Shaders were built for the graphics card.
@@ -577,6 +579,8 @@ impl SlowFrames {
             };
             let kind = if builds_shaders(loads.call) {
                 SlowCauseKind::Shaders
+            } else if saves(loads.call) {
+                SlowCauseKind::Saving
             } else {
                 SlowCauseKind::Loading
             };
@@ -705,8 +709,13 @@ impl SlowFrames {
     }
 }
 
+/// Whether `call` writes a save, and doesn't read anything.
+fn saves(call: &str) -> bool {
+    call.starts_with("save")
+}
+
 fn loading_text(loads: &Loaded) -> String {
-    let doing = if loads.call.starts_with("save") {
+    let doing = if saves(loads.call) {
         "saving"
     } else if builds_shaders(loads.call) {
         "building the shader"
@@ -736,6 +745,10 @@ pub(crate) fn advice(kind: SlowCauseKind) -> &'static str {
     match kind {
         SlowCauseKind::Loading => {
             "Load it before it is needed: an asset group, or a loading screen (guide: Loading screens)"
+        }
+        SlowCauseKind::Saving => {
+            "ctx.save_world and ctx.save_slot only copy the world here and write in the background; save_world_now waits \
+             for the disk (guide: Saves and settings)"
         }
         SlowCauseKind::System => {
             "Spread the work over frames with ctx.time.turns(n), or do it ahead of time; profile_scope! shows which \
@@ -938,6 +951,26 @@ mod tests {
         let kinds: Vec<_> = causes.iter().map(|c| c.kind).collect();
         assert_eq!(kinds, [SlowCauseKind::Loading, SlowCauseKind::Drawing]);
         assert!(play.said[0].contains("Load it before it is needed"), "{}", play.said[0]);
+    }
+
+    #[test]
+    fn a_save_that_takes_long_is_no_loading() {
+        let mut play = Play::new();
+        in_system(Some((1, SYSTEMS[1])));
+        {
+            let _save = loading("save_world_now", "run1");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        in_system(None);
+        play.frame([1.0, 21.0], (0, 0.0), 1);
+        play.usual(1);
+        assert_eq!(play.slow.kept()[0].causes[0].kind, SlowCauseKind::Saving);
+        let said = &play.said[0];
+        assert!(said.contains("ms saving \"run1\" (save_world_now"), "{said}");
+        assert!(
+            said.contains("write in the background") && !said.contains("Load it"),
+            "{said}"
+        );
     }
 
     #[test]

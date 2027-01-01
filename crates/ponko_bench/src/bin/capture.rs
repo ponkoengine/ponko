@@ -246,14 +246,14 @@ fn bench(ctx: &mut Ctx, n: usize, dir: &std::path::Path) {
     let (mut calls, mut written) = (Vec::new(), Vec::new());
     for _ in 0..RUNS {
         let start = Instant::now();
-        let job = ctx.save_world_in_background("slot").expect("started");
+        ctx.save_world("slot").expect("started");
         calls.push(start.elapsed());
-        job.wait().expect("written");
+        ctx.storage.finish_saves();
         written.push(start.elapsed());
     }
     calls.sort();
     written.sort();
-    row("after: save_world_in_background, the call", (calls[RUNS / 2], calls[0]));
+    row("after: save_world, the call", (calls[RUNS / 2], calls[0]));
     row("after: ... until the file is written", (written[RUNS / 2], written[0]));
     let (m, f, _) = time(|| {
         let mut capture = WorldCapture::new();
@@ -274,11 +274,11 @@ fn bench(ctx: &mut Ctx, n: usize, dir: &std::path::Path) {
     idle.sort();
     let mut busy = Vec::new();
     for _ in 0..3 {
-        let job = ctx.save_world_in_background("slot").expect("started");
+        ctx.save_world("slot").expect("started");
         while ctx.storage.is_saving() {
             busy.push(pass(&mut ctx.world));
         }
-        job.wait().expect("written");
+        ctx.storage.finish_saves();
     }
     busy.sort();
     row("pass, nothing saving", (idle[idle.len() / 2], idle[0]));

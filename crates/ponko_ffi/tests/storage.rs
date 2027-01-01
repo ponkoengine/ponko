@@ -41,7 +41,7 @@ unsafe extern "C" fn write_files(ctx: *mut PonkoCtx, _: *mut c_void) {
             PONKO_OK
         );
         assert_eq!(ponko_ctx_storage_write(ctx, c"empty".as_ptr(), null(), 0), PONKO_OK);
-        assert_eq!(ponko_ctx_save_world(ctx, c"slot1".as_ptr()), PONKO_OK);
+        assert_eq!(ponko_ctx_save_world_now(ctx, c"slot1".as_ptr()), PONKO_OK);
         // Unsafe names are refused.
         assert_eq!(
             ponko_ctx_storage_write(ctx, c"../up".as_ptr(), old.as_ptr(), old.len()),

@@ -627,7 +627,7 @@ mod tests {
         // files went: 100 is newer, also when a region file is gone.
         start(&mut ctx.storage, &world(0), "s", None).unwrap().wait().unwrap();
         let old = files(&ctx);
-        ctx.storage.save_world(&world(100), "s").unwrap();
+        ctx.storage.save_world_now(&world(100), "s").unwrap();
         for (path, bytes) in &old {
             std::fs::write(path, bytes).unwrap();
         }

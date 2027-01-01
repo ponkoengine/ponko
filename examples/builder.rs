@@ -740,8 +740,8 @@ fn use_screens(ctx: &mut Ctx) {
     }
     if ctx.ui.clicked(s.save) {
         // The game goes on while the file is written.
-        match ctx.save_world_in_background("valley") {
-            Ok(_job) => ctx.ui.toast("Saved").kind(ToastKind::Success),
+        match ctx.save_world("valley") {
+            Ok(()) => ctx.ui.toast("Saved").kind(ToastKind::Success),
             Err(e) => ctx.ui.toast(e.to_string()).kind(ToastKind::Error),
         };
     }

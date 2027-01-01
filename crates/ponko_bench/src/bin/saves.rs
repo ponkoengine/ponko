@@ -1,7 +1,7 @@
 //! World saves at scale: size and time of a save slot of 1M entities, as
 //! JSON written on the game's thread (what `save_world` did before) and in
 //! the binary format written in the background (`SaveFormat::Binary`,
-//! `save_world_in_background`), and of loading each back.
+//! `save_world`), and of loading each back.
 //!
 //! Run with: `cargo run --release -p ponko_bench --bin saves [-- entities]`
 //!
@@ -93,23 +93,20 @@ fn save_slots(w: World, dir: &std::path::Path, one_thread: &rayon::ThreadPool) -
         let json_size = std::fs::metadata(dir.join("saves/slot.json")).expect("written").len() as usize;
 
         ctx.storage.set_save_format(SaveFormat::Binary);
-        let (m, f, ()) = time(|| ctx.save_world("slot").expect("saved"));
-        row("save_world, binary, game thread blocked", (m, f));
+        let (m, f, ()) = time(|| ctx.save_world_now("slot").expect("saved"));
+        row("save_world_now, binary, game thread blocked", (m, f));
         // The call is the game's pause; the job then encodes and writes.
         let (mut calls, mut written) = (Vec::with_capacity(RUNS), Vec::with_capacity(RUNS));
         for _ in 0..RUNS {
             let start = Instant::now();
-            let job = ctx.save_world_in_background("slot").expect("started");
+            ctx.save_world("slot").expect("started");
             calls.push(start.elapsed());
-            job.wait().expect("written");
+            ctx.storage.finish_saves();
             written.push(start.elapsed());
         }
         calls.sort();
         written.sort();
-        row(
-            "after: save_world_in_background, binary, game thread",
-            (calls[RUNS / 2], calls[0]),
-        );
+        row("after: save_world, binary, game thread", (calls[RUNS / 2], calls[0]));
         row("after: ... until the file is written", (written[RUNS / 2], written[0]));
         let binary_size = std::fs::metadata(dir.join("saves/slot.save")).expect("written").len() as usize;
         sizes = [json_size, binary_size];

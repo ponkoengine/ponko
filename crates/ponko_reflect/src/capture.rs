@@ -32,7 +32,7 @@ use super::{
 /// [`hash_parts`](Self::hash_parts) what [`WorldHashParts::of`] gave and
 /// [`save_arrangement`](Self::save_arrangement) what
 /// [`World::save_arrangement`] gave, however the world changed since.
-/// `Ctx::save_world_in_background`
+/// `Ctx::save_world`
 /// and lockstep joins capture this way.
 ///
 /// Keep one and capture into it again: it reuses its memory, which is
