@@ -433,6 +433,98 @@ fn a_probe_reflects_a_bright_wall_inside_its_box_and_the_sky_outside() {
     assert!(blue > 1000.0, "outside the box the ball reflects the blue sky: {blue}");
 }
 
+/// A small lamp in a probe shows on a brushed ball as one smooth glow: along
+/// any row of pixels the brightness rises once and falls once. Each blurred
+/// reflection takes 64 samples of the capture; when each read a single pixel
+/// of it, the far ones caught the lamp or missed it, and the ball showed the
+/// lamp as a scatter of dots.
+#[test]
+fn a_small_lamp_reflects_in_a_brushed_ball_as_one_glow() {
+    let Some(mut rig) = Rig::new() else { return };
+    rig.ctx.scene3d.camera.position = vec3(0.0, 0.0, -6.0);
+    rig.ctx.scene3d.camera.look_at(Vec3::ZERO);
+    rig.ctx.scene3d.sky.sky_color = Color::BLACK;
+    rig.ctx.scene3d.sky.ground_color = Color::BLACK;
+    let lamp = rig.mesh(&MeshData::cube(1.0), glowing(60.0));
+    rig.ctx.world.spawn((
+        Transform3D {
+            scale: Vec3::splat(0.2),
+            ..Transform3D::at(vec3(1.5, 1.5, -5.0))
+        },
+        Model::new(lamp),
+    ));
+    let probe = rig.ctx.world.spawn((
+        Transform3D::default(),
+        ReflectionProbe3D {
+            size: Vec3::splat(14.0),
+            blend_distance: 0.0,
+            ..Default::default()
+        },
+    ));
+    rig.ctx.gfx.bake_reflection_probe(&mut rig.ctx.world, probe).unwrap();
+    rig.draw();
+    let brushed = mirror(Color::WHITE).with_roughness(0.35);
+    let ball = rig.mesh(&MeshData::sphere(2.0, 64), brushed);
+    rig.ctx.world.spawn((Transform3D::default(), Model::new(ball)));
+    let pixels = rig.draw();
+    let (mut climbed, mut peaks) = (0.0, 0.0);
+    for y in 0..SIZE {
+        let row: Vec<f32> = (0..SIZE).map(|x| rgb(&pixels, x, y).x).collect();
+        let peak = row.iter().copied().fold(0.0, f32::max);
+        // All the steps up of a row with one glow add up to its peak.
+        climbed += row.windows(2).map(|w| (w[1] - w[0]).max(0.0)).sum::<f32>();
+        peaks += peak;
+    }
+    eprintln!(
+        "steps up {climbed:.0} over rows' peaks {peaks:.0}: {:.2}",
+        climbed / peaks
+    );
+    assert!(peaks > 1000.0, "the lamp is reflected: {peaks}");
+    assert!(
+        climbed < peaks * 1.1,
+        "one glow: the rows' steps up add up to {climbed}, their peaks to {peaks}"
+    );
+}
+
+/// An empty probe reflects the sky as the sky's own maps do. Its capture
+/// had the sun's disk in it, so the sun shone twice in a polished thing:
+/// once as its light's highlight, and once more from the probe.
+#[test]
+fn an_empty_probe_does_not_add_a_second_sun() {
+    let Some(mut rig) = Rig::new() else { return };
+    rig.ctx.scene3d.camera.position = vec3(0.0, 0.0, -6.0);
+    rig.ctx.scene3d.camera.look_at(Vec3::ZERO);
+    rig.ctx.scene3d.sky.atmosphere = true;
+    rig.ctx.scene3d.lighting.sun_direction = vec3(-0.3, -0.5, 1.0).normalize();
+    rig.ctx.scene3d.lighting.sun_intensity = 3.0;
+    // Dark enough that the sun's highlight isn't all white.
+    rig.ctx.scene3d.post.exposure = -4.0;
+    let polished = mirror(Color::WHITE).with_roughness(0.2);
+    let ball = rig.mesh(&MeshData::sphere(2.0, 64), polished);
+    let probe = rig.ctx.world.spawn((
+        Transform3D::default(),
+        ReflectionProbe3D {
+            size: Vec3::splat(10.0),
+            blend_distance: 0.0,
+            ..Default::default()
+        },
+    ));
+    rig.ctx.gfx.bake_reflection_probe(&mut rig.ctx.world, probe).unwrap();
+    rig.draw();
+    rig.ctx.world.spawn((Transform3D::default(), Model::new(ball)));
+    let inside = rig.draw();
+    rig.ctx.world.get_mut::<ReflectionProbe3D>(probe).unwrap().size = Vec3::splat(0.5);
+    let outside = rig.draw();
+    // The sun's highlight is the brightest place in both; the second sun
+    // stood beside it, where the probe's box puts a thing that far off.
+    let all = (0..SIZE).flat_map(|y| (0..SIZE).map(move |x| (x, y)));
+    let most = all
+        .map(|(x, y)| (rgb(&inside, x, y) - rgb(&outside, x, y)).max_element())
+        .fold(0.0, f32::max);
+    eprintln!("the probe adds {most} of 255 at most");
+    assert!(most < 20.0, "an empty probe adds no light of its own: {most} of 255");
+}
+
 /// The red weight centre of the floor's reflection, ignoring the patch seen directly.
 fn reflection_centre(rig: &mut Rig, patch: &[Vec3]) -> Option<Vec2> {
     let view_proj = rig.ctx.scene3d.camera.view_proj();

@@ -63,10 +63,19 @@ fn cube_uv(d: vec3<f32>) -> vec3<f32> {
     }
     return vec3<f32>(p * 0.5 + 0.5, f);
 }
-fn source(d: vec3<f32>) -> vec3<f32> {
+// The cube's strip in direction `d`, from level `lod` (see `shrink`): half a
+// pixel inside its face, so no other one mixes in.
+fn source(d: vec3<f32>, lod: f32) -> vec3<f32> {
     let uv = cube_uv(d);
-    let pixel = vec2<f32>(uv.z * 128.0, 0.0) + clamp(uv.xy * 128.0, vec2<f32>(0.5), vec2<f32>(127.5));
-    return textureSampleLevel(image, linear_sampler, pixel / vec2<f32>(768.0, 128.0), 0.0).rgb;
+    let half = exp2(ceil(lod)) * 0.5 / 128.0;
+    let at = clamp(uv.xy, vec2<f32>(half), vec2<f32>(1.0 - half));
+    return textureSampleLevel(image, linear_sampler, vec2<f32>((uv.z + at.x) / 6.0, at.y), lod).rgb;
+}
+// A level of the cube's strip from the one above it (`image`), half its
+// size: each pixel the mean of four, all of one face.
+@fragment fn shrink(in: Out) -> @location(0) vec4<f32> {
+    let size = vec2<f32>(textureDimensions(image));
+    return textureSampleLevel(image, linear_sampler, in.position.xy * 2.0 / size, 0.0);
 }
 // Hammersley sequence without bit reversal (also supported by GLSL ES).
 fn sequence(i: u32) -> vec2<f32> {
@@ -83,6 +92,18 @@ fn ggx(xi: vec2<f32>, roughness: f32) -> vec3<f32> {
     let c = sqrt((1.0 - xi.y) / (1.0 + (a * a - 1.0) * xi.y));
     let s = sqrt(max(0.0, 1.0 - c * c)); let phi = 2.0 * PI * xi.x;
     return vec3<f32>(cos(phi) * s, sin(phi) * s, c);
+}
+// The level of the cube's strip (`STRIP_LEVELS` in environment.rs) whose
+// pixels are as wide as what one of 64 `ggx` samples stands for, a light
+// reflected about a half vector `c` from straight on. Far from the middle
+// of the blur the samples are far apart: one pixel each would catch a
+// small bright thing (a lamp, a glint) or miss it, and draw it as dots.
+fn sample_level(c: f32, roughness: f32) -> f32 {
+    let a = roughness * roughness;
+    let d = (a * a - 1.0) * c * c + 1.0;
+    let likely = a * a / (PI * d * d) / 4.0;
+    let pixel = 4.0 * PI / (6.0 * 128.0 * 128.0);
+    return clamp(0.5 * log2(1.0 / (64.0 * likely * pixel)), 0.0, 6.0);
 }
 @fragment fn cube(in: Out) -> @location(0) vec4<f32> {
     let p = in.position.xy;
@@ -125,13 +146,13 @@ fn edge_dir(face: u32, p: vec2<f32>, size: f32) -> vec3<f32> {
     if p.x >= size * 6.0 || p.y >= size || mip > 7.0 { discard; }
     let face = u32(p.x / size);
     let at = vec2<f32>(p.x % size, p.y);
-    if mip == 0.0 { return vec4<f32>(map_radiance(source(cube_dir(face, at / size)), config.params.z), 1.0); }
+    if mip == 0.0 { return vec4<f32>(map_radiance(source(cube_dir(face, at / size), 0.0), config.params.z), 1.0); }
     let n = edge_dir(face, at, size);
     let tangent = basis(n); var color = vec3<f32>(0.0); var weight = 0.0;
     for (var i = 0u; i < 64u; i++) {
-        let h = tangent * ggx(sequence(i), mip / 7.0);
-        let l = reflect(-n, h); let w = max(dot(n, l), 0.0);
-        if w > 0.0 { color += source(l) * w; weight += w; }
+        let local = ggx(sequence(i), mip / 7.0);
+        let l = reflect(-n, tangent * local); let w = max(dot(n, l), 0.0);
+        if w > 0.0 { color += source(l, sample_level(local.z, mip / 7.0)) * w; weight += w; }
     }
     return vec4<f32>(map_radiance(color / max(weight, 0.001), config.params.z), 1.0);
 }

@@ -188,9 +188,12 @@ fn fs_sky(in: FullScreen) -> @location(0) vec4<f32> {
 }
 
 // The background in direction `dir`, where the sky gives `sky_light`: with the
-// stars, the sun's disk and the height fog.
+// stars, the sun's disk and the height fog. A reflection probe's views leave
+// the disk out, as the sky's own light does: what the sun adds to a surface,
+// its highlight included, the sun's light gives it already.
 fn background(dir: vec3<f32>, sky_light: vec3<f32>) -> vec4<f32> {
     var light = sky_light;
+    let in_probe = frame.gi[0].z > 0.5;
     // The sky kit draws its own sun and stars, behind its clouds.
     if frame.sky_kit[5].y == 0.0 {
         light += stars(dir);
@@ -198,7 +201,7 @@ fn background(dir: vec3<f32>, sky_light: vec3<f32>) -> vec4<f32> {
         let sun = dot(dir, frame.sun_dir.xyz);
         let edge = 1.0 - frame.atmosphere.z;
         let disk = smoothstep(frame.atmosphere.z - edge * 0.2, frame.atmosphere.z + edge * 0.2, sun);
-        light += frame.sun_color.rgb * disk * 40.0 * smoothstep(-0.012, 0.0, dir.y);
+        light += frame.sun_color.rgb * disk * 40.0 * smoothstep(-0.012, 0.0, dir.y) * select(1.0, 0.0, in_probe);
     }
     // Height fog reaches the sky too, all the way to the horizon. Distance
     // fog doesn't: the sky has no distance. Below the horizon the land has
@@ -210,7 +213,7 @@ fn background(dir: vec3<f32>, sky_light: vec3<f32>) -> vec4<f32> {
     }
     // Alpha 0 in a reflection probe's views: there the light it gives is not
     // quite what it looks like (see `soft_sky` in environment.wgsl).
-    let alpha = select(1.0, 0.0, frame.gi[0].z > 0.5);
+    let alpha = select(1.0, 0.0, in_probe);
     return vec4<f32>(fog_along(light, frame.camera.xyz + dir * reach, land), alpha);
 }
 

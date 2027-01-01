@@ -144,9 +144,10 @@ fn kit_stars(dir: vec3<f32>) -> vec3<f32> {
 }
 
 // The sun's disk (the background only: the engine leaves it to the kit so
-// the clouds can cover it).
+// the clouds can cover it; not in a reflection probe's views, see
+// `background` in sky.wgsl).
 fn kit_sun(dir: vec3<f32>) -> vec3<f32> {
-    if !drawing_background() {
+    if !drawing_background() || frame.gi[0].z > 0.5 {
         return vec3<f32>(0.0);
     }
     let sun = dot(dir, kit_sun_dir());
