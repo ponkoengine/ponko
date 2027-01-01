@@ -20,9 +20,11 @@ use eframe::egui::Color32;
 use serde_json::{Value, json};
 
 pub use self::asking::{Asking, ask};
+pub use self::board::{Board, Cell};
 pub use self::inspect::{ask_for_new, inspect};
 use self::look::STATES;
 pub use self::outline::outline;
+pub use self::page::picture;
 use super::preview::{self, Seen};
 use super::{file_from, frames, kinds, tree};
 use crate::editor::{Editor, Request};

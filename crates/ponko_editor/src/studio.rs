@@ -307,10 +307,15 @@ pub fn put_on(
             let terrain = json!({ "Transform3D": {}, "TerrainFile": { "path": name } });
             show(doc, Entity::new(terrain));
         }
-        _ => {
+        AssetKind::Model => {
             let model = json!({ "Transform3D": {}, "Model": { "mesh": name } });
             show(doc, Entity::new(model));
         }
+        AssetKind::Skeleton => {
+            let figure = json!({ "Transform2D": {}, "Skeleton2D": { "file": name } });
+            show(doc, Entity::new(figure));
+        }
+        _ => return Err(format!("{} can't be put on a stage", kind.name())),
     }
     Ok(None)
 }
