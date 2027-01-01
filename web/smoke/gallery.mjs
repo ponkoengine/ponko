@@ -312,10 +312,15 @@ async function checkExample(browser, url, entry, args, caps, report) {
       }
       await sleep(1000);
       const drawn = (await pageState(page)).draws;
-      await sleep(1000);
-      state = await pageState(page);
-      failure = appFailure(state);
-      if (failure) throw failure;
+      // A key can bring in something not drawn before, whose shaders the
+      // browser compiles first.
+      const keysDeadline = Date.now() + PROGRESS_SECONDS * 1000;
+      do {
+        await sleep(1000);
+        state = await pageState(page);
+        failure = appFailure(state);
+        if (failure) throw failure;
+      } while (state.draws <= drawn && Date.now() < keysDeadline);
       if (state.draws <= drawn) throw new Failure("stall", `the page stopped drawing after the keys ${entry.keys.join(" ")}`);
       report.canvas = await look();
       const after = pictureProblem(picture(report.canvas));

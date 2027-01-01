@@ -75,6 +75,12 @@ const VERTEX: &str = include_str!("crowd_vertex.wgsl");
 const ARGS: u64 = 20;
 /// Bytes of a level's uniform (`CrowdLevel` in `crowd_vertex.wgsl`).
 const LEVEL_BYTES: u64 = 48;
+/// Bytes from one level's uniform to the next where uniforms start at
+/// multiples of `align`, which can be less than a level takes (32 in Safari).
+fn level_stride(align: u32) -> u64 {
+    LEVEL_BYTES.next_multiple_of(u64::from(align))
+}
+
 /// Bytes of the cull pass's uniform (see `Params` in `crowd_cull.wgsl`):
 /// 16 words, each level's band, each level's kinds.
 const PARAMS: u64 = 64 + 16 * MAX_LEVELS as u64 + 4 * MAX_LEVELS as u64;
@@ -417,9 +423,10 @@ struct Shared {
     /// A zero-stride instance buffer for vertex slot 1 (the records come
     /// from storage).
     marker: wgpu::Buffer,
-    /// Storage and uniform offset alignments, in bytes.
+    /// Storage offset alignment, in bytes.
     storage_align: u32,
-    uniform_align: u32,
+    /// Bytes from one level's uniform to the next (see [`level_stride`]).
+    level_stride: u64,
     max_binding: u64,
     max_groups: u32,
 }
@@ -1033,7 +1040,7 @@ impl Renderer3D {
             height_layouts,
             marker,
             storage_align: limits.min_storage_buffer_offset_alignment,
-            uniform_align: limits.min_uniform_buffer_offset_alignment,
+            level_stride: level_stride(limits.min_uniform_buffer_offset_alignment),
             max_binding: limits.max_storage_buffer_binding_size.min(limits.max_buffer_size),
             max_groups: limits.max_compute_workgroups_per_dimension,
         }
@@ -1500,7 +1507,7 @@ impl Renderer3D {
                 }
                 let offsets = [
                     (list * u64::from(g.region) * 4) as u32,
-                    ((usize::from(fade) * levels + l) as u64 * u64::from(shared.uniform_align)) as u32,
+                    ((usize::from(fade) * levels + l) as u64 * shared.level_stride) as u32,
                 ];
                 let mut group_bound = false;
                 for (part, (_, own)) in mesh.parts.iter().enumerate() {
@@ -1658,7 +1665,7 @@ impl GpuPath {
         });
         let level_buffer = device.new_buffer(&wgpu::BufferDescriptor {
             label: Some("crowd levels"),
-            size: 2 * levels as u64 * u64::from(shared.uniform_align),
+            size: 2 * levels as u64 * shared.level_stride,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -2070,7 +2077,7 @@ impl GpuPath {
         // The levels' uniforms: for the whole characters (read from a
         // list's front, after its leading 0), then for the dithered ones
         // (from its back).
-        let stride = shared.uniform_align as usize;
+        let stride = shared.level_stride as usize;
         scratch.clear();
         scratch.resize(2 * levels.len() * stride, 0);
         for fade in [false, true] {
@@ -2526,6 +2533,13 @@ mod tests {
             fade_in,
             mirrored: false,
             turned: false,
+        }
+    }
+
+    #[test]
+    fn levels_dont_overlap_whatever_the_gpu_aligns_uniforms_to() {
+        for (align, stride) in [(16, 48), (32, 64), (64, 64), (256, 256)] {
+            assert_eq!(level_stride(align), stride, "aligned to {align}");
         }
     }
 
