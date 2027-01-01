@@ -408,7 +408,7 @@ fn shape_button(ui: &mut Ui, cut: Cut, name: &str, on: bool) -> bool {
     };
     ui.painter().rect_filled(rect, CornerRadius::same(space::ROUND), fill);
     let inner = Rect::from_center_size(rect.center(), Vec2::splat(14.0));
-    let line = Stroke::new(1.0, t.text_faint);
+    let line = Stroke::new(1.0, t.mark);
     ui.painter().rect_stroke(inner, 0.0, line, StrokeKind::Inside);
     let corners: Vec<_> = cut
         .corners()

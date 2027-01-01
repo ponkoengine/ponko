@@ -517,7 +517,7 @@ fn handle(ui: &mut Ui, list: Id, i: usize, ask: &mut Option<Do>) {
     let color = match (response.has_focus(), response.hovered() || response.dragged()) {
         (true, _) => t.accent,
         (_, true) => t.text,
-        _ => t.text_faint.gamma_multiply(0.7),
+        _ => t.mark.gamma_multiply(0.7),
     };
     let font = theme::regular(size::BODY);
     ui.painter().text(

@@ -891,7 +891,7 @@ impl TilesPanel {
         if place(0).width() < 7.0 || !seen.is_positive() {
             return;
         }
-        let line = Stroke::new(1.0, t.text_faint.gamma_multiply(0.45));
+        let line = Stroke::new(1.0, t.mark.gamma_multiply(0.45));
         for cell in cells::area(at(seen.min), at(seen.max)) {
             let Some(id) = set.id_at(cell) else { continue };
             let rect = place(id);

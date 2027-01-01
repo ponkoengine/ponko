@@ -417,7 +417,7 @@ impl Image {
         }
         // Only what can be seen, of some thousand.
         let [first, last] = [view.rect.min, view.rect.max].map(cell);
-        let faint = Stroke::new(1.0, t.text_faint.gamma_multiply(0.55));
+        let faint = Stroke::new(1.0, t.mark.gamma_multiply(0.55));
         let used = self.clips.frames(said);
         let numbers = cut.frame[0].min(cut.frame[1]) as f32 * view.zoom >= 26.0;
         for y in first[1]..=last[1] {

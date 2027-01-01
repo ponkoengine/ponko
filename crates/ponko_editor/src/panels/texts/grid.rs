@@ -436,7 +436,7 @@ impl Grid {
         let Some(text) = text else {
             // An empty box: here something is to be written.
             let at = Rect::from_center_size(pos2(rect.left() + EDGE + 5.0, rect.center().y), Vec2::splat(9.0));
-            painter.rect_stroke(at, 2.0, Stroke::new(1.0, t.text_faint), StrokeKind::Inside);
+            painter.rect_stroke(at, 2.0, Stroke::new(1.0, t.mark), StrokeKind::Inside);
             return;
         };
         let mut room = Rect::from_min_max(

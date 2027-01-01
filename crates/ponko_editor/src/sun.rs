@@ -91,7 +91,7 @@ pub fn paint(painter: &egui::Painter, t: &Theme, rect: Rect, sun: Sun, hot: bool
     };
     mark(Vec2::RIGHT, "X", t.axes[0]);
     mark(Vec2::DOWN, "Z", t.axes[2]);
-    painter.circle_filled(center, 1.5, t.text_faint);
+    painter.circle_filled(center, 1.5, t.mark);
     let at: Pos2 = center + sun.on_dial() * half;
     let day = sun.height >= 0.0;
     let color = if day { t.kind_light } else { t.text_faint };

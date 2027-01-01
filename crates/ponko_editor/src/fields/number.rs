@@ -586,7 +586,7 @@ fn frame(ui: &Ui, rect: Rect, number: &Number, slider: Option<f64>, edge: Edge) 
         );
         painter
             .with_clip_rect(end.intersect(ui.clip_rect()))
-            .rect_filled(rect, round, t.text_faint);
+            .rect_filled(rect, round, t.mark);
     }
     if let Some((letter, color)) = number.tag {
         let tag = Rect::from_min_size(rect.min, Vec2::new(16.0, rect.height()));
@@ -760,7 +760,7 @@ fn dial(ui: &mut Ui, number: &Number, env: &mut Env, x: &mut f64) -> bool {
         }
     }
     let hot = response.hovered() || response.dragged();
-    let line = Stroke::new(1.0, if hot { t.text_dim } else { t.text_faint });
+    let line = Stroke::new(1.0, if hot { t.text_dim } else { t.mark });
     ui.painter().circle(center, 8.5, t.field, line);
     let hand = Vec2::angled(*x as f32) * 8.0;
     let color = if hot { t.accent } else { t.text_dim };
