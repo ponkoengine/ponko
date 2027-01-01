@@ -2598,7 +2598,7 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
             let start = ctx.time.sim_tick();
             ctx.input.install_scenario(
                 &mut ctx.world,
-                &mut ctx.time,
+                &mut crate::scenario::GameClock(&mut ctx.time),
                 scenario,
                 start,
                 crate::scenario::RunOrigin {
@@ -2616,9 +2616,12 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
                 .and_then(Value::as_str)
                 .unwrap_or("cancelled by a tool");
             let owner = params.get("connection").and_then(Value::as_u64);
-            let cancelled = ctx
-                .input
-                .cancel_scenario_for(&mut ctx.world, &mut ctx.time, reason, owner);
+            let cancelled = ctx.input.cancel_scenario_for(
+                &mut ctx.world,
+                &mut crate::scenario::GameClock(&mut ctx.time),
+                reason,
+                owner,
+            );
             json!({ "cancelled": cancelled, "report": ctx.input.scenario_report(&ctx.world) })
         }
         "systems.timings" => Value::Array(

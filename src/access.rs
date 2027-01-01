@@ -138,6 +138,7 @@ use ponko_ecs::{AccessLog, Component, ViewState, World};
 
 #[cfg(debug_assertions)]
 use crate::ctx::Ctx;
+use crate::events::EventUse;
 use crate::game::Phase;
 
 /// An engine service on [`Ctx`] that a system can declare,
@@ -861,31 +862,6 @@ impl fmt::Display for AccessConflict {
             AccessConflict::Commands => f.write_str("commands"),
             AccessConflict::Service(s) => write!(f, "service `{s}`"),
             AccessConflict::Between(n) => write!(f, "`{n}`, which runs between them"),
-        }
-    }
-}
-
-/// Event types a system used while its declaration was checked.
-#[derive(Default)]
-#[cfg_attr(not(debug_assertions), allow(dead_code))]
-pub(crate) struct EventUse {
-    /// Type, name, sent (else read). One entry per (type, sent).
-    pub(crate) used: Vec<(TypeId, &'static str, bool)>,
-    /// Events without a Rust type (the C/C++ path): id, sent.
-    pub(crate) raw: Vec<(u32, bool)>,
-}
-
-#[cfg_attr(not(debug_assertions), allow(dead_code))]
-impl EventUse {
-    pub(crate) fn note(&mut self, id: TypeId, name: &'static str, sent: bool) {
-        if !self.used.iter().any(|&(i, _, s)| i == id && s == sent) {
-            self.used.push((id, name, sent));
-        }
-    }
-
-    pub(crate) fn note_raw(&mut self, id: u32, sent: bool) {
-        if !self.raw.contains(&(id, sent)) {
-            self.raw.push((id, sent));
         }
     }
 }

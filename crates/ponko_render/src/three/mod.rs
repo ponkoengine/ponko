@@ -234,6 +234,7 @@ pub use environment_map::EnvironmentMap;
 pub mod model_light;
 pub use mesh::{MeshData, MorphFrame, MorphTarget};
 pub use model_light::{ModelLight, ModelLightKind};
+pub use ponko_base::joint::AttachToJoint;
 pub use post::Upscaler;
 pub use post::{
     AmbientOcclusion, AntiAliasing, AutoExposure, AutoExposureResponse, DepthOfField, Post, PostVolume, SplitToning,
@@ -257,9 +258,9 @@ pub use readback::Readback;
 pub use settings::{RenderPasses, SceneSettings};
 #[cfg(feature = "window")]
 pub(crate) use skin::blend as blend_skin;
-pub use skin::{AttachToJoint, MorphWeights, Skeleton, SkeletonJoint, SkinOf};
 #[doc(hidden)]
 pub use skin::{MeshMorph, MeshSkin, SkinFrame};
+pub use skin::{MorphWeights, Skeleton, SkeletonJoint, SkinOf};
 #[cfg(all(any(test, feature = "test-support"), feature = "window"))]
 #[doc(hidden)]
 pub use skin::{SkinDraw, normalized as normalized_weights};

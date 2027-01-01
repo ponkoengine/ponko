@@ -78,7 +78,8 @@ impl CollisionGroups {
 }
 
 /// The name of the layer every collider is on unless it says otherwise.
-pub(crate) const DEFAULT_LAYER: &str = "default";
+#[doc(hidden)]
+pub const DEFAULT_LAYER: &str = "default";
 /// The longest name of a layer, in bytes.
 const LONGEST: usize = 64;
 /// How many different names, and lists of names, one run keeps: far more than
@@ -162,7 +163,7 @@ fn report(id: u32, message: &str) {
 
 /// What a collider is, by the name of its layer: `"player"`, `"bullet"`,
 /// `"wall"`. The game declares the names, and which of them touch, with
-/// [`Game::collision_layers`](crate::game::Game::collision_layers).
+/// `Game::collision_layers`.
 ///
 /// A collider's `layer("bullet")` makes one from the name. In a file it is
 /// the name too: `"layer": "bullet"`. Without one a collider is on
@@ -300,7 +301,7 @@ impl<'de> Deserialize<'de> for CollisionLayer {
     }
 }
 
-/// The layers a query sees: [`QueryFilter::layers`](crate::d2::QueryFilter::layers).
+/// The layers a query sees: `QueryFilter::layers`.
 /// Made from their names, or from [`CollisionGroups`]. All of them by
 /// default.
 ///
@@ -409,7 +410,7 @@ impl<'de> Deserialize<'de> for SeenLayers {
 
 /// The game's collision layers: their names, and which of them touch. One
 /// table for 2D and 3D, given to
-/// [`Game::collision_layers`](crate::game::Game::collision_layers).
+/// `Game::collision_layers`.
 ///
 /// ```
 /// use ponko::collision::CollisionLayers;
@@ -570,7 +571,8 @@ impl CollisionLayers {
     }
 
     /// What to say about `name` if it isn't one of the layers.
-    pub(crate) fn declared(&self, name: &str) -> Result<(), String> {
+    #[doc(hidden)]
+    pub fn declared(&self, name: &str) -> Result<(), String> {
         self.index(name).map(|_| ())
     }
 
@@ -611,7 +613,8 @@ impl CollisionLayers {
 
     /// The bits of a collider on `layer`; those of `"default"`, and an error
     /// on stderr, when its name isn't declared.
-    pub(crate) fn groups(&self, layer: CollisionLayer) -> CollisionGroups {
+    #[doc(hidden)]
+    pub fn groups(&self, layer: CollisionLayer) -> CollisionGroups {
         let Some(id) = layer.id() else { return layer.0 };
         let names = names_of(id);
         let index = match names {
@@ -631,7 +634,8 @@ impl CollisionLayers {
 
     /// The bits of a query that sees `layers`. A name that isn't declared
     /// sees nothing, with an error on stderr.
-    pub(crate) fn seen(&self, layers: SeenLayers) -> CollisionGroups {
+    #[doc(hidden)]
+    pub fn seen(&self, layers: SeenLayers) -> CollisionGroups {
         let Some(id) = id_in(layers.0) else { return layers.0 };
         let names = names_of(id);
         let filter = names.iter().fold(0, |filter, name| match self.index(name) {

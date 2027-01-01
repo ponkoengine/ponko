@@ -40,8 +40,8 @@ src/skeleton2d/draw.rs | merge | src/skeleton2d/draw.rs::many_skeletons_drawn_in
 src/hot.rs | apply | src/hot.rs::a_patch_that_cannot_be_loaded_is_refused_and_nothing_changes | os
 
 # Components registered at run time (from C), read and written as bytes.
-src/events.rs | Events::collect_feed | src/events.rs::feeds_collect_reflected_rust_and_c_events | miri
-crates/ponko_reflect/src/lib.rs | raw_json | src/events.rs::feeds_collect_reflected_rust_and_c_events | miri
+crates/ponko_world/src/events.rs | Events::collect_feed | crates/ponko_world/src/events.rs::feeds_collect_reflected_rust_and_c_events | miri
+crates/ponko_reflect/src/lib.rs | raw_json | crates/ponko_world/src/events.rs::feeds_collect_reflected_rust_and_c_events | miri
 crates/ponko_reflect/src/lib.rs | FieldLayout::read | tests/reflect.rs::described_components_read_as_json_objects | miri
 crates/ponko_reflect/src/lib.rs | macro num! | tests/reflect.rs::described_components_read_as_json_objects | miri
 crates/ponko_reflect/src/lib.rs | FieldLayout::bytes | tests/reflect.rs::described_components_spawn_and_add_with_missing_fields_zeroed | miri
@@ -64,8 +64,8 @@ src/net/replicate/raw.rs | RawInterpolated::buffer | src/net/raw_replication_con
 src/net/replicate/raw.rs | RawInterpolated::sample | src/net/raw_replication_conformance.rs::raw_values_cross_a_clean_network_in_a_few_ticks | miri
 
 # Hierarchies: components read and written by id.
-src/hierarchy.rs | read | tests/hierarchy.rs::a_body_with_an_arm_and_a_hand | miri
-src/hierarchy.rs | write | tests/hierarchy.rs::a_body_with_an_arm_and_a_hand | miri
+crates/ponko_world/src/hierarchy.rs | read | tests/hierarchy.rs::a_body_with_an_arm_and_a_hand | miri
+crates/ponko_world/src/hierarchy.rs | write | tests/hierarchy.rs::a_body_with_an_arm_and_a_hand | miri
 
 # The parallel compare of the retained 3D frame.
 crates/ponko_render/src/three/retained.rs | shared | crates/ponko_render/src/three/retained/shared_test.rs::instances_written_as_shared_words_from_several_threads_are_all_kept | miri(3d)

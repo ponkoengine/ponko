@@ -8,10 +8,10 @@ use ponko_ecs::{Entity, World};
 
 use super::collect::{Frame3D, MAX_CASCADES, capsule_crosses, frustum_planes, sphere_visible};
 use super::pose::Viewers;
-use super::skin::{AttachToJoint, MeshSkin, Skeleton, SkeletonJoint, SkinFrame};
+use super::skin::{MeshSkin, Skeleton, SkeletonJoint, SkinFrame};
 use super::{
-    AnimationClip, AnimationTrack, Assets3D, Camera3D, Interpolation, JointAnimation, Lighting, Mesh, MeshData, Model,
-    PointLight3D, Transform3D,
+    AnimationClip, AnimationTrack, Assets3D, AttachToJoint, Camera3D, Interpolation, JointAnimation, Lighting, Mesh,
+    MeshData, Model, PointLight3D, Transform3D,
 };
 use crate::anim::{
     AnimationEvent, AnimationGraph, AnimationLayer, AnimationParameter, AnimationState, Animator, JointMask,

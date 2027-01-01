@@ -10,6 +10,7 @@ use super::collect::Instance3D;
 use super::pose::{SkeletonPose, Viewers};
 use super::{Assets3D, LodGroup, LodShadow, MeshData, Model, ModelMaterial, ModelMaterials, Transform3D, linear};
 use crate::hierarchy::{Disabled, Hidden};
+use ponko_base::joint::AttachToJoint;
 use ponko_ecs::{Component, Entity, Without, World};
 
 /// One joint of a [`Skeleton`]: its name, the joint it hangs from, and
@@ -301,6 +302,20 @@ impl Skeleton {
         m
     }
 
+    /// The place of the joint that `held` hangs from, in the space of this
+    /// skeleton's entity and without the scale of the file's units.
+    #[doc(hidden)]
+    pub fn holder(&self, held: &AttachToJoint, joint: Mat4) -> Mat4 {
+        let (now, rotation, position) = joint.to_scale_rotation_translation();
+        let stretch = if held.joint_stretch {
+            let rest = self.rest_scale(held.joint);
+            Vec3::select(rest.cmpeq(Vec3::ZERO), Vec3::ONE, now / rest)
+        } else {
+            Vec3::ONE
+        };
+        Mat4::from_scale_rotation_translation(stretch, rotation, position)
+    }
+
     /// How large joint `joint` is at rest, in the entity's own space: 100 in
     /// many models made in centimetres.
     fn rest_scale(&self, joint: usize) -> Vec3 {
@@ -440,95 +455,6 @@ impl Skeleton {
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Component, serde::Serialize, serde::Deserialize)]
 pub struct SkinOf(pub Entity);
-
-/// Keeps this entity's [`d3::Transform`](crate::d3::Transform) on a joint of
-/// another entity's [`Skeleton`], moved by `offset` along the joint's axes: a
-/// gun in a hand, a hat on a head.
-///
-/// The offset and its scale are in the units of the skeleton's entity,
-/// whatever units the model's file was made in: many skeletons are in
-/// centimetres, with joints scaled by 100, and a cup keeps its size on those
-/// too. Scaling the entity scales what it holds. For something that stretches
-/// when an animation stretches the joint, see
-/// [`with_joint_stretch`](Self::with_joint_stretch).
-///
-/// The engine sets it just before drawing, so systems see last frame's place;
-/// [`Skeleton::joint_matrix`] gives this frame's. Attachments can hang from
-/// attached models (a lance in the hand of a rider on a horse): each is placed
-/// after what it hangs from, in the same frame. Entities attached to each
-/// other in a loop stay where they are, with a warning.
-///
-/// ```no_run
-/// # use ponko::prelude::*;
-/// # fn f(ctx: &mut Ctx, person: Entity, cup: ponko::render::Mesh) {
-/// let hand = ctx.world.get::<ponko::anim::Skeleton>(person).unwrap().find("hand_r").unwrap();
-/// ctx.world.spawn((
-///     ponko::d3::Transform::default(),
-///     ponko::render::Model::new(cup),
-///     ponko::anim::AttachToJoint::new(person, hand).with_offset(ponko::d3::Transform::at(vec3(0.0, 0.05, 0.0))),
-/// ));
-/// # }
-/// ```
-///
-/// New fields may be added in any release: build one with
-/// [`new`](Self::new) and [`with_offset`](Self::with_offset).
-#[derive(Debug, Clone, Copy, PartialEq, Component, serde::Serialize, serde::Deserialize)]
-#[non_exhaustive]
-pub struct AttachToJoint {
-    /// The entity with the [`Skeleton`].
-    pub skeleton: Entity,
-    /// Which of its joints.
-    pub joint: usize,
-    /// Where this entity sits, along the joint's axes, in the units of the
-    /// skeleton's entity.
-    pub offset: Transform3D,
-    /// Whether this entity stretches with the joint. Off by default.
-    #[serde(default)]
-    pub joint_stretch: bool,
-}
-
-impl AttachToJoint {
-    /// Follow joint `joint` of the skeleton on entity `skeleton`, sitting
-    /// exactly on the joint; move it with [`with_offset`](Self::with_offset).
-    /// ```
-    /// # use ponko::prelude::*;
-    /// # let person = ponko::prelude::World::new().spawn((ponko::d3::Transform::default(),));
-    /// let held = ponko::anim::AttachToJoint::new(person, 3).with_offset(ponko::d3::Transform::at(vec3(0.0, 0.05, 0.0)));
-    /// assert_eq!(held.joint, 3);
-    /// ```
-    #[must_use]
-    pub fn new(skeleton: Entity, joint: usize) -> Self {
-        Self {
-            skeleton,
-            joint,
-            offset: Transform3D::default(),
-            joint_stretch: false,
-        }
-    }
-
-    with_fields! {
-        /// Sets [`offset`](Self::offset), where this entity sits on the joint.
-        offset: Transform3D => with_offset;
-        /// Sets [`joint_stretch`](Self::joint_stretch): with `true`, an
-        /// animation that makes the joint twice as large as at rest makes
-        /// this entity and its offset twice as large too.
-        joint_stretch: bool => with_joint_stretch;
-    }
-
-    /// The place of the joint this hangs from, in the space of the skeleton's
-    /// entity and without the scale of the file's units.
-    #[doc(hidden)]
-    pub fn holder(&self, skeleton: &Skeleton, joint: Mat4) -> Mat4 {
-        let (now, rotation, position) = joint.to_scale_rotation_translation();
-        let stretch = if self.joint_stretch {
-            let rest = skeleton.rest_scale(self.joint);
-            Vec3::select(rest.cmpeq(Vec3::ZERO), Vec3::ONE, now / rest)
-        } else {
-            Vec3::ONE
-        };
-        Mat4::from_scale_rotation_translation(stretch, rotation, position)
-    }
-}
 
 /// How a skinned mesh binds to joints: per joint it uses (a "slot", which
 /// the corners' `joints` index), the joint's name and index in the joints

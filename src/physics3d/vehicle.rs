@@ -481,7 +481,7 @@ pub(super) fn step_vehicles(physics: &mut Physics3D, world: &mut World, dt: f32)
                 }
             }
             BodyKind::Kinematic => roll_along(world, body, vehicle, groups, dt),
-            BodyKind::Fixed => {}
+            _ => {}
         }
     });
     // One that lost its wheels while it was parked and asleep: nothing else

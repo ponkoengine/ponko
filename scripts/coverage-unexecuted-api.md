@@ -61,7 +61,7 @@ before using the list to evaluate API changes.
 | `ponko::gfx::Graphics::load_system_font` | `src/gfx.rs:1102` | unexecuted |
 | `ponko::gfx::Graphics::present_support` | `src/gfx.rs:543` | unexecuted |
 | `ponko::gfx::Graphics::set_italic_slant` | `src/gfx.rs:1057` | unexecuted |
-| `ponko::hierarchy::Children::is_empty` | `src/hierarchy.rs:181` | unexecuted |
+| `ponko::hierarchy::Children::is_empty` | `crates/ponko_world/src/hierarchy.rs:181` | unexecuted |
 | `ponko::input::GamepadBackend::set_force_feedback` | `crates/ponko_input/src/input/backend.rs:101` | unexecuted |
 | `ponko::input::GamepadBackend::set_light` | `crates/ponko_input/src/input/backend.rs:113` | unexecuted |
 | `ponko::input::GamepadBackend::set_player_leds` | `crates/ponko_input/src/input/backend.rs:118` | unexecuted |
@@ -88,7 +88,7 @@ before using the list to evaluate API changes.
 | `ponko::prelude::Ctx::draw_text` | `src/ctx.rs:1396` | unexecuted |
 | `ponko::prelude::Ctx::load_sound` | `src/ctx.rs:1436` | unexecuted |
 | `ponko::prelude::Ctx::load_texture` | `src/ctx.rs:1417` | unexecuted |
-| `ponko::prelude::Turns::dt` | `src/time.rs:634` | unexecuted |
+| `ponko::prelude::Turns::dt` | `crates/ponko_world/src/time.rs:634` | unexecuted |
 | `ponko::reflect::Migration::is_empty` | `crates/ponko_reflect/src/migrate.rs:309` | unexecuted |
 | `ponko::render::PipelineManifest::is_empty` | `crates/ponko_render/src/render/pipeline_stats.rs:163` | unexecuted |
 | `ponko::render::PipelineManifest::merge` | `crates/ponko_render/src/render/pipeline_stats.rs:168` | unexecuted |

@@ -1652,7 +1652,9 @@ mod tests {
         let child = ctx.world.spawn((Transform2D::at(vec2(10.0, 4.0)),));
         ed.set_parent(&mut ctx, child, Some(parent)).unwrap();
         let link = *ctx.world.get::<crate::attach::Attached>(child).unwrap();
-        let (p, r) = crate::attach::tests_place(&ctx.world, link).unwrap();
+        crate::hierarchy::WorldHierarchy::update_hierarchy(&mut ctx.world);
+        let placed = ctx.world.get::<Transform2D>(child).unwrap();
+        let (p, r) = (placed.position, placed.rotation);
         assert!((p - vec2(10.0, 4.0)).length() < 1e-4, "{p}: it didn't move");
         assert!((r - 0.0).abs() < 1e-5);
         let err = ed.set_parent(&mut ctx, parent, Some(child)).unwrap_err();

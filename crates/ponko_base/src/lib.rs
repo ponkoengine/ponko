@@ -24,6 +24,8 @@ pub mod hierarchy;
 #[doc(hidden)]
 pub mod insets;
 #[doc(hidden)]
+pub mod joint;
+#[doc(hidden)]
 pub mod log;
 pub mod math;
 pub mod messages;
