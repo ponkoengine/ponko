@@ -151,6 +151,21 @@ something at a negative x or y is outside the window. Put it at half the window
 size to see it in the middle, or move the camera with
 `ctx.camera.look_at(point)` ([Camera, text and UI](camera-ui.md)).
 
+## Enemies don't move
+
+Ask the agent: `agent.status()` of a `d3::NavAgent` says why it stands still.
+The first two of these are also a warning in the log.
+
+| `status()` | What to do |
+|---|---|
+| `NoNavMesh` | Bake a mesh with `NavMesh::bake_level` and insert it as a resource. A save doesn't hold it: bake again after loading one. |
+| `NoRoute` | It isn't above the mesh: it stands beside the level, or the mesh was baked before the level was spawned. `DebugView::NavMesh` draws the mesh. With `stay_if_unreachable`, it can also be that nothing leads to its destination. |
+| `AsNearAsPossible` | Nothing leads any nearer: a door is closed, a step is too high, or a passage is narrower than the `agent_radius` of the bake. |
+| `InvalidSettings` | Its `radius` is larger than the one of the bake, or its `speed` is 0. |
+| `Idle` | It has no `destination`. |
+
+More in [3D navigation](navigation3d.md).
+
 ## Builds are slow, or the game is slow in a debug build
 
 **The first build.** The first `cargo build` compiles the engine and all of

@@ -1315,6 +1315,9 @@ pub enum PonkoNavAgentStatus {
     PONKO_NAV_AGENT_AS_NEAR_AS_POSSIBLE = 5,
     /// On a link: `ponko_ctx_nav_crossing` says which.
     PONKO_NAV_AGENT_CROSSING = 6,
+    /// It has a destination, but there is no navmesh to walk on: bake one,
+    /// also after loading a save.
+    PONKO_NAV_AGENT_NO_NAVMESH = 7,
 }
 
 /// The version of `PonkoNavAgentState` this header describes.
@@ -1395,6 +1398,7 @@ pub unsafe extern "C" fn ponko_ctx_nav_agent_state(
                 NavAgentStatus::Crossing => PonkoNavAgentStatus::PONKO_NAV_AGENT_CROSSING,
                 NavAgentStatus::NoRoute => PonkoNavAgentStatus::PONKO_NAV_AGENT_NO_ROUTE,
                 NavAgentStatus::InvalidSettings => PonkoNavAgentStatus::PONKO_NAV_AGENT_INVALID_SETTINGS,
+                NavAgentStatus::NoNavMesh => PonkoNavAgentStatus::PONKO_NAV_AGENT_NO_NAVMESH,
                 _ => PonkoNavAgentStatus::PONKO_NAV_AGENT_IDLE,
             };
             let value = PonkoNavAgentState {

@@ -1885,6 +1885,7 @@ typedef enum PonkoNavAgentStatus {
   PONKO_NAV_AGENT_INVALID_SETTINGS = 4,
   PONKO_NAV_AGENT_AS_NEAR_AS_POSSIBLE = 5,
   PONKO_NAV_AGENT_CROSSING = 6,
+  PONKO_NAV_AGENT_NO_NAVMESH = 7,
 } PonkoNavAgentStatus;
 
 typedef enum PonkoFormation {

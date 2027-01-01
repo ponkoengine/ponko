@@ -554,6 +554,8 @@ struct NavState {
     crowd_stats: NavCrowdStats,
     /// Which ground this is: another after a part of it was baked again.
     ground: u64,
+    /// It was said that an agent isn't on this mesh.
+    told_off_mesh: bool,
     /// Routes planned for agents, for the tests that count them.
     #[cfg(test)]
     plans: usize,
@@ -967,6 +969,7 @@ impl NavState {
             groups: Groups::default(),
             crowd_stats: NavCrowdStats::default(),
             ground: NEXT_MESH.fetch_add(1, Ordering::Relaxed),
+            told_off_mesh: false,
             #[cfg(test)]
             plans: 0,
             input_hash,
@@ -1281,6 +1284,11 @@ impl<'a> Search<'a> {
             return Err(NavPathError::SearchLimit);
         }
         Ok(corners.into_iter().map(|p| Vec3::from_array(p.pos)).collect())
+    }
+
+    /// Whether nothing of the mesh is under `p` or beside it.
+    fn is_off(&mut self, p: Vec3) -> bool {
+        self.standing(|s| s.on_surface(p).is_none() && s.below(p).is_none())
     }
 
     /// Whether a saved path (`path` + `offset`, in the mesh's coordinates)
@@ -1689,6 +1697,8 @@ pub struct NavAgentState {
     crossing: Option<Crossing>,
     /// It comes from a save and hasn't been looked at since.
     loaded: bool,
+    /// The game was told in this run that it has no mesh to walk on.
+    told_no_mesh: bool,
 }
 
 /// What a save holds of a [`NavAgentState`]: not the crowd's slot nor the
@@ -1769,6 +1779,9 @@ pub enum NavAgentStatus {
     /// It has no destination (or no navigation step has run yet).
     #[default]
     Idle,
+    /// It has a destination, but the world has no [`NavMesh`](NavMesh3D) to
+    /// walk on. Bake one, also after loading a save: a save doesn't hold it.
+    NoNavMesh,
     /// On its way.
     Moving,
     /// On its way, on a [`NavLink`]: it jumps, climbs, or waits for its door.
@@ -1876,6 +1889,7 @@ impl NavAgentState {
             then: None,
             crossing: None,
             loaded: false,
+            told_no_mesh: false,
         }
     }
     /// No step has seen it yet: nothing to save.
@@ -1915,7 +1929,9 @@ impl NavAgentState {
 /// tick, and the game doesn't run its own. The game's own step holds while
 /// the 3D physics is paused (`ctx.physics3d.pause()`).
 ///
-/// No resource means no-op. Each tick gathers the obstacle components, plans
+/// Without a [`NavMesh`](NavMesh3D) resource the agents stand still, with the
+/// status [`NoNavMesh`](NavAgentStatus::NoNavMesh), and a warning says so once.
+/// Each tick gathers the obstacle components, plans
 /// for the agents that need it, then moves them all. An agent plans when its
 /// destination changes, after a teleport or a new mesh, and when an obstacle
 /// closed its route or opened what may be a shorter one; it keeps its speed.
@@ -1943,10 +1959,11 @@ pub(crate) fn step_unless_the_game_did(ctx: &mut Ctx) {
     let held = ctx.physics3d.is_paused();
     #[cfg(not(feature = "physics3d"))]
     let held = false;
-    let Some(nav) = ctx.world.get_resource_mut::<NavMesh3D>() else {
-        return;
+    let stepped = match ctx.world.get_resource_mut::<NavMesh3D>() {
+        Some(nav) => std::mem::take(&mut nav.stepped),
+        None => false,
     };
-    if !std::mem::take(&mut nav.stepped) && !held {
+    if !stepped && !held {
         let dt = ctx.time.dt();
         step_world(&mut ctx.world, dt);
     }
@@ -2003,11 +2020,59 @@ fn step_world(world: &mut World, dt: f32) {
         return;
     }
     let Some(mut nav) = world.get_resource_mut::<NavMesh3D>().and_then(|nav| nav.state.take()) else {
+        stand_without_a_mesh(world);
         return;
     };
     step(&mut nav, world, dt);
     let kept = world.resource_mut::<NavMesh3D>();
     kept.state = Some(nav);
+}
+
+/// Agents that are sent somewhere and have no mesh to walk on say so with
+/// their status, and the first of them with a warning. What they know of their
+/// way stays, for a mesh baked after loading a save.
+fn stand_without_a_mesh(world: &mut World) {
+    let without = |a: &NavAgent3D| match (a.destination, a.state.status) {
+        (Some(_), _) => (NavAgentStatus::NoNavMesh, true),
+        (None, NavAgentStatus::NoNavMesh) => (NavAgentStatus::Idle, a.state.told_no_mesh),
+        (None, status) => (status, a.state.told_no_mesh),
+    };
+    let (mut waiting, mut known, mut changed) = (0, false, false);
+    world.query::<&NavAgent3D>().for_each(|a| {
+        waiting += usize::from(a.destination.is_some());
+        known |= a.state.told_no_mesh;
+        changed |= without(a) != (a.state.status, a.state.told_no_mesh);
+    });
+    if !changed {
+        return;
+    }
+    world.query::<&mut NavAgent3D>().for_each(|a| {
+        (a.state.status, a.state.told_no_mesh) = without(a);
+        a.state.velocity = Vec3::ZERO;
+    });
+    if waiting > 0 && !known {
+        let who = if waiting == 1 {
+            "a NavAgent has a destination".to_string()
+        } else {
+            format!("{waiting} NavAgents have a destination")
+        };
+        ponko_base::say!(
+            Warn,
+            "{who}, but there is no NavMesh to walk on: bake one with NavMesh::bake_level and \
+             ctx.world.insert_resource it, also after loading a save"
+        );
+    }
+}
+
+/// Says once for each mesh that an agent sent somewhere isn't on it.
+fn say_off_the_mesh(told: &mut bool, entity: Entity, at: Vec3) {
+    if !std::mem::replace(told, true) {
+        ponko_base::say!(
+            Warn,
+            "a NavAgent (entity {entity:?}) has a destination, but there is no navmesh below it at {at}: it \
+             stands still until it is on one. DebugView::NavMesh shows the mesh; bake it after the level is spawned"
+        );
+    }
 }
 
 /// One navigation tick on explicit inputs: the baked state, the world whose
@@ -2079,7 +2144,8 @@ fn follow_paths(world: &mut World, nav: &mut NavState, dt: f32) {
     let o = nav.offset;
     let changes = &mut nav.changes;
     let mut search = Search::new(&nav.mesh, &nav.settings);
-    world.query::<(&mut Transform3D, &mut NavAgent3D)>().for_each(|(t, a)| {
+    let mut agents = world.query::<(Entity, &mut Transform3D, &mut NavAgent3D)>();
+    agents.for_each(|(entity, t, a)| {
         if a.avoids() || a.state.crossing.is_some() {
             return;
         }
@@ -2164,6 +2230,9 @@ fn follow_paths(world: &mut World, nav: &mut NavState, dt: f32) {
                 }
             } else {
                 s.corridor.clear();
+                if !nav.told_off_mesh && search.is_off(t.position + o) {
+                    say_off_the_mesh(&mut nav.told_off_mesh, entity, t.position);
+                }
             }
             s.planned_destination = Some(destination);
             s.planned_rules = a.rules;
@@ -2540,6 +2609,8 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
                             pos: target,
                         };
                         let _ = c.set_goal(&nav.mesh, id, goal);
+                    } else if !nav.told_off_mesh && search.is_off(t.position + o) {
+                        say_off_the_mesh(&mut nav.told_off_mesh, entity, t.position);
                     }
                 }
                 a.state.planned_destination = a.destination;
