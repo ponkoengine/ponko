@@ -758,7 +758,7 @@ mod tests {
         let page = b"<html><body>404";
         assert_eq!(
             wrong(&file("crab.png"), page).as_deref(),
-            Some("Not a PNG: it starts with `<html>`")
+            Some("Not a PNG: it starts with <html>")
         );
         assert_eq!(
             wrong(&file("crab.png"), b"\xff\xd8\xff\xe0"),

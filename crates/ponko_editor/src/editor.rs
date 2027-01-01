@@ -302,7 +302,9 @@ impl Editor {
 
     /// Runs command `id` now, if it can run.
     pub fn run(&mut self, id: &str) {
-        if let Some(command) = commands::find(id).filter(|c| c.can(self)) {
+        let command = commands::find(id);
+        debug_assert!(command.is_some(), "there is no command {id:?}: see src/commands");
+        if let Some(command) = command.filter(|c| c.can(self)) {
             let others = crate::menus::run(self, id) || crate::graphs::run(self, id);
             if !others && !crate::timelines::run(self, id) {
                 (command.run)(self);
