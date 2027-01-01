@@ -78,6 +78,7 @@ jobs:
           python3 scripts/first-run.py selftest
           python3 scripts/release-matrix.py selftest
           python3 scripts/guide-note.py selftest
+          python3 scripts/examples-native.py selftest
       # Build times and download sizes: every recorded number over its budget
       # has a reason, and the guide's table is what budgets.json says. Measuring
       # them is a step of a release (RELEASING.md).

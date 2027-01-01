@@ -146,6 +146,7 @@ fn draw(ctx: &mut Ctx) {
 
 fn main() {
     Game::new("Ponko: a fox from Aseprite", 960, 540)
+        .default_texture_filter(TextureFilter::Nearest) // pixel art
         .setup(setup)
         .system(play)
         .system(draw)

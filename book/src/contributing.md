@@ -118,6 +118,23 @@ means a check failed, and exit code 2 means a usage error or zero checks ran.
 The [integration instructions](../../AGENTS.md#integration-checks) describe when
 maintainers need additional checks.
 
+### Every example, looked at
+
+After a change to the renderer, the UI or the input, run the examples and look
+at their pictures:
+
+```sh
+python3 scripts/examples-native.py --offscreen              # all of them, no window opens
+python3 scripts/examples-native.py --offscreen --only fog,tiles
+```
+
+Each is built, run, given its documented keys and drawn twice, before and after
+them. The pictures and a table are in `target/examples-native/`. The script
+fails on a panic, a validation error or an empty picture. It can't tell a wrong
+picture from a right one: a black minimap passed it. Without `--offscreen` the
+games open their windows. A new example needs an entry in the script, which its
+self-test asks for in the quick checks.
+
 ### Linux in a container
 
 Without a Linux machine, `scripts/linux-container.sh` runs the Linux side of

@@ -219,14 +219,19 @@ fn setup(ctx: &mut Ctx) {
         let body = ctx.gfx.create_mesh(&MeshData::cube(1.0), paint);
         let at = vec3(i as f32 * 4.0 - 6.0, 0.5, 0.0);
         boxes.push(ctx.world.spawn((Transform::at(at), Model::new(body))));
-        // A big flat marker over the box, on the minimap's layer only.
+        // A big flat marker over the box, on the minimap's layer only, and
+        // without a shadow: that would be on the ground in every view.
         let mut glow = MaterialDesc::color(Color::hex(color));
         glow.emissive = Color::hex(color);
         let glow = ctx.gfx.create_material(glow);
         let marker = ctx.gfx.create_mesh(&MeshData::cube(1.0), glow);
         let mut t = Transform::at(at + vec3(0.0, 2.0, 0.0));
         t.scale = vec3(4.0, 0.2, 4.0);
-        icons.push(ctx.world.spawn((t, Model::new(marker), RenderLayers::layer(MAP_ICONS))));
+        let on_map = RenderLayers::layer(MAP_ICONS);
+        icons.push(
+            ctx.world
+                .spawn((t, Model::new(marker), on_map, ponko::render::ShadowMesh(None))),
+        );
     }
     ctx.world.insert_resource(Players {
         boxes,
