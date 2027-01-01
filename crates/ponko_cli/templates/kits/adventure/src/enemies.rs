@@ -99,7 +99,7 @@ impl Plugin for Enemies {
 
 /// Where the enemies can walk: everything that stands still in a new level.
 fn find_ways(ctx: &mut Ctx) {
-    let new = ctx.world.query::<&Level>().filter::<Added<Level>>().iter().next().is_some();
+    let new = !ctx.world.query::<&Level>().filter::<Added<Level>>().is_empty();
     if !new {
         return;
     }

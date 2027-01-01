@@ -42,6 +42,22 @@ fn three() -> (World, [Entity; 3], Tick) {
     (w, es, seen)
 }
 
+#[test]
+fn a_query_for_changes_is_empty_until_one_changes() {
+    let (mut w, es, seen) = three();
+    let quiet = |w: &mut World| {
+        w.query::<&mut Health>()
+            .filter::<Changed<Health>>()
+            .since(seen)
+            .is_empty()
+    };
+    assert!(quiet(&mut w));
+    assert!(quiet(&mut w), "asking for `&mut` changed nothing");
+    w.get_mut::<Health>(es[2]).unwrap().0 = 0;
+    assert!(!quiet(&mut w), "the last of three");
+    assert!(w.query::<Entity>().filter::<Added<Health>>().since(seen).is_empty());
+}
+
 // ---- opting in ---------------------------------------------------------------
 
 #[test]

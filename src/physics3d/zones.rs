@@ -791,7 +791,7 @@ impl Ctx {
     /// shot still has to find characters as they move: plays them for one
     /// tick, if anybody has zones.
     pub(crate) fn play_for_hit_zones(&mut self) {
-        if self.world.query::<&HitZones>().iter().next().is_none() {
+        if self.world.query::<&HitZones>().is_empty() {
             return;
         }
         self.advance_animators(crate::time::Passed::all(self.time.fixed_dt()));

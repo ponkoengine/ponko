@@ -455,7 +455,7 @@ pub fn step_nav2d(ctx: &mut Ctx) {
     }
     follow_links(&mut ctx.world);
     let dt = ctx.time.dt();
-    if dt <= 0.0 || ctx.world.query::<&NavAgent2D>().iter().next().is_none() {
+    if dt <= 0.0 || ctx.world.query::<&NavAgent2D>().is_empty() {
         return;
     }
     with_grid(&mut ctx.world, |world, nav, walkers| step(world, nav, walkers, dt));
@@ -463,7 +463,7 @@ pub fn step_nav2d(ctx: &mut Ctx) {
 
 /// Gives the grid the links as they are now.
 fn follow_links(world: &mut World) {
-    let some = world.query::<&NavLink2D>().iter().next().is_some();
+    let some = !world.query::<&NavLink2D>().is_empty();
     if world
         .get_resource::<NavGrid>()
         .is_none_or(|nav| !some && !nav.has_links())

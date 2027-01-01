@@ -1130,8 +1130,10 @@ fn mirrored_post(turn: Quat, name: &str) -> Option<[[u8; 3]; 2]> {
 /// camera is rolled or shaken.
 #[test]
 fn planar_reflections_stay_joined_to_the_shore_as_the_camera_rolls() {
-    let mut shake = crate::camera::CameraShake::default();
-    shake.max_angles = vec3(0.1, 0.1, 0.4);
+    let mut shake = crate::camera::CameraShake {
+        max_angles: vec3(0.1, 0.1, 0.4),
+        ..Default::default()
+    };
     shake.add_trauma(1.0);
     shake.update(0.21);
     let a = shake.angles();

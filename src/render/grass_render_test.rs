@@ -62,7 +62,7 @@ fn path_columns(ctx: &Ctx, ground: Entity, up: f32) -> (f32, f32) {
         .map(|i| PATH.x - half + half * 0.02 * i as f32)
         .filter(|x| bare(*x));
     let first = within.next().expect("the path is in the picture");
-    let last = within.last().expect("it is wider than a point");
+    let last = within.next_back().expect("it is wider than a point");
     let share = |x: f32| (x - PATH.x + half) / (2.0 * half);
     (share(first), share(last))
 }

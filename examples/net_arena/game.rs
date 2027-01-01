@@ -216,7 +216,7 @@ fn place(ctx: &mut Ctx) {
 
 /// The orbs, on a game's first tick (the last game took its own with it).
 fn spawn_orbs(ctx: &mut Ctx) {
-    if ctx.world.query::<&Orb>().iter().next().is_some() {
+    if !ctx.world.query::<&Orb>().is_empty() {
         return;
     }
     ctx.world.insert_resource(NextSpot(ORBS as u32));

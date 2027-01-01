@@ -279,7 +279,7 @@ fn follow_one<T: Switch>(world: &mut World, since: Tick, linked: &[Entity], scra
     scratch.dedup();
     let touched = scratch.len();
     // New links matter only while something is switched off, or just was.
-    if touched > 0 || world.query::<&T>().include_disabled().count() > 0 {
+    if touched > 0 || !world.query::<&T>().include_disabled().is_empty() {
         scratch.extend_from_slice(linked);
         // What joints hold, or did until now, isn't in `linked`: few
         // entities, compared.

@@ -261,7 +261,7 @@ impl Sequence {
     ///
     /// let wave = Sequence::new()
     ///     .call(|ctx| { ctx.world.spawn((Enemy,)); })
-    ///     .until(|ctx| ctx.world.query::<&Enemy>().count() == 0)
+    ///     .until(|ctx| ctx.world.query::<&Enemy>().is_empty())
     ///     .signal("wave over");
     /// ```
     pub fn until(self, condition: impl Fn(&mut Ctx) -> bool + Send + Sync + 'static) -> Self {

@@ -186,13 +186,7 @@ fn undraw<T: Blended>(world: &mut World) {
 
 fn begin<T: Between>(world: &mut World) {
     if world.get_resource::<Steps<T>>().is_none() {
-        if world
-            .query::<&T>()
-            .filter::<With<SmoothMotion>>()
-            .iter()
-            .next()
-            .is_none()
-        {
+        if world.query::<&T>().filter::<With<SmoothMotion>>().is_empty() {
             return;
         }
         world.insert_resource(Steps::<T>(Vec::new()));

@@ -137,8 +137,8 @@ fn in_hand(world: &World, mut e: Entity) -> bool {
 /// attached to it. With a view model they are all on its layers; what isn't
 /// in the hand any more gets back its own.
 pub(crate) fn place_held_items(world: &mut World, camera: &Camera3D, view_model: Option<&ViewModel>) {
-    let any = world.query::<&HeldItem>().count() > 0;
-    if !any && world.query::<&HeldLayers>().count() == 0 {
+    let any = !world.query::<&HeldItem>().is_empty();
+    if !any && world.query::<&HeldLayers>().is_empty() {
         return;
     }
     let mut scratch = world

@@ -812,7 +812,7 @@ impl Ctx {
             }
         }
         // Nothing to click and nothing going on: nothing to do.
-        let things = self.world.query::<&Clickable>().count() > 0;
+        let things = !self.world.query::<&Clickable>().is_empty();
         let mut presses = std::mem::take(&mut self.pointer.presses);
         if self.input.is_away() || self.input.dropped_all() {
             for p in presses.drain(..) {

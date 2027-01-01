@@ -161,6 +161,7 @@ fn particles_go_on_while_hidden_and_wait_while_disabled() {
 }
 
 /// Entities of the physics tests, and the heights a falling ball had.
+#[cfg(any(feature = "physics", feature = "physics3d"))]
 #[derive(Default)]
 struct Fall {
     ball: Option<Entity>,
@@ -169,10 +170,12 @@ struct Fall {
     touches: usize,
 }
 
+#[cfg(any(feature = "physics", feature = "physics3d"))]
 const GRAVITY: f32 = 10.0;
 
 /// A ball falls for 10 steps, is disabled for 10, falls on for 5; then the
 /// floor under it is disabled, and later enabled again.
+#[cfg(any(feature = "physics", feature = "physics3d"))]
 fn script(tick: usize, fall: &Fall, world: &mut World) {
     let (ball, floor) = (fall.ball.unwrap(), fall.floor.unwrap());
     match tick {
@@ -185,6 +188,7 @@ fn script(tick: usize, fall: &Fall, world: &mut World) {
     }
 }
 
+#[cfg(any(feature = "physics", feature = "physics3d"))]
 fn check(fall: &Fall) {
     let h = &fall.heights;
     assert!(h[9] < h[5], "it falls");

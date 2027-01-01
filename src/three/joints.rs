@@ -36,7 +36,7 @@ pub(crate) fn pose_skeletons(world: &mut World, skins: &mut SkinFrame, assets: &
 }
 
 fn attach_all(world: &mut World) {
-    if world.query::<&AttachToJoint>().count() == 0 {
+    if world.query::<&AttachToJoint>().is_empty() {
         return;
     }
     let mut scratch = world

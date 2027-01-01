@@ -637,14 +637,7 @@ fn of(world: &World, e: Entity, when: PlayWhen) -> Vec<String> {
 #[cfg(any(feature = "physics", feature = "physics3d"))]
 fn touches(ctx: &mut Ctx) {
     use crate::collision::{CollisionStarted, CollisionStopped};
-    if ctx
-        .world
-        .query::<Entity>()
-        .filter::<With<Timelines>>()
-        .iter()
-        .next()
-        .is_none()
-    {
+    if ctx.world.query::<Entity>().filter::<With<Timelines>>().is_empty() {
         return;
     }
     let mut met: Vec<(Entity, Entity, bool)> = Vec::new();

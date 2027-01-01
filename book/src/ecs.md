@@ -458,7 +458,7 @@ Ways to run a query:
   every tick allocates nothing.
 - `iter()`: a normal iterator, for when you need `map`/`filter`/`collect`. It
   is several times slower than `for_each` on big worlds.
-- `count()`, `get(entity)`.
+- `count()`, `is_empty()`, `get(entity)`.
 
 ### Read-only queries on a shared world
 
@@ -760,7 +760,7 @@ What counts, for a tracked component:
 | `&mut T` or `Option<&mut T>` in a query | no | yes, for every entity the query visits |
 | the same in a view system (`sys.world`), and its `get_mut` | no | yes |
 | `mark_changed::<T>(e)` | no | yes |
-| `get`, `has`, `&T` in a query, `count()`, `sort_by` | no | no |
+| `get`, `has`, `&T` in a query, `count()`, `is_empty()`, `sort_by` | no | no |
 | `remove`, `despawn`, `clear` | goes to `removed::<T>()`; the entity's other components keep their state |
 
 - **A mutable borrow is a change, written or not.** The world can't see a

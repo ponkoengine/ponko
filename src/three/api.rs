@@ -3191,7 +3191,7 @@ impl Ctx {
         scene.weather.advance(scene.precipitation.as_ref(), passed.game);
         #[cfg(feature = "physics3d")]
         crate::roofs::update(self);
-        let any = self.advance_particles3d(passed) || self.world.query::<&super::Line3D>().count() > 0;
+        let any = self.advance_particles3d(passed) || !self.world.query::<&super::Line3D>().is_empty();
         if any && self.gfx.renderer.is_some() {
             self.gfx.default_material(); // also initializes a particle-only 3D renderer
         }
@@ -3465,11 +3465,11 @@ impl Ctx {
             && self.scene3d.passes.target_cameras.is_empty()
             && self.gfx.frame3d.particles.runs.is_empty()
             && self.gfx.frame3d.particles.strips.runs.is_empty()
-            && self.world.query::<&super::ParticleEmitter3D>().count() == 0
-            && self.world.query::<&super::Trail3D>().count() == 0
-            && self.world.query::<&super::Line3D>().count() == 0
+            && self.world.query::<&super::ParticleEmitter3D>().is_empty()
+            && self.world.query::<&super::Trail3D>().is_empty()
+            && self.world.query::<&super::Line3D>().is_empty()
             && self.gfx.frame3d.particles.texts.vertices.is_empty()
-            && self.world.query::<&super::Text3D>().count() == 0
+            && self.world.query::<&super::Text3D>().is_empty()
             && self.gfx.frame3d.debug_lines.is_empty()
             && !self.precipitation_shows();
         // Nothing to draw, and nothing from the frame before to take back:

@@ -95,7 +95,7 @@ pub(crate) fn gather(world: &mut World, add: &mut dyn FnMut(Vec2, &Occluder2D)) 
 
 /// Outlines again the maps that changed.
 fn follow(world: &mut World) {
-    if world.query::<Entity>().filter::<With<TileShadows>>().count() == 0 {
+    if world.query::<Entity>().filter::<With<TileShadows>>().is_empty() {
         return;
     }
     let outline = |(map, shadows): (&TileMap, &mut TileShadows)| {
