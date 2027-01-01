@@ -648,7 +648,6 @@ impl Features {
 
     /// No frame has both.
     const EXCLUDES: &'static [(Features, Features)] = &[
-        (Features::AO_AVERAGE, Features::AO_TEMPORAL),
         (Features::FXAA, Features::SMAA),
         (Features::FXAA, Features::TAA),
         (Features::SMAA, Features::TAA),

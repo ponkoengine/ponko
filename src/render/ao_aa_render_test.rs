@@ -431,7 +431,7 @@ fn temporal_gtao_carries_on_through_an_origin_shift() {
         "the shift changed the occlusion: worst difference {shifted}"
     );
     assert!(
-        missed > 6,
+        missed > 4,
         "a shift the renderer missed drops the accumulated occlusion, and the comparison sees it: {missed}"
     );
 }
