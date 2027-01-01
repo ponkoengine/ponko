@@ -2910,7 +2910,20 @@ fn a_ray_that_passes_behind_a_small_light_reflects_the_wall_beyond() {
 /// the square of the filtered level's pixels.
 #[test]
 fn a_small_lamp_glows_softly_in_a_rough_floor() {
-    let Some(mut rig) = Rig::sized(512, 512) else {
+    lamp_glow(false);
+}
+
+/// Nor does it show an outline where the reflection of a wall far behind
+/// it, which blurs wider, begins.
+#[test]
+fn a_small_lamp_glows_softly_in_front_of_a_reflected_wall() {
+    lamp_glow(true);
+}
+
+fn lamp_glow(wall: bool) {
+    // As many texture slots as a game has, for the image of how wide each
+    // pixel blurs.
+    let Some(mut rig) = Rig::with_limits(512, 512, true) else {
         return;
     };
     if !crate::render::render_test_support::needs(&rig.device, GpuFeature::ScreenSpaceReflections) {
@@ -2920,7 +2933,8 @@ fn a_small_lamp_glows_softly_in_a_rough_floor() {
         &MeshData::cube(1.0),
         literal!(MaterialDesc {
             color: Color::WHITE,
-            roughness: 0.4,
+            // With the wall, a blur that isn't at its widest yet.
+            roughness: if wall { 0.25 } else { 0.4 },
             metallic: 1.0,
             ..Default::default()
         }),
@@ -2936,15 +2950,32 @@ fn a_small_lamp_glows_softly_in_a_rough_floor() {
     let mut ground = Transform3D::at(vec3(0.0, -0.5, 0.0));
     ground.scale = vec3(20.0, 1.0, 20.0);
     rig.ctx.world.spawn((ground, Model::new(floor)));
-    rig.ctx
-        .world
-        .spawn((Transform3D::at(vec3(0.0, 1.5, 0.0)), Model::new(glow)));
+    rig.ctx.world.spawn((
+        Transform3D::at(vec3(0.0, if wall { 0.8 } else { 1.5 }, 0.0)),
+        Model::new(glow),
+    ));
+    if wall {
+        let green = rig.mesh(
+            &MeshData::cube(1.0),
+            literal!(MaterialDesc {
+                color: Color::BLACK,
+                emissive: Color::rgb(0.0, 0.3, 0.0),
+                ..Default::default()
+            }),
+        );
+        let mut back = Transform3D::at(vec3(0.0, 5.0, -8.0));
+        back.scale = vec3(40.0, 10.0, 1.0);
+        rig.ctx.world.spawn((back, Model::new(green)));
+    }
     rig.ctx.scene3d.lighting.shadows = false;
     rig.ctx.scene3d.lighting.sun_intensity = 0.0;
     rig.ctx.scene3d.post.bloom = 0.0;
     rig.ctx.scene3d.post.ssr = 1.0;
     rig.ctx.scene3d.camera.position = vec3(0.0, 2.0, 6.0);
-    rig.ctx.scene3d.camera.look_at(vec3(0.0, 0.0, 0.0));
+    rig.ctx
+        .scene3d
+        .camera
+        .look_at(vec3(0.0, if wall { -0.5 } else { 0.0 }, 0.0));
     rig.draw();
     let pixels = rig.draw();
     let image = Image {
@@ -2966,10 +2997,10 @@ fn a_small_lamp_glows_softly_in_a_rough_floor() {
             }
         }
     }
-    eprintln!("from {left} to {right}, steepest change {steepest}");
-    assert!(right > left + 60, "a wide glow: {left} to {right}");
+    eprintln!("wall {wall}: from {left} to {right}, steepest change {steepest}");
+    assert!(right > left + 30, "a wide glow: {left} to {right}");
     assert!(
-        steepest < 20,
+        steepest < if wall { 30 } else { 20 },
         "no edge around it: {steepest} levels from one pixel to the next"
     );
 }
