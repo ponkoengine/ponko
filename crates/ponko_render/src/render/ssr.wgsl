@@ -449,10 +449,9 @@ struct Traced { @location(0) color: vec4<f32>, @location(1) hit: vec2<f32> };
 // filtered levels' dispatch makes beside level 2 (see `cs_blur` and
 // `hit_area`): blocks, the mean spread and share of hits over each 4x4 of
 // the trace's pixels, and regions, the same over 16x16. One filtered read
-// of the blocks finds the hits within about six of the trace's pixels;
-// failing that, one of the regions those within 8 to 24, and four more
-// those within 24 to 40, past where the coarsest level's glow fades out.
-// Every miss within that reach finds
+// of the blocks finds the hits within about six of the trace's pixels; one
+// of the regions those within 8 to 24, and four more those within 24 to 40,
+// past where the coarsest level's glow fades out. Every miss within that reach finds
 // them, with no gaps between search directions, and the spread changes
 // smoothly across the misses, so a wide blurred reflection fades out
 // instead of ending in a ragged edge. None: 0, and the miss shows the
@@ -481,17 +480,19 @@ fn hits_near(area: HitArea, at: vec2<f32>) -> vec2<f32> {
     let own = textureLoad(image, vec2<i32>(in.at.xy), 0).rg;
     if own.y > 0.0 { return vec4<f32>(own.x); }
     let traced = textureDimensions(image);
-    let near = hits_near(hit_area(traced, 4u), in.at.xy / 4.0);
-    if near.y > 0.0 { return vec4<f32>(near.x / near.y); }
-    let far = hits_near(hit_area(traced, 16u), in.at.xy / 16.0);
-    if far.y > 0.0 { return vec4<f32>(far.x / far.y); }
-    // And the regions around those, for the edge of the widest glow.
-    var around = vec2<f32>(0.0);
+    // The regions and, for the edge of the widest glow, those around them;
+    // the blocks, where they have any, count far more. Each holds the
+    // spread times its share of hits, which falls off smoothly to none, so
+    // there's no jump where one takes over from the other.
+    let regions = hit_area(traced, 16u);
+    var found = vec2<f32>(0.0);
     for (var k = 0; k < 4; k++) {
         let corner = vec2<f32>(vec2<i32>(k & 1, k >> 1u)) * 2.0 - 1.0;
-        around += hits_near(hit_area(traced, 16u), in.at.xy / 16.0 + corner);
+        found += 0.001 * hits_near(regions, in.at.xy / 16.0 + corner);
     }
-    if around.y > 0.0 { return vec4<f32>(around.x / around.y); }
+    found += 0.03 * hits_near(regions, in.at.xy / 16.0);
+    found += hits_near(hit_area(traced, 4u), in.at.xy / 4.0);
+    if found.y > 0.0 { return vec4<f32>(found.x / found.y); }
     return vec4<f32>(0.0);
 }
 

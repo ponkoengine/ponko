@@ -752,7 +752,7 @@ fn opaque_color(in: VertexOut, front: bool, dp_x: vec3<f32>, dp_y: vec3<f32>) ->
     // alpha is their cone's spread (see ssr.wgsl), unless the spread image
     // has a slot of its own.
     if screen.b > 0.5 && s.roughness < 0.6 {
-        let filtered = reflection_at(s.screen, s.roughness, reflection_spread(s.screen, screen.a));
+        let filtered = reflection_at(s.screen, s.roughness, reflection_spread(s.screen));
         screen_reflection = vec4<f32>(filtered.rgb / max(filtered.a, 0.00001), filtered.a);
     }
     // A little over 1 says that no outlines are drawn round it (see
@@ -1085,10 +1085,10 @@ fn reflection_cone(roughness: f32) -> f32 {
 // The reflection cone's spread at full-size pixel `pixel`: read from the
 // half-size spread image (see ssr.wgsl), where the device has a texture
 // slot for it. Without one, the engine replaces these lines with a function
-// that returns `copied`, the copy in the screen image's first level.
+// that reads the copy in the screen image's first level.
 // ---- reflection spread image: begin ----
 @group(2) @binding(3) var reflection_spread_texture: texture_2d<f32>;
-fn reflection_spread(pixel: vec2<f32>, copied: f32) -> f32 {
+fn reflection_spread(pixel: vec2<f32>) -> f32 {
     let size = vec2<i32>(textureDimensions(reflection_spread_texture));
     return textureLoad(reflection_spread_texture, min(vec2<i32>(pixel) / 2, size - 1), 0).r;
 }
@@ -1204,7 +1204,20 @@ fn ponko_light_shaft_read(world: vec3<f32>, solid: bool) -> f32 {
 fn reflection_at(pixel: vec2<f32>, roughness: f32, spread: f32) -> vec4<f32> {
     let size = vec2<f32>(textureDimensions(scene_color_texture));
     let last = min(5.0, floor(log2(max(size.x, size.y))));
-    let footprint = reflection_cone(roughness) * spread;
+    let cone = reflection_cone(roughness);
+    var footprint = cone * spread;
+    if footprint > 4.0 {
+        // The mean over the blur's own width: beside a lamp's reflection,
+        // the wall's behind it blurs wider, and the jump from one to the
+        // other would outline the lamp.
+        var sum = spread;
+        for (var i = 0; i < 8; i++) {
+            let angle = f32(i) * 2.39996323;
+            let reach = 0.5 * footprint * sqrt((f32(i) + 0.5) / 8.0);
+            sum += reflection_spread(clamp(pixel + reach * vec2<f32>(cos(angle), sin(angle)), vec2<f32>(0.0), size - 1.0));
+        }
+        footprint = cone * sum / 9.0;
+    }
     let lod = clamp(log2(max(footprint, 1.0)), 1.0, last);
     if lod < 2.0 {
         // Footprints narrower than a pixel of level 2: four taps of the

@@ -1368,7 +1368,8 @@ const SPREAD_END: &str = "// ---- reflection spread image: end ----";
 
 /// What a device without a texture slot for the reflections' spread image
 /// reads instead: the copy in the screen image's first level.
-const SPREAD_FALLBACK: &str = "fn reflection_spread(pixel: vec2<f32>, copied: f32) -> f32 { return copied; }";
+const SPREAD_FALLBACK: &str =
+    "fn reflection_spread(pixel: vec2<f32>) -> f32 { return textureLoad(scene_color_texture, vec2<i32>(pixel), 0).a; }";
 
 /// A material shader `source` for a device with (`spread`) or without a
 /// texture slot for the reflections' half-size spread image (see
