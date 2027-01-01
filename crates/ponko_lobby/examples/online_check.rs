@@ -35,7 +35,7 @@ fn fail(why: impl Into<String>) -> Error {
 
 fn main() {
     if let Err(e) = run() {
-        eprintln!("online_check: {e}");
+        eprintln!("online_check: {}", String::from(e));
         std::process::exit(1);
     }
 }
