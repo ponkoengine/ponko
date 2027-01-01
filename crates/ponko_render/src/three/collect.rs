@@ -1042,8 +1042,9 @@ impl Frame3D {
             .shadow_splits
             .and_then(|f| fixed_splits(camera.near, lighting.shadow_distance, self.cascades, f))
             .unwrap_or_else(|| cascade_splits(camera.near, lighting.shadow_distance, self.cascades));
-        // Each cascade's box is open towards the sun: casters above it
-        // still shade what's inside, so its near plane isn't tested.
+        // Each cascade's box reaches far towards the sun: casters above what
+        // the camera sees still shade it, so its near plane isn't tested.
+        let sun_reach = SUN_REACH * lighting.shadow_distance;
         // Far cascades can keep an earlier frame's shadow map: each is drawn
         // into a box a little bigger than it needs, and the box is held
         // while what the camera sees of that stretch stays inside it, the
@@ -1080,7 +1081,8 @@ impl Frame3D {
                     self.sun_view_proj[i] = c.view_proj;
                     self.cascade_texel[i] = c.texel;
                 } else {
-                    let (m, texel, reach) = sun_box(sphere, shadow_sun, self.shadow_size, 1.0 + CACHE_MARGIN);
+                    let (m, texel, reach) =
+                        sun_box(sphere, shadow_sun, self.shadow_size, 1.0 + CACHE_MARGIN, sun_reach);
                     self.cascade_cache[i] = Some(CachedCascade {
                         view_proj: m,
                         texel,
@@ -1096,7 +1098,7 @@ impl Frame3D {
                 }
             } else {
                 self.cascade_cache[i] = None;
-                let (m, texel, _) = sun_box(sphere, shadow_sun, self.shadow_size, 1.0);
+                let (m, texel, _) = sun_box(sphere, shadow_sun, self.shadow_size, 1.0, sun_reach);
                 self.sun_view_proj[i] = m;
                 self.cascade_texel[i] = texel;
                 self.redrawn |= 1 << i;
@@ -2195,7 +2197,8 @@ pub(crate) fn fixed_splits(near: f32, distance: f32, count: usize, fractions: [f
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
 pub fn sun_view_proj(camera: &Camera3D, sun_direction: Vec3, near: f32, far: f32, size: u32) -> (Mat4, f32) {
-    let (m, texel, _) = sun_box(slice_sphere(camera, near, far), sun_direction, size, 1.0);
+    let back = SUN_REACH * far;
+    let (m, texel, _) = sun_box(slice_sphere(camera, near, far), sun_direction, size, 1.0, back);
     (m, texel)
 }
 
@@ -2291,11 +2294,18 @@ fn sealed_depth(camera: &Camera3D, m: Mat4, edge: f32) -> f32 {
     deepest.max(0.0)
 }
 
+/// How far towards the sun every cascade's box reaches, in shadow distances:
+/// what is further up than that throws no shadow. The same for all cascades,
+/// however small: a low sun throws the shadow of a tree far behind the first
+/// cascade into it. The maps hold 32-bit floats along the sunlight, so this
+/// costs no precision that shows.
+const SUN_REACH: f32 = 8.0;
+
 /// [`sun_view_proj`] for a slice of the views (see [`cover_sphere`]) with
-/// the box `grow` times as wide as it needs, and how far from the slice's
-/// center the box reaches
+/// the box `grow` times as wide as it needs and reaching `back` towards the
+/// sun, and how far from the slice's center the box reaches
 /// (anything within that distance of it is inside the box).
-fn sun_box(slice: (Vec3, f32), sun_direction: Vec3, size: u32, grow: f32) -> (Mat4, f32, f32) {
+fn sun_box(slice: (Vec3, f32), sun_direction: Vec3, size: u32, grow: f32, back: f32) -> (Mat4, f32, f32) {
     let light = sun_direction.try_normalize().unwrap_or(Vec3::NEG_Y);
     let (center, radius) = slice;
     let radius = (radius * grow * 16.0).ceil() / 16.0;
@@ -2308,7 +2318,7 @@ fn sun_box(slice: (Vec3, f32), sun_direction: Vec3, size: u32, grow: f32) -> (Ma
     // Construct the translation directly in light space. A world-space
     // round trip and another look_to introduced non-identical matrices for
     // identical snapped centers (especially along an oblique sun).
-    let back = radius * 4.0;
+    let back = back.max(radius);
     let view = Mat4::from_translation(-snapped - Vec3::Z * back) * rotation;
     let projection =
         glam::camera::rh::proj::directx::orthographic(-radius, radius, -radius, radius, 0.0, back + radius);
@@ -3048,13 +3058,39 @@ mod tests {
     }
 
     #[test]
+    fn what_stands_far_towards_a_low_sun_is_in_every_cascades_box() {
+        let mut world = World::new();
+        let camera = camera(); // 10 from the origin
+        let lighting = Lighting {
+            sun_direction: Vec3::new(0.0, -0.1, 1.0),
+            shadow_distance: 60.0,
+            ..Default::default()
+        };
+        let mut frame = Frame3D::default();
+        frame.collect(
+            &mut world,
+            &Assets3D::default(),
+            &SkinFrame::default(),
+            &camera,
+            &lighting,
+        );
+        // The near cascades are a few units wide, and a tree 300 off still
+        // throws its shadow into them.
+        let sun = lighting.sun_direction.normalize();
+        for (i, m) in frame.sun_view_proj.iter().enumerate() {
+            let depth = m.transform_point3(camera.position - sun * 300.0).z;
+            assert!((0.0..1.0).contains(&depth), "cascade {i}: {depth}");
+        }
+    }
+
+    #[test]
     fn the_view_is_sealed_in_a_cascade_box_up_to_some_depth() {
         let mut camera = camera();
         camera.position = Vec3::new(0.0, 2.0, 0.0);
         camera.look_at(Vec3::new(0.0, 2.0, -1.0));
         camera.near = 0.1;
         let sun = Vec3::new(0.2, -1.0, 0.1);
-        let (m, _, _) = sun_box(slice_sphere(&camera, 0.1, 30.0), sun, 2048, 1.0);
+        let (m, _, _) = sun_box(slice_sphere(&camera, 0.1, 30.0), sun, 2048, 1.0, 120.0);
         let sealed = sealed_depth(&camera, m, SEALED_EDGE);
         assert!(sealed > 10.0 && sealed < 30.0, "{sealed}");
         // Every corner of the view at that depth is inside the edge, and a
@@ -3077,7 +3113,7 @@ mod tests {
         // A box that doesn't hold the camera seals nothing.
         let mut elsewhere = camera;
         elsewhere.position.x += 1000.0;
-        let away = sun_box(slice_sphere(&elsewhere, 0.1, 30.0), sun, 2048, 1.0).0;
+        let away = sun_box(slice_sphere(&elsewhere, 0.1, 30.0), sun, 2048, 1.0, 120.0).0;
         assert_eq!(sealed_depth(&camera, away, SEALED_EDGE), 0.0);
     }
 
