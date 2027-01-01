@@ -211,8 +211,6 @@ fn setup(ctx: &mut Ctx) {
         ctx.world
             .spawn((d2::Transform::at(land.tile_center(Vec2::ZERO, cell)), look, unit));
     }
-    ctx.camera.zoom = 1.3;
-    ctx.camera.look_at(land.bounds().center());
     ctx.world.insert_resource(Board {
         land,
         marks,
@@ -221,6 +219,16 @@ fn setup(ctx: &mut Ctx) {
     });
 }
 // ANCHOR_END: island
+
+/// The whole island, with sea around it, whatever the window's shape.
+fn look(ctx: &mut Ctx) {
+    let (island, window) = (ctx.world.resource::<Board>().land.bounds(), ctx.window_size());
+    let room = Rect {
+        min: window * 0.08,
+        max: window * 0.92,
+    };
+    ctx.camera.fit(island, room);
+}
 
 /// Who is on which cell.
 fn units(ctx: &Ctx) -> Vec<(Entity, UVec2, bool)> {
@@ -412,12 +420,13 @@ fn hud(ctx: &mut Ctx) {
             ctx.gfx.draw_circle(at + vec2(to_the_side, -46.0), 3.0, Color::WHITE);
         }
     }
-    let text = "Click a blue unit, then where it goes or whom it hits.  Space: the red ones' turn.";
+    let text = "Click a blue unit, then where it goes or whom it hits.\nSpace: the red ones' turn.";
     ctx.gfx.draw_text(text, vec2(16.0, 16.0), 18.0, Color::WHITE);
 }
 
 fn main() {
     Game::new("Ponko: tactics", 1280, 720)
+        .system(look)
         .system(play)
         .system(step)
         .system(hud)

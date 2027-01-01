@@ -62,6 +62,7 @@ struct Options {
 // ANCHOR: game
 fn main() {
     Game::new("Falling Lights", SIZE.x as u32, SIZE.y as u32)
+        .with_bars(Color::BLACK) // the whole picture, whatever the window's shape
         .state(Screen::Title)
         .state_screen_file(Screen::Title, TITLE, ScreenMode::Modeless)
         .state_screen_file(Screen::Paused, PAUSE, ScreenMode::Modal)

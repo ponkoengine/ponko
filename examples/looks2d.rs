@@ -99,6 +99,7 @@ fn scene(ctx: &mut Ctx) {
 
 fn main() {
     Game::new("Ponko: full-screen looks in 2D", 800, 600)
+        .with_bars(Color::BLACK) // the whole picture, whatever the window's shape
         .setup(|ctx| {
             scene(ctx);
             let evening = evening(ctx);
@@ -148,7 +149,7 @@ fn main() {
                         look.effects.clear();
                     }
                 }
-                let line = "1 glow   2 corners   3 evening   4 gray   5 television   U text too   click: shock wave";
+                let line = "1 glow   2 corners   3 evening   4 gray\n5 television   U text too   click: shock wave";
                 ctx.gfx.draw_text(line, vec2(24.0, 24.0), 18.0, Color::WHITE);
                 if ctx.input.key_pressed(Key::Escape) {
                     ctx.quit();

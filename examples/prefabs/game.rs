@@ -60,5 +60,8 @@ pub fn scrap(ctx: &mut Ctx) {
 
 /// The game with its systems: roll and scrap. The parts follow their cart.
 pub fn game() -> Game {
-    Game::new("prefabs", 800, 600).sim_system(roll).sim_system(scrap)
+    Game::new("prefabs", 800, 600)
+        .with_bars(Color::BLACK) // the whole picture, whatever the window's shape
+        .sim_system(roll)
+        .sim_system(scrap)
 }

@@ -54,6 +54,7 @@ struct Wander {
 
 fn main() {
     Game::new("Ponko: 2D lights", 800, 600)
+        .with_bars(Color::BLACK) // the whole picture, whatever the window's shape
         .fixed_hz(60)
         .sim_system(|ctx: &mut Ctx| ctx.world.resource_mut::<Ticks>().0 += 1)
         .setup(setup)
@@ -162,8 +163,7 @@ fn wander(ctx: &mut Ctx) {
 
 fn controls(ctx: &mut Ctx) {
     let mut dungeon = ctx.world.remove_resource::<Dungeon>().expect("made in setup");
-    let mouse = ctx.input.mouse_pos();
-    let mouse = ctx.camera.screen_to_world(mouse);
+    let mouse = ctx.mouse_world();
     if let Some(at) = ctx.world.get_mut::<Transform>(dungeon.lantern) {
         at.position = mouse;
         let away = mouse - vec2(400.0, 300.0);

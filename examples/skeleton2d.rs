@@ -38,6 +38,7 @@ struct Puppet {
 
 fn main() {
     Game::new("Ponko: 2D skeletons", 800, 600)
+        .with_bars(Color::BLACK) // the whole picture, whatever the window's shape
         .setup(setup)
         .system(controls)
         .run();
@@ -254,7 +255,7 @@ fn controls(ctx: &mut Ctx) {
     if ctx.input.key_pressed(Key::Escape) {
         ctx.quit();
     }
-    let mouse = ctx.camera.screen_to_world(ctx.input.mouse_pos());
+    let mouse = ctx.mouse_world();
     let dt = ctx.time.dt();
     let mut puppet = ctx.world.remove_resource::<Puppet>().expect("made in setup");
     if ctx.input.key_down(Key::Right) {
@@ -281,7 +282,7 @@ fn controls(ctx: &mut Ctx) {
     }
     ctx.gfx.draw_text(
         format_args!(
-            "speed {:.2} (Left/Right)   Space: jump   hold mouse: reach   last event: {}",
+            "speed {:.2} (Left/Right)   Space: jump\nhold mouse: reach   last event: {}",
             puppet.speed, puppet.last_event
         ),
         vec2(16.0, 24.0),

@@ -25,6 +25,7 @@ struct Rope;
 /// The game, before it runs.
 pub fn game() -> Game {
     Game::new("2D joints", 1280, 720)
+        .with_bars(Color::BLACK) // the whole picture, whatever the window's shape
         .physics(vec2(0.0, 980.0))
         .sim_system(drive)
         .system(draw_ropes)

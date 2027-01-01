@@ -148,6 +148,7 @@ fn main() {
 
     let bounds = vec2(1280.0, 720.0);
     Game::new("Ponko: boids", 1280, 720)
+        .with_bars(Color::BLACK) // the whole picture, whatever the window's shape
         .sim_system(flocking(bounds))
         .system(controls)
         .system(report())

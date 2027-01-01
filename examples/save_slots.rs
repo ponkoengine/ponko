@@ -21,6 +21,7 @@ const SIZE: Vec2 = vec2(960.0, 540.0);
 
 fn main() {
     Game::new("Save slots", SIZE.x as u32, SIZE.y as u32)
+        .with_bars(Color::BLACK) // the whole picture, whatever the window's shape
         .app_id("ponko-save-slots")
         .setup(setup)
         .system(play)

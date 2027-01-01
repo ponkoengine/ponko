@@ -56,6 +56,7 @@ fn noise(ctx: &mut Ctx, size: u32) -> Texture {
 
 fn main() {
     Game::new("Ponko: sprite effects", 800, 600)
+        .with_bars(Color::BLACK) // the whole picture, whatever the window's shape
         .setup(|ctx| {
             ctx.gfx.clear(Color::hex(0x141B26));
             let crab = ctx.gfx.load_texture("crab.png");
@@ -103,7 +104,7 @@ fn main() {
                 // An immediate additive draw: light where the mouse is.
                 ctx.gfx.draw_ex(
                     glow,
-                    ctx.input.mouse_pos(),
+                    ctx.mouse_world(),
                     DrawParams::default()
                         .with_blend(BlendMode::Additive)
                         .with_scale(Vec2::splat(2.0 + (t * 4.0).sin() * 0.3))
@@ -111,7 +112,8 @@ fn main() {
                         .with_z(2.0),
                 );
                 for (x, label) in [(150.0, "additive glow"), (360.0, "outline"), (560.0, "dissolve")] {
-                    ctx.gfx.draw_text(label, vec2(x, 400.0), 18.0, Color::WHITE);
+                    let at = ctx.camera.world_to_screen(vec2(x, 400.0));
+                    ctx.gfx.draw_text(label, at, 18.0 * ctx.camera.zoom, Color::WHITE);
                 }
                 if ctx.input.key_pressed(Key::Escape) {
                     ctx.quit();
