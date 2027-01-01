@@ -18,6 +18,7 @@ pub(super) fn save_world(ctx: &mut Ctx, systems: &[System], into: &mut GameState
     );
     into.links = crate::hierarchy::Links::age(&ctx.world);
     ctx.events.save_state(&mut into.events);
+    ctx.sequences.save_state(&mut into.sequences);
     Ok(())
 }
 
@@ -49,6 +50,7 @@ pub(super) fn load_world(
         let id = reader & !crate::events::BATCH_READER;
         systems.iter().any(|s| s.id == id)
     });
+    crate::sequence::go_back(ctx, &from.sequences, runs_again);
     ctx.set_sim_tick(from.tick);
     Ok(())
 }

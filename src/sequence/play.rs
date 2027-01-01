@@ -51,7 +51,24 @@ pub struct Sequences {
     pub(crate) in_skipped: bool,
 }
 
+/// What [`Sequences`] holds between two ticks, for going back to it. The steps
+/// themselves are shared, so a copy of what plays is small.
+#[derive(Clone, Default)]
+pub(crate) struct SequencesState {
+    runs: Vec<Run>,
+    stopped: Vec<Run>,
+    count: u64,
+}
+
+impl SequencesState {
+    /// Heap bytes held, without the steps.
+    pub(crate) fn heap_bytes(&self) -> usize {
+        (self.runs.capacity() + self.stopped.capacity()) * std::mem::size_of::<Run>()
+    }
+}
+
 /// One sequence on its way.
+#[derive(Clone)]
 struct Run {
     id: u64,
     name: String,
@@ -65,13 +82,14 @@ struct Run {
 }
 
 /// Where in a row of steps it is.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Row {
     at: usize,
     now: Option<Now>,
 }
 
 /// The step that is on.
+#[derive(Clone)]
 enum Now {
     /// Seconds left.
     Wait(f64),
@@ -99,7 +117,7 @@ enum Now {
     },
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Branch {
     now: Option<Now>,
     /// Once it is over: the time that was left of the tick.
@@ -219,6 +237,13 @@ impl Sequences {
         }
     }
 
+    /// Between two ticks: keeps what plays and where each one is.
+    pub(crate) fn save_state(&self, into: &mut SequencesState) {
+        into.runs.clone_from(&self.runs);
+        into.stopped.clone_from(&self.stopped);
+        into.count = self.count;
+    }
+
     fn with_id(&mut self, id: u64) -> Option<&mut Run> {
         self.runs.iter_mut().find(|r| r.id == id)
     }
@@ -293,6 +318,39 @@ pub(crate) fn advance(ctx: &mut Ctx) {
         }
     }
     clean_up(ctx);
+}
+
+/// Goes back to what [`Sequences::save_state`] kept. With `runs_again` a voice
+/// that plays goes on: the same ticks follow, and don't start it twice. Else
+/// one that isn't on yet, then, is cut off.
+pub(crate) fn go_back(ctx: &mut Ctx, to: &SequencesState, runs_again: bool) {
+    let now = &mut ctx.sequences;
+    if !runs_again && !now.runs.is_empty() {
+        let (mut heard, mut kept) = (Vec::new(), Vec::new());
+        now.runs.iter_mut().for_each(|run| voices(&mut run.row, &mut heard));
+        to.runs.iter().for_each(|run| voices(&mut run.row.clone(), &mut kept));
+        for sound in heard.into_iter().filter(|sound| !kept.contains(sound)) {
+            ctx.audio.stop(sound);
+        }
+    }
+    let now = &mut ctx.sequences;
+    now.runs.clone_from(&to.runs);
+    now.stopped.clone_from(&to.stopped);
+    now.count = to.count;
+}
+
+/// The voices that are on in a row.
+fn voices(row: &mut Row, all: &mut Vec<PlayingSound>) {
+    if let Some(now) = &mut row.now {
+        voices_of(now, all);
+    }
+}
+
+fn voices_of(now: &mut Now, all: &mut Vec<PlayingSound>) {
+    match now {
+        Now::Voice { sound, .. } => all.extend(*sound),
+        _ => inside(now, &mut |now| voices_of(now, all)),
+    }
 }
 
 /// Ends what the stopped ones were doing.

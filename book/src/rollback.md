@@ -219,6 +219,9 @@ The session's settings, packets, stalls and stats are `Rollback`'s
 - **The clock:** the sim tick goes back with the state, so `ctx.random()`,
   `sim_time()` and `every(n)` systems repeat exactly. Timers and cooldowns
   are components or resources, so they are restored with them.
+- **[Sequences](sequences.md)** go back to the step they were at: what a step
+  did in a tick that runs again is done once more, and not twice. Start them in
+  a simulation system or before the session.
 - **Physics:** `ctx.physics` and `ctx.physics3d` are saved and loaded whole
   (`save_state` / `restore_state`, also callable yourself): bodies, colliders,
   joints, contacts, islands, the broad phase and the links to entities. A

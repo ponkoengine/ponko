@@ -130,6 +130,11 @@ fn setup(ctx: &mut Ctx, physics: bool) {
         }
         let _ = (player, physics);
     }
+    ctx.world.spawn((
+        ponko::d2::Transform::default(),
+        ponko::hierarchy::EntityName::new("guard"),
+    ));
+    ctx.sequences.play("scene", &scene());
     let mut rng = Rng::new(7);
     for _ in 0..60 {
         let at = vec2(rng.range(-120.0, 120.0), rng.range(-120.0, 120.0));
@@ -144,6 +149,21 @@ fn setup(ctx: &mut Ctx, physics: bool) {
     }
 }
 
+/// A scene all the time: a guard walks up and down, and after each wait
+/// somebody joins the crowd.
+fn scene() -> Sequence {
+    let joins = |ctx: &mut Ctx| {
+        let at = ctx.random().stream(1).range(-50.0, 50.0);
+        ctx.world.spawn((Pos(vec2(at, at)), Vel(Vec2::ZERO)));
+    };
+    Sequence::new().repeat(40, move |s| {
+        s.wait(0.13)
+            .call(joins)
+            .walk_to("guard", vec3(6.0, 0.0, 0.0), 90.0)
+            .tween("guard", Tween::move_to(vec2(0.0, 0.0)).seconds(0.1))
+    })
+}
+
 /// Players steer (with a gust from `ctx.random()`) and fire bolts every
 /// fifth tick, spawned through commands.
 fn steer(ctx: &mut Ctx) {
@@ -155,6 +175,9 @@ fn steer(ctx: &mut Ctx) {
     let physics = ctx.world.query::<&RigidBody>().count() > 0;
     #[cfg(not(feature = "physics"))]
     let physics = false;
+    let volley = Sequence::new()
+        .wait(0.05)
+        .call(|ctx| _ = ctx.world.spawn((Pos(Vec2::ONE), Vel(Vec2::X))));
     let mut shots = Vec::new();
     let mut pushes = Vec::new();
     ctx.world
@@ -170,6 +193,9 @@ fn steer(ctx: &mut Ctx) {
             }
             if pad.fire && tick.is_multiple_of(5) {
                 shots.push((player.id, pos.0, vel.0.normalize_or(Vec2::X) * 240.0));
+                // It starts again with each shot, also with one that was only
+                // predicted.
+                ctx.sequences.play(format!("volley {}", player.id), &volley);
                 swung.0 = tick;
                 animation.time = 0.0;
             }

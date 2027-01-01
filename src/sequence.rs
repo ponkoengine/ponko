@@ -47,7 +47,8 @@
 //! jumps to its end, every `call` still runs, waits are dropped.
 //!
 //! Sequences run in the simulation, right before the physics: they stop in a pause, are slow in slow motion, and go the
-//! same way in a replay. They are not part of a saved world: a game that
+//! same way in a replay, and back with [`ctx.rewind`](crate::rewind) and a
+//! [rollback](crate::net::GameRollback). They are not part of a saved world: a game that
 //! saves during a boss fight keeps the phase in a component and plays the
 //! sequence of that phase after loading.
 
@@ -59,8 +60,8 @@ use std::sync::Arc;
 use ponko_ecs::Entity;
 use serde::{Deserialize, Serialize};
 
-pub(crate) use play::advance;
 pub use play::{SequenceDone, SequenceSignal, Sequences};
+pub(crate) use play::{SequencesState, advance, go_back};
 
 use crate::ctx::Ctx;
 use crate::state::States;

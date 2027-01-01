@@ -94,6 +94,8 @@ left out. For effects of your own (a controller that rumbles) ask
 - **The physics**, 2D and 3D, with every speed and contact.
 - **The tick**, and with it timers, [states](states.md) and `ctx.random()`.
 - **Events** that simulation systems hadn't read yet.
+- **[Sequences](sequences.md)**, at the step they were at. A voice line that
+  hadn't begun then is cut off.
 - **Resources that you name** with `World::snapshot_resource`, as for
   [rollback](rollback.md#rolling-back-a-whole-game).
 
