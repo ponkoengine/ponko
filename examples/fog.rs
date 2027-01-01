@@ -118,30 +118,35 @@ fn setup(ctx: &mut Ctx) {
     // ANCHOR_END: fog
 
     // The whole cave in a corner, under the same fog.
-    let mut small = ctx.camera;
-    small.rect = Viewport::new(0.74, 0.03, 0.24, 0.24);
-    small.zoom = 0.158;
-    small.look_at(SIZE.as_vec2() * CELL / 2.0);
-    ctx.views2d.push(View::new(small).with_clear(Color::BLACK));
+    ctx.views2d.push(View::new(ctx.camera).with_clear(Color::BLACK));
     ctx.world.insert_resource(FollowCamera::default());
-    let (wide, high) = (small.viewport().x as u32 + 4, small.viewport().y as u32 + 4);
-    let line = |x: u32, y: u32| x.min(y).min(wide - 1 - x).min(high - 1 - y) < 2;
-    let pixels: Vec<u8> = (0..wide * high)
-        .flat_map(|i| [0x8A, 0x80, 0x6C, if line(i % wide, i / wide) { 255 } else { 0 }])
-        .collect();
-    let around = ctx.gfx.create_texture(wide, high, &pixels);
-    ctx.world
-        .insert_resource(MapFrame(around, small.screen_rect().center()));
+    let dot = ctx.gfx.create_texture(1, 1, &[0x8A, 0x80, 0x6C, 255]);
+    ctx.world.insert_resource(Dot(dot));
 }
 
-/// The frame around the small map, and the middle of it.
+/// One pixel, drawn larger for the frame around the small map.
 #[derive(Clone, Copy)]
-struct MapFrame(Texture, Vec2);
+struct Dot(Texture);
 
-fn draw_frame(ctx: &mut Ctx) {
-    let MapFrame(around, at) = *ctx.world.resource::<MapFrame>();
-    ctx.gfx
-        .draw_ex(around, at, DrawParams::default().with_space(DrawSpace::Screen));
+/// The small map shows the whole cave, in a window of any shape.
+fn small_map(ctx: &mut Ctx) {
+    let window = ctx.window_size();
+    let small = &mut ctx.views2d[0].camera;
+    let wide = (window.min_element() * 0.43).min(window.x * 0.5);
+    let size = vec2(wide, wide * SIZE.y as f32 / SIZE.x as f32).round();
+    let corner = vec2(window.x - size.x - 20.0, 20.0);
+    let (at, part) = (corner / window, size / window);
+    small.rect = Viewport::new(at.x, at.y, part.x, part.y);
+    let cave = SIZE.as_vec2() * CELL;
+    small.fit(Rect::new(0.0, 0.0, cave.x, cave.y), small.screen_rect());
+
+    let Dot(dot) = *ctx.world.resource::<Dot>();
+    for side in [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y] {
+        let at = corner + size / 2.0 + side * (size / 2.0 + 1.0);
+        let long = (Vec2::ONE - side.abs()) * (size + 4.0) + side.abs() * 2.0;
+        let params = DrawParams::default().with_space(DrawSpace::Screen).with_scale(long);
+        ctx.gfx.draw_ex(dot, at, params);
+    }
 }
 
 fn walk(ctx: &mut Ctx) {
@@ -188,7 +193,7 @@ fn main() {
     Game::new("Ponko: fog of war", 1280, 720)
         .sim_system(walk)
         .sim_system(prowl)
-        .system(draw_frame)
+        .system(small_map)
         .system(|ctx: &mut Ctx| {
             if ctx.input.key_pressed(Key::M)
                 && let Some(picture) = ctx.world.get_resource_mut::<FogPicture>()

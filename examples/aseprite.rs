@@ -59,7 +59,7 @@ fn setup(ctx: &mut Ctx) {
         Scarf,
     ));
     // ANCHOR_END: layers
-    let help = "Left, Right: run    Space: jump    C: scarf    S: slice";
+    let help = "Left, Right: run    Space: jump\nC: scarf    S: slice";
     let root = ctx.ui.root().layout(UiLayout::auto().padding(12.0)).id();
     ctx.ui.label(root, help);
     ctx.ui.show_hud(root);
@@ -146,6 +146,7 @@ fn draw(ctx: &mut Ctx) {
 
 fn main() {
     Game::new("Ponko: a fox from Aseprite", 960, 540)
+        .with_bars(Color::BLACK) // the whole picture, whatever the window's shape
         .default_texture_filter(TextureFilter::Nearest) // pixel art
         .setup(setup)
         .system(play)

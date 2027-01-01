@@ -290,6 +290,7 @@ fn main() {
     }
 
     Game::new("Ponko: flow fields", 1280, 720)
+        .with_bars(Color::BLACK) // the whole picture, whatever the window's shape
         .sim_system(steer)
         .system(click_to_move_goal)
         .system(ponko::camera::camera_controls)

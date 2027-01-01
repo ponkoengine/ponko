@@ -36,6 +36,7 @@ const BELL: Vec2 = vec2(1150.0, 150.0);
 
 fn main() {
     Game::new("Accessibility", 1280, 720)
+        .with_bars(Color::BLACK) // the whole picture, whatever the window's shape
         .player_settings::<()>()
         .setup(setup)
         .system(menus)

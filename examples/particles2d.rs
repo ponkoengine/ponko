@@ -121,6 +121,7 @@ fn confetti(at: Vec2, seed: u64) -> (Transform, ParticleEmitter, Confetti) {
 
 fn main() {
     Game::new("Ponko: 2D particles", 800, 600)
+        .with_bars(Color::BLACK) // the whole picture, whatever the window's shape
         .setup(|ctx| {
             ctx.gfx.clear(Color::hex(0x10141C));
             let soft = soft_circle(ctx, 32);
@@ -156,7 +157,7 @@ fn main() {
 
             let mut bursts = 0u64;
             move |ctx: &mut Ctx| {
-                let mouse = ctx.input.mouse_pos();
+                let mouse = ctx.mouse_world();
                 ctx.world
                     .query::<(&mut Transform, &FollowMouse)>()
                     .for_each(|(t, _)| t.position = mouse);

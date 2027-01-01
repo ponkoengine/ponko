@@ -10,6 +10,7 @@ use ponko::prelude::*;
 
 fn main() {
     Game::new("Ponko: sprites", 800, 600)
+        .with_bars(Color::BLACK) // the whole picture, whatever the window's shape
         .setup(|ctx| {
             ctx.gfx.clear(Color::hex(0x1E2A38));
             let crab = ctx.gfx.load_texture("crab.png");
@@ -26,7 +27,7 @@ fn main() {
             }
             let dot = ctx.gfx.create_texture(size as u32, size as u32, &pixels);
 
-            let mut player = ctx.window_size() / 2.0;
+            let mut player = vec2(400.0, 300.0);
 
             move |ctx: &mut Ctx| {
                 let t = ctx.time.elapsed() as f32;
@@ -110,7 +111,7 @@ fn main() {
 
                 // A small crab following the mouse, on top of everything.
                 ctx.gfx
-                    .draw_ex(crab, ctx.input.mouse_pos(), DrawParams::default().with_z(2.0));
+                    .draw_ex(crab, ctx.mouse_world(), DrawParams::default().with_z(2.0));
 
                 if ctx.input.key_pressed(Key::Escape) {
                     ctx.quit();

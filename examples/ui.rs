@@ -25,7 +25,7 @@ fn scene(ctx: &mut Ctx) {
 
     // The world: a grid of tiles, a few shapes, a crab in orbit.
     for y in 0..20 {
-        for x in 0..20 {
+        for x in 0..32 {
             let shade = if (x + y) % 2 == 0 { 0.16 } else { 0.19 };
             let tile = Rect::new(x as f32 * 64.0, y as f32 * 64.0, 64.0, 64.0);
             ctx.gfx.draw_rect(tile, Color::rgb(shade, shade + 0.03, shade));

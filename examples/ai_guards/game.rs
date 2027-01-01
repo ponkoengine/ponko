@@ -162,6 +162,7 @@ pub fn move_intruder(ctx: &mut Ctx) {
 /// think, then act.
 pub fn game() -> Game {
     Game::new("Ponko: guards", 1280, 760)
+        .with_bars(Color::BLACK) // the whole picture, whatever the window's shape
         .sim_system(move_intruder)
         .sim_system(sense)
         .sim_system(ai::think)
