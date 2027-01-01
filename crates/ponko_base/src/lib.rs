@@ -28,6 +28,8 @@ pub mod joint;
 #[doc(hidden)]
 pub mod log;
 pub mod math;
+#[doc(hidden)]
+pub mod mesh;
 pub mod messages;
 mod noise;
 #[doc(hidden)]
@@ -59,6 +61,8 @@ pub mod sniff;
 #[doc(hidden)]
 pub mod suggest;
 pub mod texture;
+#[doc(hidden)]
+pub mod tile_shape;
 pub mod transform;
 
 /// What the examples in this crate's documentation name, as `ponko::prelude`

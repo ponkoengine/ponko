@@ -7,8 +7,8 @@ use smallvec::SmallVec;
 
 use super::utility::{Consideration, Curve, combine_n};
 use super::{Blackboard, BlackboardKey, Status, Value};
-use crate::error::{Error, ErrorKind};
-use crate::random::{Random, Rng};
+use ponko_base::error::{Error, ErrorKind};
+use ponko_base::random::{Random, Rng};
 
 /// The most nodes a tree may have.
 pub(crate) const MAX_NODES: usize = u16::MAX as usize;
@@ -375,7 +375,7 @@ impl BehaviorTree {
         &self.subtrees
     }
 
-    /// The signals its `wait_for` nodes wait for, each once: [`think`](super::think)
+    /// The signals its `wait_for` nodes wait for, each once: `ai::think`
     /// delivers only these to its brains.
     pub fn signals(&self) -> &[BlackboardKey] {
         &self.listens

@@ -965,17 +965,15 @@ fn first_box(map: &Value, shape: TileShape, cell: Vec2) -> Vec2 {
     }
 }
 
-impl TileShape {
-    /// How the cells of a Tiled map lie, from its JSON: their shape, their
-    /// size, and where the top-left corner of cell (0, 0)'s box is. `None`
-    /// for orientations that aren't read. For tools that change such maps.
-    #[must_use]
-    pub fn of_tiled(map: &Value) -> Option<(Self, Vec2, Vec2)> {
-        let side = |key: &str| (num_or(map, key, 1.0) as f32).max(1.0);
-        let tile = Vec2::new(side("tilewidth"), side("tileheight"));
-        let (shape, cell) = shape_of(map, tile, "").ok()?;
-        Some((shape, cell, first_box(map, shape, cell)))
-    }
+/// How the cells of a Tiled map lie, from its JSON: their shape, their
+/// size, and where the top-left corner of cell (0, 0)'s box is. `None`
+/// for orientations that aren't read. For tools that change such maps.
+#[must_use]
+pub fn tiled_cells(map: &Value) -> Option<(TileShape, Vec2, Vec2)> {
+    let side = |key: &str| (num_or(map, key, 1.0) as f32).max(1.0);
+    let tile = Vec2::new(side("tilewidth"), side("tileheight"));
+    let (shape, cell) = shape_of(map, tile, "").ok()?;
+    Some((shape, cell, first_box(map, shape, cell)))
 }
 
 /// How objects lie on an isometric map. Tiled counts their places along the

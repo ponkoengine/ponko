@@ -38,7 +38,6 @@ mod autotile;
 pub(crate) mod classes;
 mod colliders;
 mod decoration;
-mod grid;
 mod ldtk;
 mod level;
 mod pictures;
@@ -52,7 +51,6 @@ mod xml;
 pub use autotile::{AutoTile, Neighbours};
 pub use classes::{ClassObject, LevelEntity};
 pub use decoration::{Decoration, Near, Shown};
-pub use grid::TileShape;
 pub use ldtk::{LdtkLayout, LdtkLevel, LdtkWorld};
 pub(crate) use level::resolve as resolve_relative_asset;
 pub(crate) use level::{FromLevel, ReadFile, TilePacking, repack, sheet_of};
@@ -64,8 +62,9 @@ pub use pictures::{TilesetPicture, TilesetPictures};
 pub(crate) use pictures::{follow_pictures, own_image};
 pub(crate) use placed::{ChangedTiles, PlacedMaps, changed_map_tiles, expect_map_tiles, follow_maps, forget_maps};
 pub use placed::{LevelTile, TileMapFile};
+pub use ponko_base::tile_shape::TileShape;
 pub use terrain::{Terrain, TerrainCell, TerrainChange, TerrainKind, TerrainMarks, TerrainSet};
-pub use tiled::tiled_json;
+pub use tiled::{tiled_cells, tiled_json};
 
 use std::cell::RefCell;
 

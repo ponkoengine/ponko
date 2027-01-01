@@ -4140,13 +4140,11 @@ dependencies = [
  "js-sys",
  "ktx2",
  "libc",
- "libm",
  "lz4_flex",
  "matroska-demuxer",
  "memmap2",
  "meshopt",
  "naga",
- "navmesh-rs",
  "objc2 0.5.3",
  "objc2 0.6.5",
  "objc2-avf-audio",
@@ -4168,6 +4166,7 @@ dependencies = [
  "ponko_image_diff",
  "ponko_input",
  "ponko_macros",
+ "ponko_nav",
  "ponko_net",
  "ponko_reflect",
  "ponko_render",
@@ -4407,6 +4406,24 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tungstenite",
+]
+
+[[package]]
+name = "ponko_nav"
+version = "0.2.0"
+dependencies = [
+ "glam 0.34.2",
+ "libm",
+ "navmesh-rs",
+ "ponko_base",
+ "ponko_ecs",
+ "ponko_macros",
+ "ponko_reflect",
+ "ponko_world",
+ "rayon",
+ "serde",
+ "serde_json",
+ "smallvec",
 ]
 
 [[package]]

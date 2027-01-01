@@ -2,12 +2,12 @@
 
 use glam::{IVec2, UVec2, Vec2, Vec2Swizzles, ivec2, vec2};
 
-use crate::camera::Rect;
+use crate::rect::Rect;
 
-/// How the cells of a [`TileMap`](super::TileMap) lie, as Tiled's map
-/// orientations. Set it with [`TileMap::with_shape`](super::TileMap::with_shape).
+/// How the cells of a `TileMap` lie, as Tiled's map
+/// orientations. Set it with `TileMap::with_shape`.
 ///
-/// In every shape cell (0, 0) has its box, [`tile_size`](super::TileMap::tile_size)
+/// In every shape cell (0, 0) has its box, `tile_size`
 /// large, at the map's place, and the others go on from there.
 ///
 /// ```
@@ -54,7 +54,8 @@ pub enum TileShape {
 
 /// Cells whose middles are at one height on the screen.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Line {
+#[doc(hidden)]
+pub struct Line {
     pub from: IVec2,
     pub step: IVec2,
     pub count: i32,
@@ -281,7 +282,8 @@ impl TileShape {
     /// a tile from its cell's corner), touch `view`, for a map of `size` cells:
     /// from the top of the screen down, so that a later one covers those
     /// before it. `None` of them for a square map, which has rows.
-    pub(crate) fn lines(self, view: Rect, cell: Vec2, reach: Rect, size: IVec2) -> impl Iterator<Item = Line> {
+    #[doc(hidden)]
+    pub fn lines(self, view: Rect, cell: Vec2, reach: Rect, size: IVec2) -> impl Iterator<Item = Line> {
         // Where a box's corner may be.
         let (lo, hi) = ((view.min - reach.max) / cell, (view.max - reach.min) / cell);
         let whole = |v: f32| v as i32; // saturates

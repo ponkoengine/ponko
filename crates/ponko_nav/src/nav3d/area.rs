@@ -21,7 +21,7 @@ pub(super) const LINK_FLAG: u16 = 1 << 15;
 /// # assert_ne!(ROAD, WATER);
 /// ```
 ///
-/// Give it to a [`NavSource`](crate::nav::NavSource), paint it onto the ground
+/// Give it to a [`NavSource`](crate::nav3d::NavSource), paint it onto the ground
 /// with a [`NavZone`], or put it on the entity of a collider:
 /// `d3::NavMesh::bake_level` takes a solid one as that kind of ground, and a
 /// sensor as a zone. Where two kinds lie at the same height, the one with the
@@ -81,7 +81,7 @@ impl From<NavArea> for u8 {
 
 /// A piece of the level whose ground is of one [`NavArea`]: a road or a pond
 /// painted onto a terrain. It goes into a bake with
-/// [`NavSource::zone`](crate::nav::NavSource::zone); later zones cover earlier
+/// [`NavSource::zone`](crate::nav3d::NavSource::zone); later zones cover earlier
 /// ones.
 ///
 /// ```

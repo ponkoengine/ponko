@@ -5,7 +5,7 @@ use super::NavObstacle3D;
 use glam::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
-/// The footprint of a [`NavObstacle`](crate::d3::NavObstacle), an upright
+/// The footprint of a [`NavObstacle`](crate::nav3d::NavObstacle3D), an upright
 /// prism turned by its `yaw` around world Y. Its height is always
 /// `size.y`, around `center.y`.
 /// ```
