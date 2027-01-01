@@ -2445,6 +2445,9 @@ enum Tilt {
     Map(f32),
     /// Flat, with a material `surface` that sets the normal.
     Surface(f32),
+    /// Flat, with the mesh's own normals leaning: smooth shading, which
+    /// rounds off a ball made of flat triangles.
+    Smooth(f32),
     /// The floor itself turned.
     Turned(f32),
 }
@@ -2466,6 +2469,7 @@ fn reflection_on_a_floor_drawn(tilt: Tilt, samples: u32, cutout: bool) -> Option
     if !crate::render::render_test_support::needs(&stage.device, GpuFeature::ScreenSpaceReflections) {
         return None;
     }
+    const FLOOR: Vec3 = vec3(20.0, 1.0, 20.0);
     let (normal_map, shader, turn) = match tilt {
         Tilt::Flat => (None, None, 0.0),
         Tilt::Map(degrees) => (Some(tilting_normal_map(&mut stage, degrees)), None, 0.0),
@@ -2477,10 +2481,20 @@ fn reflection_on_a_floor_drawn(tilt: Tilt, samples: u32, cutout: bool) -> Option
             );
             (None, Some(stage.shader("tilted", &source).0), 0.0)
         }
+        Tilt::Smooth(_) => (None, None, 0.0),
         Tilt::Turned(degrees) => (None, None, degrees),
     };
+    let mut slab = MeshData::cube(1.0);
+    if let Tilt::Smooth(degrees) = tilt {
+        let lean = Quat::from_rotation_z(-degrees.to_radians());
+        for normal in &mut slab.normals {
+            // The slab is stretched (`scale`), which its normals follow the
+            // other way round.
+            *normal = (lean * *normal * FLOOR).normalize();
+        }
+    }
     let floor = stage.mesh(
-        &MeshData::cube(1.0),
+        &slab,
         literal!(MaterialDesc {
             color: Color::WHITE,
             roughness: 0.0,
@@ -2510,7 +2524,7 @@ fn reflection_on_a_floor_drawn(tilt: Tilt, samples: u32, cutout: bool) -> Option
         Transform3D {
             position: rotation * vec3(0.0, -0.5, 0.0),
             rotation,
-            scale: vec3(20.0, 1.0, 20.0),
+            scale: FLOOR,
         },
         Model::new(floor),
     ));
@@ -2570,6 +2584,32 @@ fn a_tilted_normal_bends_the_reflection_as_a_turned_floor_does() {
         // little.
         (tilted_at.x - turned_at.x).abs() < 1.5,
         "the tilted normal moves it there too: {tilted_at} against {turned_at}"
+    );
+}
+
+/// The same with the mesh's own normals: a ball of flat triangles is lit as
+/// round, and reflects as round too. The trace kept the triangles' normals
+/// where no material tilted them, so a mirror ball's reflections were made
+/// of blocks.
+#[test]
+fn smooth_shading_bends_the_reflection_as_a_turned_floor_does() {
+    let Some((flat, flat_at, _, stage)) = reflection_on_a_tilted_floor(Tilt::Flat) else {
+        return;
+    };
+    stage.finish();
+    let (smooth, smooth_at, _, stage) = reflection_on_a_tilted_floor(Tilt::Smooth(10.0)).unwrap();
+    stage.finish();
+    let (_, turned_at, _, stage) = reflection_on_a_tilted_floor(Tilt::Turned(10.0)).unwrap();
+    stage.finish();
+    eprintln!("reflection: flat {flat:.1} at {flat_at}, smooth {smooth:.1} at {smooth_at}, turned at {turned_at}");
+    assert!(flat > 5.0 && smooth > 5.0, "the box is reflected in both");
+    assert!(
+        (smooth_at.x - flat_at.x).abs() > 4.0,
+        "the mesh's normals move the reflection: {flat_at} -> {smooth_at}"
+    );
+    assert!(
+        (smooth_at.x - turned_at.x).abs() < 1.5,
+        "to where the turned floor puts it: {smooth_at} against {turned_at}"
     );
 }
 
