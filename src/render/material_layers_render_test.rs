@@ -8,7 +8,8 @@
 //! - specular: strength 0 takes a dielectric's highlight away, a color
 //!   tints it, a higher index of refraction brightens it;
 //! - anisotropy: stretches the highlight, across for one direction and
-//!   along for the other;
+//!   along for the other, with edges as smooth on a ball of 48 segments as
+//!   on one of 384;
 //! - iridescence: colors the reflection of a white sky.
 //!
 //! Every layer that is off draws exactly as the plain material does. Skips
@@ -277,6 +278,44 @@ fn anisotropy_stretches_the_highlight_in_its_direction() {
     assert!(
         along > plain * 1.5 && across < plain / 1.5,
         "highlight width over height: {plain} isotropic, {along} stretched along u, {across} along v"
+    );
+    stage.finish();
+}
+
+#[test]
+fn a_stretched_highlight_has_smooth_edges_on_a_ball_of_48_segments() {
+    let Some(mut stage) = stage() else { return };
+    stage.ctx.scene3d.lighting.ambient_intensity = 0.0;
+    stage.ctx.scene3d.camera.position = vec3(0.0, 1.2, 1.2);
+    stage.ctx.scene3d.camera.look_at(Vec3::ZERO);
+    let brushed = literal!(MaterialDesc {
+        color: Color::rgb(0.9, 0.9, 0.9),
+        roughness: 0.35,
+        metallic: 1.0,
+        ..Default::default()
+    })
+    .with_layers(MaterialLayers::NONE.with_anisotropy(0.9, 0.0));
+    let coarse = ball(&mut stage, brushed);
+    let mesh = stage.mesh(&MeshData::sphere(0.5, 384), brushed);
+    stage.block(mesh, Vec3::splat(-0.5), Vec3::splat(0.5));
+    let fine = stage.image();
+    super::render_test_support::keep_image(&coarse);
+    super::render_test_support::keep_image(&fine);
+    // Away from the outline, where the coarse ball's corners show, and from
+    // the pole at the top, where a row is a point.
+    let (mut apart, mut all) = (0, 0);
+    for ((x, y, a), (.., b)) in pixels(&coarse).zip(pixels(&fine)) {
+        let (dx, dy) = (x as f32 + 0.5 - 64.0, y as f32 + 0.5 - 64.0);
+        if dx.hypot(dy) < 32.0 && dy > -24.0 {
+            all += 1;
+            apart += u32::from((luma(a) - luma(b)).abs() > 12.0);
+        }
+    }
+    eprintln!("{apart} of {all} pixels apart");
+    assert!(peak(&fine) > 100.0, "the highlight shows: {}", peak(&fine));
+    assert!(
+        apart * 100 < all,
+        "{apart} of {all} pixels differ between the two balls"
     );
     stage.finish();
 }

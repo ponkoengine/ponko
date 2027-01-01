@@ -1119,7 +1119,7 @@ impl Renderer3D {
                         let n = m.transform_vector3(v.normal()).normalize_or(Vec3::Y);
                         Vertex {
                             position: p.to_array(),
-                            normal: super::resources::packed_normal(n),
+                            normal: super::tangents::posed_normal(v, &m, n),
                             ..*v
                         }
                     }));

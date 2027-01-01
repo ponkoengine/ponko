@@ -3,7 +3,8 @@
 struct VertexIn {
     @builtin(instance_index) instance_index: u32,
     @location(0) position: vec3<f32>,
-    @location(1) normal: vec3<f32>,
+    // And in w the direction its texture's u grows in (see tangents.rs).
+    @location(1) normal: vec4<f32>,
     @location(2) uv: vec2<f32>,
     @location(3) m0: vec4<f32>,
     @location(4) m1: vec4<f32>,
@@ -37,6 +38,7 @@ struct VertexOut {
     // the pixel is in tiles; `uv` holds the other two. Else 0.
     @location(10) tile_z: f32,
     // INSTANCE_CUSTOM_VARYING
+    // LAYER_DIRECTION_VARYING
 };
 
 // Whether the material's images repeat by size (`MaterialDesc::tile_size`)
@@ -101,7 +103,7 @@ fn world_vertex(input: VertexIn) -> Vertex {
     let model = mat4x4<f32>(vec4<f32>(in.m0.xyz, 0.0), vec4<f32>(in.m1.xyz, 0.0), vec4<f32>(in.m2.xyz, 0.0), vec4<f32>(at, 1.0));
     // For a scale-rotate matrix M = R S, the normal matrix R S^-1 is M S^-2.
     let scale = vec3<f32>(length(in.m0.xyz), length(in.m1.xyz), length(in.m2.xyz));
-    let normal = mat3x3<f32>(in.m0.xyz, in.m1.xyz, in.m2.xyz) * (in.normal / max(scale * scale, vec3<f32>(1e-12)));
+    let normal = mat3x3<f32>(in.m0.xyz, in.m1.xyz, in.m2.xyz) * (in.normal.xyz / max(scale * scale, vec3<f32>(1e-12)));
     var v: Vertex;
     v.instance_index = in.instance_index;
     v.position = (model * vec4<f32>(in.position, 1.0)).xyz;
@@ -182,6 +184,7 @@ fn ponko_main_vertex(in: VertexIn) -> VertexOut {
     out.fade = in.m1.w;
     out.lightmap = instance_lightmap(in);
     out.emissive = ponko_instance_emissive_of(in);
+    // LAYER_DIRECTION_OUT
     // INSTANCE_CUSTOM_OUT
     return out;
 }
@@ -308,6 +311,7 @@ fn surface_at(corner: VertexOut, front: bool) -> Surface {
     if MATERIAL_LAYERS {
         // Here, not in `fill_layers`: see `ScreenSteps`.
         let steps = ScreenSteps(dpdx(in.world), dpdy(in.world), dpdx(in.uv), dpdy(in.uv), dpdx(in.uv1), dpdy(in.uv1));
+        // LAYER_DIRECTION_IN
         fill_layers(s, in.uv, in.uv1, steps, geometric, in.normal);
     }
     // Per model: lit and dark copies of one mesh and material.
@@ -967,7 +971,7 @@ fn opaque_depth_at(screen: vec2<f32>) -> f32 {
 struct VelocityIn {
     @builtin(instance_index) instance_index: u32,
     @location(0) position: vec3<f32>,
-    @location(1) normal: vec3<f32>,
+    @location(1) normal: vec4<f32>,
     @location(2) uv: vec2<f32>,
     @location(3) m0: vec4<f32>,
     @location(4) m1: vec4<f32>,

@@ -125,8 +125,15 @@ fn turn(skeleton: &Skeleton, name: &str, axis: Vec3, keys: &[(f32, f32)]) -> Ani
 pub(super) fn skinned_mesh(rig: &mut BatchRig, data: &MeshData, desc: MaterialDesc, skeleton: &Skeleton) -> Mesh {
     let material = rig.ctx.gfx.create_material(desc);
     let mesh = rig.ctx.gfx.create_skinned_mesh(data, material, skeleton);
-    rig.renderer
-        .create_material(&rig.gpu.device, &GpuMaterialDesc::new(&desc), &rig.textures);
+    let mut gpu = GpuMaterialDesc::new(&desc);
+    if gpu.layered {
+        // In the slot the context gave it, as a game's renderer does.
+        gpu.shader = rig.ctx.gfx.assets3d.layered_shader.expect("a layered material");
+        rig.renderer
+            .create_shader_at(&rig.gpu.device, gpu.shader, "layered", crate::three::LAYERED_SHADER)
+            .expect("the layered build compiles");
+    }
+    rig.renderer.create_material(&rig.gpu.device, &gpu, &rig.textures);
     let mut weighted = data.clone();
     for w in &mut weighted.weights {
         *w = crate::three::normalized_weights(*w);
@@ -1968,4 +1975,92 @@ fn an_origin_shift_moves_the_engines_crowd_records_and_boxes_only_by_their_trans
     assert_eq!(r.anim, before.0.anim, "the animation words don't move");
     assert_eq!(d.boxes[0].center, before.1 - FAR);
     assert_eq!((d.min, d.max), (before.2 - FAR, before.3 - FAR));
+}
+
+/// A ball of brushed metal that lies on its side in its mesh and is stood
+/// up by its joint, as a skinned model and as a crowd's character, against
+/// the same ball standing up in its mesh: the stretched highlight follows
+/// the direction each corner stores, turned with the pose.
+fn check_brushed_balls(setup: RigSetup, what: &str) {
+    let Some(mut rig) = BatchRig::new(setup) else { return };
+    rig.skins = true;
+    rig.ctx.scene3d.camera.position = vec3(0.0, 0.0, 3.0);
+    rig.ctx.scene3d.camera.look_at(Vec3::ZERO);
+    rig.ctx.scene3d.lighting.sun_direction = vec3(0.4, -0.5, -1.0).normalize();
+    rig.ctx.scene3d.lighting.ambient_intensity = 0.0;
+    let skeleton = Skeleton::new(vec![SkeletonJoint::new("ball", None)]);
+    let lying = Quat::from_rotation_z(1.2) * Quat::from_rotation_x(0.7);
+    let brushed = |rotation: f32| {
+        literal!(MaterialDesc {
+            color: Color::rgb(0.9, 0.9, 0.9),
+            roughness: 0.25,
+            metallic: 1.0,
+            ..Default::default()
+        })
+        .with_layers(crate::render::MaterialLayers::NONE.with_anisotropy(0.9, rotation))
+    };
+    let ball = |rig: &mut BatchRig, turned: Quat, rotation: f32| {
+        let mut data = MeshData::default();
+        data.append_on_joint(&MeshData::sphere(0.8, 32), Mat4::from_quat(turned), 0);
+        skinned_mesh(rig, &data, brushed(rotation), &skeleton)
+    };
+    let (standing, across) = (
+        ball(&mut rig, Quat::IDENTITY, 0.0),
+        ball(&mut rig, Quat::IDENTITY, std::f32::consts::FRAC_PI_2),
+    );
+    let on_its_side = ball(&mut rig, lying, 0.0);
+    let model = |rig: &mut BatchRig, mesh: Mesh, turned: Quat| {
+        let mut posed = skeleton.clone();
+        posed.pose[0].rotation = turned;
+        let e = rig.ctx.world.spawn((Transform3D::default(), Model::new(mesh), posed));
+        let image = rig.image();
+        rig.ctx.world.despawn(e);
+        image
+    };
+    let expected = model(&mut rig, standing, Quat::IDENTITY);
+    let posed = model(&mut rig, on_its_side, lying.inverse());
+    let other = model(&mut rig, across, Quat::IDENTITY);
+    let mut stand = JointAnimation::new(0, "ball");
+    stand.rotation = Some(AnimationTrack::new(
+        vec![0.0, 1.0],
+        vec![Vec4::from(lying.inverse()); 2],
+        Interpolation::Linear,
+    ));
+    let clip = AnimationClip::new("stand", &skeleton, vec![stand]);
+    let animation = CrowdAnimation::bake(&skeleton, &[clip.into()], 10.0);
+    let level = CrowdLevel::new(on_its_side, 0.0, f32::INFINITY);
+    let person = CrowdInstance::new(Mat4::IDENTITY).playing(0, 0.0).with_speed(0.0);
+    crowd(&mut rig, &animation, &[level], &[person], CrowdOptions::default());
+    let crowded = rig.image();
+    for image in [&expected, &posed, &crowded] {
+        support::keep_image(image);
+    }
+    for (image, how) in [(&posed, "skinned"), (&crowded, "in a crowd")] {
+        let d = support::diff_within(image, &expected, SAME_BALL);
+        eprintln!("{what}, {how}: {d}");
+        assert!(d.within(SAME_BALL), "{what}: the ball {how} shines another way: {d}");
+    }
+    let control = support::diff_within(&other, &expected, SAME_BALL);
+    assert!(
+        !control.within(SAME_BALL),
+        "{what}: brushed across looks the same: {control}"
+    );
+}
+
+/// The triangles of the two balls lie differently, and a corner keeps its
+/// direction to about a degree.
+const SAME_BALL: Tolerance = Tolerance {
+    channel: 24,
+    outliers: 0.01,
+    edge: 1,
+};
+
+#[test]
+fn a_brushed_ball_shines_the_same_posed_and_in_a_crowd() {
+    check_brushed_balls(RigSetup::default(), "on the GPU");
+    let cpu = RigSetup {
+        compute: false,
+        ..Default::default()
+    };
+    check_brushed_balls(cpu, "posed by the CPU");
 }

@@ -887,7 +887,7 @@ fn pose_on_cpu(
         let n = m.transform_vector3(n).normalize_or(glam::Vec3::Y);
         Vertex {
             position: p.to_array(),
-            normal: super::packed_normal(n),
+            normal: super::tangents::posed_normal(v, &m, n),
             ..*v
         }
     }));

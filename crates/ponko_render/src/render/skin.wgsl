@@ -1,7 +1,8 @@
 // Skinning: poses skinned models' corners into a shared vertex buffer (a
 // page), which every pass then draws like any mesh. One dispatch poses up to
 // 512 models of one mesh: workgroup row y is the model, x its corners. A
-// vertex is 9 words: position (3), normal (1, four signed bytes), uv (2),
+// vertex is 9 words: position (3), normal (1, three signed bytes, then one
+// for the direction its texture runs in), uv (2),
 // color (2, RGBA as half floats), uv1 (1, two half floats). Morph targets
 // are added first, then the corner is skinned.
 
@@ -63,6 +64,39 @@ fn shaped_position(i: u32, p: Params) -> vec3<f32> {
     return rp;
 }
 
+// The first of two directions across the normal `n` (`frame` in tangents.rs,
+// which explains the normal's fourth byte); the second is `across_y`.
+fn across_x(n: vec3<f32>) -> vec3<f32> {
+    let side = select(-1.0, 1.0, n.z >= 0.0);
+    let a = -1.0 / (side + n.z);
+    return vec3<f32>(1.0 + side * n.x * n.x * a, side * n.x * n.y * a, -side * n.x);
+}
+
+fn across_y(n: vec3<f32>) -> vec3<f32> {
+    let side = select(-1.0, 1.0, n.z >= 0.0);
+    let a = -1.0 / (side + n.z);
+    return vec3<f32>(n.x * n.y * a, side + n.y * n.y * a, -n.y);
+}
+
+// The posed normal `n` packed, with the direction `rest` holds in its
+// fourth byte turned by the pose `m` (`posed_normal` in tangents.rs).
+fn posed_normal(rest: vec4<f32>, m: mat4x4<f32>, n: vec3<f32>) -> u32 {
+    let plain = pack4x8snorm(vec4<f32>(n, 0.0));
+    let byte = round(rest.w * 127.0);
+    if byte == 0.0 {
+        return plain;
+    }
+    let angle = (byte + select(126.5, 127.5, byte < 0.0)) / 254.0 * 6.2831853 - 3.14159265;
+    let turned = (m * vec4<f32>(across_x(rest.xyz) * cos(angle) + across_y(rest.xyz) * sin(angle), 0.0)).xyz;
+    let drawn = unpack4x8snorm(plain).xyz;
+    let d = vec2<f32>(dot(turned, across_x(drawn)), dot(turned, across_y(drawn)));
+    if dot(d, d) <= 1e-30 {
+        return plain;
+    }
+    let step = clamp(floor((atan2(d.y, d.x) + 3.14159265) / 6.2831853 * 254.0), 0.0, 253.0);
+    return pack4x8snorm(vec4<f32>(drawn, (step - select(126.0, 127.0, step < 127.0)) / 127.0));
+}
+
 @compute @workgroup_size(64)
 fn skin(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) lane: u32) {
     let p = params[group.y];
@@ -74,7 +108,8 @@ fn skin(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index
     let o = (p.out_first + i) * WORDS;
     let m = skin_matrix(i, p.first);
     let rp = shaped_position(i, p);
-    var rn = unpack4x8snorm(rest[v + 3u]).xyz;
+    let rest_normal = unpack4x8snorm(rest[v + 3u]);
+    var rn = rest_normal.xyz;
     for (var t = 0u; t < p.morph_count; t++) {
         let mw = morph_weights[p.morph_first + t];
         if mw != 0.0 {
@@ -88,7 +123,7 @@ fn skin(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index
     posed[o] = bitcast<u32>(q.x);
     posed[o + 1u] = bitcast<u32>(q.y);
     posed[o + 2u] = bitcast<u32>(q.z);
-    posed[o + 3u] = pack4x8snorm(vec4<f32>(n, 0.0));
+    posed[o + 3u] = posed_normal(rest_normal, m, n);
     for (var k = 4u; k < WORDS; k++) {
         posed[o + k] = rest[v + k];
     }

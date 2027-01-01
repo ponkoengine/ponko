@@ -161,8 +161,9 @@ fn static_instance(v: VertexIn) -> VertexIn {
     let p = vec4<f32>(v.position, 1.0);
     var out = v;
     out.position = vec3<f32>(dot(r0, p), dot(r1, p), dot(r2, p));
-    let n = vec3<f32>(dot(r0.xyz, v.normal), dot(r1.xyz, v.normal), dot(r2.xyz, v.normal));
-    out.normal = select(vec3<f32>(0.0, 1.0, 0.0), normalize(n), dot(n, n) > 1e-20);
+    let n = vec3<f32>(dot(r0.xyz, v.normal.xyz), dot(r1.xyz, v.normal.xyz), dot(r2.xyz, v.normal.xyz));
+    out.normal = vec4<f32>(select(vec3<f32>(0.0, 1.0, 0.0), normalize(n), dot(n, n) > 1e-20), v.normal.w);
+    ponko_corner_pose = transpose(mat3x3<f32>(r0.xyz, r1.xyz, r2.xyz));
     out.m0 = m0;
     out.m1 = m1;
     out.m2 = m2;

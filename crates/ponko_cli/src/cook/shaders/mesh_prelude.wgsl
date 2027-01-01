@@ -1482,6 +1482,10 @@ struct ScreenSteps {
     uv1_y: vec2<f32>,
 };
 var<private> layer_steps: ScreenSteps;
+// How a crowd's `static_instance` poses the corner; others leave it alone.
+var<private> ponko_corner_pose: mat3x3<f32> = mat3x3<f32>(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0);
+// The way the mesh's u grows here, between its corners' (zero: unknown).
+var<private> ponko_layer_along_u: vec3<f32>;
 
 // The screen steps of `map_uv(uv, uv1, kind)`. The map is affine (a 2 x 3
 // matrix on the coordinates), so a step goes through its linear part.
@@ -1551,6 +1555,65 @@ fn layer_frame(uv_steps: mat2x2<f32>, geometric: vec3<f32>) -> mat2x3<f32> {
     return mat2x3<f32>(t * inv, b * inv);
 }
 
+// The directions the surface runs in where only u grows, and only v (the
+// tangents of glTF and MikkTSpace), for texture coordinates with the screen
+// steps `uv_steps`: unit vectors along the surface `normal` faces off. Both
+// triangles of a round mesh's square share the edges these follow, where
+// `layer_frame`'s directions differ between them: a stretched highlight
+// shows that as steps. Zero where the coordinates don't change.
+fn ponko_layer_tangents(uv_steps: mat2x2<f32>, normal: vec3<f32>) -> mat2x3<f32> {
+    let x = uv_steps[0];
+    let y = uv_steps[1];
+    let turn = select(-1.0, 1.0, x.x * y.y - x.y * y.x >= 0.0);
+    let t = (layer_steps.world_x * y.y - layer_steps.world_y * x.y) * turn;
+    let b = (layer_steps.world_y * x.x - layer_steps.world_x * y.x) * turn;
+    let along = t - normal * dot(normal, t);
+    let across = b - normal * dot(normal, b);
+    return mat2x3<f32>(
+        along * inverseSqrt(max(dot(along, along), 1e-30)),
+        across * inverseSqrt(max(dot(across, across), 1e-30)),
+    );
+}
+
+// The direction a corner's packed normal holds in its fourth part, across
+// the normal (see tangents.rs); zero for none.
+fn ponko_corner_direction(packed: vec4<f32>) -> vec3<f32> {
+    let byte = round(packed.w * 127.0);
+    if byte == 0.0 {
+        return vec3<f32>(0.0);
+    }
+    let angle = (byte + select(126.5, 127.5, byte < 0.0)) / 254.0 * 6.2831853 - 3.14159265;
+    let n = packed.xyz;
+    let side = select(-1.0, 1.0, n.z >= 0.0);
+    let a = -1.0 / (side + n.z);
+    let x = vec3<f32>(1.0 + side * n.x * n.x * a, side * n.x * n.y * a, -side * n.x);
+    let y = vec3<f32>(n.x * n.y * a, side + n.y * n.y * a, -n.y);
+    return x * cos(angle) + y * sin(angle);
+}
+
+// The anisotropy's texture directions at this pixel: along u as the mesh's
+// corners have it, smooth from triangle to triangle, and square to it along
+// v. From the screen steps `uv_steps` alone where the corners don't say: no
+// texture coordinates, the second set, or coordinates the material turns.
+fn ponko_anisotropy_directions(uv_steps: mat2x2<f32>, normal: vec3<f32>, kind: u32) -> mat2x3<f32> {
+    let own = ponko_layer_tangents(uv_steps, normal);
+    var u = vec2<f32>(material.uv_transform[0].x, material.uv_transform[1].x);
+    var v = vec2<f32>(material.uv_transform[0].y, material.uv_transform[1].y);
+    if MATERIAL_MULTI_UV {
+        let origin = map_uv(vec2<f32>(0.0), vec2<f32>(0.0), kind);
+        u = map_uv(vec2<f32>(1.0, 0.0), vec2<f32>(0.0), kind) - origin;
+        v = map_uv(vec2<f32>(0.0, 1.0), vec2<f32>(0.0), kind) - origin;
+    }
+    let flat_along = ponko_layer_along_u - normal * dot(normal, ponko_layer_along_u);
+    let size = dot(flat_along, flat_along);
+    if u.x == 0.0 || abs(u.y) + abs(v.x) > 1e-4 * (abs(u.x) + abs(v.y)) || size < 0.01 * dot(ponko_layer_along_u, ponko_layer_along_u) || size == 0.0 {
+        return own;
+    }
+    let along = flat_along * inverseSqrt(size) * sign(u.x);
+    let across = cross(normal, along);
+    return mat2x3<f32>(along, across * select(-1.0, 1.0, dot(across, own[1]) >= 0.0));
+}
+
 // Fills `layers`. `steps` are the screen steps of `uv`, `uv1` and the
 // position (see `ScreenSteps`).
 fn fill_layers(s: Surface, uv: vec2<f32>, uv1: vec2<f32>, steps: ScreenSteps, geometric: vec3<f32>, transformed_normal: vec3<f32>) {
@@ -1569,8 +1632,9 @@ fn fill_layers(s: Surface, uv: vec2<f32>, uv1: vec2<f32>, steps: ScreenSteps, ge
         }
     }
     var anisotropy_steps = mat2x2<f32>(steps.uv_x, steps.uv_y);
+    let anisotropy_kind = select(UV_BASE, UV_LAYER_START + MAP_ANISOTROPY, has_layer_map(MAP_ANISOTROPY));
     if MATERIAL_MULTI_UV {
-        anisotropy_steps = layer_uv_steps(select(UV_BASE, UV_LAYER_START + MAP_ANISOTROPY, has_layer_map(MAP_ANISOTROPY)));
+        anisotropy_steps = layer_uv_steps(anisotropy_kind);
     }
     let basis = layer_frame(anisotropy_steps, geometric);
     let t = basis[0];
@@ -1622,7 +1686,8 @@ fn fill_layers(s: Surface, uv: vec2<f32>, uv1: vec2<f32>, steps: ScreenSteps, ge
         let sn = values[3].w;
         let turned = vec2<f32>(c * d.x - sn * d.y, sn * d.x + c * d.y);
         var strength = values[3].y * texel.b;
-        let along = t * turned.x - b * turned.y;
+        let directions = ponko_anisotropy_directions(anisotropy_steps, s.normal, anisotropy_kind);
+        let along = directions[0] * turned.x - directions[1] * turned.y;
         var tangent = normalize(along - s.normal * dot(s.normal, along) + vec3<f32>(1e-6, 0.0, 0.0));
         var bitangent = cross(s.normal, tangent);
         if strength < 0.0 {

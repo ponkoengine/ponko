@@ -142,6 +142,7 @@ mod terrain_height;
 pub use sky_shaders::{SKY_VARIANT, compose_sky};
 #[doc(hidden)]
 pub mod stencil;
+mod tangents;
 mod target_mips;
 #[doc(hidden)]
 pub mod targets;
