@@ -7,8 +7,8 @@ use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use eframe::egui::{
-    self, Align, Align2, CollapsingHeader, CornerRadius, DragValue, Frame, Id, Layout, Margin, Rect, RichText,
-    ScrollArea, Sense, Stroke, StrokeKind, Ui, Vec2,
+    self, Align, Align2, CollapsingHeader, CornerRadius, Frame, Id, Layout, Margin, Rect, RichText, ScrollArea, Sense,
+    Stroke, StrokeKind, Ui, Vec2,
 };
 use serde_json::{Map, Value, json};
 
@@ -236,7 +236,7 @@ impl<'a> Rows<'a> {
         value *= number.times;
         let unit = number.unit;
         let digits = number.digits;
-        let field = DragValue::new(&mut value)
+        let field = widgets::drag(&mut value)
             .speed(number.speed)
             .range(number.range.clone())
             .clamp_existing_to_range(false)
@@ -247,13 +247,6 @@ impl<'a> Rows<'a> {
                 } else {
                     format!("{}{unit}", crate::fields::number::short((x * 1e4).round() / 1e4))
                 }
-            })
-            .custom_parser(|text| {
-                let number: String = text
-                    .chars()
-                    .filter(|c| c.is_ascii_digit() || "+-.,e".contains(*c))
-                    .collect();
-                number.replace(',', ".").parse().ok()
             });
         let response = ui.add_sized(Vec2::new(width, space::ROW), field);
         let info = egui::WidgetInfo::labeled(egui::Role::SpinButton, true, label);
@@ -750,7 +743,7 @@ fn pivot(ui: &mut Ui, rows: &mut Rows, path: &[&str]) {
     let mut shown = now.unwrap_or([0.5, 0.5]);
     for i in 0..2 {
         let name = ["Pivot across", "Pivot down"][i];
-        let field = DragValue::new(&mut shown[i])
+        let field = widgets::drag(&mut shown[i])
             .speed(0.005)
             .range(-4.0..=5.0)
             .max_decimals(3);

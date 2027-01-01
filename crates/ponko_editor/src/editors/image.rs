@@ -8,8 +8,8 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::SystemTime;
 
 use eframe::egui::{
-    self, Align2, Color32, ColorImage, CursorIcon, DragValue, PointerButton, Pos2, Rect, RichText, Sense, Stroke,
-    StrokeKind, TextureFilter, TextureHandle, TextureOptions, Ui, Vec2, pos2, vec2,
+    self, Align2, Color32, ColorImage, CursorIcon, PointerButton, Pos2, Rect, RichText, Sense, Stroke, StrokeKind,
+    TextureFilter, TextureHandle, TextureOptions, Ui, Vec2, pos2, vec2,
 };
 use image::RgbaImage;
 use serde_json::{Map, Value, json};
@@ -260,7 +260,7 @@ impl Image {
         word(ui, "Frame");
         for i in 0..2 {
             let mut side = cut.frame[i];
-            let field = DragValue::new(&mut side).speed(0.2).range(1..=picture.size[i]);
+            let field = widgets::drag(&mut side).speed(0.2).range(1..=picture.size[i]);
             let response = ui.add_sized(vec2(42.0, space::ROW), field);
             let name = ["Width of a frame", "Height of a frame"][i];
             let info = egui::WidgetInfo::labeled(egui::Role::SpinButton, true, name);

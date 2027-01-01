@@ -503,7 +503,7 @@ fn row(ui: &mut Ui, name: &str, value: &mut f32, steps: &[f32], unit: &str) {
                 *value = *step;
             }
         }
-        let field = egui::DragValue::new(value)
+        let field = widgets::drag(value)
             .speed(0.01)
             .range(0.001..=10_000.0)
             // As it is written in the row beside it: 15, not 15.00.

@@ -340,7 +340,7 @@ fn size_of_cells(ui: &mut Ui, editor: &mut Editor, target: &Target) {
         ui.add_space(8.0);
         ui.label(RichText::new("Cell").color(t.text_dim));
         for (axis, hint) in [(0, "How wide a cell is"), (1, "How high"), (2, "How deep")] {
-            let field = egui::DragValue::new(&mut size[axis])
+            let field = widgets::drag(&mut size[axis])
                 .range(0.1..=100.0)
                 .speed(0.02)
                 .max_decimals(2)

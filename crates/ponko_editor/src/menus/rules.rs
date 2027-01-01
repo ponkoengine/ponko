@@ -532,10 +532,7 @@ pub fn bar(ui: &mut Ui, editor: &mut Editor, name: &str) -> bool {
             (Some(_), n) => {
                 ui.label(condition.says.to_lowercase());
                 let mut n = n.unwrap_or(0.0) as f32;
-                let field = egui::DragValue::new(&mut n)
-                    .range(0.0..=8000.0)
-                    .max_decimals(0)
-                    .speed(2.0);
+                let field = widgets::drag(&mut n).range(0.0..=8000.0).max_decimals(0).speed(2.0);
                 let field = ui
                     .add(field)
                     .on_hover_text("In points, after the player's size for the text");

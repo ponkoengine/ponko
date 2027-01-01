@@ -1002,9 +1002,9 @@ fn lay_rows(ui: &mut Ui, editor: &mut Editor, target: &Target, map: &Map) {
             });
     });
     row(ui, "Cell Size", |ui| {
-        ui.add(egui::DragValue::new(&mut cell.x).range(1..=4096).speed(0.2));
+        ui.add(widgets::drag(&mut cell.x).range(1..=4096).speed(0.2));
         ui.label("×");
-        ui.add(egui::DragValue::new(&mut cell.y).range(1..=4096).speed(0.2));
+        ui.add(widgets::drag(&mut cell.y).range(1..=4096).speed(0.2));
     });
     match &mut shape {
         TileShape::Square | TileShape::Isometric => {}
@@ -1023,10 +1023,7 @@ fn lay_rows(ui: &mut Ui, editor: &mut Editor, target: &Target, map: &Map) {
             let along = if *pointy { cell.y } else { cell.x };
             let mut length = (*side * along as f32).round() as i32;
             row(ui, "Side Length", |ui| {
-                if ui
-                    .add(egui::DragValue::new(&mut length).range(0..=along).speed(0.2))
-                    .changed()
-                {
+                if ui.add(widgets::drag(&mut length).range(0..=along).speed(0.2)).changed() {
                     *side = length as f32 / along as f32;
                 }
             });
@@ -1074,9 +1071,9 @@ fn map_menu(ui: &mut Ui, editor: &mut Editor, target: &Target, map: &Map) {
     } else {
         let mut size = map.size();
         row(ui, "Cells", |ui| {
-            let x = ui.add(egui::DragValue::new(&mut size.x).range(1..=20_000)).changed();
+            let x = ui.add(widgets::drag(&mut size.x).range(1..=20_000)).changed();
             ui.label("×");
-            let y = ui.add(egui::DragValue::new(&mut size.y).range(1..=20_000)).changed();
+            let y = ui.add(widgets::drag(&mut size.y).range(1..=20_000)).changed();
             if x || y {
                 let mut by = Way::ZERO;
                 let change = Change::map(&target.file, |map| by = map.set_size(size));
@@ -1112,7 +1109,7 @@ fn cut_menu(ui: &mut Ui, level: &mut Level, target: &Target, set: &Set) {
     }
     let mut done = false;
     let field = |ui: &mut Ui, value: &mut i32, least: i32, done: &mut bool| {
-        let response = ui.add(egui::DragValue::new(value).range(least..=4096).speed(0.1));
+        let response = ui.add(widgets::drag(value).range(least..=4096).speed(0.1));
         *done |= response.drag_stopped() || response.lost_focus();
     };
     row(ui, "Tile", |ui| {
