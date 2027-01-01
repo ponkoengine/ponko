@@ -171,17 +171,22 @@ fn interleave(p: vec2<i32>) -> f32 {
     // slices point (dividing by the slice count read grazing ground as
     // occluded on some turns and not on others).
     var open = 0.0;
-    // Neighbouring pixels look along other slices and, in a still image, at
-    // other distances: the filter averages them, so a few samples a pixel
-    // leave no bands beside a wall. At half resolution it reads the four
-    // pixels around: a pattern of four.
+    // Neighbouring pixels look along other slices and at other distances: the
+    // filter averages them, so a few samples a pixel leave no bands beside a
+    // wall and no streaks beside a ball. Sixteen kinds of pixel in a block of
+    // four by four, which `fs_average` counts alike, at half resolution; at
+    // full size the filter is narrower: four distances, and one with
+    // accumulation.
     let traced_at = vec2<i32>(in.at.xy);
-    let still = settings.temporal.w == 0.0;
-    var turn = interleave(traced_at);
-    if still && settings.temporal.z > 0.0 { turn = floor(turn * 4.0) * 0.25; }
-    turn = fract(settings.temporal.y + turn);
+    let turn = fract(settings.temporal.y + interleave(traced_at));
     let quad = traced_at & vec2<i32>(1);
-    let nearer = select(0.0, f32(quad.x + 2 * quad.y) * 0.25 - 0.375, still);
+    let block = (traced_at >> vec2<u32>(1u)) & vec2<i32>(1);
+    var nearer = 0.0;
+    if settings.temporal.z > 0.0 {
+        nearer = f32(4 * (quad.x + 2 * quad.y) + block.x + 2 * block.y) / 16.0 - 0.46875;
+    } else if settings.temporal.w == 0.0 {
+        nearer = f32(quad.x + 2 * quad.y) * 0.25 - 0.375;
+    }
     for (var slice = 0u; slice < u32(settings.params.z); slice++) {
         let phi = (f32(slice) + 0.5 + turn) * 3.14159265 / settings.params.z;
         let direction = vec2<f32>(cos(phi), sin(phi));
@@ -248,11 +253,10 @@ fn shorter(best: vec3<f32>, candidate: vec3<f32>, valid: bool) -> vec3<f32> {
 // their distance along it only as far as the pixels themselves lie apart:
 // on ground seen at a grazing angle far away, the next pixel up is metres
 // along the ground, and weighting by that distance alone left the far
-// field unfiltered (and the interleaved turns unaveraged).
-fn neighbour_weight(p: vec2<i32>, q: vec2<i32>, scale: i32, tap: vec4<f32>, center: vec3<f32>, surface: Surface, near: f32) -> f32 {
-    let at = coordinate(q * scale + vec2<i32>(scale / 2));
-    let screen = vec2<f32>(at - p) / f32(scale);
-    return exp(-dot(screen, screen) * 0.25) * surface_weight(tap, scale, center, surface, near);
+// field unfiltered (and the interleaved turns unaveraged). At full size.
+fn neighbour_weight(p: vec2<i32>, q: vec2<i32>, tap: vec4<f32>, center: vec3<f32>, surface: Surface, near: f32) -> f32 {
+    let screen = vec2<f32>(q - p);
+    return exp(-dot(screen, screen) * 0.25) * surface_weight(tap, 1, center, surface, near);
 }
 // The part of it that is about the surface, not the place on screen.
 fn surface_weight(tap: vec4<f32>, scale: i32, center: vec3<f32>, surface: Surface, near: f32) -> f32 {
@@ -262,30 +266,29 @@ fn surface_weight(tap: vec4<f32>, scale: i32, center: vec3<f32>, surface: Surfac
     let along = max(near, f32(scale * scale) * surface.footprint * surface.footprint);
     return exp(-off_plane * off_plane / near - dot(delta, delta) / along);
 }
-// Half resolution without accumulation: a still image has only this frame to
-// average the pattern of four (see `fs_ao`). Each traced pixel and the eight
-// around it, weighted 1 2 1 along each axis, count each of the four alike.
-// Stretched to full size (`resolve_ao`), that is a filter over the sixteen
-// traced pixels around each pixel, for a third of the depth reads.
+// Half resolution: each traced pixel with those around it in a block of four
+// by four, one of each kind of the pattern (see `fs_ao`). The block reaches
+// one further right and down than left and up, so its middle lies half a
+// traced pixel further along; `resolve_ao` reads it there.
 @fragment fn fs_average(in: Full) -> @location(0) vec4<f32> {
     let p = vec2<i32>(in.at.xy);
     let middle = traced(p);
     if middle.w == 0.0 { return vec4<f32>(0.0); }
     let center = middle.xyz;
     let limit = vec2<i32>(textureDimensions(image)) - 1;
-    var taps: array<vec4<f32>, 9>;
-    for (var i = 0; i < 9; i++) {
-        let q = p + vec2<i32>(i % 3, i / 3) - 1;
+    var taps: array<vec4<f32>, 16>;
+    for (var i = 0; i < 16; i++) {
+        let q = p + vec2<i32>(i % 4, i / 4) - 1;
         // Off the image: no tap.
         if all(q >= vec2<i32>(0)) && all(q <= limit) { taps[i] = traced(q); }
     }
     // The less discontinuous step along each axis, as `surface_at`.
     var dx = vec3<f32>(0.0);
     var dy = vec3<f32>(0.0);
-    dx = shorter(dx, center - taps[3].xyz, taps[3].w > 0.0);
-    dx = shorter(dx, taps[5].xyz - center, taps[5].w > 0.0);
+    dx = shorter(dx, center - taps[4].xyz, taps[4].w > 0.0);
+    dx = shorter(dx, taps[6].xyz - center, taps[6].w > 0.0);
     dy = shorter(dy, center - taps[1].xyz, taps[1].w > 0.0);
-    dy = shorter(dy, taps[7].xyz - center, taps[7].w > 0.0);
+    dy = shorter(dy, taps[9].xyz - center, taps[9].w > 0.0);
     let view = normalize(settings.camera.xyz - center);
     var surface = Surface(view, 0.0);
     if dot(dx, dx) > 0.0 && dot(dy, dy) > 0.0 {
@@ -295,9 +298,9 @@ fn surface_weight(tap: vec4<f32>, scale: i32, center: vec3<f32>, surface: Surfac
     let near = max(settings.params.x * settings.params.x * 0.01, 0.000001);
     var sum = 0.0;
     var total = 0.0;
-    for (var i = 0; i < 9; i++) {
-        let step = vec2<i32>(i % 3, i / 3) - 1;
-        let w = f32((2 - abs(step.x)) * (2 - abs(step.y))) * surface_weight(taps[i], 2, center, surface, near);
+    for (var i = 0; i < 16; i++) {
+        let step = vec2<i32>(i % 4, i / 4) - 1;
+        let w = surface_weight(taps[i], 2, center, surface, near);
         // An empty tap weighs nothing, wherever it is read.
         sum += textureLoad(image, clamp(p + step, vec2<i32>(0), limit), 0).r * w;
         total += w;
@@ -322,7 +325,9 @@ fn resolve_ao(in: Full) -> Resolved {
         // image (no pair collapses into one pixel, which left no step to
         // rebuild the surface from); the weights follow their real places.
         let limit = vec2<i32>(textureDimensions(image)) - 1;
-        let base = clamp(vec2<i32>(floor((vec2<f32>(p) + 0.5) / 2.0 - 0.5)), vec2<i32>(0), max(limit - 1, vec2<i32>(0)));
+        // `fs_average`'s pixels stand half of one further along than they lie.
+        let middle = (vec2<f32>(p) + 0.5) / 2.0 - 1.0;
+        let base = clamp(vec2<i32>(floor(middle)), vec2<i32>(0), max(limit - 1, vec2<i32>(0)));
         let q00 = clamp(base, vec2<i32>(0), limit);
         let q10 = clamp(base + vec2<i32>(1, 0), vec2<i32>(0), limit);
         let q01 = clamp(base + vec2<i32>(0, 1), vec2<i32>(0), limit);
@@ -344,30 +349,19 @@ fn resolve_ao(in: Full) -> Resolved {
             // Two pixels apart: the footprint of one.
             surface = Surface(normal * select(-1.0, 1.0, dot(normal, view) >= 0.0), 0.5 * sqrt(max(dot(dx, dx), dot(dy, dy))));
         }
-        var w = vec4<f32>(0.0);
-        if settings.temporal.w == 0.0 {
-            // A still image: `fs_average` has evened out the pattern of four
-            // already, and between its pixels the image runs straight.
-            let middle = (vec2<f32>(p) + 0.5) / 2.0 - 0.5;
-            let far = clamp(middle - vec2<f32>(base), vec2<f32>(0.0), vec2<f32>(1.0));
-            // Not quite 0 for the farther ones: where the nearest pixels are
-            // of another surface, they are all there is.
-            let x = max(vec2<f32>(1.0 - far.x, far.x), vec2<f32>(0.001));
-            let y = max(vec2<f32>(1.0 - far.y, far.y), vec2<f32>(0.001));
-            w = vec4<f32>(x.x * y.x, x.y * y.x, x.x * y.y, x.y * y.y) * vec4<f32>(
-                surface_weight(t00, 2, center, surface, near),
-                surface_weight(t10, 2, center, surface, near),
-                surface_weight(t01, 2, center, surface, near),
-                surface_weight(t11, 2, center, surface, near),
-            );
-        } else {
-            w = vec4<f32>(
-                neighbour_weight(p, q00, 2, t00, center, surface, near),
-                neighbour_weight(p, q10, 2, t10, center, surface, near),
-                neighbour_weight(p, q01, 2, t01, center, surface, near),
-                neighbour_weight(p, q11, 2, t11, center, surface, near),
-            );
-        }
+        // `fs_average` has evened out the pattern already, and between its
+        // pixels the image runs straight.
+        let far = clamp(middle - vec2<f32>(base), vec2<f32>(0.0), vec2<f32>(1.0));
+        // Not quite 0 for the farther ones: where the nearest pixels are of
+        // another surface, they are all there is.
+        let x = max(vec2<f32>(1.0 - far.x, far.x), vec2<f32>(0.001));
+        let y = max(vec2<f32>(1.0 - far.y, far.y), vec2<f32>(0.001));
+        let w = vec4<f32>(x.x * y.x, x.y * y.x, x.x * y.y, x.y * y.y) * vec4<f32>(
+            surface_weight(t00, 2, center, surface, near),
+            surface_weight(t10, 2, center, surface, near),
+            surface_weight(t01, 2, center, surface, near),
+            surface_weight(t11, 2, center, surface, near),
+        );
         sum = textureLoad(image, q00, 0).rg * w.x + textureLoad(image, q10, 0).rg * w.y
             + textureLoad(image, q01, 0).rg * w.z + textureLoad(image, q11, 0).rg * w.w;
         total = w.x + w.y + w.z + w.w;
@@ -380,7 +374,7 @@ fn resolve_ao(in: Full) -> Resolved {
                 // Off the screen: no tap (a clamped one would count the
                 // edge pixel again, as if it lay closer).
                 if any(q < vec2<i32>(0)) || any(q >= size) { continue; }
-                let w = neighbour_weight(p, q, 1, traced(q), center, surface, near);
+                let w = neighbour_weight(p, q, traced(q), center, surface, near);
                 sum += textureLoad(image, q, 0).rg * w;
                 total += w;
             }

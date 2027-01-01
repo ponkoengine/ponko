@@ -331,7 +331,7 @@ impl Ao {
             })
         };
         let raw_group = group(dummy_color, &history[0]);
-        let average = (self.half && !self.temporal).then(|| {
+        let average = self.half.then(|| {
             let image = target(true, wgpu::TextureFormat::Rg8Unorm);
             (group(&raw, &history[0]), image)
         });
