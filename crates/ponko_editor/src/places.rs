@@ -4,13 +4,14 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
+use std::time::Instant;
 
 use ponko::prelude::*;
 use ponko::{d2, d3};
 use serde_json::Value;
 
 use crate::document::{Document, Id};
-use crate::shapes::{Loops, Picture, Shape};
+use crate::shapes::{Hit, Loops, Picture, Shape};
 use crate::transform;
 
 /// A sprite as it lies in the level.
@@ -89,6 +90,16 @@ pub struct Body {
     /// The sphere around it.
     pub center: Vec3,
     pub radius: f32,
+    /// A figure as it is drawn now; `shape` is it at rest.
+    pub posed: Option<Arc<Posed>>,
+}
+
+/// A figure in a pose.
+#[derive(Debug)]
+pub struct Posed {
+    pub pose: Vec<d3::Transform>,
+    pub shape: Shape,
+    pub since: Instant,
 }
 
 impl Body {
@@ -99,7 +110,34 @@ impl Body {
             at,
             shape,
             radius,
+            posed: None,
         }
+    }
+
+    /// The same one at `at`.
+    pub fn moved(&self, at: d3::Transform) -> Self {
+        let body = Self::new(at, self.shape.clone());
+        match &self.posed {
+            Some(posed) => body.in_pose(posed.clone()),
+            None => body,
+        }
+    }
+
+    /// The same one in a pose.
+    pub fn in_pose(self, posed: Arc<Posed>) -> Self {
+        let (min, max) = (posed.shape.min, posed.shape.max);
+        Self {
+            radius: (max - min).length() / 2.0 * self.at.scale.abs().max_element(),
+            center: self.at.matrix().transform_point3(posed.shape.middle()),
+            posed: Some(posed),
+            ..self
+        }
+    }
+
+    /// The first place where the ray meets it as it is drawn.
+    pub fn hit(&self, from: Vec3, dir: Vec3) -> Option<Hit> {
+        let shape = self.posed.as_ref().map_or(&*self.shape, |posed| &posed.shape);
+        shape.hit(&self.at, from, dir)
     }
 }
 

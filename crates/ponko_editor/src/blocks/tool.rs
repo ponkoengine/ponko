@@ -67,7 +67,7 @@ impl Look {
         let matrix = target.at.matrix();
         let back = matrix.inverse();
         let body = target.id.and_then(|id| view.stage.spot(id)?.body.as_ref());
-        let hit = body.and_then(|body| body.shape.hit(&body.at, ray.from, ray.dir));
+        let hit = body.and_then(|body| body.hit(ray.from, ray.dir));
         let met = hit.map(|hit| {
             let normal = matrix.transpose().transform_vector3(hit.normal);
             (
