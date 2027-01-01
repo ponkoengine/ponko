@@ -344,6 +344,7 @@ impl Ctx {
         let strip = UiLayout::fixed(whole.x, board.height / scale).padding(0.0);
         self.ui.set_layout(board.back, strip.pin(super::UiPin::Bottom));
         let keys = UiLayout::fixed(size.x, size.y)
+            .padding(0.0)
             .pin(super::UiPin::Top)
             .offset(aside, 0.0);
         self.ui.set_layout(board.card, keys.mirrored(false));
@@ -664,6 +665,7 @@ impl Ctx {
             .panel(root)
             .layout(
                 UiLayout::fixed(wide, size.y + 2.0 * PADDING)
+                    .padding(0.0)
                     .offset(left, (at.y - size.y - 2.0 * PADDING - 2.0).max(0.0))
                     .mirrored(false),
             )

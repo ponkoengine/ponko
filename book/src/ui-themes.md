@@ -70,8 +70,9 @@ A style named like a widget is the look of every such widget: `button`,
 }
 ```
 
-`primary`, the one button a screen is about, and `title`, its heading, are
-always there. A file can change them too.
+`primary`, the one button a screen is about, `title`, its heading, and
+`prompt`, the box that says ["E  Open"](cookbook/gameplay.md#doors-chests-and-people),
+are always there. A file can change them too.
 
 ## Where a value comes from
 

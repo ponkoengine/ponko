@@ -21,7 +21,7 @@ pub const STATES: [(&str, &str); 6] = [
 ];
 
 /// Styles that every theme has without saying so.
-pub const ALWAYS: [&str; 2] = ["primary", "title"];
+pub const ALWAYS: [&str; 3] = ["primary", "title", "prompt"];
 
 /// Widgets that no node is alone: they are in others.
 const INNER: [(&str, &str); 9] = [
@@ -512,7 +512,14 @@ mod tests {
         let rows: Vec<(&str, usize)> = rows.iter().map(|(name, deep)| (name.as_str(), *deep)).collect();
         assert_eq!(
             rows,
-            [("button", 0), ("danger", 1), ("quiet", 2), ("primary", 0), ("title", 0)]
+            [
+                ("button", 0),
+                ("danger", 1),
+                ("quiet", 2),
+                ("primary", 0),
+                ("prompt", 0),
+                ("title", 0)
+            ]
         );
         let mut json = theme();
         remove(&mut json, "danger");

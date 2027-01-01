@@ -1399,7 +1399,8 @@ impl Ui {
     }
     /// A child panel that only holds others: it has nothing of the theme's
     /// `panel`, no background, picture, edge or padding.
-    pub(super) fn add_bare(&mut self, parent: UiId, layout: UiLayout) -> UiId {
+    #[doc(hidden)]
+    pub fn add_bare(&mut self, parent: UiId, layout: UiLayout) -> UiId {
         let id = self.add_child(parent, UiWidget::Panel, layout);
         let look = self.node(id).expect("added just above").look;
         let which = super::theme_file::Which {

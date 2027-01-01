@@ -795,7 +795,7 @@ const WIDE: f32 = 480.0;
 
 fn stand_at(place: Vec2) -> UiLayout {
     use crate::ui::unstable_taffy::style::{AlignItems, JustifyContent, LengthPercentageAuto, Position};
-    let mut layout = UiLayout::fixed(WIDE, 0.0);
+    let mut layout = UiLayout::fixed(WIDE, 0.0).padding(0.0);
     let style = layout.unstable_style_mut();
     style.position = Position::Absolute;
     style.inset.left = LengthPercentageAuto::length(place.x - WIDE * 0.5);
@@ -814,27 +814,18 @@ fn new_prompt(ui: &mut crate::ui::Ui, user: Entity, player: usize) -> Prompt {
         layout
     };
     let root = ui.root().layout(UiLayout::fill()).pointer_events(false).id();
-    let stand = ui
-        .panel(root)
-        .layout(stand_at(Vec2::ZERO))
-        .background(crate::color::Color::rgba(0.0, 0.0, 0.0, 0.0))
-        .border_width(0.0)
-        .pointer_events(false)
-        .id();
+    let stand = ui.add_bare(root, stand_at(Vec2::ZERO));
+    ui.set_pointer_events(stand, false);
     let card = ui
         .panel(stand)
-        .layout(fixed(UiLayout::auto().gap(theme.spacing * 0.5).padding(theme.spacing)))
+        .style("prompt")
+        .layout(fixed(UiLayout::auto().gap(theme.spacing * 0.5)))
         .pointer_events(false)
         .id();
     let mut row = UiLayout::auto().horizontal().gap(theme.spacing);
     row.unstable_style_mut().align_items = AlignItems::CENTER;
-    let row = ui
-        .panel(card)
-        .layout(fixed(row))
-        .background(crate::color::Color::rgba(0.0, 0.0, 0.0, 0.0))
-        .border_width(0.0)
-        .pointer_events(false)
-        .id();
+    let row = ui.add_bare(card, fixed(row));
+    ui.set_pointer_events(row, false);
     let keys = ui
         .label(row, "")
         .name(format!("interact.{player}.keys"))

@@ -391,6 +391,41 @@ fn the_prompt_names_the_key_of_the_device_in_use() {
         .run_headless(14);
 }
 
+/// How high the box of the prompt is with this theme file.
+fn height_with(theme: &'static str) -> f32 {
+    let mut world = game()
+        .headless_frames(true)
+        .setup(move |ctx| {
+            ctx.assets
+                .add_source(ponko::assets::MemorySource::new("theme").with("a.theme.json", theme));
+            ctx.ui.load_theme("a.theme.json");
+            ctx.world
+                .spawn((d2::Transform::at(vec2(400.0, 300.0)), Uses::on("interact")));
+            ctx.world
+                .spawn((d2::Transform::at(vec2(420.0, 300.0)), Usable::new("Open")));
+        })
+        .add(Phase::Late, |ctx: &mut Ctx| {
+            let Some(keys) = ctx.ui.find("interact.0.keys") else {
+                return;
+            };
+            let card = ctx.ui.parent(keys).and_then(|row| ctx.ui.parent(row)).unwrap();
+            let rect = ctx.ui.rect(card).unwrap();
+            ctx.world.insert_resource(rect.max.y - rect.min.y);
+        })
+        .run_headless(10);
+    world.remove_resource::<f32>().unwrap()
+}
+
+#[test]
+fn the_box_of_the_prompt_has_a_style_of_its_own() {
+    let usual = height_with(r#"{ "format": "ponko-ui-theme", "version": 1 }"#);
+    assert!((20.0..60.0).contains(&usual), "as high as a button: {usual}");
+    let roomy = r#"{ "format": "ponko-ui-theme", "version": 1, "styles": { "panel": { "padding": 40 } } }"#;
+    assert_eq!(height_with(roomy), usual);
+    let own = r#"{ "format": "ponko-ui-theme", "version": 1, "styles": { "prompt": { "padding": 40 } } }"#;
+    assert!(height_with(own) > usual + 40.0);
+}
+
 // The recipe of the cookbook, "Doors, chests and people".
 use ponko::d2::*;
 
