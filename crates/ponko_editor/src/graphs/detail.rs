@@ -4,8 +4,8 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use eframe::egui::{
-    self, Align, Align2, Color32, CornerRadius, CursorIcon, DragAndDrop, DragValue, Layout, Popup, PopupCloseBehavior,
-    Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
+    self, Align, Align2, Color32, CornerRadius, CursorIcon, DragAndDrop, Layout, Popup, PopupCloseBehavior, Pos2, Rect,
+    RichText, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
 use ponko::anim::GraphValue;
 use serde_json::{Value, json};
@@ -113,20 +113,11 @@ fn row<R>(ui: &mut Ui, name: &str, help: &str, add: impl FnOnce(&mut Ui) -> R) -
 /// A number field; what it is changed to.
 fn number(ui: &mut Ui, width: f32, now: f64, speed: f64, least: f64, unit: &'static str) -> Option<f64> {
     let mut value = now;
-    let field = DragValue::new(&mut value)
+    let field = widgets::drag(&mut value)
         .speed(speed)
         .range(least..=1e5)
         .clamp_existing_to_range(false)
-        .custom_formatter(move |x, _| format!("{}{unit}", short((x * 1e3).round() / 1e3)))
-        .custom_parser(|text| {
-            let digits = |c: &char| c.is_ascii_digit() || "+-.,e".contains(*c);
-            text.chars()
-                .filter(digits)
-                .collect::<String>()
-                .replace(',', ".")
-                .parse()
-                .ok()
-        });
+        .custom_formatter(move |x, _| format!("{}{unit}", short((x * 1e3).round() / 1e3)));
     let changed = ui.add_sized(Vec2::new(width, space::ROW), field).changed();
     let value = (value * 1e3).round() / 1e3;
     (changed && value != now).then_some(value)

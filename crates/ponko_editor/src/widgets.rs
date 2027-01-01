@@ -10,6 +10,21 @@ use crate::editor::{Editor, Request};
 use crate::icons;
 use crate::theme::{self, size, space, theme};
 
+/// A number to drag, or to type: as it is, as a sum (`3*4`), or as a change
+/// to what is there (`+1`, `*2`). It changes when the typing is done.
+pub fn drag<N: egui::emath::Numeric>(value: &mut N) -> egui::DragValue<'_> {
+    let now = value.to_f64();
+    egui::DragValue::new(value)
+        .update_while_editing(false)
+        .custom_parser(move |text| typed(text, now))
+}
+
+/// What `now` becomes with `text` typed over it, whatever unit is behind it.
+fn typed(text: &str, now: f64) -> Option<f64> {
+    let text = text.trim_end_matches(|c: char| c.is_alphabetic() || c.is_whitespace() || "°%×".contains(c));
+    crate::fields::sums::read(text, "", false).ok().map(|op| op.of(now))
+}
+
 /// An icon as text of the usual size.
 pub fn icon(name: &str) -> RichText {
     RichText::new(name).size(size::ICON)
@@ -304,4 +319,42 @@ pub fn small_button(ui: &mut Ui, text: &str) -> Response {
 /// A button with an icon and a name.
 pub fn button(ui: &mut Ui, icon: &str, text: &str) -> Response {
     ui.add(egui::Button::new(format!("{icon}  {text}")).min_size(Vec2::new(0.0, space::ROW + 2.0)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_number_is_typed_as_a_sum_too() {
+        for (text, is) in [
+            ("3*4", Some(12.0)),
+            ("90/2 °", Some(45.0)),
+            ("(1+2)*2 m", Some(6.0)),
+            ("+1", Some(11.0)),
+            ("*2", Some(20.0)),
+            ("-4.5%", Some(-4.5)),
+            ("3*", None),
+            ("—", None),
+        ] {
+            assert_eq!(typed(text, 10.0), is, "{text}");
+        }
+    }
+
+    #[test]
+    fn every_number_field_reads_sums() {
+        let mut folders = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
+        let plain = ["DragValue", "::new("].concat();
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else if !path.ends_with("src/widgets.rs") && path.extension().is_some_and(|e| e == "rs") {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    assert!(!text.contains(&plain), "{}: take widgets::drag", path.display());
+                }
+            }
+        }
+    }
 }

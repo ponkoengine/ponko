@@ -217,7 +217,7 @@ impl Tile {
         });
         row(ui, "How Often", |ui| {
             let mut weight = sets::weight(about);
-            let field = egui::DragValue::new(&mut weight)
+            let field = widgets::drag(&mut weight)
                 .speed(0.02)
                 .range(0.0..=100.0)
                 .max_decimals(2);
@@ -263,7 +263,7 @@ impl Tile {
                 return;
             };
             let mut long = frames[0]["duration"].as_f64().unwrap_or(100.0) as u32;
-            let field = egui::DragValue::new(&mut long).range(10..=10_000).suffix(" ms");
+            let field = widgets::drag(&mut long).range(10..=10_000).suffix(" ms");
             let response = ui
                 .add(field)
                 .on_hover_text(format!("{} pictures, each seen for this long", frames.len()));

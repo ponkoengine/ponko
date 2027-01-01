@@ -2,8 +2,8 @@
 //! their tracks below, over the seconds.
 
 use eframe::egui::{
-    self, Align, Align2, Color32, CornerRadius, CursorIcon, DragAndDrop, DragValue, Key, Layout, Modifiers, Popup,
-    Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
+    self, Align, Align2, Color32, CornerRadius, CursorIcon, DragAndDrop, Key, Layout, Modifiers, Popup, Rect, RichText,
+    ScrollArea, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
 };
 use ponko::timeline::{KeyValue, Property};
 use serde_json::{Value, json};
@@ -324,7 +324,7 @@ impl Animation {
             }
             record_button(ui, open, todo);
             let mut time = open.time;
-            let field = DragValue::new(&mut time)
+            let field = widgets::drag(&mut time)
                 .speed(0.01)
                 .range(0.0..=long)
                 .max_decimals(3)
@@ -336,7 +336,7 @@ impl Animation {
             }
             ui.label(RichText::new("of").size(size::SMALL).color(t.text_faint));
             let mut to = long;
-            let field = DragValue::new(&mut to)
+            let field = widgets::drag(&mut to)
                 .speed(0.01)
                 .range(0.01..=3600.0)
                 .max_decimals(3)

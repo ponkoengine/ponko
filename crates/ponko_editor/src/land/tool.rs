@@ -119,7 +119,7 @@ impl Tool for Shape {
             };
             if land.mode == Mode::Ramp {
                 let speed = f64::from(land.width) * 0.01;
-                let field = DragValue::new(&mut land.width).prefix("Width ").suffix(" m");
+                let field = widgets::drag(&mut land.width).prefix("Width ").suffix(" m");
                 let field = field.speed(speed).range(0.5..=200.0).max_decimals(1);
                 amount(
                     ui,
@@ -130,7 +130,7 @@ impl Tool for Shape {
             } else {
                 let brush = &mut land.brush;
                 let speed = f64::from(brush.radius) * 0.01;
-                let field = DragValue::new(&mut brush.radius).prefix("Size ").suffix(" m");
+                let field = widgets::drag(&mut brush.radius).prefix("Size ").suffix(" m");
                 let field = field.speed(speed).range(0.5..=500.0).max_decimals(1);
                 amount(ui, field, 84.0, "How far the brush reaches from its middle   [ and ]");
                 if !matches!(land.mode, Mode::Stamp | Mode::Holes) {
@@ -140,10 +140,10 @@ impl Tool for Shape {
             }
             if land.mode == Mode::Stamp {
                 let hint = "How high the highest of it gets";
-                let field = DragValue::new(&mut land.height).prefix("Height ").suffix(" m");
+                let field = widgets::drag(&mut land.height).prefix("Height ").suffix(" m");
                 let field = field.speed(0.1).range(0.1..=1000.0).max_decimals(1);
                 amount(ui, field, 98.0, hint);
-                let field = DragValue::new(&mut land.turn).prefix("Turn ").suffix("°");
+                let field = widgets::drag(&mut land.turn).prefix("Turn ").suffix("°");
                 let field = field.speed(0.5).max_decimals(0);
                 amount(
                     ui,
@@ -172,7 +172,7 @@ impl Tool for Shape {
                     };
                 }
                 if land.level.is_some() {
-                    let field = DragValue::new(&mut typed).suffix(" m").speed(0.05).max_decimals(2);
+                    let field = widgets::drag(&mut typed).suffix(" m").speed(0.05).max_decimals(2);
                     amount(ui, field, 72.0, hint);
                     land.level = Some(typed);
                 }
@@ -204,7 +204,7 @@ impl Tool for Shape {
 
 pub fn percent(ui: &mut Ui, value: &mut f32, name: &str, wide: f32, hint: &str) {
     let mut part = *value * 100.0;
-    let field = DragValue::new(&mut part).prefix(name).suffix(" %");
+    let field = widgets::drag(&mut part).prefix(name).suffix(" %");
     let field = field.speed(0.5).range(0.0..=100.0).max_decimals(0);
     if ui
         .add_sized(size2(wide, space::ROW), field)

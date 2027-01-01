@@ -1,7 +1,7 @@
 //! The tool that paints forests, rocks and plants in the view, and puts single
 //! pieces where the hand wants them.
 
-use eframe::egui::{Color32, CursorIcon, DragValue, Key, Stroke as Line, Ui, vec2 as size2};
+use eframe::egui::{Color32, CursorIcon, Key, Stroke as Line, Ui, vec2 as size2};
 use ponko::prelude::*;
 use ponko::terrain::{ScatterId, ScatterMap, ScatterPiece};
 
@@ -135,7 +135,7 @@ impl Tool for Scatter {
             if wood.mode == Mode::Paint {
                 overlay::line(ui);
                 let speed = f64::from(wood.radius) * 0.01;
-                let field = DragValue::new(&mut wood.radius).prefix("Size ").suffix(" m");
+                let field = widgets::drag(&mut wood.radius).prefix("Size ").suffix(" m");
                 let field = field.speed(speed).range(0.5..=FAR).max_decimals(1);
                 ui.add_sized(size2(84.0, space::ROW), field)
                     .on_hover_text("How far the brush reaches from its middle   [ and ]");

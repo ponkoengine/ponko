@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::time::SystemTime;
 
-use eframe::egui::{self, Color32, DragValue, Pos2, Rect, RichText, ScrollArea, Sense, TextEdit, Ui, vec2};
+use eframe::egui::{self, Color32, Pos2, Rect, RichText, ScrollArea, Sense, TextEdit, Ui, vec2};
 use ponko::prelude::Vec2 as Point;
 
 use super::{AssetEditor, EditorDef};
@@ -212,7 +212,7 @@ impl AssetEditor for Font {
                 .hint_text(RichText::new("Type to try it").color(t.text_faint))
                 .desired_width((ui.available_width() - 190.0).clamp(80.0, 320.0));
             ui.add(edit);
-            let size = DragValue::new(&mut self.size).range(8.0..=160.0).speed(0.3);
+            let size = widgets::drag(&mut self.size).range(8.0..=160.0).speed(0.3);
             ui.add(size.max_decimals(0).suffix(" px"))
                 .on_hover_text("How large it is written");
             ui.label(

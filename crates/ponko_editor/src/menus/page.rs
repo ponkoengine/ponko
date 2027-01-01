@@ -972,7 +972,7 @@ fn own_size(ui: &mut Ui, editor: &mut Editor) -> bool {
             if i == 1 {
                 ui.label("\u{d7}");
             }
-            let field = egui::DragValue::new(n).range(100.0..=8000.0).max_decimals(0).speed(4.0);
+            let field = widgets::drag(n).range(100.0..=8000.0).max_decimals(0).speed(4.0);
             let field = ui.add(field).on_hover_text("Type or drag a size of your own");
             changed |= field.changed();
             done |= field.drag_stopped() || field.lost_focus();
