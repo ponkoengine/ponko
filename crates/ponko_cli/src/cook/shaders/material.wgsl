@@ -857,13 +857,10 @@ fn fs_fade(in: VertexOut) {
 // trace can tell. Alpha, in two bits: 0 where nothing was drawn (and where
 // a GPU-path crowd or a solid stencil material is: the trace keeps the
 // depth's normal and traces), 1/3 where the surface is too rough to show
-// reflections (see `ponko_shows_reflections`: no ray), 2/3 where it is glossy and nothing tilted its normal
-// from the mesh's (`geometric`: the trace keeps the depth's normal, as
-// without this pass), 1 where something did.
-fn reflection_normal(n: vec3<f32>, geometric: vec3<f32>, shows: bool) -> vec4<f32> {
-    let tilted = dot(n, geometric) < 0.99996;
-    let alpha = select(1.0 / 3.0, select(2.0 / 3.0, 1.0, tilted), shows);
-    return vec4<f32>((n * 511.0 + 512.0) / 1023.0, alpha);
+// reflections (see `ponko_shows_reflections`: no ray), 2/3 where it is
+// glossy.
+fn reflection_normal(n: vec3<f32>, shows: bool) -> vec4<f32> {
+    return vec4<f32>((n * 511.0 + 512.0) / 1023.0, select(1.0 / 3.0, 2.0 / 3.0, shows));
 }
 
 // Whether anybody could see what is on screen in surface `s`: at least 3.5%
@@ -893,7 +890,7 @@ fn reflection_of(s_in: Surface, in: VertexOut, front: bool, dp_x: vec3<f32>, dp_
         geometric = -geometric;
     }
     let s = apply_decals(s_in, geometric, in.decal_layers, dp_x, dp_y);
-    return reflection_normal(s.normal, geometric, ponko_shows_reflections(s));
+    return reflection_normal(s.normal, ponko_shows_reflections(s));
 }
 
 // What the prepass writes where nothing tells the trace a normal (see

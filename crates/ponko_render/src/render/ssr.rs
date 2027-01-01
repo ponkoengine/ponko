@@ -34,9 +34,9 @@
 //! resolved from the multisampled frame; the multisampled image is
 //! transient where the GPU keeps it in tile memory), so no surface is drawn
 //! again for it. (The opaque pass can't write it: it reads the trace's
-//! result.) Where the material didn't tilt the normal the trace keeps the
-//! depth's, which agrees with the depth it marches. GPU-path crowds and
-//! solid stencil materials write none: they keep the depth's normal.
+//! result.) Where the two agree (a flat surface) the trace keeps the
+//! depth's, the more exact one. GPU-path crowds and solid stencil materials
+//! write none: they keep the depth's normal.
 //!
 //! Transparent surfaces aren't in any of this: with `Post::ssr_transparent`
 //! each glossy transparent pixel marches its own ray in its fragment shader
@@ -69,9 +69,9 @@ pub(super) const HITS_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Flo
 pub(super) const DEPTH_COPY_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 /// The reflections' normals (`reflection_normal` in `mesh_main.wgsl`):
 /// the normal in red, green and blue, and in alpha whether anything was
-/// drawn there, whether the surface is glossy enough to show reflections
-/// and whether its normal is tilted from the mesh's. Four bytes a pixel; renderable,
-/// multisampled and resolved everywhere WebGPU runs.
+/// drawn there and whether the surface is glossy enough to show
+/// reflections. Four bytes a pixel; renderable, multisampled and resolved
+/// everywhere WebGPU runs.
 pub(super) const NORMALS_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgb10a2Unorm;
 /// What the prepass clears the normals to: a zero normal (512 of 1023 on each
 /// axis), where nothing is drawn.
