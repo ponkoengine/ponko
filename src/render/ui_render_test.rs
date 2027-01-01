@@ -1,7 +1,7 @@
 //! The retained UI drawn offscreen: the tree `examples/ui_panel.rs` builds
 //! with the builders, layout presets and names gives the same pixels, state
-//! by state, as the tree that example built before with `add_child`, raw
-//! layout styles and setters.
+//! by state, as the same tree made by hand with `add_child`, raw layout
+//! styles and setters.
 //!
 //! The pictures are real: the example file itself is included, its
 //! tree goes through the engine's UI drawing, and its sprites are drawn with
@@ -23,15 +23,15 @@ use glam::{Vec2, vec2};
 #[path = "../../examples/ui_panel.rs"]
 mod panel;
 
-/// The tree the example had before the builders, kept as it was.
-mod before {
+/// The example's tree made by hand.
+mod by_hand {
     use crate::ui::unstable_taffy::prelude::*;
     #[allow(unused_imports)]
     use ponko::prelude::*;
     #[allow(unused_imports)]
     use ponko::ui::{Ui, UiEvent, UiId, UiInput, UiLayout, UiPaint, UiWidget};
 
-    /// The old terminal's tree; returns its button.
+    /// The terminal's tree; returns its button.
     pub fn panel(ui: &mut Ui) -> UiId {
         let root = ui.add(
             UiWidget::Panel,
@@ -41,24 +41,46 @@ mod before {
                     height: percent(1.0),
                 },
                 flex_direction: FlexDirection::Column,
-                padding: crate::ui::unstable_taffy::Rect::length(20.0),
-                gap: Size::length(12.0),
+                padding: crate::ui::unstable_taffy::Rect::length(28.0),
                 ..Default::default()
             }),
+        );
+        let label = crate::ui::UiLayout::unstable_custom(Style::default());
+        let price = ui.add_child(root, UiWidget::Label, label);
+        ui.set_text(price, "Coffee: 2 coins");
+        ui.set_paint(
+            price,
+            UiPaint {
+                font_size: 44.0,
+                ..ui.paint(price).expect("just added")
+            },
         );
         let buy = ui.add_child(
             root,
             UiWidget::Button,
             crate::ui::UiLayout::unstable_custom(Style {
-                size: Size {
-                    width: length(200.0),
-                    height: length(60.0),
+                position: Position::Absolute,
+                inset: crate::ui::unstable_taffy::Rect {
+                    left: length(140.0),
+                    top: length(145.0),
+                    right: auto(),
+                    bottom: auto(),
                 },
-                flex_shrink: 0.0,
+                size: Size {
+                    width: length(320.0),
+                    height: length(110.0),
+                },
                 ..Default::default()
             }),
         );
         ui.set_text(buy, "Buy");
+        ui.set_paint(
+            buy,
+            UiPaint {
+                font_size: 48.0,
+                ..ui.paint(buy).expect("just added")
+            },
+        );
         ui.push_modeless(root);
         buy
     }
@@ -343,7 +365,7 @@ fn assert_same(step: &str, before: &Image, after: &Image) {
     let different = changed(before, after);
     if different != 0 {
         let saved = keep(step, before, after);
-        panic!("{step}: the builders' picture differs from the old tree's in {different} pixels; see {saved}");
+        panic!("{step}: the builders' picture differs from the hand-built tree's in {different} pixels; see {saved}");
     }
 }
 
@@ -360,7 +382,7 @@ fn the_panel_example_draws_what_its_hand_built_tree_drew() {
     let size = vec2(600.0, 400.0);
     let (mut old, mut new) = (painter.screen(size), painter.screen(size));
     let mut old_ui = Ui::default();
-    let old_buy = before::panel(&mut old_ui);
+    let old_buy = by_hand::panel(&mut old_ui);
     // The example's setup makes a scene with the panel in it, with no window.
     let mut game = Ctx::new(1.0 / 60.0, vec2(960.0, 640.0));
     game.set_headless(true);
@@ -402,7 +424,8 @@ fn the_panel_example_draws_what_its_hand_built_tree_drew() {
         assert_same(&format!("panel {name}"), &before, &after);
         pictures.push(after);
     };
-    let button = vec2(120.0, 50.0);
+    // Its middle, where the example aims.
+    let button = size / 2.0;
     step(
         "as built",
         &mut old_ui,

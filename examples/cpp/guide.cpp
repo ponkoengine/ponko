@@ -4915,19 +4915,23 @@ static void widget_gallery(ponko::ctx& ctx) {
 // ---- UI on a surface in the world ---------------------------------------------
 static void panel_guide(ponko::ctx& ctx) {
     // ANCHOR: panel_create
-    // A 1.2 x 0.8 m terminal, 600 x 400 pixels, with a button.
+    // A 1.2 x 0.8 m terminal, 600 x 400 pixels, with a button in its middle.
     auto terminal = ctx.world().spawn(ponko::transform3d_at({0, 1.5f, -2}));
     ctx.create_ui_panel(terminal, 600, 400, {1.2f, 0.8f});
     auto panel = ctx.panel_ui(terminal);
-    auto root = panel.add_panel(ui::none, ui::fill().padding(20).gap(12));
-    panel.set_name(panel.add_button(root, "Buy", ui::fixed(200, 60)), "buy");
+    auto root = panel.add_panel(ui::none, ui::fill().padding(28));
+    auto price = panel.add_label(root, "Coffee: 2 coins");
+    panel.set_paint(price, ui::paint(panel.resolved_paint(price)).font_size(44));
+    auto buy = panel.add_button(root, "Buy", ui::centered(320, 110));
+    panel.set_paint(buy, ui::paint(panel.resolved_paint(buy)).font_size(48));
+    panel.set_name(buy, "buy");
     panel.push_modeless(root);
     // ANCHOR_END: panel_create
 
     // Click it by hand, as a headless test would (a window's mouse does this itself).
     panel.layout_for({600, 400});
     auto input = ui::default_input();
-    input.pointer = {100, 50};
+    input.pointer = {300, 200};
     input.pressed = input.held = true;
     panel.frame({600, 400}, input);
     input.pressed = input.held = false;
