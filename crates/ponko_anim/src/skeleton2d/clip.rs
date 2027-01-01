@@ -13,7 +13,7 @@ pub use ponko_base::ease::Bezier;
 ///
 /// ```
 /// # use ponko_anim::ponko;
-/// use ponko::skeleton2d::{Bezier, Curve};
+/// use ponko::{skeleton2d::Curve, tween::Bezier};
 /// // Ease in and out: slow at both keys, fast in between.
 /// let ease = Curve::Bezier(Bezier::new(0.42, 0.0, 0.58, 1.0));
 /// assert_eq!(ease.ease(0.0, 0), 0.0);

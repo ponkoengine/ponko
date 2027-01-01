@@ -151,7 +151,7 @@ impl GlyphAtlas {
     }
 
     /// Labels the key caps for a keyboard layout: pass
-    /// [`ctx.input.key_labels()`](Input::key_labels) before drawing prompts,
+    /// [`ctx.input.key_labels()`](super::Input::key_labels) before drawing prompts,
     /// and a French player's `Key::W` cap reads `Z`. Only the caps whose
     /// label changed are drawn again (nothing at all when none did, so
     /// calling it every frame costs a comparison); the texture is updated

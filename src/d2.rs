@@ -84,7 +84,7 @@
 
 #![deny(missing_docs)]
 #[doc(inline)]
-pub use crate::audio::AudioSource2D as AudioSource;
+pub use crate::audio::spatial2d::AudioSource2D as AudioSource;
 #[doc(inline)]
 pub use crate::backdrop::Backdrop;
 #[doc(inline)]
@@ -96,8 +96,6 @@ pub use crate::camera::map::MapCamera2D as MapCamera;
 pub use crate::camera::views::View2D as View;
 #[doc(inline)]
 pub use crate::camera2d::Camera2D as Camera;
-#[cfg(feature = "physics")]
-pub use crate::collision::{JointDrive, JointMotion};
 #[doc(inline)]
 pub use crate::ecs::{Sprite, Transform2D as Transform};
 #[doc(inline)]

@@ -53,7 +53,6 @@ pub use ambient::{AmbientEmitter, AmbientHeard, AmbientId, AmbientShape, Ambient
 pub use spatial::AudioRolloff;
 #[cfg(feature = "3d")]
 pub(crate) use spatial::*;
-pub use spatial2d::AudioSource2D;
 pub(crate) use spatial2d::update_audio2d;
 
 mod device;

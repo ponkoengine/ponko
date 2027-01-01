@@ -5,7 +5,8 @@
 use std::sync::Arc;
 
 use ponko::prelude::*;
-use ponko::skeleton2d::{Attachment, Bezier, Curve, Skeleton, SkeletonData, SpineAtlas, SpritePart};
+use ponko::skeleton2d::{Attachment, Curve, Skeleton, SkeletonData, SpineAtlas, SpritePart};
+use ponko::tween::Bezier;
 use ponko_anim::ponko;
 
 fn near(a: f32, b: f32) {

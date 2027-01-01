@@ -533,9 +533,13 @@ jobs:
 
   # The oldest supported Rust (rust-version in Cargo.toml) still builds everything.
   msrv:
+    local-os: [Linux, macOS]
     local-tags: [lint]
     name: MSRV (Rust 1.95)
     runs-on: ubuntu-latest
+    env:
+      # Whether it compiles: an older compiler warns of newer names.
+      RUSTFLAGS: ""
     steps:
       - uses: actions/checkout@v7
       - name: Install ALSA and udev headers (audio, gamepads)
@@ -1072,6 +1076,7 @@ jobs:
           cargo clippy -p ponko --all-targets --features accessibility
 
   docs:
+    local-os: [Linux, macOS]
     local-tags: [docs]
     name: Docs
     runs-on: ubuntu-latest
@@ -1110,6 +1115,7 @@ jobs:
   # (STABILITY.md, "The crate root and globs"): walks rustdoc's JSON, whose
   # format changes with every nightly, so scripts/check-naming.py pins one.
   public-paths:
+    local-os: [Linux, macOS]
     local-tags: [api]
     name: One public path per item
     runs-on: ubuntu-latest

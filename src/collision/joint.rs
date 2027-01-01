@@ -23,7 +23,7 @@ pub enum JointMotion {
 /// bodies are heavy, so the same numbers move a crate and a truck alike;
 /// `max_force` caps it.
 /// ```
-/// use ponko::d2::JointDrive;
+/// use ponko::collision::JointDrive;
 /// let wheel = JointDrive::velocity(12.0, 20.0);
 /// assert_eq!(wheel.target_velocity, 12.0);
 /// ```
@@ -76,7 +76,7 @@ mod unlimited {
 impl JointDrive {
     /// A motor: aims for a speed, the harder the more `damping`.
     /// ```
-    /// use ponko::d3::JointDrive;
+    /// use ponko::collision::JointDrive;
     /// assert_eq!(JointDrive::velocity(3.0, 5.0).stiffness, 0.0);
     /// ```
     #[must_use]
@@ -91,7 +91,7 @@ impl JointDrive {
     }
     /// A spring that pulls to a distance or an angle and comes to rest there.
     /// ```
-    /// use ponko::d3::JointDrive;
+    /// use ponko::collision::JointDrive;
     /// assert_eq!(JointDrive::spring(0.5, 100.0, 20.0).target_position, 0.5);
     /// ```
     #[must_use]

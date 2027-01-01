@@ -76,8 +76,8 @@ mod spine_tests;
 pub(crate) use draw::draw_skeletons;
 pub(crate) use library::{SkeletonLibrary, library};
 pub use ponko_anim::skeleton2d::{
-    Attachment, Bezier, Bone, BoneChannel, BonePose, BoneTrack, ChannelTrack, Clip, ClipId, ClipRef, ClippingMask,
-    Curve, DeformTrack, IkConstraint, IkTrack, Inherit, Keyframe, MeshVertex, PathConstraint, PathPosition, PathRotate,
+    Attachment, Bone, BoneChannel, BonePose, BoneTrack, ChannelTrack, Clip, ClipId, ClipRef, ClippingMask, Curve,
+    DeformTrack, IkConstraint, IkTrack, Inherit, Keyframe, MeshVertex, PathConstraint, PathPosition, PathRotate,
     PathShape, PathSpacing, PathTrack, PhysicsConstraint, PhysicsTrack, Skeleton, SkeletonData, SkeletonError,
     SkeletonGraph, SkeletonMotion, SkeletonState, SkinnedMesh, Slot, SlotTrack, SpineAtlas, SpritePart,
     TransformConstraint, TransformTrack,

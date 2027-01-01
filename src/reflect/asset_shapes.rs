@@ -333,7 +333,8 @@ pub(in crate::reflect) mod tests {
         }
         #[cfg(feature = "physics3d")]
         {
-            use crate::d3::{Joint, JointAxis, JointDrive, JointMotion};
+            use crate::collision::{JointDrive, JointMotion};
+            use crate::d3::{Joint, JointAxis};
             check!(Joint, Joint::ball(e(1), e(2)));
             check!(
                 Joint,

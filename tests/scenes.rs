@@ -834,7 +834,8 @@ fn the_prefab_examples_carts_come_back_on_the_left() {
 #[cfg(feature = "physics3d")]
 #[test]
 fn a_joint_drive_without_a_force_limit_reads_back_unlimited() {
-    use ponko::d3::{Joint, JointAxis, JointDrive};
+    use ponko::collision::JointDrive;
+    use ponko::d3::{Joint, JointAxis};
     let joint = Joint::ball(Entity::from_bits(1), Entity::from_bits(2))
         .drive(JointAxis::AngularX, JointDrive::velocity(2.0, 10.0));
     let json = serde_json::to_value(joint).unwrap();

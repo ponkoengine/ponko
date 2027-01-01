@@ -12,7 +12,7 @@ use crate::color::Color;
 use crate::error::{Error, ErrorKind};
 use crate::reflect::parts::Part;
 use crate::reflect::{Form, schema_item};
-pub use crate::render::ParamValue;
+pub use ponko_render::render::ParamValue;
 
 /// What a file says first, to be known as a material.
 pub(crate) const FORMAT: &str = "ponko-material";

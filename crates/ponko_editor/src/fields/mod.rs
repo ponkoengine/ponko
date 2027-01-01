@@ -408,7 +408,7 @@ pub struct FieldDef {
     /// Asked in this order, highest first; the general ones have 0.
     pub priority: i32,
     pub fits: fn(&Field, &Value) -> bool,
-    /// Whether it draws its rows itself, with [`line`]. Others get what is
+    /// Whether it draws its rows itself, with [`line()`]. Others get what is
     /// right of the name.
     pub own: bool,
     pub show: Show,
@@ -544,7 +544,7 @@ pub fn inside(schema: &Value, value: &Value, search: &[String], depth: usize) ->
     }
 }
 
-/// What came of a [`line`].
+/// What came of a [`line()`].
 #[derive(Default)]
 pub struct Line {
     pub changed: bool,

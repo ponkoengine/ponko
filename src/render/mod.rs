@@ -63,10 +63,8 @@ pub use pipeline_stats::{PipelineDiskCache, PipelineManifest, PipelineStats, Pip
 #[cfg(feature = "window")]
 #[doc(hidden)]
 pub use ponko_render::render::ShownValue;
-pub use ponko_render::render::{ParamValue, ShaderImage, ShaderValue, ShaderValues, ValueKind};
+pub use ponko_render::render::{ShaderImage, ShaderValue, ShaderValues, ValueKind};
 pub use shader_status::{ShaderDiagnostic, ShaderKind, ShaderOutcome, ShaderStatus};
-#[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
-pub use shared_gpu::Gpu;
 
 #[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod animation_pointer_render_test;

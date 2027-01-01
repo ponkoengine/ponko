@@ -588,8 +588,8 @@ pub struct Screenshot {
     pub rgba: Vec<u8>,
 }
 
-/// What `cargo test render_test` finds without the `gpu-tests` feature, so
-/// that a run without the GPU tests says why.
+// Also without the `gpu-tests` feature, whose run then says why there are no
+// GPU tests.
 #[cfg(all(any(test, feature = "test-support"), feature = "window", feature = "3d"))]
 #[doc(hidden)]
 pub mod render_test_support;

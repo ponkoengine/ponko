@@ -646,7 +646,7 @@ fn size_of_image(path: &Path, head: &[u8]) -> Result<[u32; 2], String> {
 const KTX2: &[u8] = b"\xabKTX 20\xbb";
 
 /// What is wrong with a file that begins with `head`: "Not a PNG: it
-/// starts with <html>".
+/// starts with `<html>`".
 fn wrong(file: &Asset, head: &[u8]) -> Option<String> {
     let ending = file.name.rsplit('.').next()?.to_ascii_lowercase();
     let what = match ending.as_str() {
@@ -758,7 +758,7 @@ mod tests {
         let page = b"<html><body>404";
         assert_eq!(
             wrong(&file("crab.png"), page).as_deref(),
-            Some("Not a PNG: it starts with <html>")
+            Some("Not a PNG: it starts with `<html>`")
         );
         assert_eq!(
             wrong(&file("crab.png"), b"\xff\xd8\xff\xe0"),

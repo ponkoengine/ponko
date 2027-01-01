@@ -912,7 +912,7 @@ fn spine_exports_import_with_y_mirrored_and_angles_reversed() {
     near(nod.bones[0].rotate[0].value, -10f32.to_radians());
     assert_eq!(
         nod.bones[0].rotate[1].curve,
-        Curve::Bezier(ponko::skeleton2d::Bezier::new(0.25, 0.0, 0.75, 1.0)),
+        Curve::Bezier(ponko::tween::Bezier::new(0.25, 0.0, 0.75, 1.0)),
         "4.x handles in seconds and degrees, normalized"
     );
     assert_eq!(nod.bones[0].rotate[2].curve, Curve::Stepped);
