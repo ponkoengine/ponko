@@ -1,8 +1,10 @@
 //! 3D characters that move by an animation graph from a file.
 #![cfg(all(feature = "embed", feature = "3d"))]
 
+use std::sync::{Arc, Mutex};
+
 use ponko::anim::{CharacterAnimator, GraphValue, Skeleton};
-use ponko::assets::MemorySource;
+use ponko::assets::{AssetSource, MemorySource};
 use ponko::prelude::*;
 
 const HERO: &str = "shard_grove/warden.glb";
@@ -120,18 +122,30 @@ fn a_clip_it_lacks_is_named_and_leaves_the_pose_it_had() {
 
 #[test]
 fn a_changed_graph_is_taken_in_and_a_broken_one_is_not() {
-    let dir = std::env::temp_dir().join(format!("ponko-graphs-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("moves.json");
-    std::fs::write(&path, MOVES).unwrap();
-    let name = path.to_str().unwrap().to_string();
-    let file = name.clone();
+    /// A file that changes.
+    struct Changing(Arc<Mutex<String>>);
+    impl AssetSource for Changing {
+        fn id(&self) -> &str {
+            "changing"
+        }
+        fn contains(&self, name: &str) -> bool {
+            name == "moves.json"
+        }
+        fn read(&self, name: &str) -> Result<Vec<u8>, Error> {
+            if !self.contains(name) {
+                return Err(std::io::Error::from(std::io::ErrorKind::NotFound).into());
+            }
+            Ok(self.0.lock().unwrap().clone().into_bytes())
+        }
+    }
+    let text = Arc::new(Mutex::new(MOVES.to_string()));
+    let file = Changing(text.clone());
     let mut world = Game::new("character graph", 1, 1)
         .headless_frames(true)
         .sim_system(move |ctx: &mut Ctx| {
             let with = |ctx: &mut Ctx, from: &str, to: &str| {
-                std::fs::write(&path, MOVES.replace(from, to)).unwrap();
-                ctx.reload_graph(&file).map_err(|e| e.to_string())
+                *text.lock().unwrap() = MOVES.replace(from, to);
+                ctx.reload_graph("moves.json").map_err(|e| e.to_string())
             };
             match ctx.time.sim_tick() {
                 20 => {
@@ -144,11 +158,11 @@ fn a_changed_graph_is_taken_in_and_a_broken_one_is_not() {
             }
         })
         .run_headless_with(60, move |ctx| {
-            let hero = CharacterAnimator::new(HERO).with_graph(&*name);
+            let hero = CharacterAnimator::new(HERO).with_graph("moves.json");
+            ctx.assets.add_source(file);
             ctx.world.spawn((d3::Transform::default(), hero));
         });
     assert_eq!(state(&mut world), "on foot");
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]

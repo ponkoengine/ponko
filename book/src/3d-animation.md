@@ -619,11 +619,20 @@ are taken out of the pose; height, pitch and roll stay in it.
 `root_motion()` returns what the latest update took out, in the entity's
 own axes and relative to the way the model faced before it, so a clip that
 walks a curve moves the entity along that curve. Whole loops count, faster
-states move further, and crossfades blend the two states' movement. `apply_root_motion` also moves the entity's
-`d3::Transform` by it during the engine's automatic updates;
-`extract_root_motion` alone leaves moving the entity to you, for example to
-drive a physics character instead. Pick a root joint at the top of the
-hierarchy (often the hips): its axes are the ones extraction uses.
+states move further, and crossfades blend the two states' movement.
+Pick a root joint at the top of the hierarchy (often the hips): its axes are
+the ones extraction uses.
+
+`apply_root_motion`, or `with_root_motion(true)` on a `CharacterAnimator`,
+moves the entity by it. What that means depends on the entity:
+
+| The entity has | What its clip does |
+|---|---|
+| a `d3::Character` | The next physics steps walk it there, beside what its `velocity` does: walls stop it, stairs lift it, and it falls as always. Leave `velocity` at 0 along the ground while the clip moves it, or both add up |
+| a `d3::NavAgent` with a destination | Turns it only. The agent goes at its own `speed`: set that to the clip's |
+| neither | Moves its `d3::Transform`, through walls too |
+
+`extract_root_motion` alone leaves moving the entity to you.
 
 ### Retargeting humanoid animations
 
