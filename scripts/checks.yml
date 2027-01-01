@@ -554,6 +554,24 @@ jobs:
           key: msrv
       - run: cargo check --workspace --all-targets --features ponko/physics,ponko/steam
 
+  # What the stable compiler will refuse in a few weeks, nightly does today
+  # (a deeper `recursion_limit` for wgpu's types, say). Its new warnings are
+  # no failure.
+  next-rust:
+    local-os: [Linux, macOS]
+    local-tags: [lint]
+    name: The next Rust
+    runs-on: ubuntu-latest
+    env:
+      RUSTFLAGS: ""
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install ALSA and udev headers (audio, gamepads)
+        local-skip: Install system headers before the run (see CONTRIBUTING.md).
+        run: sudo apt-get install -y libasound2-dev libudev-dev
+      - uses: dtolnay/rust-toolchain@nightly
+      - run: cargo check --workspace --all-targets --features ponko/gpu-tests
+
   # Linux/macOS keep suites together. Windows integration tests, examples,
   # and archived unit-test shards run separately to shorten the critical path.
   test:
@@ -1336,7 +1354,9 @@ jobs:
         run: ctest --test-dir target/native-asan --output-on-failure
       - name: ponko_ffi tests, ASan
         env:
-          RUSTFLAGS: -Zsanitizer=address
+          # Without the padding of globals: on macOS the linker refuses it
+          # around what runs before `main` (the components' registration).
+          RUSTFLAGS: -Zsanitizer=address -Cllvm-args=-asan-globals=0
           RUSTDOCFLAGS: -Zsanitizer=address
         run: cargo test -p ponko_ffi --target aarch64-apple-darwin --tests
 

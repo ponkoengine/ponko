@@ -11,6 +11,10 @@
 )]
 // Much is public only for the engine's own files, which ask for no more.
 #![allow(clippy::len_without_is_empty, clippy::should_implement_trait)]
+// Whether the texture tables are `Send + Sync` is proven through wgpu's
+// internals, deeper than the default limit of 128 (newer compilers count
+// every step of it).
+#![recursion_limit = "256"]
 
 // The derives of `ponko_macros` name this crate, here and in its examples.
 extern crate self as ponko_render;

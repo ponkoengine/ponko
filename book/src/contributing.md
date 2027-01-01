@@ -372,10 +372,12 @@ ASAN_OPTIONS=detect_container_overflow=0 UBSAN_OPTIONS=print_stacktrace=1 \
 ```
 
 and the `ponko_ffi` tests, the Rust side built with AddressSanitizer (Rust
-has no separate UB sanitizer; its UB checks are Miri's):
+has no separate UB sanitizer; its UB checks are Miri's). The padding it puts
+around global variables is off, because macOS's linker refuses it around what
+runs before `main`, the registration of components:
 
 ```sh
-RUSTFLAGS="-Zsanitizer=address" RUSTDOCFLAGS="-Zsanitizer=address" \
+RUSTFLAGS="-Zsanitizer=address -Cllvm-args=-asan-globals=0" RUSTDOCFLAGS="-Zsanitizer=address" \
   cargo +nightly test -p ponko_ffi --target aarch64-apple-darwin --tests
 rm -rf target/native-asan target/aarch64-apple-darwin
 ```

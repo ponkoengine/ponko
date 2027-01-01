@@ -1,5 +1,8 @@
 //! The Ponko editor. The [README](../README.md) says how it is built and
 //! how to add to it.
+// That what egui draws with is `Send + Sync` is proven through wgpu's
+// internals, deeper than the default limit of 128.
+#![recursion_limit = "256"]
 
 mod about;
 mod app;
