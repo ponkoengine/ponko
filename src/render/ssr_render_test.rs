@@ -2905,3 +2905,71 @@ fn a_ray_that_passes_behind_a_small_light_reflects_the_wall_beyond() {
         assert!(green > 0.9, "{name}: the wall's green nearly everywhere: {green}");
     }
 }
+
+/// The widest blur shows a small lamp as a round glow that fades out, not as
+/// the square of the filtered level's pixels.
+#[test]
+fn a_small_lamp_glows_softly_in_a_rough_floor() {
+    let Some(mut rig) = Rig::sized(512, 512) else {
+        return;
+    };
+    if !crate::render::render_test_support::needs(&rig.device, GpuFeature::ScreenSpaceReflections) {
+        return;
+    }
+    let floor = rig.mesh(
+        &MeshData::cube(1.0),
+        literal!(MaterialDesc {
+            color: Color::WHITE,
+            roughness: 0.4,
+            metallic: 1.0,
+            ..Default::default()
+        }),
+    );
+    let glow = rig.mesh(
+        &MeshData::sphere(0.12, 16),
+        literal!(MaterialDesc {
+            color: Color::BLACK,
+            emissive: Color::rgb(6.0, 0.0, 0.0),
+            ..Default::default()
+        }),
+    );
+    let mut ground = Transform3D::at(vec3(0.0, -0.5, 0.0));
+    ground.scale = vec3(20.0, 1.0, 20.0);
+    rig.ctx.world.spawn((ground, Model::new(floor)));
+    rig.ctx
+        .world
+        .spawn((Transform3D::at(vec3(0.0, 1.5, 0.0)), Model::new(glow)));
+    rig.ctx.scene3d.lighting.shadows = false;
+    rig.ctx.scene3d.lighting.sun_intensity = 0.0;
+    rig.ctx.scene3d.post.bloom = 0.0;
+    rig.ctx.scene3d.post.ssr = 1.0;
+    rig.ctx.scene3d.camera.position = vec3(0.0, 2.0, 6.0);
+    rig.ctx.scene3d.camera.look_at(vec3(0.0, 0.0, 0.0));
+    rig.draw();
+    let pixels = rig.draw();
+    let image = Image {
+        width: 512,
+        height: 512,
+        rgba: pixels,
+    };
+    crate::render::render_test_support::keep_image(&image);
+    // The glow on the floor, below the lamp itself: how wide it is, and the
+    // steepest change from one of its pixels to the next, in levels.
+    let red = |x: u32, y: u32| i32::from(image.pixel(x, y)[0]);
+    let (mut steepest, mut left, mut right) = (0, 512, 0);
+    for y in 256..511 {
+        for x in 0..511 {
+            steepest = steepest.max((red(x, y) - red(x + 1, y)).abs());
+            steepest = steepest.max((red(x, y) - red(x, y + 1)).abs());
+            if red(x, y) > 40 {
+                (left, right) = (left.min(x), right.max(x));
+            }
+        }
+    }
+    eprintln!("from {left} to {right}, steepest change {steepest}");
+    assert!(right > left + 60, "a wide glow: {left} to {right}");
+    assert!(
+        steepest < 20,
+        "no edge around it: {steepest} levels from one pixel to the next"
+    );
+}

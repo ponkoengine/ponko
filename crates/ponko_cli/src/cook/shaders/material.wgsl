@@ -1603,12 +1603,34 @@ fn reflection_at(pixel: vec2<f32>, roughness: f32, spread: f32) -> vec4<f32> {
         return 0.25 * (reflection_level(pixel + o, 1) + reflection_level(pixel - o, 1)
             + reflection_level(pixel + vec2<f32>(o, -o), 1) + reflection_level(pixel + vec2<f32>(-o, o), 1));
     }
-    let low = i32(floor(lod));
-    var filtered = reflection_level(pixel, low);
-    if fract(lod) > 0.0 && low < i32(last) {
-        filtered = mix(filtered, reflection_level(pixel, low + 1), fract(lod));
-    }
-    return filtered;
+    // A level read linearly blurs over a variance of 1/4 of its pixel's
+    // width squared, through the cubic filter over 5/12: the two levels,
+    // and how much of each, that together blur as much as level `lod` read
+    // linearly.
+    let wide = 0.6 * exp2(2.0 * lod);
+    let low = i32(floor(0.5 * log2(wide)));
+    let share = (wide / exp2(2.0 * f32(low)) - 1.0) / 3.0;
+    return mix(ponko_reflection_level_cubic(pixel, low), ponko_reflection_level_cubic(pixel, low + 1), share);
+}
+
+// A level of the reflections through a cubic B-spline, in four linear
+// lookups. A linear one alone shows a small bright thing as a square
+// pyramid, up to 64 pixels wide.
+fn ponko_reflection_level_cubic(pixel: vec2<f32>, level: i32) -> vec4<f32> {
+    let scale = exp2(f32(level));
+    let p = pixel / scale - 0.5;
+    let f = fract(p);
+    let g = 1.0 - f;
+    // The weights of the four pixels along each axis, in two pairs.
+    let first = g * g * g / 6.0;
+    let last = f * f * f / 6.0;
+    let second = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
+    let before = first + second;
+    let after = 1.0 - before;
+    let a = (floor(p) - 0.5 + second / before) * scale;
+    let b = (floor(p) + 1.5 + last / after) * scale;
+    return before.y * (before.x * reflection_level(a, level) + after.x * reflection_level(vec2<f32>(b.x, a.y), level))
+        + after.y * (before.x * reflection_level(vec2<f32>(a.x, b.y), level) + after.x * reflection_level(b, level));
 }
 
 // Reflection mips contain confidence-premultiplied radiance. Material
