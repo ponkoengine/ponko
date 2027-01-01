@@ -982,6 +982,10 @@ fn a_still_slab_matches_its_reference_image() {
     let Some(mut rig) = Rig::new(SIZE, false) else {
         return;
     };
+    // The reference's edges are multisampled.
+    if !crate::render::render_test_support::needs(&rig.device, crate::render::GpuFeature::Multisampling) {
+        return;
+    }
     rig.slab(0.37);
     rig.ctx.scene3d.post.anti_aliasing = AntiAliasing::None;
     let image = rig.image();
@@ -1073,6 +1077,7 @@ fn repeated_toggles_and_shader_hot_reload_leave_no_stale_history_or_invalid_bind
         desc.shader = shader;
         rig.renderer
             .update_material(&rig.device, &rig.queue, 0, &desc, &rig.textures);
+        let samples = rig.renderer.samples();
         rig.ctx
             .world
             .spawn((Transform3D::at(vec3(-1.2, 0.0, 0.0)), Model::new(rig.cube)));
@@ -1110,7 +1115,7 @@ fn repeated_toggles_and_shader_hot_reload_leave_no_stale_history_or_invalid_bind
                 "the reload resets shading history"
             );
             let expected = (rig.size as f32 * rig.ctx.scene3d.post.render_scale) as u32;
-            rig.renderer.assert_target_configuration((expected, expected), 4);
+            rig.renderer.assert_target_configuration((expected, expected), samples);
             rig.draw();
             assert!(!rig.renderer.history_reset().any(), "steady frame keeps history");
         }
@@ -1191,6 +1196,9 @@ fn runtime_sample_changes_rebuild_main_and_target_camera_attachments_without_his
     let Some(mut rig) = Rig::new(SIZE, false) else {
         return;
     };
+    if !crate::render::render_test_support::needs(&rig.device, crate::render::GpuFeature::Multisampling) {
+        return;
+    }
     let texture = target(&rig.device, (SIZE, SIZE), HDR_FORMAT);
     // target() includes copy-src, so both the main view and camera are read back.
     rig.ctx.set_headless(true);

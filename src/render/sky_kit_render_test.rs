@@ -535,6 +535,9 @@ fn clouds_seen_from_above_hide_what_is_below_them_and_nothing_above() {
     // on the right, and a solid block over it at the top.
     let shot = |coverage: f32| -> Option<[[f32; 3]; 4]> {
         let mut stage = stage((96, 96), None)?;
+        if !marches_clouds(&stage) {
+            return None;
+        }
         set_time(&mut stage, 12.0, SkyKit::default().with_coverage(coverage));
         let glass = stage.mesh(
             &MeshData::cube(1.0),

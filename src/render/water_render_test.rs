@@ -218,12 +218,13 @@ impl Rig {
 
     /// The GPU side of a flow map's data texture array.
     fn gpu_flow(&mut self, id: u32, map: &FlowMap) {
+        let layers = support::array_layers(&self.device, 1);
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("water test flow map"),
             size: wgpu::Extent3d {
                 width: map.width,
                 height: map.height,
-                depth_or_array_layers: 1,
+                depth_or_array_layers: layers,
             },
             mip_level_count: 1,
             sample_count: 1,
@@ -234,7 +235,7 @@ impl Rig {
         });
         self.queue.write_texture(
             texture.as_image_copy(),
-            &map.rgba(),
+            &map.rgba().repeat(layers as usize),
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(map.width * 4),

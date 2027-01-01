@@ -551,8 +551,7 @@ illumination's views ignore it. Drawing order matters to a stencil:
 - transparent ones draw far to near with the other transparent surfaces.
   They write the stencil too while a transparent material that reads the
   scene behind it is on screen, at the cost of one copy of the scene depth
-  in those frames (on WebGL2 and OpenGL ES that pass tests the stencil
-  without writing it).
+  in those frames.
 
 A scene with no stencil material draws exactly as before: the depth target
 gets its stencil bits only when the first one is made, and keeps them. From C,

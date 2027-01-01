@@ -727,6 +727,7 @@ fn as_linear(image: &Image) -> Image {
 #[test]
 fn every_output_format_shows_the_same_picture() {
     use wgpu::TextureFormat::{Bgra8Unorm, Bgra8UnormSrgb, Rgba8Unorm, Rgba8UnormSrgb};
+    let views = std::cell::Cell::new(false);
     let draw = |format, view_format| {
         let mut stage = Stage::with(Setup {
             format,
@@ -735,6 +736,7 @@ fn every_output_format_shows_the_same_picture() {
         })?;
         opaque(&mut stage);
         let image = stage.image();
+        views.set(has_view_formats(&stage.device));
         stage.finish();
         Some(image)
     };
@@ -750,7 +752,8 @@ fn every_output_format_shows_the_same_picture() {
     assert_similar(&bgra, &reference, SAME_PICTURE, "BGRA sRGB against RGBA sRGB");
     // A linear texture drawn through an sRGB view (a browser canvas): the
     // bytes are the sRGB target's.
-    for format in [Rgba8Unorm, Bgra8Unorm] {
+    // (OpenGL has no such views.)
+    for format in [Rgba8Unorm, Bgra8Unorm].into_iter().filter(|_| views.get()) {
         let through_view = draw(format, Some(format.add_srgb_suffix())).unwrap();
         assert_similar(
             &through_view,

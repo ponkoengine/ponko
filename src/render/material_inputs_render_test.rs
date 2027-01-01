@@ -152,16 +152,22 @@ fn material_inputs_read_all_extra_values_images_and_shared_vectors() {
 /// uniforms-only opt-in draws.
 #[test]
 fn material_inputs_report_the_texture_limit_but_uniforms_draw_on_downlevel_tiers() {
+    let mut on_gl = false;
     for (tier, limits) in [
         ("webgl2", wgpu::Limits::downlevel_webgl2_defaults()),
         ("downlevel", wgpu::Limits::downlevel_defaults()),
     ] {
+        // An OpenGL device is always opened at the WebGL2 tier.
+        if tier == "downlevel" && on_gl {
+            continue;
+        }
         let Some(gpu) = support::gpu_adjusted(
             |_| Ok(wgpu::DeviceDescriptor::default()),
             |descriptor| descriptor.required_limits = limits.clone(),
         ) else {
             return;
         };
+        on_gl = gpu.info.backend == wgpu::Backend::Gl;
         let limit = gpu.device.limits().max_sampled_textures_per_shader_stage;
         let mut ctx = game(gpu);
         let needs_textures = ctx.gfx.try_create_shader("extra image slots", FULL).unwrap();

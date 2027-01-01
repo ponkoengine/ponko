@@ -22,7 +22,7 @@ const CELL: u32 = 8;
 const BACKGROUND: Color = Color::rgb(0.5, 0.5, 0.5);
 
 pub(super) struct Rig {
-    device: wgpu::Device,
+    pub(super) device: wgpu::Device,
     queue: wgpu::Queue,
     texture_layout: wgpu::BindGroupLayout,
     camera_layout: wgpu::BindGroupLayout,

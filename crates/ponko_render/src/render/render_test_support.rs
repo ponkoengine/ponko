@@ -395,10 +395,26 @@ pub fn available(device: &wgpu::Device, feature: crate::render::GpuFeature) -> b
         Default::default(),
         super::capabilities::GpuLimits::of(device),
         device.features().contains(wgpu::Features::TIMESTAMP_QUERY),
-        (4, 4),
+        // The 3D frame draws with one sample on OpenGL.
+        (4, if one_sample_only(device) { 1 } else { 4 }),
         true,
     )
     .available(feature)
+}
+
+/// Whether the 3D frame draws with one sample on `device` whatever is asked
+/// for: OpenGL (see `gl_has_no_multisampled_textures`).
+#[doc(hidden)]
+pub fn one_sample_only(device: &wgpu::Device) -> bool {
+    super::gpu3d::gl_has_no_multisampled_textures(device.adapter_info().backend)
+}
+
+/// The layers to make a texture with that a shader reads as an array: `layers`,
+/// but at least two on OpenGL, as the engine makes its own (see
+/// `gpu3d::array_layers`). Write each of them.
+#[doc(hidden)]
+pub fn array_layers(device: &wgpu::Device, layers: u32) -> u32 {
+    super::gpu3d::array_layers(device.adapter_info().backend, layers)
 }
 
 /// Whether `device` has `feature`; if not, logs a skip naming the forced
@@ -411,6 +427,31 @@ pub fn needs(device: &wgpu::Device, feature: crate::render::GpuFeature) -> bool 
     let tier = forced_tier().map_or_else(|| "this device".to_owned(), |t| format!("the forced {t} tier"));
     skip(format_args!("needs {feature:?}, which {tier} lacks"));
     false
+}
+
+/// Whether `device` can copy a depth texture into a buffer
+/// ([`has_depth_copies`]); if not, logs a skip.
+#[doc(hidden)]
+pub fn needs_depth_copies(device: &wgpu::Device) -> bool {
+    let has = has_depth_copies(device);
+    if !has {
+        skip("needs to read a depth texture back, which this device can't");
+    }
+    has
+}
+
+/// Whether shaders can load a texel of a depth texture on `device`; if not
+/// (OpenGL: its shading language has no such read, and the engine draws
+/// what needs one another way), logs a skip naming `what` needs it.
+#[doc(hidden)]
+pub fn needs_depth_loads(device: &wgpu::Device, what: &str) -> bool {
+    let has = device.adapter_info().backend != wgpu::Backend::Gl;
+    if !has {
+        skip(format_args!(
+            "{what} loads texels of a depth texture, which OpenGL can't"
+        ));
+    }
+    has
 }
 
 /// Takes the running test's place among the tests that hold a GPU device
@@ -498,11 +539,42 @@ pub(crate) fn gpu_with_surface(
 /// instance, it follows wgpu's environment variables: `WGPU_BACKEND=dx12`
 /// (or `vulkan`, `metal`, `gl`) picks the backend,
 /// `WGPU_VALIDATION_INDIRECT_CALL=0` and the like set its flags.
+///
+/// On Vulkan all tests of a process share one. The system's Vulkan loader
+/// goes through its list of instances without a lock when an object gets a
+/// name, so an instance that another thread drops just then crashes it.
 fn test_instance() -> wgpu::Instance {
-    wgpu::Instance::new(wgpu::InstanceDescriptor {
-        backend_options: crate::render::dx12_compiler::backend_options(),
-        ..wgpu::InstanceDescriptor::new_without_display_handle_from_env()
-    })
+    static SHARED: std::sync::OnceLock<wgpu::Instance> = std::sync::OnceLock::new();
+    let open = || {
+        wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backend_options: crate::render::dx12_compiler::backend_options(),
+            ..wgpu::InstanceDescriptor::new_without_display_handle_from_env()
+        })
+    };
+    if uses_vulkan() {
+        SHARED.get_or_init(open).clone()
+    } else {
+        open()
+    }
+}
+
+/// Whether the tests' instances are Vulkan's.
+fn uses_vulkan() -> bool {
+    match wgpu::Backends::from_env() {
+        Some(backends) => backends == wgpu::Backends::VULKAN,
+        None => cfg!(target_os = "linux"),
+    }
+}
+
+/// Keeps an instance that the engine opens in a test until the process ends,
+/// on Vulkan (see [`test_instance`]).
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn keep_instance(instance: &wgpu::Instance) {
+    static KEPT: std::sync::Mutex<Vec<wgpu::Instance>> = std::sync::Mutex::new(Vec::new());
+    if uses_vulkan() {
+        let mut kept = KEPT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        kept.push(instance.clone());
+    }
 }
 
 /// The adapter (compatible with `surface`, if one is given) and a device on
@@ -588,11 +660,25 @@ fn remember_downlevel(info: &wgpu::AdapterInfo, flags: wgpu::DownlevelFlags) {
 /// fixtures follow it through [`image_view_formats`] and `Renderer3D::new`.
 /// A device not opened by [`open`] is judged by its backend: wgpu's OpenGL
 /// backend is the one without them.
-pub(crate) fn has_view_formats(device: &wgpu::Device) -> bool {
+#[doc(hidden)]
+pub fn has_view_formats(device: &wgpu::Device) -> bool {
     let info = device.adapter_info();
     let known = DOWNLEVEL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     match known.iter().find(|(seen, _)| *seen == info) {
         Some((_, flags)) => flags.contains(wgpu::DownlevelFlags::VIEW_FORMATS),
+        None => info.backend != wgpu::Backend::Gl,
+    }
+}
+
+/// Whether `device` can copy a depth texture into a buffer
+/// (`DownlevelFlags::DEPTH_TEXTURE_AND_BUFFER_COPIES`), known as in
+/// [`has_view_formats`]. OpenGL can't.
+#[doc(hidden)]
+pub fn has_depth_copies(device: &wgpu::Device) -> bool {
+    let info = device.adapter_info();
+    let known = DOWNLEVEL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    match known.iter().find(|(seen, _)| *seen == info) {
+        Some((_, flags)) => flags.contains(wgpu::DownlevelFlags::DEPTH_TEXTURE_AND_BUFFER_COPIES),
         None => info.backend != wgpu::Backend::Gl,
     }
 }
@@ -631,8 +717,9 @@ fn driver(info: &wgpu::AdapterInfo) -> String {
 }
 
 /// The texture set most suites draw with: a bind group layout for one
-/// filtered texture, a 1x1 white sRGB texture (also the renderer's default),
-/// and that texture as texture 0.
+/// filtered texture, a 1x1 white sRGB texture array (what the renderer's
+/// materials without an array read: one layer, or [`array_layers`]), and a
+/// 1x1 white sRGB texture as texture 0.
 #[doc(hidden)]
 pub fn white_textures(
     device: &wgpu::Device,
@@ -658,34 +745,38 @@ pub fn white_textures(
             entry(1, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
         ],
     });
-    let white = device.create_texture(&wgpu::TextureDescriptor {
-        label: None,
-        size: wgpu::Extent3d {
-            width: 1,
-            height: 1,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8UnormSrgb,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: image_view_formats(device),
-    });
-    queue.write_texture(
-        white.as_image_copy(),
-        &[255; 4],
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(4),
-            rows_per_image: None,
-        },
-        white.size(),
-    );
+    let white = |layers| {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: layers,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: image_view_formats(device),
+        });
+        queue.write_texture(
+            texture.as_image_copy(),
+            &[255; 4].repeat(layers as usize),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(4),
+                rows_per_image: Some(1),
+            },
+            texture.size(),
+        );
+        texture
+    };
+    let (array, white) = (white(array_layers(device, 1)), white(1));
     let sampler = device.create_sampler(&Default::default());
     let view = white.create_view(&Default::default());
     let textures = vec![GpuTexture {
-        texture: white.clone(),
+        texture: white,
         nearest: false,
         mips: None,
         bind_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -703,7 +794,7 @@ pub fn white_textures(
             ],
         }),
     }];
-    (layout, white, textures)
+    (layout, array, textures)
 }
 
 /// An offscreen colour target of `size` that can be drawn into and read back.

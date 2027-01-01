@@ -290,7 +290,8 @@ impl Rig {
         self.renderer.check_mirrors(&self.device, &self.queue);
         let mut inputs = self.renderer.frame_inputs();
         let shadows = self.renderer.shadow_map_bytes(&self.device, &self.queue);
-        inputs.push(("shadow map (as the GPU holds it)", shadows));
+        // Where the device can't read it back, the pixels still tell.
+        inputs.push(("shadow map (as the GPU holds it)", shadows.unwrap_or_default()));
         (Settled { pixels, inputs }, self.renderer.take_state_changes())
     }
 

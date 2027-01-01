@@ -834,7 +834,8 @@ pub struct Post {
     /// next frame: the materials are bound to a new sampler, nothing is
     /// loaded again. Higher levels cost more texture reads at slanted
     /// surfaces only; 16 over 8 costs little on desktop GPUs. GPUs without
-    /// it (some WebGL2 and older mobile ones) filter plainly at any level.
+    /// it (some WebGL2 and older mobile ones) and software drivers filter
+    /// plainly at any level.
     /// The main camera's applies to every view.
     pub anisotropic_filtering: u32,
     /// How finely the sky kit's clouds are drawn, where the kit itself leaves

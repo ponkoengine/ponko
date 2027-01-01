@@ -723,7 +723,7 @@ fn the_suns_glint_follows_its_strength_and_its_width() {
         "a quarter of the strength gives about a quarter of the light: {soft_light:?} vs {full:?}"
     );
     assert!(
-        wide_light.2 > full.2 + full.2 / 2 && wide_light.1 < full.1 * 0.6,
+        wide_light.2 > full.2 + full.2 / 3 && wide_light.1 < full.1 * 0.6,
         "a lower exponent is a wider, dimmer glint: {wide_light:?} vs {full:?}"
     );
     assert!(

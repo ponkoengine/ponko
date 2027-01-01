@@ -313,20 +313,23 @@ fn every_documented_variant_builds_every_role_on_the_adapter() {
                     .create_shader(&rig.device, "material hooks", source)
                     .unwrap()
             });
-            let mut built = 0;
+            let (mut built, mut wanted) = (0, 0);
             for variant in ShaderVariant::ALL {
                 for role in PipelineRole::ALL {
                     let pipeline = no_validation_errors(&device, &format!("{variant:?} {role:?} x{samples}"), || {
                         rig.renderer.shader_pipeline(id, variant, role).is_some()
                     });
-                    // The 3D frame is always multisampled (2x or 4x), so the
-                    // coverage roles exist too.
-                    assert!(pipeline, "{variant:?} {role:?} x{samples}");
+                    // The coverage roles exist where the frame is
+                    // multisampled (2x or 4x as asked, but not on OpenGL).
+                    let coverage = matches!(role, PipelineRole::PrepassCoverage | PipelineRole::OpaqueCoverage);
+                    let expected = !coverage || rig.renderer.samples() > 1;
+                    assert_eq!(pipeline, expected, "{variant:?} {role:?} x{samples}");
+                    wanted += usize::from(expected);
                     built += usize::from(pipeline);
                 }
             }
             assert!(rig.renderer.shader_warm(id));
-            assert_eq!(built, ShaderVariant::ALL.len() * PipelineRole::ALL.len());
+            assert_eq!(built, wanted);
             eprintln!("x{samples}: {built} pipelines built and validated");
         }
     }

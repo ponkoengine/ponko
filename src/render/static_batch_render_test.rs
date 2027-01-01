@@ -2250,6 +2250,9 @@ fn batches_beside_a_walls_edge_are_kept_in_a_picture_that_is_not_whole_tiles() {
         }) else {
             return;
         };
+        if compute && !support::needs(&rig.gpu.device, GpuFeature::OcclusionCulling) {
+            continue;
+        }
         rig.ctx.scene3d.camera.position = Vec3::ZERO;
         rig.ctx.scene3d.camera.look_at(vec3(0.0, 0.0, -1.0));
         let camera = rig.ctx.scene3d.camera;

@@ -1107,6 +1107,9 @@ fn a_slowly_turning_sun_keeps_its_shadow_maps_until_the_step() {
         crate::render::render_test_support::no_gpu("no GPU adapter or device");
         return;
     };
+    if !crate::render::render_test_support::needs_depth_copies(&rig.device) {
+        return;
+    }
     let mut ctx = Ctx::new(1.0 / 60.0, Vec2::new(SIZE as f32, SIZE as f32));
     let matte = literal!(MaterialDesc {
         color: Color::WHITE,
@@ -1157,7 +1160,9 @@ fn a_slowly_turning_sun_keeps_its_shadow_maps_until_the_step() {
             .map(|i| {
                 ctx.scene3d.lighting.sun_direction = sun(i);
                 rig.draw(&mut renderer, &mut frame, ctx);
-                let map = renderer.shadow_map_bytes(&rig.device, &rig.queue);
+                let map = renderer
+                    .shadow_map_bytes(&rig.device, &rig.queue)
+                    .expect("checked above");
                 let changed = last.as_ref().is_some_and(|l| *l != map);
                 last = Some(map);
                 (changed, (renderer.shadow_views_kept() & 0b11).count_ones())
@@ -1198,6 +1203,9 @@ fn contact_hardening_shadows_from_kept_cascades_match_redrawn_ones() {
         crate::render::render_test_support::no_gpu("no GPU adapter or device");
         return;
     };
+    if !crate::render::render_test_support::needs_depth_copies(&rig.device) {
+        return;
+    }
     let mut ctx = Ctx::new(1.0 / 60.0, Vec2::new(SIZE as f32, SIZE as f32));
     let matte = literal!(MaterialDesc {
         color: Color::WHITE,

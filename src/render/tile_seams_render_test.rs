@@ -30,7 +30,8 @@ fn sheet(side: u32) -> (Vec<u8>, u16) {
 fn tiles_show_no_line_of_their_neighbors_and_no_gap() {
     let Some(mut rig) = Rig::new(gpu()) else { return };
     let mut bad = Vec::new();
-    for side in [48, 1024, 4096] {
+    let most = rig.device.limits().max_texture_dimension_2d;
+    for side in [48, 1024, 4096].map(|side: u32| side.min(most)) {
         let (rgba, red) = sheet(side);
         for filter in [wgpu::FilterMode::Nearest, wgpu::FilterMode::Linear] {
             let id = rig.texture_filtered(side, side, &rgba, filter);

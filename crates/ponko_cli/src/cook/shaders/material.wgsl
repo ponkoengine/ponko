@@ -201,10 +201,11 @@ fn gi_light(world: vec3<f32>, n: vec3<f32>, view: vec3<f32>) -> vec4<f32> {
         if light.a < 0.0 {
             continue; // in a wall: it sees both sides (see gi_update.wgsl)
         }
-        // Probes behind the surface count less.
+        // Probes behind the surface hardly count: the surface itself is in
+        // their way, so they only stand in where there are no others.
         let toward = normalize(probe - world);
         var w = (dot(toward, n) + 1.0) * 0.5;
-        w = w * w + 0.2;
+        w = w * w + 0.02;
         // Only as far as the probe can see the point: Chebyshev's
         // inequality on the distances it saw that way.
         let away = p - probe;
@@ -284,8 +285,11 @@ fn baked_at(i: f32) -> vec4<f32> {
 // (not one the material set there itself).
 fn baked_has_pages() -> bool {
     let pages = baked_at(4.0);
+    let made = u32(max(pages.y, 2.0));
+    let layers = textureNumLayers(custom_array1);
+    // On OpenGL 6, 12, 18... layers would be a cube map: one more is made.
     return pages.y > 0.5 && f32(textureDimensions(custom_array1).x) == pages.x
-        && f32(textureNumLayers(custom_array1)) == max(pages.y, 2.0);
+        && (layers == made || (made % 6u == 0u && layers == made + 1u));
 }
 
 // The baked indirect light at a surface at `world` facing `n` with
@@ -1145,7 +1149,14 @@ fn opaque_color(in: VertexOut, front: bool, dp_x: vec3<f32>, dp_y: vec3<f32>) ->
     // A little over 1 says that no outlines are drawn round it (see
     // outline.wgsl); everything else takes it as covered whole.
     let covered = select(1.0, 1.0625, (material.layer_info.z >> 31u) != 0u);
-    return vec4<f32>(fog(shade(s), s.world), covered);
+    let color = vec4<f32>(fog(shade(s), s.world), covered);
+    // A probe's view of the back of a one-sided surface: dark, and marked,
+    // for the probe to know it is inside something (see gi_update.wgsl).
+    // Every other pass culls it.
+    if !front && (material.layer_info.z & 4u) != 0u && frame.gi[0].x > 0.5 {
+        return vec4<f32>(0.0, 0.0, 0.0, GI_BACK_FACE);
+    }
+    return color;
 }
 
 // Transparent: blended over what's behind it (premultiplied alpha).
