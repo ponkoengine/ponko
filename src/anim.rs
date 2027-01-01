@@ -36,9 +36,9 @@ pub use crate::three::{
     MotionChild, PlayOnce, PropertyAnimation, RetargetError, Retargeter, RootMotion, Skeleton, SkeletonJoint,
     SkeletonPose, SkinOf, look_at_joint, two_bone_ik,
 };
-#[doc(hidden)]
-pub use graph::file::GraphFile;
 pub use graph::{
     AnimationCondition, AnimationEvent, AnimationGraphError, AnimationParameter, AnimationTransition, ParamId, StateId,
 };
+#[doc(hidden)]
+pub use graph::{field::Field as BlendField, file::GraphFile};
 pub(crate) use ponko_anim::graph;

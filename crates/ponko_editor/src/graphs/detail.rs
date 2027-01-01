@@ -553,6 +553,20 @@ fn plane(ui: &mut Ui, places: &[(Vec2, String)], x: Option<f32>, field: bool, y:
         let middle = out(Vec2::ZERO);
         painter.vline(middle.x, rect.y_range(), Stroke::new(1.0, t.line));
         painter.hline(rect.x_range(), middle.y, Stroke::new(1.0, t.line));
+        // What is mixed with what: the corners of a triangle.
+        let points: Vec<_> = places.iter().map(|(at, _)| ponko::prelude::vec2(at.x, at.y)).collect();
+        let mix = ponko::anim::BlendField::new(&points);
+        let inside = mix.triangles().iter().flat_map(|&[a, b, c]| [[a, b], [b, c], [a, c]]);
+        let mut sides: Vec<[usize; 2]> = inside.chain(mix.edges().iter().copied()).collect();
+        sides.iter_mut().for_each(|side| side.sort_unstable());
+        sides.sort_unstable();
+        sides.dedup();
+        for side in sides {
+            painter.line_segment(
+                side.map(|i| out(places[i].0)),
+                Stroke::new(1.0, t.text_dim.gamma_multiply(0.6)),
+            );
+        }
     } else {
         painter.line_segment([out(low), out(top)], Stroke::new(2.0, t.line));
     }
