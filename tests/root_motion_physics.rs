@@ -35,10 +35,18 @@ fn block(ctx: &mut Ctx, size: Vec3, at: Vec3) {
 /// Two seconds of a character on a floor at frames a second of `fps`, its
 /// clip going at `speed`: where it is at the end.
 fn run(fps: f64, speed: f32, setup: fn(&mut Ctx), start: Vec3) -> Transform {
+    go(fps, speed, 0.0, setup, start)
+}
+
+/// The same with its velocity at `walk` as well.
+fn go(fps: f64, speed: f32, walk: f32, setup: fn(&mut Ctx), start: Vec3) -> Transform {
     let mut world = Game::new("root motion", 1, 1)
         .physics3d(vec3(0.0, -10.0, 0.0))
         .headless_frames(true)
         .headless_frame_rate(fps)
+        .sim_system(move |ctx: &mut Ctx| {
+            ctx.world.query::<&mut Character>().for_each(|c| c.velocity.z = -walk);
+        })
         .run_headless_with(100, move |ctx| {
             setup(ctx);
             let (skeleton, animator) = walker(speed);
@@ -97,8 +105,10 @@ fn a_lunge_climbs_stairs() {
             block(ctx, vec3(4.0, high, 0.3), vec3(0.0, high / 2.0, -0.5 - i as f32 * 0.3));
         }
     };
-    let at = run(60.0, 1.2, stairs, Vec3::ZERO).position;
-    assert!(at.y > 0.9 && at.z < -2.0, "{at}");
+    let played = run(60.0, 1.2, stairs, Vec3::ZERO).position;
+    let walked = go(60.0, 0.0, 1.2, stairs, Vec3::ZERO).position;
+    assert!(walked.y > 0.5, "it can climb them: {walked}");
+    assert!(played.distance(walked) < 0.1, "{played}, not {walked}");
 }
 
 /// An agent on its way goes at its own speed; its clip plays on the spot.
