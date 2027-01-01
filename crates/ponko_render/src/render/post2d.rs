@@ -54,6 +54,13 @@ pub struct Part {
     pub view_proj: Mat4,
 }
 
+/// A camera's part as the passes draw it.
+struct Shown {
+    rect: [u32; 4],
+    /// It lies inside an earlier one.
+    within: bool,
+}
+
 /// A picture passes read, with the settings buffer.
 struct Picture {
     view: wgpu::TextureView,
@@ -110,7 +117,7 @@ pub struct Post {
     last_images: Option<Images>,
     effect_images: Vec<Option<Images>>,
     // This frame:
-    parts: Vec<[u32; 4]>,
+    parts: Vec<Shown>,
     /// The effects that run, by id.
     run: Vec<u32>,
     bloom: bool,
@@ -373,8 +380,9 @@ impl Post {
         self.run
             .extend(post.effects.iter().map(|e| e.effect.id).filter(|&id| live(id)));
 
-        // Parts inside an earlier one (a minimap) are in its picture, and
-        // take its look.
+        // A part inside an earlier one (a minimap) is in its picture: the
+        // effects run there with its own camera, over what the larger one
+        // drew, and bloom and the last pass take the larger one alone.
         self.parts.clear();
         let mut views: [Mat4; 8] = [Mat4::IDENTITY; 8];
         for part in parts {
@@ -382,10 +390,11 @@ impl Post {
                 continue;
             };
             let [x, y, w, h] = rect;
-            let inside = |o: &[u32; 4]| x >= o[0] && y >= o[1] && x + w <= o[0] + o[2] && y + h <= o[1] + o[3];
-            if self.parts.len() < views.len() && !self.parts.iter().any(inside) {
+            let inside = |o: [u32; 4]| x >= o[0] && y >= o[1] && x + w <= o[0] + o[2] && y + h <= o[1] + o[3];
+            if self.parts.len() < views.len() && !self.parts.iter().any(|o| o.rect == rect) {
                 views[self.parts.len()] = part.view_proj;
-                self.parts.push(rect);
+                let within = self.parts.iter().any(|o| inside(o.rect));
+                self.parts.push(Shown { rect, within });
             }
         }
         let count = self.parts.len();
@@ -422,7 +431,7 @@ impl Post {
         });
         let writes = queue.uploading(Upload::Uniforms);
         let whole = Vec2::new(size[0] as f32, size[1] as f32);
-        for (i, (&[x, y, w, h], view_proj)) in self.parts.iter().zip(views).enumerate() {
+        for (i, (&Shown { rect: [x, y, w, h], .. }, view_proj)) in self.parts.iter().zip(views).enumerate() {
             let back = view_proj.inverse();
             let world = |x: f32, y: f32| back.project_point3(Vec3::new(x, y, 0.0)).truncate();
             let origin = world(-1.0, 1.0);
@@ -613,7 +622,8 @@ impl Post {
         let count = self.parts.len();
         let nothing = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
         // Draws `from` with `pipeline` in each camera's part of the pass's
-        // picture, `size` big.
+        // picture, `size` big: an effect, whose settings are not the first,
+        // in those inside another too.
         let parts = |pass: &mut wgpu::RenderPass<'_>,
                      pipeline: &wgpu::RenderPipeline,
                      (from, images): (&Picture, &wgpu::BindGroup),
@@ -622,7 +632,11 @@ impl Post {
             pass.set_pipeline(pipeline);
             pass.set_bind_group(1, images, &[]);
             let scale = [0, 1].map(|i| size[i] as f32 / pictures.size[i] as f32);
-            for (i, &[x, y, w, h]) in self.parts.iter().enumerate() {
+            for (i, part) in self.parts.iter().enumerate() {
+                if part.within && first == 0 {
+                    continue;
+                }
+                let [x, y, w, h] = part.rect;
                 let [x, w] = [x, w].map(|v| v as f32 * scale[0]);
                 let [y, h] = [y, h].map(|v| v as f32 * scale[1]);
                 pass.set_viewport(x, y, w, h, 0.0, 1.0);

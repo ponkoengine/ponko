@@ -680,7 +680,9 @@ look.crt = Some(d2::Crt::default());  // scanlines, a bulging screen
 
 The UI is drawn on top of it, sharp and in its own colors; `include_ui` puts
 it under the look too. Each camera of a [split screen](viewports.md) gets
-the look for its own part. A frame without a look is drawn as if none of this
+the look for its own part. A minimap inside another camera's picture belongs
+to that picture, except for your own effects, which run in it with its own view
+of the world. A frame without a look is drawn as if none of this
 existed; one with a look draws the world into an image as large as the window
 first and takes one full-screen pass over it, bloom about ten small ones more.
 The `looks2d` example switches each of them on and off.

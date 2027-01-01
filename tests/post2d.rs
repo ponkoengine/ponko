@@ -2,6 +2,7 @@
 //! there is no GPU.
 #![cfg(all(feature = "embed", feature = "3d"))]
 
+use ponko::camera::Viewport;
 use ponko::prelude::*;
 use ponko::render::{ShaderKind, ShaderOutcome};
 
@@ -100,6 +101,26 @@ fn an_effect_reads_the_picture_the_world_and_its_settings() {
     assert!(near(shown.at(110, 30), [255, 0, 0, 255]), "{:?}", shown.at(110, 30));
     assert!(near(shown.at(40, 59), [255; 4]), "mirrored: {:?}", shown.at(40, 59));
     assert!(!near(shown.at(40, 2), [255; 4]), "{:?}", shown.at(40, 2));
+}
+
+#[test]
+fn an_effect_has_the_world_of_a_minimap_in_the_minimap() {
+    // Blue far away, where only the small camera looks.
+    let source = "fn effect(p: Pixel) -> vec4<f32> {
+        if p.world.x > 4000.0 { return vec4<f32>(0.0, 0.0, 1.0, 1.0); }
+        return p.color;
+    }";
+    let shown = draw(|ctx| {
+        let mut small = ctx.camera;
+        small.rect = Viewport::new(0.5, 0.0, 0.5, 0.5);
+        small.look_at(vec2(5000.0, 0.0));
+        ctx.views2d.push(d2::View::new(small).with_clear(Color::BLACK));
+        let effect = ctx.gfx.create_effect2d("far.wgsl", source);
+        ctx.gfx.post2d.effects = vec![d2::ScreenEffect::new(effect)];
+    });
+    let Some(shown) = shown else { return };
+    assert!(near(shown.at(90, 15), [0, 0, 255, 255]), "{:?}", shown.at(90, 15));
+    assert!(near(shown.at(60, 32), [255; 4]), "{:?}", shown.at(60, 32));
 }
 
 #[test]

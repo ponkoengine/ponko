@@ -61,8 +61,10 @@ long a bake took and reads and writes a `.nav` file with `std::fs`, which a
 browser doesn't have; `audio3d` and `audio_mixer` are sounds with an empty
 scene; `window` draws nothing), those that need
 something a gallery page doesn't give them (`lockstep`: a second player over
-the network; `net_arena`: a server; `net_webrtc`: a peer; `hotpatch`: what
-`ponko run --hot` does; `scene_viewer`: a scene file named in the environment;
+the network; `two_crabs`: a friend who joins; `net_arena`: a server;
+`lockstep_server`: UDP sockets and threads, and no window; `net_webrtc`: a peer; `hotpatch`: what
+`ponko run --hot` does; `mesh_levels`: it simplifies its
+meshes at the start, which the engine only does in native games; `scene_viewer`: a scene file named in the environment;
 `video_player`: a video file named on the command line; `bake_lighting`: a
 file of baked light it writes first; `gamepad`: a controller, which the
 headless check can't plug in; `joystick`: a steering wheel or flight stick,
@@ -75,7 +77,7 @@ on, seen through three glass panes fixed to the camera, a worst case for a
 benchmark and not a demonstration: `3d` shows the shafts), the
 smoke-test fixtures (`web_smoke`, `web_smoke_3d`,
 `web_threads`, `web_threads_warning`, `web_spectrum`,
-`web_video`) and `bunnymark` (the same picture as `bunnymark_ecs`, which is
+`web_video`, `web_lifecycle`, `web_pixels`) and `bunnymark` (the same picture as `bunnymark_ecs`, which is
 listed). `lockstep`, `net_arena` and the fixtures still run in a browser:
 `web/smoke` checks each (its [README](../smoke/README.md)).
 
