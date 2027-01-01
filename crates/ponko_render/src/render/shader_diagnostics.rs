@@ -57,6 +57,14 @@ pub fn diagnose(name: &str, kind: ShaderKind, variant: &str, composed: &str) -> 
             Vec::new(),
         ));
     }
+    // What runs here and not in a browser is an error here too.
+    if let Some(game) = game_range(composed)
+        && let Some((range, message)) = super::shader_rules::missing_parentheses(&composed[game.clone()])
+    {
+        let range = range.start + game.start..range.end + game.start;
+        let primary = Some((range, String::new()));
+        return Err(build(name, kind, variant, composed, message, primary, Vec::new()));
+    }
     let module = match naga::front::wgsl::parse_str(composed) {
         Ok(module) => module,
         Err(e) => {
@@ -395,6 +403,79 @@ mod cook_rules {
             "ponko cook's copy of the shader rules is out of date: run \
              PONKO_UPDATE_COOK_SHADERS=1 cargo test -p ponko_render --features gpu-tests --lib the_cooks_shader_rules_are_the_engines"
         );
+    }
+
+    #[test]
+    fn operators_wgsl_doesnt_mix_need_parentheses() {
+        let refused = |code: &str| {
+            let source = format!("fn f() {{\n    {code}\n}}");
+            crate::render::shader_rules::missing_parentheses(&source).map(|(at, _)| source[at].to_string())
+        };
+        for (code, at) in [
+            ("let h = w.x * 7u ^ (w.y * 3u);", "^"),
+            ("let h = a ^ b * c;", "*"),
+            ("let h = a & b | c;", "|"),
+            ("if a & b == 0u { }", "=="),
+            ("if a || b && c { }", "&&"),
+            ("let h = a + b << 2u;", "<<"),
+            ("let h = a << 2u + b;", "+"),
+            ("let h = a >> 2u >> b;", ">>"),
+            ("let h = g(1.0, a | b + c);", "+"),
+            ("h ^= a * b ^ c;", "^"),
+        ] {
+            assert_eq!(refused(code).as_deref(), Some(at), "{code}");
+        }
+        for code in [
+            "let h = (w.x * 7u) ^ (w.y * 3u) ^ 5u;",
+            "let h = (a & b) | c;",
+            "if (a & b) == 0u && -x < 1e-3 * y && (c || done()) { }",
+            "if a < b && c >= d + e * f && !g { }",
+            "let h = a << 2u; let i = b + c;",
+            "if a << 2u < b + c { }",
+            "var<private> x: array<vec4<f32>, 4> = array<vec4<f32>, 4>(); let y = a * b;",
+            "let p = &x; *p = *p * 2.0; i++; h |= a + b; h = f(&x) * 2.0;",
+            "for (var i = 0u; i < 4u; i += 1u) { } return -a * b; // a * b ^ c",
+            "let h = vec3<u32>(a >> vec3<u32>(16u)) * 3u;",
+            "let h = x[a + b] ^ y[c * d];",
+        ] {
+            assert_eq!(refused(code), None, "{code}");
+        }
+    }
+
+    /// Browsers refuse what naga lets pass, so the engine's own files are
+    /// checked for it here, and the examples' and starter kits'.
+    #[test]
+    fn the_engines_shaders_have_the_parentheses_browsers_want() {
+        fn files(folder: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    files(&path, found);
+                } else if path.extension().is_some_and(|e| e == "wgsl") {
+                    found.push(path);
+                }
+            }
+        }
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut found = Vec::new();
+        for folder in [
+            "crates/ponko_render/src",
+            "crates/ponko_cli",
+            "crates/ponko_editor",
+            "src",
+            "assets",
+            "examples",
+        ] {
+            files(&root.join(folder), &mut found);
+        }
+        assert!(found.len() > 40, "only {} shaders found", found.len());
+        for path in found {
+            let source = std::fs::read_to_string(&path).unwrap();
+            if let Some((at, message)) = crate::render::shader_rules::missing_parentheses(&source) {
+                let line = source[..at.start].matches('\n').count() + 1;
+                panic!("{}:{line}: {message}", path.display());
+            }
+        }
     }
 
     /// `ponko cook` reads the values of a shader as the engine does.

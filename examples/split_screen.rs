@@ -158,6 +158,24 @@ fn hud(ctx: &mut Ctx) {
     let mut rects = vec![ctx.scene3d.camera.screen_rect()];
     let views = ctx.scene3d.views.len().saturating_sub(1);
     rects.extend(ctx.scene3d.views[..views].iter().map(|v| v.camera.screen_rect()));
+    // Lines between the players' parts, down from the minimap, and round that.
+    let map = ctx.scene3d.views.last().map_or(rects[0], |v| v.camera.screen_rect());
+    let mut lines = vec![
+        (map.min, vec2(map.min.x, map.max.y)),
+        (vec2(map.min.x, map.max.y), map.max),
+        (vec2(map.max.x, map.min.y), map.max),
+    ];
+    for r in &rects {
+        if r.min.x > 0.0 {
+            lines.push((vec2(r.min.x, r.min.y.max(map.max.y)), vec2(r.min.x, r.max.y)));
+        }
+        if r.min.y > 0.0 {
+            lines.push((r.min, vec2(r.max.x, r.min.y)));
+        }
+    }
+    for (from, to) in lines {
+        ctx.gfx.draw_line(from, to, 4.0, Color::hex(0x1B2430));
+    }
     for (i, rect) in rects.iter().enumerate() {
         let at = vec2(rect.min.x + 12.0, rect.max.y - 32.0);
         let input = ctx.input.player(i);

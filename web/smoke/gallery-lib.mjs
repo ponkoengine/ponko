@@ -157,3 +157,16 @@ export function webglErrorOf(text) {
   const match = /\b(GL_(?:INVALID_[A-Z_]+|OUT_OF_MEMORY)\b.*)$/m.exec(text ?? "");
   return match ? match[1].trim() : null;
 }
+
+/**
+ * A WebGPU error the browser logged for the page: a shader it doesn't accept
+ * (naga, which checks the engine's shaders natively, lets some through), or
+ * a call on an object that is invalid because of one. What the call was for
+ * isn't drawn, even when the rest of the canvas is. The message on one line,
+ * or null for any other line.
+ */
+export function webgpuErrorOf(text) {
+  const match = /Error while parsing WGSL:[^]*|^\[Invalid [A-Z]\w*[^]*/.exec(text ?? "");
+  if (!match) return null;
+  return match[0].split("\n").map((line) => line.trim()).filter((line) => /\w/.test(line)).slice(0, 2).join(" | ");
+}

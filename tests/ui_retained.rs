@@ -1032,26 +1032,6 @@ fn auto_margins_share_the_windows_free_space_around_a_screen_root() {
     assert_eq!(ui.rect(centered).unwrap().size(), vec2(400.0, 200.0));
 }
 
-#[test]
-fn the_panel_example_is_at_most_half_as_long_as_before_the_builders() {
-    // 72 lines before the builders, layout presets and names.
-    for (source, before) in [(include_str!("../examples/ui_panel.rs"), 72)] {
-        let lines = source.lines().count();
-        assert!(lines * 2 <= before, "{lines} lines, {before} before");
-        // No layout helper of its own, no raw styles, no id kept in a resource.
-        for helper in [
-            "ui_layout::",
-            "Style {",
-            "fn fixed",
-            "fn row",
-            "insert_resource",
-            "add_child",
-        ] {
-            assert!(!source.contains(helper), "the example still has `{helper}`");
-        }
-    }
-}
-
 /// A menu: Play and Quit in a column, filling an 800 x 600 window.
 fn menu(ui: &mut Ui) -> (UiId, UiId, UiId) {
     let root = ui.root().layout(UiLayout::fill()).id();

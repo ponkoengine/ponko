@@ -15,6 +15,7 @@ import {
   pictureProblem,
   selectExamples,
   webglErrorOf,
+  webgpuErrorOf,
 } from "./gallery-lib.mjs";
 
 const withWebgpu = { webgpu: { canvas: true }, webgl2: { renderer: "x" } };
@@ -75,6 +76,16 @@ test("a WebGL error the browser logs fails the page; its performance notes don't
   assert.equal(webglErrorOf(undefined), null);
 });
 
+test("webgpuErrorOf finds a refused shader and what came of it", () => {
+  assert.equal(
+    webgpuErrorOf("Error while parsing WGSL: :2:9 error: mixing '*' and '^' requires parenthesis\n    var h = a * b ^ c;\n            ^^^^^\n\n - While calling [Device]"),
+    "Error while parsing WGSL: :2:9 error: mixing '*' and '^' requires parenthesis | var h = a * b ^ c;",
+  );
+  assert.equal(webgpuErrorOf('[Invalid RenderPipeline "3d shadow"] is invalid due to a previous error.'), '[Invalid RenderPipeline "3d shadow"] is invalid due to a previous error.');
+  assert.match(webgpuErrorOf("ponko: water: error: the GPU rejected its pipelines: Error while parsing WGSL: :1:1 error: x"), /^Error while parsing WGSL/);
+  assert.equal(webgpuErrorOf("ponko: drawing with WebGPU"), null);
+  assert.equal(webgpuErrorOf(undefined), null);
+});
 
 test("a picture that is one flat color with grey text on it fails", () => {
   // A 3D view that didn't draw: the clear color and the HUD's white text.

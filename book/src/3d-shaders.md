@@ -334,6 +334,9 @@ What is checked, and where:
   (usually an unclosed brace, or a `vertex`, `surface`, `effect` or
   `compute` function with the wrong signature) says so
   (`in_engine_code`) and gives the line in the composed shader.
+  The engine also refuses, on every platform, what naga accepts and
+  browsers don't: operators mixed without the parentheses WGSL asks for,
+  as in `a * b ^ c` or `a & b == c`. Write `(a * b) ^ c`.
 - **The GPU** checks the pipelines when they're built: a binding no
   layout has, a limit the device lacks. These errors have no line. Each
   shader's pipelines are built in a GPU error scope, so a rejected one is

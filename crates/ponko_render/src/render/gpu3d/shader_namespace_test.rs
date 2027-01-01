@@ -292,6 +292,9 @@ fn game_shaders_may_declare_the_names_the_engine_gave_back() {
             failures.push(format!("buffer compute pass: {e}"));
         }
     }
+    if failures.is_empty() {
+        return; // all of them at once, so each of them too
+    }
     // Each name on its own (a compiler stops at the first redefinition, so
     // this names every one that clashes), up to its first failing variant.
     for name in &names {
@@ -312,7 +315,7 @@ fn game_shaders_may_declare_the_names_the_engine_gave_back() {
             }
         }
     }
-    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+    panic!("{}", failures.join("\n\n"));
 }
 
 #[test]
