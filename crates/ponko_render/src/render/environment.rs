@@ -33,6 +33,10 @@ pub struct Environment {
     groups: Vec<wgpu::BindGroup>,
     cube: wgpu::RenderPipeline,
     filter: wgpu::RenderPipeline,
+    /// Makes a strip's smaller levels, each from the one above it.
+    shrink: wgpu::RenderPipeline,
+    /// The levels of `source` that `shrink` reads, one each.
+    source_levels: Vec<wgpu::BindGroup>,
     diffuse: wgpu::RenderPipeline,
     /// Projects a slot's cube onto spherical harmonics, one row of `sh` per slot.
     sh: wgpu::RenderPipeline,
@@ -82,6 +86,8 @@ type SkyKey = [f32; 42];
 /// and then blended over what the probe shows.
 struct Staging {
     strip: wgpu::Texture,
+    /// Its levels that `shrink` reads, one each.
+    strip_levels: Vec<wgpu::BindGroup>,
     /// The slot's maps' layout from the atlas, from row 0: 896 x 256.
     maps: wgpu::Texture,
     /// The strip, with the copy's config: for filtering.
@@ -99,6 +105,10 @@ struct Staging {
 /// again only when it has visibly changed, or after this many frames of small
 /// drift, so the lighting still follows slow changes.
 const REBAKE_AFTER: u32 = 60;
+/// Levels of a cube's strip: faces of 128 pixels down to 2. The blurred
+/// reflections take their far samples from the small ones (`sample_level`
+/// in environment.wgsl).
+const STRIP_LEVELS: u32 = 7;
 /// Parts each spherical harmonic coefficient is summed in (`SH_PARTS` in
 /// environment.wgsl): six faces, eight bands of rows each.
 const SH_PARTS: u32 = 48;
@@ -146,6 +156,18 @@ fn budgeted_rebake(baked: Option<&SkyKey>, key: &SkyKey, stale: u32, since_bake:
     (bake, next)
 }
 
+/// Views of each level of cube strip `strip` but the last, for making the
+/// next one from it.
+fn strip_levels(strip: &wgpu::Texture) -> impl Iterator<Item = wgpu::TextureView> {
+    (0..STRIP_LEVELS - 1).map(|level| {
+        strip.create_view(&wgpu::TextureViewDescriptor {
+            base_mip_level: level,
+            mip_level_count: Some(1),
+            ..Default::default()
+        })
+    })
+}
+
 /// What the bakes read (`Config` in environment.wgsl).
 type Settings = [[f32; 4]; 6];
 
@@ -182,7 +204,7 @@ impl SoftSky {
 
 impl Environment {
     pub fn new(device: &wgpu::Device, sky: &wgpu::TextureView) -> Self {
-        let texture = |label, width, height| {
+        let texture = |label, width, height, levels| {
             device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
                 size: wgpu::Extent3d {
@@ -190,7 +212,7 @@ impl Environment {
                     height,
                     depth_or_array_layers: 1,
                 },
-                mip_level_count: 1,
+                mip_level_count: levels,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
                 format: HDR_FORMAT,
@@ -202,10 +224,10 @@ impl Environment {
                 view_formats: &[],
             })
         };
-        let atlas = texture("IBL atlas", 1024, 1536);
-        let source = texture("IBL cube source", 768, 128);
+        let atlas = texture("IBL atlas", 1024, 1536, 1);
+        let source = texture("IBL cube source", 768, 128, STRIP_LEVELS);
         // Each of the five slots' nine coefficients in SH_PARTS parts.
-        let sh_texture = texture("IBL spherical harmonics", 9 * SH_PARTS, 5);
+        let sh_texture = texture("IBL spherical harmonics", 9 * SH_PARTS, 5, 1);
         let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("IBL bake"),
             entries: &[
@@ -240,6 +262,7 @@ impl Environment {
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
         let buffers: Vec<_> = (0..5)
@@ -277,6 +300,7 @@ impl Environment {
         };
         let source_view = source.create_view(&Default::default());
         let source_group = group(&source_view, &buffers[0]);
+        let source_levels = strip_levels(&source).map(|view| group(&view, &buffers[0])).collect();
         let sky_group = group(sky, &buffers[0]);
         let groups = buffers.iter().map(|b| group(&source_view, b)).collect();
         let sh_view = sh_texture.create_view(&Default::default());
@@ -350,6 +374,8 @@ impl Environment {
             refresh_captures: Vec::new(),
             cube: pipeline("cube"),
             filter: pipeline("prefilter"),
+            shrink: pipeline("shrink"),
+            source_levels,
             diffuse: pipeline("diffuse"),
             sh: pipeline("sh"),
             sh_texture,
@@ -509,20 +535,38 @@ impl Environment {
         group: &wgpu::BindGroup,
         rect: [u32; 4],
     ) {
-        Self::draw_rects(encoder, target, pipeline, [(group, rect)], 1.0, None);
+        Self::draw_rects(encoder, (target, 0), pipeline, [(group, rect)], 1.0, None);
     }
-    /// Draws `pipeline` over each rectangle of `target` with its bind group,
+    /// Makes the smaller levels of `strip` from its largest, reading each
+    /// through its bind group in `levels`.
+    fn shrink<'t>(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        strip: &wgpu::Texture,
+        levels: &[wgpu::BindGroup],
+        timer: impl Fn() -> Option<wgpu::RenderPassTimestampWrites<'t>>,
+    ) {
+        for (group, level) in levels.iter().zip(1..) {
+            let rect = [0, 0, 768 >> level, 128 >> level];
+            Self::draw_rects(encoder, (strip, level), &self.shrink, [(group, rect)], 1.0, timer());
+        }
+    }
+    /// Draws `pipeline` over each rectangle of a level of `target` with its bind group,
     /// in one pass (timed by `timestamps`), with blend constant `weight`
     /// (for `blend`).
     fn draw_rects<'g>(
         encoder: &mut wgpu::CommandEncoder,
-        target: &wgpu::Texture,
+        (target, level): (&wgpu::Texture, u32),
         pipeline: &wgpu::RenderPipeline,
         rects: impl IntoIterator<Item = (&'g wgpu::BindGroup, [u32; 4])>,
         weight: f64,
         timestamps: Option<wgpu::RenderPassTimestampWrites<'_>>,
     ) {
-        let view = target.create_view(&Default::default());
+        let view = target.create_view(&wgpu::TextureViewDescriptor {
+            base_mip_level: level,
+            mip_level_count: Some(1),
+            ..Default::default()
+        });
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("IBL bake"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -556,6 +600,7 @@ impl Environment {
         }
     }
     fn filter(&self, encoder: &mut wgpu::CommandEncoder, slot: u32) {
+        self.shrink(encoder, &self.source, &self.source_levels, || None);
         let y = 128 + slot * 256;
         Self::draw(
             encoder,
@@ -737,7 +782,7 @@ impl Environment {
     }
     /// Slot `slot`'s refresh textures and their bindings.
     fn make_staging(&self, device: &wgpu::Device, slot: u32) -> Staging {
-        let texture = |label, width, height| {
+        let texture = |label, width, height, levels| {
             device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
                 size: wgpu::Extent3d {
@@ -745,7 +790,7 @@ impl Environment {
                     height,
                     depth_or_array_layers: 1,
                 },
-                mip_level_count: 1,
+                mip_level_count: levels,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
                 format: HDR_FORMAT,
@@ -755,8 +800,8 @@ impl Environment {
                 view_formats: &[],
             })
         };
-        let strip = texture("probe refresh cube", 768, 128);
-        let maps = texture("probe refresh maps", 896, 256);
+        let strip = texture("probe refresh cube", 768, 128, STRIP_LEVELS);
+        let maps = texture("probe refresh maps", 896, 256, 1);
         // The slot's config, with its maps moved up to row 0 (see `maps_row`).
         let config = device
             .uploading(Upload::Uniforms)
@@ -765,8 +810,7 @@ impl Environment {
                 contents: bytemuck::cast_slice(&self.probe_settings(slot, 128.0 + slot as f32 * 256.0)),
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             });
-        let group = |texture: &wgpu::Texture| {
-            let view = texture.create_view(&Default::default());
+        let group = |view: wgpu::TextureView| {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("probe refresh"),
                 layout: &self.layout,
@@ -787,9 +831,10 @@ impl Environment {
             })
         };
         Staging {
-            strip_group: group(&strip),
-            sh_group: group(&self.sh_texture),
-            maps_group: group(&maps),
+            strip_group: group(strip.create_view(&Default::default())),
+            strip_levels: strip_levels(&strip).map(group).collect(),
+            sh_group: group(self.sh_texture.create_view(&Default::default())),
+            maps_group: group(maps.create_view(&Default::default())),
             strip,
             maps,
             config,
@@ -851,7 +896,8 @@ impl Environment {
                         .iter()
                         .enumerate()
                         .map(|(face, group)| (group, [face as u32 * 128, 0, 128, 128]));
-                    Self::draw_rects(encoder, &staging.strip, &self.capture, faces, 1.0, time(REFRESH));
+                    Self::draw_rects(encoder, (&staging.strip, 0), &self.capture, faces, 1.0, time(REFRESH));
+                    self.shrink(encoder, &staging.strip, &staging.strip_levels, || time(REFRESH));
                 }
                 // Every roughness level of one face (see `prefilter`): the
                 // level of size `size` starts at row 256 - 2 * size, and the
@@ -861,15 +907,15 @@ impl Environment {
                     let x = level.saturating_sub(4) * 48 + face * size;
                     (&staging.strip_group, [x, 256 - 2 * size, size, size])
                 });
-                Self::draw_rects(encoder, &staging.maps, &self.filter, levels, 1.0, time(REFRESH));
+                Self::draw_rects(encoder, (&staging.maps, 0), &self.filter, levels, 1.0, time(REFRESH));
             }
             RefreshStep::Harmonics(slot) => {
                 let sh = [(&staging.strip_group, [0, slot, 9 * SH_PARTS, 1])];
-                Self::draw_rects(encoder, &self.sh_texture, &self.sh, sh, 1.0, time(REFRESH));
+                Self::draw_rects(encoder, (&self.sh_texture, 0), &self.sh, sh, 1.0, time(REFRESH));
             }
             RefreshStep::Finish(_) => {
                 let diffuse = [(&staging.sh_group, [800, 0, 96, 16])];
-                Self::draw_rects(encoder, &staging.maps, &self.diffuse, diffuse, 1.0, time(REFRESH));
+                Self::draw_rects(encoder, (&staging.maps, 0), &self.diffuse, diffuse, 1.0, time(REFRESH));
             }
             RefreshStep::Blend { slot, weight } => self.blend_in(encoder, staging, slot, weight, time),
         }
@@ -886,7 +932,7 @@ impl Environment {
         let rects = Self::slot_rects(slot).map(|rect| (&staging.maps_group, rect));
         Self::draw_rects(
             encoder,
-            &self.atlas,
+            (&self.atlas, 0),
             &self.blend,
             rects,
             f64::from(weight.clamp(0.0, 1.0)),

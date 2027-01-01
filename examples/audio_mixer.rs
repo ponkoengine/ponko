@@ -94,7 +94,8 @@ fn frame(ctx: &mut Ctx, m: &mut Mixer) {
         let _ = ctx.storage.write_json("mixer.json", &ctx.audio.mixer_state());
     }
     let lines = [
-        "D: dialogue (ducks the music)   U: underwater   M: mute music".to_string(),
+        "D: dialogue (ducks the music)".to_string(),
+        "U: underwater   M: mute music".to_string(),
         format!("music {:.2}", ctx.audio.bus_gain(m.music)),
         format!("world {:.2}", ctx.audio.bus_gain(m.world)),
         format!("underwater {:.2}", ctx.audio.snapshot_weight(m.underwater_mix)),
