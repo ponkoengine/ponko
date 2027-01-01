@@ -100,7 +100,7 @@ pub fn field(ui: &mut Ui, env: &mut Env, of: &Colored) -> Option<Ink> {
     };
     match shown {
         Some(color) => tile(ui, swatch, color),
-        None => color::dash(ui, swatch, Stroke::new(1.0, t.text_faint)),
+        None => color::dash(ui, swatch, Stroke::new(1.0, t.mark)),
     }
     let painter = ui.painter().with_clip_rect(rect.shrink(3.0).intersect(ui.clip_rect()));
     let at = pos2(swatch.right() + 8.0, rect.center().y);

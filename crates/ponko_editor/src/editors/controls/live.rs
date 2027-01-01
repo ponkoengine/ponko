@@ -126,7 +126,7 @@ pub fn lamp(painter: &Painter, t: &Theme, at: Pos2, action: &Action, live: Live)
                 painter.circle_filled(at, 8.0, t.accent.gamma_multiply(0.3));
                 painter.circle_filled(at, 5.0, t.accent);
             } else {
-                painter.circle(at, 5.0, Color32::TRANSPARENT, Stroke::new(1.0, t.text_faint));
+                painter.circle(at, 5.0, Color32::TRANSPARENT, Stroke::new(1.0, t.mark));
             }
         }
     }
@@ -179,13 +179,9 @@ pub fn display(ui: &mut Ui, input: &Input, action: &Action, live: Live) {
             painter.rect_filled(bar, CornerRadius::same(4), t.active);
             if let Some((dead, _)) = zone {
                 let middle = Rect::from_center_size(bar.center(), Vec2::new(bar.width() * dead, 8.0));
-                painter.rect_filled(middle, CornerRadius::ZERO, t.text_faint.gamma_multiply(0.5));
+                painter.rect_filled(middle, CornerRadius::ZERO, t.mark.gamma_multiply(0.5));
             }
-            painter.vline(
-                bar.center().x,
-                bar.expand(3.0).y_range(),
-                Stroke::new(1.0, t.text_faint),
-            );
+            painter.vline(bar.center().x, bar.expand(3.0).y_range(), Stroke::new(1.0, t.mark));
             let x = bar.center().x + live.at.x.clamp(-1.0, 1.0) * bar.width() / 2.0;
             painter.circle_filled(
                 pos2(x, bar.center().y),
@@ -220,15 +216,15 @@ pub fn display(ui: &mut Ui, input: &Input, action: &Action, live: Live) {
             painter.hline(center.x - radius..=center.x + radius, center.y, cross);
             painter.vline(center.x, center.y - radius..=center.y + radius, cross);
             if let Some((dead, stick)) = zone {
-                let shade = t.text_faint.gamma_multiply(0.35);
+                let shade = t.mark.gamma_multiply(0.35);
                 let dead = (radius * dead.clamp(0.0, 1.0)).max(8.0);
-                painter.circle(center, dead, shade, Stroke::new(1.0, t.text_faint));
+                painter.circle(center, dead, shade, Stroke::new(1.0, t.mark));
                 // Where the stick itself is.
                 if let Some(stick) = stick {
                     for &pad in input.gamepads() {
                         let raw = input.gamepad_stick(pad, stick);
                         let at = center + inside(Vec2::new(raw.x, raw.y)) * radius;
-                        painter.circle_stroke(at, 7.0, Stroke::new(1.5, t.text_faint));
+                        painter.circle_stroke(at, 7.0, Stroke::new(1.5, t.mark));
                     }
                 }
             }

@@ -92,7 +92,7 @@ pub fn sketch(ui: &mut Ui, values: &Values) {
                 rect,
                 round,
                 Color32::TRANSPARENT,
-                Stroke::new(1.0, t.text_faint),
+                Stroke::new(1.0, t.mark),
                 StrokeKind::Inside,
             );
             let at = eframe::egui::pos2(middle.x, whole.bottom() - 4.0);

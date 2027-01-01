@@ -107,7 +107,7 @@ impl Track {
             painter.vline(
                 x,
                 self.rect.top() + RULER - 5.0..=self.rect.top() + RULER,
-                Stroke::new(1.0, t.text_faint),
+                Stroke::new(1.0, t.mark),
             );
             painter.vline(
                 x,

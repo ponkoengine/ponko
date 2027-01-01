@@ -308,7 +308,7 @@ impl Sound {
             let used = middle >= trim[0] && middle <= trim[1];
             let past = middle <= self.at;
             let color = match (used, past) {
-                (false, _) => t.text_faint.gamma_multiply(0.35),
+                (false, _) => t.mark.gamma_multiply(0.35),
                 (_, true) => t.accent,
                 _ => t.text_dim,
             };

@@ -168,7 +168,7 @@ fn from_hsv([h, s, v]: [f32; 3]) -> [f32; 3] {
 pub fn checkers(ui: &Ui, rect: Rect) {
     let t = theme(ui);
     let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-    painter.rect_filled(rect, 0.0, t.text_faint);
+    painter.rect_filled(rect, 0.0, t.mark);
     let side = 5.0;
     let (columns, lines) = (
         (rect.width() / side).ceil() as usize,

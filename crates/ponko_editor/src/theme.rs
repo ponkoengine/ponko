@@ -42,6 +42,8 @@ pub struct Theme {
     pub text_dim: Color32,
     /// Hints, disabled things.
     pub text_faint: Color32,
+    /// Lines and icons of what is off: too faint to be read.
+    pub mark: Color32,
     /// The one colour that calls for attention: the main action, the
     /// selection, the focus ring.
     pub accent: Color32,
@@ -86,14 +88,15 @@ impl Theme {
         line: rgb(0x2c2e34),
         text: rgb(0xe6e7ea),
         text_dim: rgb(0xa3a6b0),
-        text_faint: rgb(0x6d707b),
+        text_faint: rgb(0x8b8e98),
+        mark: rgb(0x6d707b),
         accent: rgb(0xf4824a),
         on_accent: rgb(0x1d0f07),
         selected: rgb(0x4a3024),
         ok: rgb(0x6cc083),
         warn: rgb(0xe3b04b),
         error: rgb(0xee6a5f),
-        axes: [rgb(0xe8585c), rgb(0x78c257), rgb(0x4f8ff0)],
+        axes: [rgb(0xea6468), rgb(0x78c257), rgb(0x4f8ff0)],
         guide: rgb(0xf062b4),
         kind_2d: rgb(0x79a8f5),
         kind_3d: rgb(0xf0a06f),
@@ -113,20 +116,21 @@ impl Theme {
         active: rgb(0xcdd1d9),
         line: rgb(0xcfd2d9),
         text: rgb(0x1d1f24),
-        text_dim: rgb(0x545864),
-        text_faint: rgb(0x868a96),
-        accent: rgb(0xd95f22),
+        text_dim: rgb(0x4c505b),
+        text_faint: rgb(0x646873),
+        mark: rgb(0x868a96),
+        accent: rgb(0xb04300),
         on_accent: rgb(0xffffff),
         selected: rgb(0xf8d9c8),
-        ok: rgb(0x2b8a49),
-        warn: rgb(0xa46d05),
-        error: rgb(0xc93a30),
-        axes: [rgb(0xcf3338), rgb(0x3f8f22), rgb(0x2867cf)],
-        guide: rgb(0xc92a86),
-        kind_2d: rgb(0x2f68c8),
-        kind_3d: rgb(0xb95a1e),
-        kind_light: rgb(0x977107),
-        kind_group: rgb(0x545864),
+        ok: rgb(0x25773f),
+        warn: rgb(0x8e5f04),
+        error: rgb(0xbe372d),
+        axes: [rgb(0xc42e33), rgb(0x34761c), rgb(0x2764ca)],
+        guide: rgb(0xbd287e),
+        kind_2d: rgb(0x2e65c3),
+        kind_3d: rgb(0xa5501b),
+        kind_light: rgb(0x846306),
+        kind_group: rgb(0x4c505b),
         view_2d: rgb(0xe3e5ea),
         grid: rgb(0x6d707b),
     };
@@ -340,7 +344,7 @@ pub fn dock_style(ctx: &Context) -> egui_dock::Style {
     style.tab.focused = tab(t.panel, t.text);
     style.tab.active_with_kb_focus = tab(t.panel, t.text);
     style.tab.focused_with_kb_focus = tab(t.panel, t.text);
-    style.tab.inactive = tab(t.base, t.text_faint);
+    style.tab.inactive = tab(t.base, t.text_dim);
     style.tab.inactive_with_kb_focus = tab(t.base, t.text_dim);
     style.tab.hovered = tab(t.raised, t.text);
     style.tab.tab_body.inner_margin = Margin::ZERO;
@@ -353,4 +357,46 @@ pub fn dock_style(ctx: &Context) -> egui_dock::Style {
     style.overlay.selection_color = t.accent.gamma_multiply(0.25);
     style.overlay.button_color = t.accent;
     style
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::menus::styles::look::contrast;
+
+    /// What the guidelines for readable text ask for (WCAG 2, AA).
+    const READABLE: f32 = 4.5;
+
+    #[test]
+    fn all_text_can_be_read() {
+        for t in [Theme::DARK, Theme::LIGHT] {
+            let mut inks = vec![
+                ("text", t.text),
+                ("text_dim", t.text_dim),
+                ("text_faint", t.text_faint),
+                ("accent", t.accent),
+                ("ok", t.ok),
+                ("warn", t.warn),
+                ("error", t.error),
+                ("guide", t.guide),
+                ("kind_2d", t.kind_2d),
+                ("kind_3d", t.kind_3d),
+                ("kind_light", t.kind_light),
+                ("kind_group", t.kind_group),
+            ];
+            inks.extend(["x", "y", "z"].into_iter().zip(t.axes));
+            for (on, back) in [("panel", t.panel), ("raised", t.raised), ("field", t.field)] {
+                for (name, ink) in &inks {
+                    let is = contrast(*ink, back);
+                    assert!(is >= READABLE, "{:?}: {name} on {on} is {is:.2}", t.mode);
+                }
+            }
+            // Names of rows and tabs, whatever they are on.
+            let states = [t.base, t.view_2d, t.hover, t.active, t.selected];
+            for (ink, back) in states.iter().flat_map(|back| [(t.text, back), (t.text_dim, back)]) {
+                assert!(contrast(ink, *back) >= READABLE, "{:?}: {ink:?} on {back:?}", t.mode);
+            }
+            assert!(contrast(t.on_accent, t.accent) >= READABLE, "{:?}", t.mode);
+        }
+    }
 }

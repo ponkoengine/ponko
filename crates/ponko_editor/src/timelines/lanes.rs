@@ -308,11 +308,7 @@ impl Lanes<'_> {
         hot: &dyn Fn(usize) -> bool,
     ) {
         let keys = file::on(track);
-        let dim = if faint {
-            t.text_faint.gamma_multiply(0.5)
-        } else {
-            t.text_dim
-        };
+        let dim = if faint { t.mark.gamma_multiply(0.5) } else { t.text_dim };
         for pair in keys.windows(2) {
             let ends = [self.track.x(file::at(&pair[0])), self.track.x(file::at(&pair[1]))];
             if ends[1] < self.clip.left() || ends[0] > self.clip.right() {

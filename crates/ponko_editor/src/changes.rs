@@ -101,7 +101,7 @@ impl Changes {
         let mut line = ui.new_child(egui::UiBuilder::new().max_rect(inside).layout(layout));
         let ui = &mut line;
         ui.spacing_mut().item_spacing.x = space::S;
-        ui.visuals_mut().widgets.inactive.bg_stroke = egui::Stroke::new(1.0, t.text_faint);
+        ui.visuals_mut().widgets.inactive.bg_stroke = egui::Stroke::new(1.0, t.mark);
         let ticked = ui.checkbox(&mut on, "").clicked();
         if ticked || response.clicked() {
             match self.other.iter().position(|other| other == difference) {

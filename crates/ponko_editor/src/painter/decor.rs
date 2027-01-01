@@ -344,7 +344,7 @@ fn near(ui: &mut Ui, sets: &[Set], now: &Near, middle: bool) -> Option<Near> {
     };
     let text = match now {
         Near::Any => {
-            painter.circle_filled(rect.center(), 2.5, t.text_faint);
+            painter.circle_filled(rect.center(), 2.5, t.mark);
             "Anything".to_string()
         }
         Near::Is(name) => {

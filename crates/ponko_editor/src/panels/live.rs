@@ -858,7 +858,7 @@ fn tick(ui: &mut Ui, t: &Theme, change: &Change, on: &mut bool) {
     let home = change.from.homes().into_iter().next();
     ui.horizontal(|ui| {
         ui.add_enabled_ui(home.is_some(), |ui| {
-            ui.visuals_mut().widgets.inactive.bg_stroke = Stroke::new(1.0, t.text_faint);
+            ui.visuals_mut().widgets.inactive.bg_stroke = Stroke::new(1.0, t.mark);
             ui.checkbox(on, format!("{}  {}", change.who, change.what()));
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
