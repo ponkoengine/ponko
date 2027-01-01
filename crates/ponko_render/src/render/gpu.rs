@@ -1246,6 +1246,8 @@ impl Renderer {
             backend_options: super::dx12_compiler::backend_options(),
             ..wgpu::InstanceDescriptor::new_without_display_handle_from_env()
         });
+        #[cfg(all(any(test, feature = "test-support"), feature = "window", feature = "3d"))]
+        crate::render::render_test_support::keep_instance(&instance);
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             ..Default::default()

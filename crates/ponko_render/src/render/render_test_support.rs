@@ -539,11 +539,42 @@ pub(crate) fn gpu_with_surface(
 /// instance, it follows wgpu's environment variables: `WGPU_BACKEND=dx12`
 /// (or `vulkan`, `metal`, `gl`) picks the backend,
 /// `WGPU_VALIDATION_INDIRECT_CALL=0` and the like set its flags.
+///
+/// On Vulkan all tests of a process share one. The system's Vulkan loader
+/// goes through its list of instances without a lock when an object gets a
+/// name, so an instance that another thread drops just then crashes it.
 fn test_instance() -> wgpu::Instance {
-    wgpu::Instance::new(wgpu::InstanceDescriptor {
-        backend_options: crate::render::dx12_compiler::backend_options(),
-        ..wgpu::InstanceDescriptor::new_without_display_handle_from_env()
-    })
+    static SHARED: std::sync::OnceLock<wgpu::Instance> = std::sync::OnceLock::new();
+    let open = || {
+        wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backend_options: crate::render::dx12_compiler::backend_options(),
+            ..wgpu::InstanceDescriptor::new_without_display_handle_from_env()
+        })
+    };
+    if uses_vulkan() {
+        SHARED.get_or_init(open).clone()
+    } else {
+        open()
+    }
+}
+
+/// Whether the tests' instances are Vulkan's.
+fn uses_vulkan() -> bool {
+    match wgpu::Backends::from_env() {
+        Some(backends) => backends == wgpu::Backends::VULKAN,
+        None => cfg!(target_os = "linux"),
+    }
+}
+
+/// Keeps an instance that the engine opens in a test until the process ends,
+/// on Vulkan (see [`test_instance`]).
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn keep_instance(instance: &wgpu::Instance) {
+    static KEPT: std::sync::Mutex<Vec<wgpu::Instance>> = std::sync::Mutex::new(Vec::new());
+    if uses_vulkan() {
+        let mut kept = KEPT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        kept.push(instance.clone());
+    }
 }
 
 /// The adapter (compatible with `surface`, if one is given) and a device on
