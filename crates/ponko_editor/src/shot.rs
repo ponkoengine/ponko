@@ -194,6 +194,7 @@ impl Studio {
         match what {
             "wait" => {}
             "quit" => self.app.remember(),
+            "run" if crate::commands::find(with).is_none() => return Err(format!("no command {with}")),
             "run" => editor.run(with),
             "open" => editor.request(Request::Open(with.to_string())),
             "panel" => {

@@ -60,7 +60,7 @@ pub fn line(ui: &mut Ui, editor: &mut Editor, level: &mut Level, id: Id) {
     match wanted {
         Some(Fix::Eye(id)) => level.hide(&[id], false),
         Some(Fix::Switch(id, switch)) => entities::set_off(level, &[id], switch, false),
-        Some(Fix::Go) => editor.request(Request::Command("entity.frame")),
+        Some(Fix::Go) => editor.request(Request::Command("view.frame")),
         None => {}
     }
 }

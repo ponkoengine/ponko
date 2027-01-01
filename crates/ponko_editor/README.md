@@ -350,7 +350,7 @@ doing some steps:
 ```sh
 PONKO_CONFIG_DIR=target/shots cargo run -p ponko_editor -- my-game \
   --open levels/main.json --shot target/shots/a.png --size 1600x1000 \
-  --do "select:Player; run:entity.frame; palette:dup"
+  --do "select:Player; run:view.frame; palette:dup"
 ```
 
 The steps are listed at the top of `shot.rs`; `bench:pan` says how long a
