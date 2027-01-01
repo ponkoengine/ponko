@@ -149,11 +149,15 @@ pub mod retained;
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
 pub use retained::SERIAL;
+mod ik;
+pub use ik::{look_at_joint, two_bone_ik};
 #[doc(hidden)]
 pub mod kept_pose;
 #[doc(hidden)]
 pub mod pose;
 pub use pose::SkeletonPose;
+mod retarget;
+pub use retarget::{HumanBone, HumanoidMap, RetargetError, Retargeter};
 #[doc(hidden)]
 pub mod skin;
 #[doc(hidden)]

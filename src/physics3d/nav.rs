@@ -1,7 +1,7 @@
 //! The level's standing colliders as triangles, for baking a navigation mesh.
 
-use super::streaming::triangles_of;
-use super::{BodyKind, Collider3D, RigidBody3D, TerrainCollider, from_rp, rp, to_rp};
+use super::{Collider3D, RigidBody3D, TerrainCollider};
+use crate::collision::BodyKind;
 use crate::ctx::Ctx;
 use crate::d3::Transform as Transform3D;
 use crate::nav::{NavArea, NavSource, NavZone};
@@ -27,12 +27,10 @@ pub(crate) fn level_sources(ctx: &mut Ctx) -> Vec<NavSource> {
     standing
         .into_iter()
         .flat_map(|(t, c, area)| {
-            let Some((shape, offset)) = ctx.physics3d.shape_of(&c) else {
+            let parts = ctx.physics3d.surface_of(&c, t.position, t.rotation);
+            if parts.is_empty() {
                 return Vec::new();
-            };
-            let offset = c.offset + offset;
-            let mut parts = Vec::new();
-            surface(&shape, &|p| t.position + t.rotation * (offset + p), &mut parts);
+            }
             let area = area.unwrap_or_default();
             if c.sensor {
                 return zone_around(&parts.concat(), area)
@@ -57,22 +55,4 @@ fn zone_around(triangles: &[[Vec3; 3]], area: NavArea) -> Option<NavZone> {
     let bottom = corners().map(|p| p.y).fold(f32::INFINITY, f32::min);
     let top = corners().map(|p| p.y).fold(f32::NEG_INFINITY, f32::max);
     NavZone::convex(&outline, bottom, top, area)
-}
-
-/// The triangles of `shape`, or of each part of a compound one, each corner
-/// where `place` puts it.
-fn surface(shape: &rp::SharedShape, place: &dyn Fn(Vec3) -> Vec3, out: &mut Vec<Vec<[Vec3; 3]>>) {
-    if let Some(parts) = shape.as_compound() {
-        for (pose, part) in parts.shapes() {
-            surface(part, &|p| place(from_rp(pose.transform_point(to_rp(p)))), out);
-        }
-        return;
-    }
-    let found = match shape.as_heightfield() {
-        Some(ground) => Some(ground.to_trimesh()),
-        None => triangles_of(shape),
-    };
-    let Some((corners, faces)) = found else { return };
-    let triangle = |f: &[u32; 3]| f.map(|i| place(from_rp(corners[i as usize])));
-    out.push(faces.iter().map(triangle).collect());
 }

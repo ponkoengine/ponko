@@ -33,6 +33,7 @@ use ponko_base::mesh::TriangleMesh;
 use ponko_base::transform::Transform3D;
 use ponko_ecs::Component;
 use ponko_ecs::{Entity, World};
+use ponko_world::walker::Walker;
 use rebake::Level;
 #[doc(hidden)]
 pub use rollback::keep_in_snapshots;
@@ -73,32 +74,6 @@ const SEARCH_LIMIT: usize = 8192;
 pub trait Level3D {
     /// A source for each solid collider that stands still.
     fn nav_sources(&mut self) -> Vec<NavSource>;
-}
-
-/// Who walks over a mesh, for [`NavBakeSettings::for_character`]: the engine's
-/// `d3::Character`.
-#[doc(hidden)]
-#[diagnostic::on_unimplemented(
-    message = "`{Self}` is no character",
-    note = "`NavBakeSettings::for_character` takes a `d3::Character`"
-)]
-pub trait Walker {
-    /// How large it is, and what it climbs.
-    fn size(&self) -> WalkerSize;
-}
-
-/// The size of a [`Walker`].
-#[doc(hidden)]
-#[derive(Clone, Copy, Debug)]
-pub struct WalkerSize {
-    /// How wide it is from its middle, in metres.
-    pub radius: f32,
-    /// How high it is, in metres.
-    pub height: f32,
-    /// The highest step it takes, in metres.
-    pub step_height: f32,
-    /// The steepest slope it climbs, in radians.
-    pub max_slope: f32,
 }
 
 /// Where files come from, for [`NavMesh3D::load`]: the engine's `Ctx`.

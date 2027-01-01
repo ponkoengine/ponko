@@ -358,8 +358,9 @@ impl HumanoidMap {
     /// As [`detect`](Self::detect), and with limbs that don't hang from the
     /// hips: legs beside them and feet on the ground, as rigs with inverse
     /// kinematics are exported.
-    #[cfg(feature = "physics3d")]
-    pub(crate) fn detect_loose(skeleton: &Skeleton) -> Self {
+    #[doc(hidden)]
+    #[must_use]
+    pub fn detect_loose(skeleton: &Skeleton) -> Self {
         Self::by_names(skeleton, true)
     }
 

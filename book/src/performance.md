@@ -1547,7 +1547,7 @@ What can't go to zero, and why:
   buffers between frames.
 - **The physics engines.** rapier allocates inside its step when contacts
   change (islands, manifolds against triangle meshes, continuous collision
-  candidates) and, in debug builds, for its graph checks. `tests/physics3d_alloc.rs`
+  candidates) and, in debug builds, for its graph checks. `crates/ponko_bench/tests/physics3d_alloc.rs`
   checks that the engine adds nothing on top of rapier's own.
 - **Navigation queries.** Each path query builds `navmesh-rs` node pools:
   its query object borrows the mesh, so the engine can't keep one between

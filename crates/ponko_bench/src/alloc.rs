@@ -127,7 +127,7 @@ pub mod sites {
 
     fn engine(name: &str) -> bool {
         let name = name.strip_prefix('<').unwrap_or(name);
-        name.starts_with("ponko::") || name.starts_with("ponko_render::")
+        name.starts_with("ponko") && !name.starts_with("ponko_bench")
     }
 
     /// The innermost frame past the allocator: what really allocated.
@@ -162,7 +162,7 @@ pub mod sites {
         let at = frames.iter().position(|f| engine(f)).or_else(|| {
             frames
                 .iter()
-                .position(|f| f.contains("ponko::") || f.contains("ponko_render::"))
+                .position(|f| f.contains("ponko") && !f.contains("ponko_bench"))
         });
         let Some(at) = at else {
             // The outermost library call, or the outermost frame.

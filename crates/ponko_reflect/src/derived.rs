@@ -180,8 +180,7 @@ pub fn report_not_saved(world: &World, left_out: &[(ComponentId, usize)]) {
 /// Why nothing reflects a component, and what to do about it.
 fn why_not_saved(info: &ComponentInfo) -> String {
     let name = short_name(info.name());
-    let krate = info.name().split("::").next();
-    if krate.is_some_and(|krate| ["ponko", "ponko_anim", "ponko_render"].contains(&krate)) {
+    if ponko_base::parts::has(info.name()) {
         "an engine component without a saved form: add it again after a load".to_string()
     } else if matches!(info.__described().reflect, Reflect::Serde(_)) {
         // The list lacks it: a world not made by `Game`, or a linker that

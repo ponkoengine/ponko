@@ -930,7 +930,7 @@ terrain:
 Characters do allocate a little every step, and almost all of it is rapier's:
 its character controller builds fresh contact lists on every move, about 8
 small allocations per walking character per tick (counted with four
-walkers in `tests/physics3d_alloc.rs`, 1717 of the 1894 allocations in 60
+walkers in `crates/ponko_bench/tests/physics3d_alloc.rs`, 1717 of the 1894 allocations in 60
 ticks inside rapier's `move_shape`). The engine's own buffers (the list
 of bodies a character pushed, the plans) are reused, and the test fails if
 the engine allocates more than rapier alone does for the same walkers.

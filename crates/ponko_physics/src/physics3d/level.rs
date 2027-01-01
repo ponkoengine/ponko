@@ -1,4 +1,4 @@
-//! The 3D level on its own: see [`physics::level`](crate::physics::level).
+//! The 3D level on its own: see `physics::level`.
 
 use rapier3d::parry::bounding_volume::BoundingVolume as _;
 use rapier3d::prelude as rp;
@@ -24,8 +24,10 @@ type Part<'a> = ([u32; 15], Entity, &'a Link, rp::Collider, Option<&'a MovingPla
 /// The fixed colliders (terrain and meshes too) and the platforms of a
 /// game's 3D physics, the same on every machine that loaded the level.
 #[derive(Default)]
-pub(crate) struct Level3D {
-    pub(crate) physics: Physics3D,
+#[doc(hidden)]
+pub struct Level3D {
+    #[doc(hidden)]
+    pub physics: Physics3D,
     platforms: Vec<Platform>,
     /// What it was made from.
     made: Option<u64>,
@@ -33,7 +35,8 @@ pub(crate) struct Level3D {
 
 impl Level3D {
     /// Follows `from`: made again when a fixed collider came, went or changed.
-    pub(crate) fn follow(&mut self, from: &Physics3D, world: &mut World) {
+    #[doc(hidden)]
+    pub fn follow(&mut self, from: &Physics3D, world: &mut World) {
         self.physics.gravity = from.gravity;
         // For its conveyor belts.
         self.physics.contact_table.clone_from(&from.contact_table);
@@ -148,7 +151,8 @@ impl Level3D {
 
     /// Puts the platforms where they are at `time`, with the speed they have
     /// for the `dt` after it.
-    pub(crate) fn at(&mut self, time: f64, dt: f32) {
+    #[doc(hidden)]
+    pub fn at(&mut self, time: f64, dt: f32) {
         let world = &mut self.physics.world;
         for p in &self.platforms {
             let Some(body) = world.bodies.get_mut(p.body) else {

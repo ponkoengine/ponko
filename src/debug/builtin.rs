@@ -152,8 +152,8 @@ fn turn_2d(rotation: f32, v: Vec2) -> Vec2 {
 fn colliders(ctx: &mut Ctx) {
     #[cfg(feature = "physics")]
     {
-        use crate::collision::capsule_half_line;
         use crate::physics::Shape;
+        use ponko_world::collision::capsule_half_line;
         let debug = &mut ctx.debug;
         ctx.world
             .query::<(&crate::d2::Transform, &crate::d2::Collider)>()
@@ -180,13 +180,14 @@ fn colliders(ctx: &mut Ctx) {
                         }
                         debug.polyline(&corners[..points.len()], true, color);
                     }
+                    _ => {}
                 }
             });
     }
     #[cfg(feature = "physics3d")]
     {
-        use crate::collision::capsule_half_line;
         use crate::physics3d_impl::Shape3D;
+        use ponko_world::collision::capsule_half_line;
         // What models would get from their settings, where nothing gave it
         // to them yet.
         let of_models = crate::physics3d_impl::of_models::wanted(ctx);
@@ -217,6 +218,7 @@ fn colliders(ctx: &mut Ctx) {
                 Shape3D::ScaledMesh { mesh, scale } => {
                     mesh_edges(debug, physics, (center, t.rotation, scale), mesh, eye, color);
                 }
+                _ => {}
             }
         };
         ctx.world

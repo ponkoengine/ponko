@@ -7,8 +7,7 @@ use rapier2d::parry::query::ShapeCastOptions;
 use rapier2d::prelude as rp;
 
 use super::{MAX_POLYGON_POINTS, Physics, Shape, from_rp, groups_to_rp, to_rp};
-use crate::collision::{Excluded, SeenLayers, SurfaceAt, SurfaceId, capsule_half_line};
-use crate::ctx::Ctx;
+use crate::collision::{Excluded, SeenLayers, SurfaceId, capsule_half_line};
 use glam::Vec2;
 use ponko_ecs::Entity;
 
@@ -101,12 +100,6 @@ pub struct RayHit {
     pub distance: f32,
 }
 
-impl SurfaceAt for RayHit {
-    fn surface_in(&self, ctx: &Ctx) -> SurfaceId {
-        ctx.physics.surface(self.entity)
-    }
-}
-
 /// The nearest point of a collider to a point
 /// ([`Physics::closest_point`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -194,7 +187,8 @@ impl Physics {
     }
 
     /// What `entity` is made of.
-    pub(crate) fn surface(&self, entity: Entity) -> SurfaceId {
+    #[doc(hidden)]
+    pub fn surface(&self, entity: Entity) -> SurfaceId {
         (self.kin.surface(entity)).or(|| self.kin.surface_above(entity))
     }
 
@@ -609,7 +603,7 @@ pub(super) mod scratch {
         static EPA_SCRATCH: RefCell<EPA> = RefCell::new(EPA::new());
     }
 
-    pub(in crate::physics) fn contact(
+    pub(in crate::physics2d) fn contact(
         pose1: &Pose,
         shape1: &dyn Shape,
         pose2: &Pose,

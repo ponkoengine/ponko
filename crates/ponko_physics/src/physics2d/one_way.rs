@@ -9,7 +9,7 @@ use rapier2d::parry::query::contact;
 use rapier2d::prelude as rp;
 
 use super::{Link, Physics, from_rp};
-use crate::physics_links::LinkTable;
+use crate::links::LinkTable;
 use glam::Vec2;
 use ponko_ecs::Entity;
 

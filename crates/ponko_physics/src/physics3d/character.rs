@@ -119,9 +119,20 @@ pub struct Ground3D {
     pub entity: Entity,
     /// The direction the ground faces there.
     pub normal: Vec3,
-    /// What it is made of there, as [`Ctx::surface`](crate::ctx::Ctx::surface)
+    /// What it is made of there, as `Ctx::surface`
     /// tells it.
     pub surface: SurfaceId,
+}
+
+impl ponko_world::walker::Walker for Character3D {
+    fn size(&self) -> ponko_world::walker::WalkerSize {
+        ponko_world::walker::WalkerSize {
+            radius: self.radius,
+            height: self.height,
+            step_height: self.step_height,
+            max_slope: self.max_slope,
+        }
+    }
 }
 
 impl Default for Character3D {
@@ -360,7 +371,8 @@ impl Ahead {
 impl Physics3D {
     /// Has character `e` go `way` in the next steps, which was played in
     /// `time`. False if it has no body yet.
-    pub(crate) fn walk_ahead(&mut self, e: Entity, way: Vec3, time: f32) -> bool {
+    #[doc(hidden)]
+    pub fn walk_ahead(&mut self, e: Entity, way: Vec3, time: f32) -> bool {
         let Some(link) = self.links.get_mut(e) else {
             return false;
         };
@@ -415,7 +427,8 @@ pub(super) struct Plan {
 /// at 8 (0.036 vs 0.044 ms a tick), the two tie at 12, and the pool wins
 /// from 16 (0.053 vs 0.044 ms; 0.107 vs 0.059 ms at 32).
 #[cfg(not(all(target_arch = "wasm32", target_feature = "atomics")))]
-pub(crate) const PARALLEL_FROM: usize = 16;
+#[doc(hidden)]
+pub const PARALLEL_FROM: usize = 16;
 
 /// In a web build with threads, handing the moves to the frame pool's
 /// workers and waiting for them costs about 0.1 ms. In headless Chromium
@@ -425,7 +438,8 @@ pub(crate) const PARALLEL_FROM: usize = 16;
 /// 0.13 ms in both (`web/smoke/threads.mjs --case thresholds`; the guide's
 /// "Threads on the web").
 #[cfg(all(target_arch = "wasm32", target_feature = "atomics"))]
-pub(crate) const PARALLEL_FROM: usize = 512;
+#[doc(hidden)]
+pub const PARALLEL_FROM: usize = 512;
 
 /// Works out `c`'s move. Fills `hits` (emptied first) with the dynamic
 /// bodies it walked into, if it pushes.
@@ -744,7 +758,7 @@ impl Physics3D {
     /// physics step moves a [`Character3D`], and nothing else: for client
     /// prediction, which runs the same step for its own character ahead of
     /// the server, and replays it for the inputs the server hasn't confirmed
-    /// when a correction arrives (see [`net::parts::Prediction`](crate::net::parts::Prediction)).
+    /// when a correction arrives (see `net::parts::Prediction`).
     ///
     /// From the same feet, character and world, the result is the one the
     /// step would give, bit for bit: it updates `character.velocity`,
@@ -802,7 +816,8 @@ impl Physics3D {
 /// takes effect at the next physics step, and pushes change speeds, not
 /// positions), so they run in parallel; the pushes and moves are then
 /// applied one by one in query order, which keeps runs deterministic.
-pub(super) fn move_characters(physics: &mut Physics3D, world: &mut World, dt: f32) {
+#[doc(hidden)]
+pub fn move_characters(physics: &mut Physics3D, world: &mut World, dt: f32) {
     if dt <= 0.0 {
         return;
     }
@@ -886,17 +901,4 @@ pub(super) fn move_characters(physics: &mut Physics3D, world: &mut World, dt: f3
         }
     }
     physics.character = scratch;
-}
-
-#[cfg(feature = "bench-internals")]
-impl crate::ctx::Ctx {
-    /// Plans and applies every character's move for a step of `dt`, as the
-    /// physics step does before it steps the bodies (which this doesn't),
-    /// for the web threads fixture's threshold sweep. The characters'
-    /// bodies must exist: the game has stepped once since they were
-    /// spawned. Unstable (`bench-internals`).
-    #[doc(hidden)]
-    pub fn bench_characters3d_move(&mut self, dt: f32) {
-        move_characters(&mut self.physics3d, &mut self.world, dt);
-    }
 }

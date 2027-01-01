@@ -577,9 +577,16 @@ fn wheel_named(name: &str) -> Option<u32> {
     ["fl", "fr", "rl", "rr"].iter().position(place).map(|i| i as u32)
 }
 
+/// See [`find_wheels`].
+#[doc(hidden)]
+pub type NodeName = fn(&World, Entity) -> Option<&str>;
+
 /// Before a tick: finds the wheels among what hangs from the cars that got
 /// more of it.
-pub(crate) fn find_wheels(physics: &mut Physics3D, world: &mut World) {
+///
+/// `node` gives the name an entity has in the model file it came from.
+#[doc(hidden)]
+pub fn find_wheels(physics: &mut Physics3D, world: &mut World, node: NodeName) {
     let Garage { parts, spare, .. } = &mut physics.garage;
     spare.clear();
     (world.query::<(Entity, &Car, &Children)>()).for_each(|(e, _, children)| {
@@ -589,18 +596,17 @@ pub(crate) fn find_wheels(physics: &mut Physics3D, world: &mut World) {
         }
     });
     for car in spare.drain(..) {
-        take_wheels(world, car);
+        take_wheels(world, car, node);
     }
 }
 
 /// Takes what has the names of wheels for them: it is drawn as the car's
 /// wheels, and where the model has them, the car has them.
-fn take_wheels(world: &mut World, car: Entity) {
+fn take_wheels(world: &mut World, car: Entity, node: NodeName) {
     let mut found = [None; 4];
     for e in world.descendants(car) {
         let named = |name: Option<&str>| name.and_then(wheel_named);
-        let wheel = named(world.get::<EntityName>(e).map(EntityName::as_str))
-            .or_else(|| named(world.get::<crate::d3::GltfNode>(e).map(|n| n.name.as_str())));
+        let wheel = named(world.get::<EntityName>(e).map(EntityName::as_str)).or_else(|| named(node(world, e)));
         if let Some(wheel) = wheel
             && let Some((_, at)) = below(world, e, |up| up == car)
         {

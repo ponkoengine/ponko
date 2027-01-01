@@ -41,6 +41,8 @@ pub mod particle_noise;
 #[doc(hidden)]
 pub mod particles;
 #[doc(hidden)]
+pub mod parts;
+#[doc(hidden)]
 pub mod path;
 #[doc(hidden)]
 pub mod plural;

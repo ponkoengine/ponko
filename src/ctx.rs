@@ -184,6 +184,9 @@ pub struct Ctx {
     /// [`Game::physics3d`](crate::game::Game::physics3d) (feature `physics3d`).
     #[cfg(feature = "physics3d")]
     pub physics3d: crate::d3::Physics,
+    /// The colliders models have by their settings.
+    #[cfg(feature = "physics3d")]
+    pub(crate) model_colliders: crate::physics3d_impl::of_models::ModelColliders,
     /// What keeps rain and snow off around each camera.
     #[cfg(feature = "physics3d")]
     pub(crate) roofs: Vec<crate::roofs::Roofs>,
@@ -691,6 +694,8 @@ impl Ctx {
             physics: crate::d2::Physics::default(),
             #[cfg(feature = "physics3d")]
             physics3d: crate::d3::Physics::default(),
+            #[cfg(feature = "physics3d")]
+            model_colliders: Default::default(),
             #[cfg(feature = "physics3d")]
             roofs: Vec::new(),
             net: crate::net::Networking::default(),

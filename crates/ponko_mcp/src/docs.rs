@@ -18,6 +18,17 @@ const LONGEST: usize = 14_000;
 /// The most characters of the text of one search result.
 const EXCERPT: usize = 420;
 
+/// The engine's crates that are tools, or for other languages.
+const NOT_FOR_GAMES: [&str; 7] = [
+    "ponko_bench",
+    "ponko_cli",
+    "ponko_editor",
+    "ponko_ffi",
+    "ponko_image_diff",
+    "ponko_mcp",
+    "ponko_unity",
+];
+
 /// Where a passage is from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Part {
@@ -199,15 +210,6 @@ impl Engine {
         let engine = packages.iter().find(|p| p["name"] == "ponko")?;
         // Tools aren't dependencies of a game, but members of the engine's
         // own workspace.
-        const NOT_FOR_GAMES: [&str; 7] = [
-            "ponko_bench",
-            "ponko_cli",
-            "ponko_editor",
-            "ponko_ffi",
-            "ponko_image_diff",
-            "ponko_mcp",
-            "ponko_unity",
-        ];
         let sources = packages
             .iter()
             .filter(|p| {
@@ -227,11 +229,12 @@ impl Engine {
     /// A folder with the whole engine.
     fn at(dir: &Path, note: Option<&'static str>) -> Self {
         let mut sources = vec![dir.join("src")];
-        for part in [
-            "anim", "audio", "base", "ecs", "lobby", "macros", "net", "reflect", "render",
-        ] {
-            sources.push(dir.join(format!("crates/ponko_{part}/src")));
+        for entry in std::fs::read_dir(dir.join("crates")).into_iter().flatten().flatten() {
+            if !NOT_FOR_GAMES.contains(&entry.file_name().to_string_lossy().as_ref()) {
+                sources.push(entry.path().join("src"));
+            }
         }
+        sources.sort_unstable();
         let manifest = std::fs::read_to_string(dir.join("Cargo.toml")).unwrap_or_default();
         let version = manifest.lines().find_map(|l| l.strip_prefix("version = "));
         Self {

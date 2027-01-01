@@ -4,7 +4,7 @@
 use rapier2d::prelude as rp;
 
 use super::{Link, Physics};
-use crate::physics_links::LinkTable;
+use crate::links::LinkTable;
 use glam::Vec2;
 
 /// A copy of the 2D physics world ([`Physics::save_state`]): every body,
@@ -59,7 +59,8 @@ impl std::fmt::Debug for PhysicsState {
 
 impl PhysicsState {
     /// About how many bytes it holds on the heap.
-    pub(crate) fn heap_bytes(&self) -> usize {
+    #[doc(hidden)]
+    pub fn heap_bytes(&self) -> usize {
         fn of<T>(count: usize) -> usize {
             count * std::mem::size_of::<T>()
         }

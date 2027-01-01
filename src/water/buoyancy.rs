@@ -1,12 +1,13 @@
 //! Floating physics bodies on water: [`Buoyancy`] and [`float_bodies`].
 #![cfg(feature = "physics3d")]
 
-use glam::{Quat, Vec2, Vec3};
+use glam::{Vec2, Vec3};
 use ponko_ecs::{Component, Entity};
 use serde::{Deserialize, Serialize};
 
 use super::Water;
 use crate::ctx::Ctx;
+use crate::physics3d_impl::Floating;
 
 /// Makes a 3D physics body float on [`Water`]: each step,
 /// [`float_bodies`] pushes it up by the water it displaces and drags it
@@ -187,21 +188,6 @@ impl Buoyancy {
         }
         push
     }
-}
-
-/// The body a [`Buoyancy`] holds up, at this step.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Floating {
-    pub(crate) position: Vec3,
-    pub(crate) rotation: Quat,
-    pub(crate) scale: Vec3,
-    /// Its centre of mass, in the world.
-    pub(crate) center: Vec3,
-    /// 0 for a body that isn't moved by forces.
-    pub(crate) inv_mass: f32,
-    /// About the axis it turns most easily around.
-    pub(crate) inv_inertia: f32,
-    pub(crate) gravity_scale: f32,
 }
 
 /// What the water does to a body over one step.
