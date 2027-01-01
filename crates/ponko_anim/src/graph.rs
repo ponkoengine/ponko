@@ -7,6 +7,8 @@ use std::fmt;
 use std::sync::Arc;
 
 #[doc(hidden)]
+#[doc(hidden)]
+pub mod field;
 pub mod file;
 
 /// A state of an animation graph (the 3D `AnimationGraph`, or the 2D

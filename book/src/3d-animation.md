@@ -483,13 +483,18 @@ characters far away. For thousands that only walk and cheer, use a
 [crowd](crowds.md): its poses cost the CPU nothing.
 
 `Motion::Blend1D` linearly blends neighbouring sorted thresholds on a float
-parameter, clamping beyond the ends. `Motion::Blend2D` uses normalized inverse
-squared distance on two floats; an exact child point selects exactly that
-child (first wins for coincident points). Trees can contain clips or nested
+parameter, clamping beyond the ends. `Motion::Blend2D` puts its children at
+points of two float parameters and blends the three around the value: with idle
+in the middle and a walk in each direction, half forward is half idle and half
+the walk forward, and nothing of the other walks. The points are split into
+triangles when the graph is made, which the editor shows. Outside of them the
+nearest spot on the edge counts, and points on one line blend along it. Trees
+can contain clips or nested
 trees through `MotionChild`, whose positive `time_scale` multiplies seconds.
 A tree's duration is the longest child duration divided by its time scale.
-Each leaf loops at its own duration for looping states; clamped states hold
-leaves at their ends. State speed can also be multiplied by a float parameter;
+Each leaf loops at its own duration for looping states, or all of them together
+with `AnimationState::with_in_step(true)`, so that the feet of a walk and a run
+touch the ground at the same time; clamped states hold leaves at their ends. State speed can also be multiplied by a float parameter;
 negative parameter values pause playback. Missing tracks use the rest pose.
 Rotations use incremental shortest-path slerp in child order.
 

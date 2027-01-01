@@ -2,6 +2,7 @@
 
 use super::pose::{Joints, Op, Outgoing, Playing, Reference, Sampled, Want};
 use super::{AnimationClip, Skeleton, SkeletonJoint, Transform3D};
+use crate::anim::graph::field::Field;
 use crate::anim::graph::{
     AnimationEvent, AnimationGraphError, AnimationParameter, AnimationTransition, MAX_EVENTS, ParamId, Played, StateId,
 };
@@ -31,8 +32,8 @@ pub struct LayerId(pub usize);
 
 /// A recursive motion. Trees use seconds, with each child scaling its clock.
 /// Tree duration is the longest child duration divided by its time scale.
-/// 2D uses normalized inverse squared distance; an exact point selects only
-/// that child (the first if points coincide). Quaternion blends use ordered
+/// 2D blends the three points around the value, and outside of all points the
+/// nearest spot on the edge around them. Quaternion blends use ordered
 /// incremental slerp, so child order matters for more than two rotations.
 /// ```
 /// use ponko::prelude::*;
@@ -54,7 +55,8 @@ pub enum Motion {
         /// Threshold and child pairs, in increasing order.
         children: Vec<(f32, MotionChild)>,
     },
-    /// Freeform points on two float parameters. Build one with
+    /// Points anywhere on two float parameters, split into triangles: the
+    /// corners of the one that holds the value are blended. Build one with
     /// [`Motion::blend_2d`]; fields may be added in any release.
     #[non_exhaustive]
     Blend2D {
@@ -64,6 +66,9 @@ pub enum Motion {
         y: ParamId,
         /// Point and child pairs.
         children: Vec<(Vec2, MotionChild)>,
+        /// The triangles between them, once a graph has the motion.
+        #[doc(hidden)]
+        field: Field,
     },
 }
 
@@ -84,8 +89,10 @@ impl Motion {
         Self::Blend1D { parameter, children }
     }
 
-    /// A 2D freeform blend tree on float parameters `x` and `y`: `children`
-    /// are point and child pairs.
+    /// A 2D blend tree on float parameters `x` and `y`: `children` are point
+    /// and child pairs. With idle in the middle and a walk in each direction,
+    /// half forward is half idle and half the walk forward. Of several points
+    /// in one place the first counts.
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::anim::{AnimationClip, Motion, MotionChild, ParamId, Skeleton};
@@ -96,7 +103,12 @@ impl Motion {
     /// ```
     #[must_use]
     pub fn blend_2d(x: ParamId, y: ParamId, children: Vec<(Vec2, MotionChild)>) -> Self {
-        Self::Blend2D { x, y, children }
+        Self::Blend2D {
+            x,
+            y,
+            children,
+            field: Field::default(),
+        }
     }
 }
 
@@ -337,7 +349,7 @@ impl AnimationGraph {
         check_parameters(&parameters)?;
         for (i, s) in states.iter_mut().enumerate() {
             let id = StateId(i);
-            s.motion.validate(&parameters, id)?;
+            s.motion.prepare(&parameters, id)?;
             if !(s.speed.is_finite() && s.speed >= 0.) {
                 return Err(AnimationGraphError::InvalidSpeed(id));
             }
@@ -448,7 +460,8 @@ impl Clock {
 }
 
 impl Motion {
-    fn validate(&self, p: &[AnimationParameter], state: StateId) -> Result<(), AnimationGraphError> {
+    /// Checks it, and splits its fields into triangles.
+    fn prepare(&mut self, p: &[AnimationParameter], state: StateId) -> Result<(), AnimationGraphError> {
         match self {
             Self::Clip(_) => (),
             Self::Blend1D { parameter, children } => {
@@ -460,17 +473,19 @@ impl Motion {
                     return Err(AnimationGraphError::InvalidThresholds(state));
                 }
                 for (_, c) in children {
-                    c.validate(p, state)?;
+                    c.prepare(p, state)?;
                 }
             }
-            Self::Blend2D { x, y, children } => {
+            Self::Blend2D { x, y, children, field } => {
                 expect_kind(p, *x, "float")?;
                 expect_kind(p, *y, "float")?;
                 if children.is_empty() || !children.iter().all(|(v, _)| v.is_finite()) {
                     return Err(AnimationGraphError::InvalidPoints(state));
                 }
+                let points: Vec<Vec2> = children.iter().map(|(at, _)| *at).collect();
+                *field = Field::new(&points);
                 for (_, c) in children {
-                    c.validate(p, state)?;
+                    c.prepare(p, state)?;
                 }
             }
         }
@@ -521,22 +536,9 @@ impl Motion {
                     with(&children[hi].1, f);
                 }
             }
-            Self::Blend2D { x, y, children } => {
+            Self::Blend2D { x, y, children, field } => {
                 let v = Vec2::new(float_parameter(p, *x), float_parameter(p, *y));
-                if let Some((_, c)) = children.iter().find(|(point, _)| *point == v) {
-                    with(c, 1.);
-                    return;
-                }
-                // f64 avoids overflow near points and at large finite parameters.
-                let distance = |point: Vec2| {
-                    let dx = f64::from(point.x) - f64::from(v.x);
-                    let dy = f64::from(point.y) - f64::from(v.y);
-                    dx * dx + dy * dy
-                };
-                let sum: f64 = children.iter().map(|(point, _)| 1. / distance(*point)).sum();
-                for (point, c) in children {
-                    with(c, ((1. / distance(*point)) / sum) as f32);
-                }
+                field.shares(v, |i, share| with(&children[i].1, share));
             }
         }
     }
@@ -665,11 +667,11 @@ impl Motion {
     }
 }
 impl MotionChild {
-    fn validate(&self, p: &[AnimationParameter], state: StateId) -> Result<(), AnimationGraphError> {
+    fn prepare(&mut self, p: &[AnimationParameter], state: StateId) -> Result<(), AnimationGraphError> {
         if !(self.time_scale.is_finite() && self.time_scale > 0.) {
             return Err(AnimationGraphError::InvalidTimeScale(state));
         }
-        self.motion.validate(p, state)
+        self.motion.prepare(p, state)
     }
 }
 /// Seconds of a fade that has no length but a pose to keep.
@@ -1861,10 +1863,13 @@ mod tests {
             a.update(0., &mut s);
             near(s.pose[0].position.x, i as f32);
         }
-        a.set_float(ParamId(0), 0.);
-        a.set_float(ParamId(1), 0.);
-        a.update(0., &mut s);
-        near(s.pose[0].position.x, 1.5);
+        // Between two of them, and as far out again: nothing of the others.
+        for at in [0.5, 4.] {
+            a.set_float(ParamId(0), at);
+            a.set_float(ParamId(1), at);
+            a.update(0., &mut s);
+            near(s.pose[0].position.x, 0.5);
+        }
     }
     fn transition(from: Option<usize>, to: usize, conditions: Vec<AnimationCondition>) -> AnimationTransition {
         let mut t = AnimationTransition::from_any(StateId(to));
