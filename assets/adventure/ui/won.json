@@ -1,0 +1,14 @@
+{
+  "format": "ponko-ui",
+  "version": 1,
+  "focus": "title",
+  "root": {
+    "kind": "panel",
+    "layout": { "width": 320 },
+    "children": [
+      { "kind": "title", "text": "The crystal is yours" },
+      { "kind": "button", "name": "new", "action": "new", "text": "Play again" },
+      { "kind": "button", "name": "title", "action": "title", "text": "Title screen", "style": "primary" }
+    ]
+  }
+}

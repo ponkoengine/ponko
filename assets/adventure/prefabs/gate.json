@@ -1,0 +1,47 @@
+{
+  "format": "ponko-prefab",
+  "version": 2,
+  "entities": [
+    {
+      "entity": 0,
+      "components": {
+        "Collider3D": { "offset": [0.0, 1.5, 0.0], "shape": { "Cuboid": { "size": [3.0, 3.0, 0.5] } } },
+        "Gate": { "locked": false, "to": "" },
+        "Transform3D": {},
+        "Usable": { "height": 2.2, "text": "Open the gate", "within": 2.8 }
+      }
+    },
+    {
+      "entity": 1,
+      "components": {
+        "Attached3D": { "offset": { "position": [0.0, 1.4, 0.0], "scale": [2.2, 2.8, 0.3] }, "to": 0 },
+        "Model": { "color": "#8a5a34", "mesh": "shape:cube" },
+        "Transform3D": {}
+      }
+    },
+    {
+      "entity": 2,
+      "components": {
+        "Attached3D": { "offset": { "position": [-1.3, 1.6, 0.0], "scale": [0.5, 3.2, 0.7] }, "to": 0 },
+        "Model": { "color": "#8d8a83", "mesh": "shape:cube" },
+        "Transform3D": {}
+      }
+    },
+    {
+      "entity": 3,
+      "components": {
+        "Attached3D": { "offset": { "position": [1.3, 1.6, 0.0], "scale": [0.5, 3.2, 0.7] }, "to": 0 },
+        "Model": { "color": "#8d8a83", "mesh": "shape:cube" },
+        "Transform3D": {}
+      }
+    },
+    {
+      "entity": 4,
+      "components": {
+        "Attached3D": { "offset": { "position": [0.0, 3.3, 0.0], "scale": [3.4, 0.5, 0.8] }, "to": 0 },
+        "Model": { "color": "#8d8a83", "mesh": "shape:cube" },
+        "Transform3D": {}
+      }
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "format": "ponko-ui",
+  "version": 1,
+  "root": {
+    "kind": "column",
+    "layout": { "padding": 16, "gap": 8, "width": 280 },
+    "children": [
+      { "kind": "progress", "value": "{hearts}", "accent": "danger", "layout": { "height": 14 } },
+      { "kind": "label", "text": "{goal}" }
+    ]
+  }
+}

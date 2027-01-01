@@ -29,7 +29,7 @@ are written in `STABILITY.md`; here they are again:
   `python3 scripts/maturity.py` fails when a chapter or a top-level module
   has no level, and regenerates the list and the module docs (`--write`).
 
-Chapters: 0 proven, 116 tested, 20 experimental.
+Chapters: 0 proven, 117 tested, 20 experimental.
 
 ## Chapters
 
@@ -37,6 +37,7 @@ Chapters: 0 proven, 116 tested, 20 experimental.
 |---|---|---|---|
 | [Tutorial: a first 2D game](tutorial-2d.md) | **tested** | none (the tutorial's own game) | a reference game that uses it |
 | [Tutorial: a first 3D game](tutorial-3d.md) | **tested** | none (the tutorial's own game) | a reference game that uses it |
+| [A small 3D adventure, from start to download](small-adventure.md) | **tested** | none (the page's own game) | a reference game that uses it |
 | [Starter kits](kits.md) | **experimental** | the kits themselves | recorded runs on a phone and on Windows |
 | [Moving things](cookbook/moving.md) | **tested** | none | — |
 | [Fighting and collecting](cookbook/gameplay.md) | **tested** | none | — |

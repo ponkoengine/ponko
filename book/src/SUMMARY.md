@@ -10,6 +10,7 @@
 - [Conventions: units, axes, names](conventions.md)
 - [Tutorial: a first 2D game](tutorial-2d.md)
 - [Tutorial: a first 3D game](tutorial-3d.md)
+- [A small 3D adventure, from start to download](small-adventure.md)
 - [Starter kits](kits.md)
   - [Platformer](kit-platformer.md)
   - [Top-down](kit-top-down.md)

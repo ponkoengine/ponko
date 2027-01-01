@@ -1,0 +1,40 @@
+{
+  "format": "ponko-prefab",
+  "version": 2,
+  "entities": [
+    {
+      "entity": 0,
+      "components": {
+        "Collider3D": { "offset": [0.0, 1.0, 0.0], "shape": { "Cuboid": { "size": [1.0, 2.0, 1.0] } } },
+        "Crystal": {},
+        "Transform3D": {},
+        "Usable": { "height": 2.6, "text": "Take the crystal", "within": 2.5 }
+      }
+    },
+    {
+      "entity": 1,
+      "components": {
+        "Attached3D": { "offset": { "position": [0.0, 0.4, 0.0], "scale": [1.4, 0.8, 1.4] }, "to": 0 },
+        "Model": { "color": "#6d6a72", "mesh": "shape:cylinder" },
+        "Transform3D": {}
+      }
+    },
+    {
+      "entity": 2,
+      "components": {
+        "Attached3D": { "offset": { "position": [0.0, 1.6, 0.0], "scale": [0.5, 1.4, 0.5] }, "to": 0 },
+        "Model": { "mesh": "shape:cone" },
+        "ModelMaterial": { "file": "adventure/materials/crystal.json" },
+        "Transform3D": {}
+      }
+    },
+    {
+      "entity": 3,
+      "components": {
+        "Attached3D": { "offset": { "position": [0.0, 1.8, 0.0], "scale": [1.0, 1.0, 1.0] }, "to": 0 },
+        "PointLight3D": { "color": "#8fe8ff", "intensity": 18.0, "range": 9.0 },
+        "Transform3D": {}
+      }
+    }
+  ]
+}

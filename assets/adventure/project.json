@@ -1,0 +1,18 @@
+{
+  "format": "ponko-project",
+  "version": 1,
+  "title": "A small adventure",
+  "id": "dev.ponko.small-adventure",
+  "start": "adventure/levels/meadow.json",
+  "window": {
+    "size": [1280, 720]
+  },
+  "physics": {
+    "gravity": [0, -9.81, 0]
+  },
+  "input": "adventure/input.json",
+  "package": {
+    "assets": ["assets/adventure", "assets/shard_grove"],
+    "files": ["LICENSE-MIT", "LICENSE-APACHE", "NOTICE", { "from": "assets/CC0-1.0.txt", "to": "CC0-1.0.txt" }]
+  }
+}

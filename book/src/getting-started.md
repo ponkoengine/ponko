@@ -75,7 +75,8 @@ Each project has:
 on one page. To build a whole game from here, step by step, follow [Tutorial: a first 2D
 game](tutorial-2d.md) (a platformer with a level from a level editor, a menu
 and saves) or [Tutorial: a first 3D game](tutorial-3d.md) (a glTF scene, a
-character controller, lights and UI).
+character controller, lights and UI). [A small 3D adventure](small-adventure.md)
+goes from `ponko new` to the download on one page.
 
 The project depends on the released engine from crates.io. `--git <url>` or
 `--path <checkout>` points it at an engine repository or a local checkout

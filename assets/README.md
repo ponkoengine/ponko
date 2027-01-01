@@ -31,6 +31,7 @@ crate; `branding/` does not.
 | `village/*.json`, `village/key.png`, `village/jelly.png` | The items, the quest, the bag's menu and the quest line of the cookbook's "Bigger systems", with two pictures | Written for the engine (#1505); the pictures drawn by a script |
 | `tutorial_2d/coin.wav`, `tutorial_2d/flag.wav` | The 2D tutorial's two sound effects | Made for the engine (#372): square and sine tones synthesized by a script |
 | `levels/courtyard.gltf` | A small glTF scene for the "From Blender to the game" chapter: one cube mesh placed as ground, a crate, a pillar and a door that slides open (clip `open`), a spawn point and a lantern, with the engine's custom properties in the nodes' extras | Written by hand for the engine (#41); the cube's buffer is embedded as base64 |
+| `adventure/` | The levels, prefabs, materials and menus of the guide's small 3D adventure (`small_adventure` example) | Made for the engine (#1711) from `shape:` meshes |
 | `tutorial_3d/yard.glb` | The glTF scene of the 3D tutorial (`tutorial_3d` example): ground, walls, a platform with a ramp, stairs and a pillar | Made for the engine (#372): boxes and a wedge written by a script |
 | `materials/*` | A stone material and a wet variant of it, for the chapter about material files | Written for the engine (#1381); the three images made by a script |
 | `cards/cards.png`, `cards/table.json` | Eight playing cards in one picture and the menu file of their table, for the `ui_cards` example | Made for the engine (#1533); the picture drawn by a script |

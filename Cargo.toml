@@ -561,6 +561,10 @@ name = "tutorial_3d"
 required-features = ["physics3d"]
 
 [[example]]
+name = "small_adventure"
+required-features = ["navmesh", "physics3d"]
+
+[[example]]
 name = "ember_hop"
 required-features = ["physics"]
 
