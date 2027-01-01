@@ -100,7 +100,9 @@ filters low ceilings and ledges, erodes for the agent radius, partitions regions
 and builds tiled polygons with detail heights. Radius and height round up to
 cells; `step_height` rounds down, so it must be at least `cell_height`. The baker
 sees a slope as small steps: one that rises more than `step_height` over two
-cells is not walkable, however large `max_slope` is. Smaller cells improve accuracy and cost more baking
+cells is not walkable, however large `max_slope` is. Heights count in cells as
+well: agents stand on the level's largest flat floor and on every floor that is
+whole cells above or below it, and up to one cell over other ground. Smaller cells improve accuracy and cost more baking
 work and memory. Bake uses bounded backend budgets and returns `NavBakeError`
 on invalid inputs or resource exhaustion. A scene with no walkable surface may
 produce an empty mesh.

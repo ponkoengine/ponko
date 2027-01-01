@@ -41,7 +41,7 @@ const VERSION: u32 = 5;
 /// Counted into [`NavMesh3D::hash_inputs`]: raise it when a change to the baker
 /// changes what a bake of the same inputs makes, so files baked before it
 /// no longer match.
-const BAKE_REVISION: u32 = 4;
+const BAKE_REVISION: u32 = 5;
 /// Bytes of the checksum that ends a file.
 const CHECKSUM: usize = 32;
 /// Most polygons one tile of the layout may hold (the backend's 64-bit

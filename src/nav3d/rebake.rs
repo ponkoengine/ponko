@@ -85,7 +85,10 @@ impl Level {
         let (low, high) = ys.fold((f32::INFINITY, f32::NEG_INFINITY), |(a, b), &y| (a.min(y), b.max(y)));
         // Whole cells below where the mesh began, so that new tiles have the
         // heights of the old.
-        let low = bottom.map_or(low, |b| b - ((b - low) / s.cell_height).ceil().max(0.0) * s.cell_height);
+        let low = bottom.map_or_else(
+            || low - self.below(low, s.cell_height),
+            |b| b - ((b - low) / s.cell_height).ceil().max(0.0) * s.cell_height,
+        );
         if (high - low) / s.cell_height > MAX_HEIGHT_CELLS {
             return Err(error(format!(
                 "the level is {} high, more than {MAX_HEIGHT_CELLS} cells of NavBakeSettings::cell_height (now {}): raise it",
@@ -94,6 +97,40 @@ impl Level {
             )));
         }
         Ok((low, high.max(low)))
+    }
+
+    /// How far below `low` cells of `height` have to begin so that the level's
+    /// largest flat floor is where one ends, and with it every floor that is
+    /// whole cells away. Ground counts as high as the cell it is in, and a
+    /// floor right between two is in the upper one: so a little less.
+    fn below(&self, low: f32, height: f32) -> f32 {
+        const LESS: f64 = 0.02;
+        const PARTS: usize = 64;
+        let corner = |i: i32| Vec3::from_slice(&self.verts[i as usize * 3..][..3]);
+        // How much floor there is at each part of a cell, and the largest piece.
+        let mut floors = [(0.0f64, 0.0f64, 0.0f64); PARTS];
+        for t in self.tris.as_chunks::<3>().0 {
+            let [a, b, c] = t.map(corner);
+            let size = f64::from((b - a).cross(c - a).y);
+            if size <= 0.0 || (a.y - b.y).abs().max((a.y - c.y).abs()) > 1e-4 {
+                continue;
+            }
+            let part = ((f64::from(a.y) - f64::from(low)) / f64::from(height)).rem_euclid(1.0);
+            // What is a hair under a cell's end counts as its end.
+            let place = (part * PARTS as f64).round() as usize % PARTS;
+            let floor = &mut floors[place];
+            floor.0 += size;
+            if size > floor.1 {
+                (floor.1, floor.2) = (size, part);
+            }
+        }
+        let most = floors
+            .iter()
+            .fold((0.0, 0.0, 0.0), |a, b| if b.0 > a.0 { *b } else { a });
+        if most.0 == 0.0 {
+            return 0.0;
+        }
+        ((1.0 - LESS - most.2).rem_euclid(1.0) * f64::from(height)) as f32
     }
 
     pub(super) fn volumes(&self) -> Vec<bake::AreaVolume<'_>> {
