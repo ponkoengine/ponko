@@ -177,17 +177,17 @@ fn hud(ctx: &mut Ctx) {
         ctx.gfx.draw_line(from, to, 4.0, Color::hex(0x1B2430));
     }
     for (i, rect) in rects.iter().enumerate() {
-        let at = vec2(rect.min.x + 12.0, rect.max.y - 32.0);
+        let at = vec2(rect.min.x + 12.0, rect.max.y - 52.0);
         let input = ctx.input.player(i);
         let text = if input.device().is_none() {
-            format!("Player {}: Space, Enter or Start to join", i + 1)
+            format!("Player {}:\nSpace, Enter or Start to join", i + 1)
         } else if !input.connected() {
-            format!("Player {}: connect your controller", i + 1)
+            format!("Player {}:\nconnect your controller", i + 1)
         } else {
             let (walk, jump) = (input.action_glyphs("move"), input.action_glyphs("jump"));
-            format!("Player {}: {walk} moves, {jump} jumps", i + 1)
+            format!("Player {}:\n{walk} moves, {jump} jumps", i + 1)
         };
-        ctx.gfx.draw_text(&text, at, 22.0, Color::WHITE);
+        ctx.gfx.draw_text(&text, at, 18.0, Color::WHITE);
     }
     if ctx.input.mouse_pressed(MouseButton::Left) {
         let mouse = ctx.input.mouse_pos();

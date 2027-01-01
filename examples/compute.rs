@@ -131,7 +131,12 @@ fn main() {
                     .with_custom_textures([Some(heights.texture()), None]),
             );
             let surface = ctx.gfx.create_mesh(&MeshData::plane(SIZE), water);
-            ctx.world.spawn((Transform::default(), Model::new(surface)));
+            // No shadow of its own: it lies on the ground.
+            ctx.world.spawn((
+                Transform::default(),
+                Model::new(surface),
+                ponko::render::ShadowMesh(None),
+            ));
 
             let stone = ctx
                 .gfx
