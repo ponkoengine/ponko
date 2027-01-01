@@ -320,11 +320,13 @@ export settings.
 
 ## Where next
 
+- [A small 3D adventure](small-adventure.md): two levels, an enemy, menus,
+  sounds and a save, on one page.
 - Shadows from the lanterns: `PointLight` has a `shadows` switch
   ([Shadows from point and spot lights](3d-light.md#shadows-from-point-and-spot-lights)).
 - Sound in 3D: a lantern that hums where it stands
   ([Sound in 3D](audio.md#sound-in-3d)).
-- An animated character instead of the capsule:
+- More about the walker's clips:
   [Skinned meshes](3d-animation.md#skinned-meshes) and [animation state machines](3d-animation.md#animation-state-machines).
 - Save which lanterns are lit with `ctx.storage`, as the
   [2D tutorial](tutorial-2d.md#step-5-saving) does.

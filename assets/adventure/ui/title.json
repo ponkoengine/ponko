@@ -1,0 +1,16 @@
+{
+  "format": "ponko-ui",
+  "version": 1,
+  "focus": "load",
+  "root": {
+    "kind": "panel",
+    "layout": { "pin": "left", "offset": [80, 0], "width": 320 },
+    "children": [
+      { "kind": "title", "text": "A small adventure" },
+      { "kind": "button", "name": "load", "action": "load", "text": "Continue", "style": "primary", "shown": "{saved}" },
+      { "kind": "button", "name": "new", "action": "new", "text": "New game" },
+      { "kind": "button", "name": "options", "action": "options", "text": "Options" },
+      { "kind": "button", "name": "quit", "action": "quit", "text": "Quit" }
+    ]
+  }
+}

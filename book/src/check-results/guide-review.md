@@ -64,6 +64,7 @@ not measured again.
 | `conventions.md` | — | | | | |
 | `tutorial-2d.md` | — | | | | |
 | `tutorial-3d.md` | — | | | | |
+| `small-adventure.md` | — | | | | |
 | `kits.md` | — | | | | |
 | `kit-platformer.md` | — | | | | |
 | `kit-top-down.md` | — | | | | |

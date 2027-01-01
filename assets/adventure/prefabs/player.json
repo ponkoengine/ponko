@@ -1,0 +1,18 @@
+{
+  "format": "ponko-prefab",
+  "version": 2,
+  "entities": [
+    {
+      "entity": 0,
+      "components": {
+        "CameraTarget": null,
+        "Character3D": { "height": 1.8, "radius": 0.35 },
+        "CharacterAnimator": { "file": "shard_grove/warden.glb", "play": "idle" },
+        "Model": { "mesh": "shard_grove/warden.glb" },
+        "Player": {},
+        "Transform3D": {},
+        "Uses": { "action": "use" }
+      }
+    }
+  ]
+}

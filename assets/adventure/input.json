@@ -1,0 +1,14 @@
+{
+  "bindings": {
+    "move": {
+      "Axis2": [
+        { "Keys": { "left": "A", "right": "D", "up": "W", "down": "S" } },
+        { "Keys": { "left": "Left", "right": "Right", "up": "Up", "down": "Down" } },
+        { "Gamepad": { "pad": "any", "stick": "Left", "deadzone": 0.15 } }
+      ]
+    },
+    "pulse": { "Button": [{ "Mouse": "Left" }, { "Key": "J" }, { "Gamepad": { "pad": "any", "button": "West" } }] },
+    "use": { "Button": [{ "Key": "E" }, { "Gamepad": { "pad": "any", "button": "North" } }] },
+    "pause": { "Button": [{ "Key": "Escape" }, { "Gamepad": { "pad": "any", "button": "Start" } }] }
+  }
+}

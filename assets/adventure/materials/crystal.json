@@ -1,0 +1,8 @@
+{
+  "format": "ponko-material",
+  "version": 1,
+  "base_color": "#8fe8ff",
+  "roughness": 0.1,
+  "emissive": "#3fc4ff",
+  "emissive_strength": 2
+}

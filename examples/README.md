@@ -164,6 +164,7 @@ Write your own protocol (an ordinary game takes [replication](../book/src/replic
 | [ember_hop](ember_hop/) | Ember Hop: a 2D platformer with Tiled levels, physics and saves ([the guide](../book/src/ember-hop.md)) | `physics` |
 | [shard_grove](shard_grove/) | Shard Grove: a third-person 3D game with a navigation mesh ([the guide](../book/src/shard-grove.md)) | `navmesh`, `physics3d` |
 | [tutorial_2d](tutorial_2d/) | The game [Tutorial: a first 2D game](../book/src/tutorial-2d.md) builds | `physics` |
+| [small_adventure](small_adventure/) | The game [A small 3D adventure](../book/src/small-adventure.md) builds: two levels, a fight, menus and a save | `navmesh`, `physics3d` |
 | [tutorial_3d](tutorial_3d/) | The game [Tutorial: a first 3D game](../book/src/tutorial-3d.md) builds | `physics3d` |
 
 ## Browser test fixtures

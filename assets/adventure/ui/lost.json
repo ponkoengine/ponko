@@ -1,0 +1,14 @@
+{
+  "format": "ponko-ui",
+  "version": 1,
+  "focus": "load",
+  "root": {
+    "kind": "panel",
+    "layout": { "width": 320 },
+    "children": [
+      { "kind": "title", "text": "Too many bites" },
+      { "kind": "button", "name": "load", "action": "load", "text": "Try again", "style": "primary", "shown": "{saved}" },
+      { "kind": "button", "name": "title", "action": "title", "text": "Title screen" }
+    ]
+  }
+}

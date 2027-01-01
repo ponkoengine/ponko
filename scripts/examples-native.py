@@ -140,6 +140,7 @@ EXAMPLES = {
     "terrain": {"keys": ["W", "Q", "Left", "U", "U"]},
     "tiles": {"keys": []},
     "tutorial_2d": {"keys": ["Right", "Space", "Left"], "quit": "control"},
+    "small_adventure": {"keys": ["Enter", "W", "J"]},
     "tutorial_3d": {"keys": ["W", "Q", "Space"]},
     "ui": {"keys": []},
     "menus": {"keys": ["Enter", "Right", "Escape", "Down", "Enter"]},

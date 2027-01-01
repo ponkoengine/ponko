@@ -15,7 +15,7 @@ C++.
 | I want to … | |
 |---|---|
 | **make my first game** | [Getting started](getting-started.md), then [the 2D tutorial](tutorial-2d.md): a level, coins, sound and a menu |
-| make a 3D game | [The 3D tutorial](tutorial-3d.md): a character, a camera, light and physics |
+| make a 3D game | [The 3D tutorial](tutorial-3d.md): a character, a camera, light and physics. Then [a small 3D adventure](small-adventure.md), from start to download |
 | begin with a game that already runs | [Starter kits](kits.md): a platformer, a top-down game, an adventure, first person |
 | build levels with the mouse | [The editor](new-editor.md) |
 | find out how to do one thing | [The cookbook](cookbook/index.md): short recipes that run |

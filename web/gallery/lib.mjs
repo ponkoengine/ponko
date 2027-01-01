@@ -42,7 +42,7 @@ export const WEBGPU = ["optional", "required"];
 
 const KEYS = ["example", "title", "kind", "features", "webgpu", "shows", "controls", "moves", "keys"];
 // The keys a `keys` list may press: KeyboardEvent.code values the examples read.
-export const KEY_CODE = /^(Key[A-Z]|Digit[0-9]|Arrow(Up|Down|Left|Right)|Space|Enter|Escape|Tab|Period|ShiftLeft)$/;
+export const KEY_CODE = /^(Key[A-Z]|Digit[0-9]|Arrow(Up|Down|Left|Right)|F([1-9]|1[0-2])|Space|Enter|Escape|Tab|Period|ShiftLeft)$/;
 const REQUIRED = ["example", "title", "kind", "webgpu", "shows", "controls"];
 
 export class ManifestError extends Error {}

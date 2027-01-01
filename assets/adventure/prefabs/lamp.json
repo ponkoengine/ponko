@@ -1,0 +1,38 @@
+{
+  "format": "ponko-prefab",
+  "version": 2,
+  "entities": [
+    {
+      "entity": 0,
+      "components": {
+        "Collider3D": { "offset": [0.0, 1.2, 0.0], "shape": { "Cuboid": { "size": [0.4, 2.4, 0.4] } } },
+        "Transform3D": {}
+      }
+    },
+    {
+      "entity": 1,
+      "components": {
+        "Attached3D": { "offset": { "position": [0.0, 1.1, 0.0], "scale": [0.2, 2.2, 0.2] }, "to": 0 },
+        "Model": { "color": "#3a3a42", "mesh": "shape:cylinder" },
+        "Transform3D": {}
+      }
+    },
+    {
+      "entity": 2,
+      "components": {
+        "Attached3D": { "offset": { "position": [0.0, 2.4, 0.0], "scale": [0.45, 0.45, 0.45] }, "to": 0 },
+        "Model": { "mesh": "shape:sphere" },
+        "ModelMaterial": { "file": "adventure/materials/gold.json" },
+        "Transform3D": {}
+      }
+    },
+    {
+      "entity": 3,
+      "components": {
+        "Attached3D": { "offset": { "position": [0.0, 2.4, 0.0], "scale": [1.0, 1.0, 1.0] }, "to": 0 },
+        "PointLight3D": { "color": "#ffb45c", "intensity": 25.0, "range": 11.0 },
+        "Transform3D": {}
+      }
+    }
+  ]
+}
