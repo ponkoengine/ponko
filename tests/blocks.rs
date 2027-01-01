@@ -412,3 +412,21 @@ fn a_walk_is_planned_around_the_walls() {
     let way = made.lock().unwrap();
     assert!(way.iter().any(|p| p.x > 6.0), "around the end of the wall: {way:?}");
 }
+
+#[test]
+fn a_navmesh_baked_in_the_tick_the_blocks_are_spawned_has_them() {
+    let mut world = Game::new("blocks", 1, 1)
+        .physics3d(vec3(0.0, -9.81, 0.0))
+        .run_headless_with(400, |ctx| {
+            ctx.world.spawn((d3::Transform::default(), floor(0, 9)));
+            let mesh = d3::NavMesh::bake_level(ctx, NavBakeSettings::default()).unwrap();
+            ctx.world.insert_resource(mesh);
+            let agent = d3::NavAgent {
+                destination: Some(vec3(2.0, 0.0, 8.0)),
+                ..Default::default()
+            };
+            ctx.world.spawn((d3::Transform::at(vec3(2.0, 0.0, 2.0)), agent));
+        });
+    let mut agents = world.query::<&d3::NavAgent>();
+    assert_eq!(agents.iter().next().unwrap().status(), d3::NavAgentStatus::Arrived);
+}

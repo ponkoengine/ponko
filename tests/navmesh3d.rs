@@ -1478,3 +1478,55 @@ fn agents_stand_while_the_physics_is_paused_and_walk_on_after() {
 
 #[cfg(feature = "physics3d")]
 struct Held(Vec3);
+
+/// The warnings that name `part`.
+fn said(part: &str) -> Vec<ponko::messages::Message> {
+    let all = ponko::messages::all().into_iter();
+    all.filter(|m| m.text.contains(part)).collect()
+}
+
+/// One test for the texts, which all tests of this file share.
+#[test]
+fn agents_that_have_nowhere_to_walk_say_so_once() {
+    let agent = || NavAgent3D {
+        destination: Some(vec3(5.0, 0.0, 0.0)),
+        avoidance: false, // they share a destination
+        ..Default::default()
+    };
+    let status = |world: &mut World| world.query::<&NavAgent3D>().iter().next().unwrap().status();
+    let none = "but there is no NavMesh to walk on";
+    let mut world = Game::new("no mesh", 1, 1).run_headless_with(60, move |ctx| {
+        for _ in 0..3 {
+            ctx.world.spawn((Transform3D::default(), agent()));
+        }
+    });
+    assert_eq!(status(&mut world), NavAgentStatus::NoNavMesh);
+    let once = said(none);
+    assert_eq!((once.len(), once[0].count), (1, 1), "{once:?}");
+    assert!(once[0].text.contains("3 NavAgents"), "{once:?}");
+
+    // A save that was made so says it again where it is loaded; with a mesh
+    // they walk.
+    let save = world.save().unwrap();
+    for mesh in [false, true] {
+        let save = save.clone();
+        let mut world = Game::new("loaded", 1, 1).run_headless_with(400, move |ctx| {
+            ctx.world.load(&save).unwrap();
+            if mesh {
+                ctx.world.insert_resource(bake(&[floor()]));
+            }
+        });
+        let now = [NavAgentStatus::NoNavMesh, NavAgentStatus::Arrived][usize::from(mesh)];
+        assert_eq!(status(&mut world), now);
+        assert_eq!(said(none).iter().map(|m| m.count).sum::<u32>(), 2);
+    }
+
+    // Beside the mesh.
+    for avoidance in [false, true] {
+        let agent = NavAgent3D { avoidance, ..agent() };
+        let (_, status) = chase(bake(&[floor()]), vec3(77.0, 3.0, 0.0), agent, 60, |_| Vec3::ZERO);
+        assert_eq!(status, NavAgentStatus::NoRoute);
+    }
+    let beside = said("no navmesh below it at [77, 3, 0]");
+    assert_eq!(beside.iter().map(|m| m.count).sum::<u32>(), 2, "{beside:?}");
+}

@@ -240,7 +240,8 @@ pushed out.
 After each navigation step an agent says how it is getting on: `status()` is
 `Idle` (no destination), `Moving`, `Arrived`, `AsNearAsPossible` (nothing leads
 there), `Crossing` (on [a ladder or another link](#jumps-ladders-and-drops)),
-`NoRoute` (nor does it try, or it isn't above the mesh) or
+`NoRoute` (nor does it try, or it isn't above the mesh), `NoNavMesh` (it has a
+destination, but no `NavMesh` is in the world, as after loading a save) or
 `InvalidSettings` (it can't move, for example with a radius larger than the
 bake's),
 `velocity()` is for its walk animation, and `remaining_distance()` is the way

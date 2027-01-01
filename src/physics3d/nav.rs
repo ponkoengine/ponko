@@ -11,6 +11,8 @@ use glam::{Vec2, Vec3};
 /// compound one), in the order of the world's entities, as the kind of ground
 /// its entity's [`NavArea`] says. A sensor with one is a zone.
 pub(crate) fn level_sources(ctx: &mut Ctx) -> Vec<NavSource> {
+    // A block map spawned in this tick is solid only once this has run.
+    crate::blocks::follow(ctx);
     let mut standing: Vec<(Transform3D, Collider3D, Option<NavArea>)> = Vec::new();
     ctx.world
         .query::<(&Transform3D, &Collider3D, Option<&RigidBody3D>, Option<&NavArea>)>()
