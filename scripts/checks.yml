@@ -283,6 +283,7 @@ jobs:
   # engine features on (the C library enables 3d and navmesh; the MCP
   # server's tests, the defaults).
   clippy:
+    local-os: [Linux, macOS]
     local-tags: [lint]
     name: Clippy (${{ matrix.name }})
     runs-on: ubuntu-latest
@@ -483,8 +484,8 @@ jobs:
   # Mac or Linux machine, so it isn't left unlinted until someone runs the
   # Windows legs above. cargo-xwin (`cargo install cargo-xwin`) downloads
   # the MSVC CRT and the Windows SDK headers on its first run; it needs
-  # clang (clang-cl), llvm-ar and lld-link on PATH (Homebrew's `llvm` and
-  # `lld`). Without cargo-xwin or the target the job is skipped with the
+  # clang (clang-cl), llvm-ar and lld-link (Homebrew's `llvm` and `lld`;
+  # the runner finds the first where Homebrew keeps it, off PATH). Without cargo-xwin or the target the job is skipped with the
   # reason. It only compiles: nothing Windows runs here.
   clippy-windows-cross:
     local-os: [Linux, macOS]

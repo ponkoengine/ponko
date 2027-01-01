@@ -65,7 +65,7 @@ fn range_of(ty: &wgpu::BindingType) -> Range {
 /// wgpu-hal's naga options for `layout` on a device with `shader_model`
 /// and `limits`.
 #[doc(hidden)]
-pub fn options(layout: &LayoutDesc, shader_model: hlsl::ShaderModel, limits: &wgpu::Limits) -> hlsl::Options {
+pub(crate) fn options(layout: &LayoutDesc, shader_model: hlsl::ShaderModel, limits: &wgpu::Limits) -> hlsl::Options {
     let mut binding_map = hlsl::BindingMap::default();
     let mut sampler_buffer_binding_map = hlsl::SamplerIndexBufferBindingMap::default();
     let mut external_texture_binding_map = hlsl::ExternalTextureBindingMap::default();

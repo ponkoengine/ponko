@@ -3025,8 +3025,9 @@ mod tests {
                 let uncaptured = *name == "logs.get" && e.contains("captured");
                 let refused = *name == "input.scenario.load" && e.contains("input injection is off");
                 let no_3d = (*name == "quality.set" || name.starts_with("editor.")) && e.contains("`3d` feature");
+                let left_out = e.contains("built without the ");
                 assert!(
-                    e.starts_with("missing param") || uncaptured || refused || no_3d,
+                    e.starts_with("missing param") || uncaptured || refused || no_3d || left_out,
                     "{name}: {e}"
                 );
             }

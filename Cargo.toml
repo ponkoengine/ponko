@@ -271,10 +271,6 @@ naga = { version = "30.0.1", features = ["wgsl-in", "glsl-out"] }
 # holds (`Device::get_internal_counters`), which wgpu only counts with this
 # feature (crates/ponko_render/src/render/query_sets.rs). The wgpu the engine already uses.
 wgpu = { version = "30.0.1", features = ["counters"] }
-# The Direct3D 12 shader cache's test compares its HLSL with the HLSL
-# wgpu-hal logs (src/render/dx12_shaders_render_test.rs). The `log` wgpu
-# already uses.
-log = "0.4.35"
 
 # The native accessibility test (tests/ui_access_macos.rs) asks an `NSView`
 # what a screen reader would ask it. The same objc2 versions AccessKit's

@@ -312,7 +312,7 @@ impl Dx12Shaders {
     }
 
     /// Remembers a module's code while its `ShaderCode` lives.
-    pub fn module_made(&self, module: &wgpu::ShaderModule, source: &Arc<ModuleSource>) {
+    pub(crate) fn module_made(&self, module: &wgpu::ShaderModule, source: &Arc<ModuleSource>) {
         self.modules
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -813,7 +813,7 @@ fn raw_device(device: &wgpu::Device) -> Option<usize> {
 /// Test mode: every pipeline built from cached bytecode is also built
 /// through wgpu, and the HLSL wgpu-hal logs for it (`log::debug!` in
 /// `dx12::Device::load_shader`) is compared with the engine's.
-#[cfg(all(test, feature = "3d"))]
+#[cfg(all(any(test, feature = "test-support"), feature = "3d"))]
 #[doc(hidden)]
 pub mod verify {
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};

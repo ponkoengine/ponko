@@ -83,6 +83,9 @@ fn a_mistake_in_a_file_is_an_error_until_the_file_loads_again() {
         if name == "water.wgsl" && !cfg!(feature = "3d") {
             continue; // Materials, and so their shaders, are 3D.
         }
+        if name == "drip.wav" && !cfg!(feature = "audio") {
+            continue; // Nothing reads what it holds.
+        }
         let levels = |tick: usize| seen[tick][i].iter().map(|m| m.level).collect::<Vec<_>>();
         assert_eq!(levels(0), [], "{name} is all right at first");
         assert_eq!(levels(2), [Level::Error], "{name}: {:?}", seen[2][i]);

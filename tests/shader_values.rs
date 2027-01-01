@@ -93,6 +93,8 @@ fn a_declaration_that_cant_be_read_is_an_error_at_its_line() {
     });
 }
 
+// Without a window nothing compiles the code.
+#[cfg(feature = "window")]
 #[test]
 fn an_error_in_the_code_is_where_the_person_wrote_it() {
     run(|ctx| {
