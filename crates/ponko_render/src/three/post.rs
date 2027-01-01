@@ -209,12 +209,14 @@ impl SplitToning {
 /// distance blurs, as through a camera lens, with bright out-of-focus
 /// spots spread into round discs. Off by default.
 ///
-/// **Cost:** one full-screen pass at the scene's resolution while it is
-/// on, before bloom: 32 color and 32 depth reads per pixel, over a disc as
-/// wide as the largest blur. About 0.8 ms at 1920x1080 on an Apple M4 Max,
-/// whatever the blur. It needs no image of its own: it swaps between the
-/// two the screen effects swap between. Off, it costs nothing. Things in front of the focus blur over what is behind
-/// them only as far as their own blur reaches, and transparent surfaces
+/// **Cost:** two full-screen passes at the scene's resolution while it is
+/// on, before bloom, each with up to 24 color and 24 depth reads per pixel:
+/// the first softens the frame over the gaps between the second's samples,
+/// which cover a disc as wide as the largest blur. About 5 ms at 3456x2104
+/// on an Apple M4 Max (so about 1.5 ms at 1920x1080), whatever the blur. It
+/// needs no image of its own: it uses the two the screen effects swap
+/// between. Off, it costs nothing. Things in front of the focus blur over
+/// what is behind them only as far as their own blur reaches, and transparent surfaces
 /// blur with what is behind them (they write no depth). The depth of a
 /// multisampled edge pixel is one of its samples', so the antialiased
 /// edge of something sharp in front of a blurred background can leave a

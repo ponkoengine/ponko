@@ -104,7 +104,7 @@ pub struct PostChain {
     bloom_up: wgpu::RenderPipeline,
     /// Depth of field: built the first time it is on (it reads the scene
     /// depth, declared as the renderer's scene layout says).
-    depth_of_field: Option<wgpu::RenderPipeline>,
+    depth_of_field: Option<[wgpu::RenderPipeline; 2]>,
     /// Camera motion blur: built the first time it is on, as depth of field.
     motion_blur: Option<wgpu::RenderPipeline>,
     /// The post settings as the shader reads them, and what the buffer holds.
@@ -402,7 +402,11 @@ impl PostChain {
             0
         };
         let metering = self.metering.as_ref().map_or(0, |m| m.levels.len() + 1);
-        1 + antialiasing + bloom + metering + usize::from(self.depth_of_field_on()) + usize::from(self.motion_blur_on())
+        1 + antialiasing
+            + bloom
+            + metering
+            + 2 * usize::from(self.depth_of_field_on())
+            + usize::from(self.motion_blur_on())
     }
 
     #[doc(hidden)]
@@ -824,11 +828,17 @@ impl PostChain {
         float_depth: bool,
     ) {
         if self.dof_on && self.depth_of_field.is_none() {
-            self.depth_of_field = Some(self.depth_pipeline(
-                device,
-                (scene_layout, samples, float_depth),
-                ("3d depth of field", include_str!("../dof.wgsl"), "fs_depth_of_field"),
-            ));
+            let pass = |label, entry_point| {
+                self.depth_pipeline(
+                    device,
+                    (scene_layout, samples, float_depth),
+                    (label, include_str!("../dof.wgsl"), entry_point),
+                )
+            };
+            self.depth_of_field = Some([
+                pass("3d depth of field soften", "fs_soften"),
+                pass("3d depth of field", "fs_depth_of_field"),
+            ]);
         }
         if self.blur_on && self.motion_blur.is_none() {
             self.motion_blur = Some(self.depth_pipeline(
@@ -893,20 +903,20 @@ impl PostChain {
         time: &PassTimer<'_, 't>,
     ) -> bool {
         let mut in_hdr = in_hdr;
-        if let (true, Some(pipeline)) = (self.dof_on, &self.depth_of_field) {
-            passes::mark(if in_hdr {
-                "depth of field"
+        if let (true, Some([soften, blur])) = (self.dof_on, &self.depth_of_field) {
+            // Two passes: the frame ends where it was.
+            let [first, second] = if in_hdr {
+                ["depth of field soften", "depth of field"]
             } else {
-                "depth of field back"
-            });
-            in_hdr = Self::record_swap(
-                encoder,
-                targets,
-                in_hdr,
-                ("3d depth of field", "depth of field"),
-                pipeline,
-                time,
-            );
+                ["depth of field soften back", "depth of field back"]
+            };
+            for (step, label, pipeline) in [
+                (first, "3d depth of field soften", soften),
+                (second, "3d depth of field", blur),
+            ] {
+                passes::mark(step);
+                in_hdr = Self::record_swap(encoder, targets, in_hdr, (label, "depth of field"), pipeline, time);
+            }
         }
         if let (true, Some(pipeline)) = (self.blur_on, &self.motion_blur) {
             passes::mark("motion blur");

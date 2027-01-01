@@ -178,7 +178,11 @@ fn depth_of_field_blurs_what_is_out_of_focus_and_keeps_the_rest() {
     dof.focus_range = 0.5;
     dof.blur = 0.05;
     let image = rig.image();
-    assert_eq!(rig.renderer.draw_calls(), plain_calls + 1, "one more full-screen pass");
+    assert_eq!(
+        rig.renderer.draw_calls(),
+        plain_calls + 2,
+        "two more full-screen passes"
+    );
     let features = last_features().expect("the frame was checked");
     assert!(features.contains(FrameFeatures::DOF));
     let far_blurred = soft(&image, far_x.clone(), y.clone());
@@ -225,6 +229,41 @@ fn depth_of_field_blurs_what_is_out_of_focus_and_keeps_the_rest() {
         0,
         "off changes nothing"
     );
+}
+
+/// A wide blur is one smooth slope from bright to dark, not the copies of
+/// the sharp edge its samples would leave.
+#[test]
+fn a_wide_blur_fades_without_steps() {
+    // Large, so the blur is wide in pixels: a radius of 25.
+    let Some(mut rig) = BatchRig::new(RigSetup {
+        size: (512, 512),
+        ..Default::default()
+    }) else {
+        return;
+    };
+    rig.ctx.scene3d.camera.position = Vec3::ZERO;
+    rig.ctx.scene3d.camera.rotation = Quat::IDENTITY;
+    rig.ctx.scene3d.post.bloom = 0.0;
+    cube(&mut rig, 6.0, 1.0, vec3(0.0, 0.0, -30.0));
+    let dof = &mut rig.ctx.scene3d.post.depth_of_field;
+    dof.enabled = true;
+    dof.focus_distance = 3.0;
+    dof.blur = 0.05;
+    let image = rig.image();
+    support::keep_image(&image);
+    // Along the rows through the cube, the largest change from one pixel to
+    // the next, as a share of the whole change.
+    let (mut steepest, mut whole) = (0, 0);
+    for y in 240..272 {
+        for x in 128..383 {
+            steepest = steepest.max(level(&image, x, y).abs_diff(level(&image, x + 1, y)));
+        }
+        whole = whole.max(level(&image, 256, y) - level(&image, 128, y));
+    }
+    println!("steepest change {steepest} of {whole}");
+    assert!(whole > 150, "a bright cube on a dark background: {whole}");
+    assert!(steepest * 14 < whole, "no steps: {steepest} of {whole}");
 }
 
 #[test]
