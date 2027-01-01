@@ -2097,8 +2097,9 @@ fn body_of(pose: Pose, rigid: RigidBody3D, velocity: Velocity3D) -> rp::RigidBod
 fn body_type(kind: BodyKind) -> rp::RigidBodyType {
     match kind {
         BodyKind::Dynamic => rp::RigidBodyType::Dynamic,
-        BodyKind::Fixed => rp::RigidBodyType::Fixed,
         BodyKind::Kinematic => rp::RigidBodyType::KinematicVelocityBased,
+        // `Fixed`, the last one: the type may get more.
+        _ => rp::RigidBodyType::Fixed,
     }
 }
 

@@ -4275,7 +4275,7 @@ impl Game {
         if let Some(scenario) = self.input_scenario.take() {
             ctx.input.install_scenario(
                 &mut ctx.world,
-                &mut ctx.time,
+                &mut crate::scenario::GameClock(&mut ctx.time),
                 scenario,
                 0,
                 crate::scenario::RunOrigin::default(),

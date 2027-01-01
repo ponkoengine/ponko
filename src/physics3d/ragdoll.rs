@@ -169,6 +169,13 @@ impl Ragdoll3D {
     }
 }
 
+// The parts are entities of their own, and are disabled with the skeleton.
+::inventory::submit! {
+    crate::hierarchy::Belongings(|world, e, parts| {
+        parts.extend(world.get::<Ragdoll3D>(e).into_iter().flat_map(Ragdoll3D::parts));
+    })
+}
+
 /// A character's ragdoll goes, with the character or alone: so do its parts.
 pub(crate) fn parts_leaving(world: &mut ponko_ecs::HookWorld, e: Entity) {
     let Some(ragdoll) = world.get::<Ragdoll3D>(e) else {

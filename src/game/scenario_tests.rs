@@ -184,7 +184,7 @@ fn a_failed_check_takes_back_only_the_steps_the_scenario_queued_itself() {
     }
     ctx.input.install_scenario(
         &mut ctx.world,
-        &mut ctx.time,
+        &mut crate::scenario::GameClock(&mut ctx.time),
         scenario,
         0,
         RunOrigin {
@@ -212,7 +212,7 @@ fn cancelling_takes_back_the_unrun_ticks_the_scenario_queued() {
     ctx.time.step();
     ctx.input.install_scenario(
         &mut ctx.world,
-        &mut ctx.time,
+        &mut crate::scenario::GameClock(&mut ctx.time),
         InputScenario::new().duration(10),
         0,
         RunOrigin {

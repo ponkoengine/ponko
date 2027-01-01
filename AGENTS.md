@@ -31,7 +31,7 @@ Where tests live:
 |---|---|---|
 | Public API of a crate | `crates/<crate>/tests/<area>.rs`, one file per area | `crates/ponko_ecs/tests/queries.rs` |
 | Shared test helpers | `tests/common/mod.rs` next to them | components used by several ECS test files |
-| Private internals (clock math, schedule order) | `#[cfg(test)] mod tests` at the bottom of the file | `src/time.rs` |
+| Private internals (clock math, schedule order) | `#[cfg(test)] mod tests` at the bottom of the file | `crates/ponko_world/src/time.rs` |
 | Usage examples in docs | doctests for public usage and behavior where useful | `World::spawn` |
 | Engine and game logic | headless runs, no window or GPU (`Game::run_headless`) | `tests/` in the root crate |
 | Performance | `crates/ponko_bench` (`cargo run --release -p ponko_bench [-- filter]`) | `iter/ponko` |

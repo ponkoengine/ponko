@@ -42,20 +42,23 @@ pub use ponko_input::scenario::{
 use ponko_input::scenario::{Leftover, ScenarioRun, UiStep, held_inputs, ticks_since};
 pub(crate) use ponko_input::scenario::{RunOrigin, ScenarioClock};
 
-impl ScenarioClock for Time {
+/// The game's time as scenarios see it.
+pub(crate) struct GameClock<'a>(pub(crate) &'a mut Time);
+
+impl ScenarioClock for GameClock<'_> {
     fn next_tick(&self) -> u64 {
         // A system runs inside a tick, so its scenario's tick 0 is the next one.
-        if self.in_sim() {
-            self.sim_tick() + 1
+        if self.0.in_sim() {
+            self.0.sim_tick() + 1
         } else {
-            self.sim_tick()
+            self.0.sim_tick()
         }
     }
     fn queue_steps(&mut self, ticks: u64) {
-        Time::queue_steps(self, ticks);
+        self.0.queue_steps(ticks);
     }
     fn drop_pending_steps(&mut self, ticks: u64) {
-        Time::drop_pending_steps(self, ticks);
+        self.0.drop_pending_steps(ticks);
     }
 }
 
@@ -89,7 +92,8 @@ impl Ctx {
     /// assert_eq!(world.resource::<PressedOn>().0, Some(4), "fed before tick 4's systems");
     /// ```
     pub fn start_scenario(&mut self, scenario: InputScenario) {
-        self.input.start_scenario(&mut self.world, &mut self.time, scenario);
+        self.input
+            .start_scenario(&mut self.world, &mut GameClock(&mut self.time), scenario);
     }
 
     /// Ends the running scenario, releasing the keys, buttons and axes it
@@ -113,7 +117,8 @@ impl Ctx {
     /// assert_eq!(report.status, ponko::scenario::ScenarioStatus::Cancelled);
     /// ```
     pub fn cancel_scenario(&mut self) -> bool {
-        self.input.cancel_scenario(&mut self.world, &mut self.time)
+        self.input
+            .cancel_scenario(&mut self.world, &mut GameClock(&mut self.time))
     }
 }
 

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 /// What one axis of a joint lets the bodies do. Distances are in the world's
 /// units (pixels in 2D, meters in 3D), angles in radians.
 /// ```
-/// use ponko::d2::JointMotion;
+/// use ponko::collision::JointMotion;
 /// let swing = JointMotion::Limited(-0.5, 0.5);
 /// assert_ne!(swing, JointMotion::Locked);
 /// ```
@@ -57,10 +57,12 @@ impl Default for JointDrive {
 
 /// What [`JointDrive::velocity`] of a joint's `motor` holds its speed with:
 /// it is at speed in a few hundredths of a second and keeps it under load.
-pub(crate) const MOTOR_DAMPING: f32 = 100.0;
+#[doc(hidden)]
+pub const MOTOR_DAMPING: f32 = 100.0;
 
 /// What a drive holds a rod's length with, instead of a hard limit.
-pub(crate) const HARD: f32 = 1.0e8;
+#[doc(hidden)]
+pub const HARD: f32 = 1.0e8;
 
 /// Infinity as JSON `null`, which is what JSON writes for it anyway, so
 /// that it reads back.
@@ -112,7 +114,8 @@ impl JointDrive {
 }
 
 /// The least and most a distance joint allows.
-pub(crate) fn distance_limits(distance: JointMotion) -> Option<[f32; 2]> {
+#[doc(hidden)]
+pub fn distance_limits(distance: JointMotion) -> Option<[f32; 2]> {
     match distance {
         JointMotion::Limited(min, max) => Some([min.max(0.0), max.max(min).max(1.0e-4)]),
         JointMotion::Free | JointMotion::Locked => None,

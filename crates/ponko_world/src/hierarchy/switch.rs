@@ -5,6 +5,8 @@ use ponko_ecs::{Changed, Component, Entity, Tick, World};
 
 use super::WorldHierarchy;
 pub use ponko_base::hierarchy::{Disabled, Hidden};
+#[cfg(feature = "3d")]
+use ponko_base::joint::AttachToJoint;
 
 /// [`Hidden`] or [`Disabled`]: on an entity while either reason holds.
 pub(super) trait Switch: Component + Copy + Default {
@@ -31,41 +33,42 @@ macro_rules! switch {
 switch!(Hidden);
 switch!(
     Disabled,
-    // A ragdoll's bodies and joints are entities of their own: they rest
-    // with it.
-    #[cfg(feature = "physics3d")]
     fn carry(world: &mut World, e: Entity, on: bool) {
-        let Some(ragdoll) = world.get::<crate::d3::Ragdoll>(e) else {
-            return;
-        };
-        let parts: Vec<Entity> = ragdoll.parts().filter(|&p| world.has::<Self>(p) != on).collect();
+        let mut parts = Vec::new();
+        for belongings in ::inventory::iter::<Belongings> {
+            (belongings.0)(world, e, &mut parts);
+        }
         for part in parts {
-            if world.is_alive(part) {
+            if world.is_alive(part) && world.has::<Self>(part) != on {
                 write::<Self>(world, part, on, false);
             }
         }
     }
 );
 
+/// Finds the entities that belong to another one without hanging off it, as
+/// the bodies of a ragdoll do: they are disabled with it. Whoever has such
+/// entities puts one on the list with `inventory::submit!`.
+#[doc(hidden)]
+pub struct Belongings(pub fn(&World, Entity, &mut Vec<Entity>));
+
+::inventory::collect!(Belongings);
+
 /// Whether what `e` hangs off, or the skeleton whose joint holds it, is
 /// switched.
 fn above<T: Switch>(world: &World, e: Entity) -> bool {
     let parent = world.parent(e).is_some_and(|p| world.has::<T>(p));
     #[cfg(feature = "3d")]
-    if !parent && let Some(held) = world.get::<crate::anim::AttachToJoint>(e) {
+    if !parent && let Some(held) = world.get::<AttachToJoint>(e) {
         return world.has::<T>(held.skeleton);
     }
     parent
 }
 
-/// The entities the joints of `e` hold, if it is a skeleton.
 #[cfg(feature = "3d")]
-fn held(world: &mut World, e: Entity, out: &mut Vec<Entity>) {
-    if world.has::<crate::anim::Skeleton>(e) {
-        joints::held(world, e, out);
-    }
-}
+use joints::held;
 
+/// The entities the joints of `e` hold.
 #[cfg(not(feature = "3d"))]
 fn held(_world: &mut World, _e: Entity, _out: &mut Vec<Entity>) {}
 
@@ -78,7 +81,7 @@ mod joints {
 
     use ponko_ecs::{Entity, HookWorld, World};
 
-    use crate::anim::AttachToJoint;
+    use ponko_base::joint::AttachToJoint;
 
     /// The end of a skeleton's list.
     const END: usize = usize::MAX;
@@ -146,6 +149,7 @@ mod joints {
         }
     }
 
+    /// The entities the joints of `skeleton` hold.
     pub(super) fn held(world: &mut World, skeleton: Entity, out: &mut Vec<Entity>) {
         watch(world);
         let mut held = world.get_resource_mut::<Held>().map(std::mem::take).unwrap_or_default();
@@ -285,9 +289,9 @@ fn follow_one<T: Switch>(world: &mut World, since: Tick, linked: &[Entity], scra
         // entities, compared.
         #[cfg(feature = "3d")]
         {
-            scratch.extend_from_slice(world.removed_since::<crate::anim::AttachToJoint>(since));
+            scratch.extend_from_slice(world.removed_since::<AttachToJoint>(since));
             world
-                .query::<(Entity, &crate::anim::AttachToJoint)>()
+                .query::<(Entity, &AttachToJoint)>()
                 .include_disabled()
                 .for_each(|(e, _)| scratch.push(e));
         }

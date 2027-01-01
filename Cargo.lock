@@ -4173,6 +4173,7 @@ dependencies = [
  "ponko_render",
  "ponko_text",
  "ponko_ui",
+ "ponko_world",
  "puffin",
  "puffin_http",
  "quick-xml",
@@ -4551,6 +4552,24 @@ dependencies = [
  "ufbx",
  "xxhash-rust",
  "yaml-rust2",
+]
+
+[[package]]
+name = "ponko_world"
+version = "0.2.0"
+dependencies = [
+ "bytemuck",
+ "glam 0.34.2",
+ "inventory",
+ "ponko_base",
+ "ponko_ecs",
+ "ponko_macros",
+ "ponko_reflect",
+ "rayon",
+ "serde",
+ "serde_json",
+ "smallvec",
+ "web-time",
 ]
 
 [[package]]

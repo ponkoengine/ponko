@@ -107,7 +107,7 @@ fn attach(world: &mut World, scratch: &mut Scratch) {
         // On a hidden joint, or a model hidden so itself: no size (and a
         // light no light) until it shows again.
         let hidden = joint == Mat4::ZERO || t.scale == Vec3::ZERO;
-        let at = t.matrix() * a.holder(s, joint) * a.offset.matrix();
+        let at = t.matrix() * s.holder(a, joint) * a.offset.matrix();
         let Some(mine) = world.get_mut::<Transform3D>(*e) else {
             continue;
         };

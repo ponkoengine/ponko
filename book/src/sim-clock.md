@@ -418,7 +418,7 @@ have only the variable so far.
 A game left running for hours (a server, a kiosk, an idle game) keeps its
 clocks exact and its memory flat. The engine's tests hold it to this: ten
 simulated hours headless, ten hours of 144 Hz frames on a 60 Hz clock
-(`tests/long_session_time.rs`, `src/time.rs`), 200 000 ticks of a game that
+(`tests/long_session_time.rs`, `crates/ponko_world/src/time.rs`), 200 000 ticks of a game that
 makes and frees everything it can (`tests/long_run.rs`) and 2000 drawn
 frames that do the same on the GPU.
 

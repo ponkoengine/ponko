@@ -56,6 +56,7 @@ ponko_audio = { path = "crates/ponko_audio", version = "0.2.0" }
 ponko_input = { path = "crates/ponko_input", version = "0.2.0" }
 ponko_text = { path = "crates/ponko_text", version = "0.2.0" }
 ponko_ui = { path = "crates/ponko_ui", version = "0.2.0" }
+ponko_world = { path = "crates/ponko_world", version = "0.2.0" }
 ponko_reflect = { path = "crates/ponko_reflect", version = "0.2.0" }
 ponko_render = { path = "crates/ponko_render", version = "0.2.0" }
 # Player keys (src/net/player_key.rs): a keyed hash, as `ponko_net` uses.
@@ -411,7 +412,7 @@ webrtc = ["ponko_net/webrtc"]
 # 3D: meshes, materials, glTF models, a perspective camera and sun light,
 # drawn under the 2D layer (`Transform3D`, `Model`, `ctx.scene3d`).
 # Off: no 3D pass, no glTF loader in the build.
-3d = ["ponko_render/3d", "dep:gltf", "dep:half", "dep:rustfft", "image-jpeg", "image-hdr"]
+3d = ["ponko_render/3d", "ponko_world/3d", "dep:gltf", "dep:half", "dep:rustfft", "image-jpeg", "image-hdr"]
 # WASM SIMD for the water kit's CPU wave spectrum (with `3d`): rustfft's
 # simd128 FFT in web builds, for a WebGL2 sea and buoyancy in the browser
 # (book/src/water.md, "Waves from a spectrum", has the measured gain). A web
@@ -680,7 +681,7 @@ name = "web_video"
 required-features = ["video"]
 
 [workspace]
-members = [".", "crates/ponko_base", "crates/ponko_input", "crates/ponko_text", "crates/ponko_ui", "crates/ponko_audio", "crates/ponko_anim", "crates/ponko_net", "crates/ponko_reflect", "crates/ponko_render", "crates/ponko_image_diff", "crates/ponko_ecs", "crates/ponko_macros", "crates/ponko_bench", "crates/ponko_mcp", "crates/ponko_ffi", "crates/ponko_unity", "crates/ponko_cli", "crates/ponko_aseprite", "crates/ponko_lobby", "crates/ponko_editor"]
+members = [".", "crates/ponko_base", "crates/ponko_input", "crates/ponko_text", "crates/ponko_ui", "crates/ponko_world", "crates/ponko_audio", "crates/ponko_anim", "crates/ponko_net", "crates/ponko_reflect", "crates/ponko_render", "crates/ponko_image_diff", "crates/ponko_ecs", "crates/ponko_macros", "crates/ponko_bench", "crates/ponko_mcp", "crates/ponko_ffi", "crates/ponko_unity", "crates/ponko_cli", "crates/ponko_aseprite", "crates/ponko_lobby", "crates/ponko_editor"]
 
 [workspace.package]
 edition = "2024"
