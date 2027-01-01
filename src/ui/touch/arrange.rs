@@ -157,12 +157,7 @@ impl Ctx {
             .align(TextAlign::Center)
             .name("touch.arrange.note")
             .id();
-        let row = |ui: &mut crate::ui::Ui, height: f32| {
-            ui.panel(card)
-                .layout(UiLayout::row(height).gap(GAP))
-                .background(Color::TRANSPARENT)
-                .id()
-        };
+        let row = |ui: &mut crate::ui::Ui, height: f32| ui.add_bare(card, UiLayout::row(height).gap(GAP));
         let pick_row = row(ui, ROWS[2]);
         let picked = ui
             .label(pick_row, "")

@@ -60,6 +60,10 @@ pub(super) const NONE: StyleId = 0;
 pub(super) const TITLE: StyleId = 1;
 /// The one button a screen is about ([`UiBuilder::primary`](super::UiBuilder::primary)).
 pub(super) const PRIMARY: StyleId = 2;
+/// The box that says what a key does to the thing in front of the player.
+const PROMPT: StyleId = 3;
+/// The last that there is without a theme file.
+const BUILT_IN: StyleId = PROMPT;
 
 /// The states a style can give a look of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -352,7 +356,7 @@ pub struct Theme {
 impl Default for Styles {
     fn default() -> Self {
         Self {
-            names: ["", "title", "primary"].map(Box::from).to_vec(),
+            names: ["", "title", "primary", "prompt"].map(Box::from).to_vec(),
             told: Vec::new(),
             scales: false,
             unsure: false,
@@ -513,6 +517,8 @@ impl Styles {
                 p.accent = primary.accent;
                 p.border_width = primary.border_width;
             }
+            // Small, however much room the panels of menus have.
+            PROMPT => look.padding = Some([t.spacing; 4]),
             _ => {}
         }
         let Some(keys) = theme.file.keys(style) else { return };
@@ -640,14 +646,14 @@ impl Styles {
             .styles
             .iter()
             .map(|(s, _)| self.name(*s));
-        let mut names: Vec<&str> = ["primary", "title"].into_iter().chain(own).collect();
+        let mut names: Vec<&str> = ["primary", "title", "prompt"].into_iter().chain(own).collect();
         names.sort_unstable();
         names.dedup();
         names
     }
 
     fn exists(&self, theme: u8, style: StyleId) -> bool {
-        style <= PRIMARY || self.themes[usize::from(theme)].file.keys(style).is_some()
+        style <= BUILT_IN || self.themes[usize::from(theme)].file.keys(style).is_some()
     }
 }
 
@@ -892,7 +898,7 @@ fn read(path: &str, text: &str, styles: &mut Styles) -> Result<(ThemeFile, Vec<S
                 .names
                 .iter()
                 .position(|n| **n == *base)
-                .is_some_and(|at| at as StyleId <= PRIMARY || theme.keys(at as StyleId).is_some());
+                .is_some_and(|at| at as StyleId <= BUILT_IN || theme.keys(at as StyleId).is_some());
         if !known {
             let names: Vec<&str> = theme.styles.iter().map(|(s, _)| styles.name(*s)).collect();
             let what = format!("\"based_on\": there is no style \"{base}\"{}", near(base, &names));
@@ -1102,7 +1108,7 @@ impl Ui {
         let Some(n) = self.node(id) else { return };
         let which = self.styles.which(n.look);
         let style = self.styles.id(name);
-        self.styles.unsure |= style > PRIMARY;
+        self.styles.unsure |= style > BUILT_IN;
         self.set_which(id, Which { style, ..which });
     }
 

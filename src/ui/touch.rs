@@ -120,6 +120,7 @@ fn disc_layout(centre: Vec2, radius: f32) -> UiLayout {
         .top(centre.y - radius)
         .width(2.0 * radius)
         .height(2.0 * radius)
+        .padding(0.0)
 }
 
 /// The knob's share of a stick's radius.

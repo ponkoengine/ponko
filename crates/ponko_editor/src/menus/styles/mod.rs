@@ -477,6 +477,7 @@ fn shown_on(editor: &mut Editor, file: &str, name: &str) -> Vec<String> {
             "color_area" | "color_slider" => "color_picker",
             "tab" => "tabs",
             "radio" => "radio_group",
+            "prompt" => "panel",
             name if look::is_widget(name) || name == "title" => name,
             _ => return None,
         })
