@@ -120,8 +120,6 @@ pub use crate::three::{HeldItem, VIEW_MODEL_LAYER, ViewModel};
 pub use crate::audio::spatial::{
     AudioListener3D as AudioListener, AudioSettings3D as AudioSettings, AudioSource3D as AudioSource,
 };
-#[cfg(feature = "physics3d")]
-pub use crate::collision::{JointDrive, JointMotion};
 #[cfg(feature = "navmesh")]
 #[doc(inline)]
 pub use crate::nav3d::{

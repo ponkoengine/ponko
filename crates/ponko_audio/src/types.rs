@@ -221,7 +221,7 @@ pub enum SoundState {
     /// Playing (also while it fades out, or is held by a paused bus). A
     /// headless run plays every sound like this, in silence.
     Playing,
-    /// Followed but not heard: over the [voice limits](Audio::set_voice_limit),
+    /// Followed but not heard: over the voice limits (`Audio::set_voice_limit`),
     /// too quiet or far away to hear, or there is no output device. It ends
     /// when it would have.
     Virtual,

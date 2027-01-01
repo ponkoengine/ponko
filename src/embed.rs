@@ -61,7 +61,7 @@ use crate::render::Renderer;
 /// takes and returns.
 pub use wgpu;
 
-pub use crate::render::Gpu;
+pub use ponko_render::render::Gpu;
 
 /// What to open a GPU device with so the engine can draw on it: the
 /// features it uses where `adapter` has them, and the limits it needs.

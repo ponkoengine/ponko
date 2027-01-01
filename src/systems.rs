@@ -62,7 +62,6 @@
 use crate::ctx::Ctx;
 
 pub use crate::ecs::draw_sprites;
-pub use crate::fog::step_fog;
 pub use crate::nav2d::step_nav2d;
 #[cfg(feature = "navmesh")]
 pub use crate::nav3d::{step_navmesh3d, step_navmesh3d_access};
@@ -96,6 +95,15 @@ pub fn update_animators(ctx: &mut Ctx) {
 /// does nothing.
 pub fn update_skeletons2d(ctx: &mut Ctx) {
     ctx.update_skeletons2d();
+}
+
+/// Works out who sees what, for the world's [`FogOfWar`](crate::fog::FogOfWar).
+/// The game runs it last in [`Phase::SimLast`](crate::game::Phase::SimLast),
+/// when everybody is where the tick took them
+/// ([`Systems::STEP_FOG`](crate::game::Systems::STEP_FOG)). Without the
+/// resource it does nothing.
+pub fn step_fog(ctx: &mut Ctx) {
+    crate::fog::step(ctx);
 }
 
 /// Despawns every entity whose [`Lifetime`](crate::timers::Lifetime) is

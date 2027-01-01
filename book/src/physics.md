@@ -605,7 +605,8 @@ body's scale). `joint.ends(&ctx.world)` tells where they are now, to draw it.
 - **A long chain with something heavy at its end** stretches. Make the links
   heavier or the load lighter (`RigidBody::mass`), up to about ten times.
 - **For less force than it takes**, or a motor on an axis of your choice:
-  `.drive(d2::JointAxis::Angular, d2::JointDrive::velocity(5.0, 100.0).max_force(f))`.
+  `.drive(d2::JointAxis::Angular, JointDrive::velocity(5.0, 100.0).max_force(f))`
+  (`ponko::collision::JointDrive`).
 
 `ctx.physics.joint_count()` counts the joints that hold.
 

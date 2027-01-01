@@ -4,8 +4,8 @@
 //! follows the bodies. Stopping blends back to the animated pose.
 use super::*;
 use crate::anim::Skeleton;
+use crate::collision::JointMotion;
 use crate::d3::JointAxis as JointAxis3D;
-use crate::d3::JointMotion;
 use crate::reflect::NotSaved;
 use glam::Mat4;
 use ponko_ecs::Component;

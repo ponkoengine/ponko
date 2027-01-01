@@ -1048,7 +1048,7 @@ words, so this section only has what 3D adds.
   `.limits(min, max)` how far it twists.
 - **Six ways to move.** `axes` and `drives` have movement along X, Y and Z, then
   turning around X, Y and Z: `.motion(d3::JointAxis::AngularX,
-  d3::JointMotion::Free)`. The swing cone takes the place of the limits and
+  JointMotion::Free)` (`ponko::collision::JointMotion`). The swing cone takes the place of the limits and
   drives of turning around Y and Z.
 - **Dominance doesn't count.** A joint pulls at both of its bodies, whatever
   their [dominance](#one-way-pushing) is.

@@ -16,7 +16,7 @@ pub mod internal {
 #[doc(hidden)]
 pub mod ponko {
     pub use crate::{graph as anim, skeleton2d};
-    pub use ponko_base::{d2, error, texture};
+    pub use ponko_base::{d2, ease as tween, error, texture};
     pub mod prelude {
         pub use ponko_base::prelude::*;
         pub use ponko_ecs::World;

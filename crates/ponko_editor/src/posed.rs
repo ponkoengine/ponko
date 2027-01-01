@@ -51,7 +51,7 @@ impl Catches {
     }
 }
 
-/// What a [`Document`] shows in place of its own.
+/// What a [`Document`](crate::document::Document) shows in place of its own.
 #[derive(Debug, Default)]
 pub struct Posed {
     /// What the level has of those that are shown otherwise.

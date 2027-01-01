@@ -3,10 +3,8 @@
 //! Integer math in 16.16 fixed point, one row at a time; tall frames are
 //! split over rayon's threads. Pure Rust, no `unsafe`. With a GPU, the
 //! renderer does the same math in a shader (`render/video_yuv.rs`, with
-//! [`coefficients_f32`]); this converter makes [`Video::frame_rgba`]'s
+//! [`coefficients_f32`]); this converter makes `Video::frame_rgba`'s
 //! pixels, and the texture's in a run without a GPU.
-//!
-//! [`Video::frame_rgba`]: crate::video::Video::frame_rgba
 
 use rayon::prelude::*;
 

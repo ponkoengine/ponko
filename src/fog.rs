@@ -880,10 +880,8 @@ impl FogOfWar {
     }
 }
 
-/// Works out who sees what, for the world's [`FogOfWar`]. The game runs it
-/// last in [`Phase::SimLast`](crate::game::Phase::SimLast), when everybody is
-/// where the tick took them. Without the resource it does nothing.
-pub fn step_fog(ctx: &mut Ctx) {
+/// What [`systems::step_fog`](crate::systems::step_fog) does.
+pub(crate) fn step(ctx: &mut Ctx) {
     if ctx.world.get_resource::<FogOfWar>().is_some() {
         ctx.world.resource_scope::<FogOfWar, _>(|world, fog| fog.step(world));
     }
