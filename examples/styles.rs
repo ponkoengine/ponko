@@ -20,8 +20,42 @@ use ponko::prelude::*;
 use ponko::render::{Blend, MaterialDesc, MeshData, Model, Outline, Retro, Toon};
 use ponko::terrain::TerrainFile;
 
-/// The starter kit's files, beside this example's own in `assets/`.
+/// The starter kit's files that the village needs, in the program: they lie
+/// outside `assets/`, which is all a browser can fetch.
 struct Kit;
+
+macro_rules! kit {
+    ($($name:literal),* $(,)?) => {
+        &[$(($name, include_bytes!(concat!("../crates/ponko_cli/templates/kits/adventure/assets/", $name)))),*]
+    };
+}
+
+const FILES: &[(&str, &[u8])] = kit![
+    "models/barrel.glb",
+    "models/building_church_blue.glb",
+    "models/building_home_A_blue.glb",
+    "models/building_home_B_red.glb",
+    "models/building_well_blue.glb",
+    "models/building_windmill_blue.glb",
+    "models/cloud_big.glb",
+    "models/crate_A_big.glb",
+    "models/elder.glb",
+    "models/hero.glb",
+    "models/mountain_A_grass_trees.glb",
+    "models/rock_single_C.glb",
+    "models/rock_single_E.glb",
+    "models/tree_single_A.glb",
+    "models/tree_single_B.glb",
+    "models/trees_A_medium.glb",
+    "models/wheelbarrow.glb",
+    "models/village.png",
+    "terrain/grass.png",
+    "terrain/path.png",
+    "terrain/rock.png",
+    "terrain/village-heights.png",
+    "terrain/village-weights.png",
+    "terrain/village.json",
+];
 
 impl AssetSource for Kit {
     fn id(&self) -> &str {
@@ -29,12 +63,9 @@ impl AssetSource for Kit {
     }
 
     fn read(&self, name: &str) -> Result<Vec<u8>, Error> {
-        let folder = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/crates/ponko_cli/templates/kits/adventure/assets"
-        );
-        std::fs::read(std::path::Path::new(folder).join(name))
-            .map_err(|e| Error::new(ErrorKind::NotFound, e.to_string()))
+        let file = FILES.iter().find(|file| file.0 == name);
+        file.map(|file| file.1.to_vec())
+            .ok_or_else(|| Error::new(ErrorKind::NotFound, format!("the village has no {name}")))
     }
 }
 

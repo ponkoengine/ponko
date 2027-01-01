@@ -4,7 +4,7 @@
 # machines. The runner reads the job-and-step layout below. It expands OS
 # and matrix fields, uses installed Rust toolchains, and skips hosted setup.
 # Local metadata: local-os and local-tags are bracketed lists. Use
-# local-requires for tools or env:NAME, pkg:NAME, rust:CHANNEL,
+# local-requires for tools or env:NAME, pkg:NAME, npm:FOLDER, rust:CHANNEL,
 # component:CHANNEL/NAME or target:CHANNEL/TRIPLE. Add local-skip with a
 # reason for a hosted-only step. The step tag windowed requires explicit opt-in.
 #
@@ -1403,19 +1403,26 @@ jobs:
 
   # The browser runner's own tests (web/smoke/*.test.mjs): argument and
   # fixture handling, the supported/unsupported decisions, and that a browser
-  # that can't start is reported as unsupported with its reason. No browser or
-  # wasm build, so it runs on every pull request.
+  # that can't start is reported as unsupported with its reason. And the
+  # gallery's: every example is listed or the README says why it isn't. No
+  # browser or wasm build, so it runs on every pull request.
   web-smoke-runner:
     local-os: [Linux, macOS, Windows]
-    local-tags: [web]
-    local-requires: [node, npm]
+    local-tags: [quick, web]
+    local-requires: [node]
     name: Web smoke runner tests
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - run: npm ci --prefix web/smoke --no-audit --no-fund
-      - run: node --test web/smoke/*.test.mjs web/gallery/*.test.mjs
+      - name: The web gallery's list and pages
+        run: node --test web/gallery/*.test.mjs
+      - name: Install the runner
+        local-skip: Install the npm dependencies before the run (see book/src/contributing.md, "Running local checks").
+        run: npm ci --prefix web/smoke --no-audit --no-fund
+      - name: The browser runner's own tests
+        local-requires: ["npm:web/smoke"]
+        run: node --test web/smoke/*.test.mjs
 
   # Runs web builds in headless browsers (web/smoke/README.md): startup,
   # asset fetch, fixed-step progress, a click, a nonblank canvas, and the

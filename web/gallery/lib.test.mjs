@@ -217,7 +217,7 @@ test("the run command names the example's features", () => {
 test("the README and the guide point to the gallery's chapter and the release notes link the gallery", () => {
   // The README links the guide's web chapter and the gallery's address (GALLERY_URL).
   const readme = readFileSync(join(ROOT, "README.md"), "utf8");
-  assert.ok(readme.includes("(book/src/web.md)"), "README.md links the web chapter");
+  assert.ok(readme.includes("(https://ponko.dev/guide/web.html"), "README.md links the web chapter");
   assert.ok(readme.includes(GALLERY_URL), "README.md links the gallery");
   assert.ok(readFileSync(join(ROOT, "book", "src", "web.md"), "utf8").includes("web/gallery/"), "book/src/web.md");
   // release-check.py reads the same file (its self-test checks the rule).

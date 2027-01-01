@@ -219,6 +219,9 @@ def requirements_reason(requirements, env=None):
         elif kind == "pkg":
             if probe(["pkg-config", "--modversion", value]) is None:
                 return f"pkg-config cannot find {value}"
+        elif kind == "npm":
+            if not (ROOT / value / "node_modules").is_dir():
+                return f"run npm ci --prefix {value} first"
         elif kind in ("rust", "component", "target"):
             channel, _, name = value.partition("/")
             reason = toolchain_reason(channel, [name] if kind == "component" else [],
