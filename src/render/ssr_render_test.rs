@@ -2825,3 +2825,83 @@ fn transparent_surfaces_reflect_the_scene_with_ssr_transparent() {
     );
     stage.finish();
 }
+
+/// How much red a mirror floor shows between a small glowing red box and the
+/// green wall behind it, where a mirror shows only the wall, as the most
+/// over its pixels there, and the share of them that are green. The reflected rays go up the
+/// wall behind the box: on screen they cross it on their way.
+fn red_behind_a_small_box(pane: Pane, thin: bool) -> Option<(u8, f32)> {
+    let mut stage = Stage::new()?;
+    if !crate::render::render_test_support::needs(&stage.device, GpuFeature::ScreenSpaceReflections) {
+        return None;
+    }
+    let (alpha, blend) = match pane {
+        Pane::Opaque => (1.0, crate::render::Blend::Opaque),
+        Pane::Transparent(_) => (0.5, crate::render::Blend::Transparent),
+    };
+    let mirror = stage.mesh(
+        &MeshData::cube(1.0),
+        literal!(MaterialDesc {
+            color: Color::rgba(1.0, 1.0, 1.0, alpha),
+            roughness: 0.0,
+            metallic: 1.0,
+            blend,
+            ..Default::default()
+        }),
+    );
+    let glowing = |color: Color| {
+        literal!(MaterialDesc {
+            color: Color::BLACK,
+            emissive: color,
+            ..Default::default()
+        })
+    };
+    let red = stage.mesh(&MeshData::cube(1.0), glowing(Color::rgb(6.0, 0.0, 0.0)));
+    let green = stage.mesh(&MeshData::cube(1.0), glowing(Color::rgb(0.0, 0.5, 0.0)));
+    stage.block(mirror, vec3(-10.0, -0.1, -1.5), vec3(10.0, 0.0, 10.0));
+    stage.block(red, vec3(-0.2, 0.8, -0.1), vec3(0.2, 1.2, 0.1));
+    stage.block(green, vec3(-10.0, -0.5, -2.0), vec3(10.0, 5.0, -1.5));
+    stage.ctx.scene3d.lighting.sun_intensity = 0.0;
+    stage.ctx.scene3d.lighting.ambient_intensity = 0.0;
+    stage.ctx.scene3d.post.bloom = 0.0;
+    stage.ctx.scene3d.post.ssr = 1.0;
+    stage.ctx.scene3d.post.ssr_thin_objects = thin;
+    stage.ctx.scene3d.post.ssr_transparent = pane == Pane::Transparent(true);
+    stage.ctx.scene3d.camera.position = vec3(0.0, 2.0, 6.0);
+    stage.ctx.scene3d.camera.look_at(vec3(0.0, 0.5, 0.0));
+    let image = stage.settled(4);
+    crate::render::render_test_support::keep_image(&image);
+    // The box's own reflection starts nearer to the camera than z = 1.3.
+    let (left, top) = stage.pixel(vec3(-0.15, 0.0, -0.9));
+    let (right, bottom) = stage.pixel(vec3(0.15, 0.0, 1.0));
+    let (mut most, mut greens, mut all) = (0, 0.0, 0.0);
+    for y in top..=bottom {
+        for x in left..=right {
+            let [r, g, ..] = image.pixel(x, y);
+            most = most.max(r);
+            greens += f32::from(u8::from(g > 40));
+            all += 1.0;
+        }
+    }
+    stage.finish();
+    Some((most, greens / all))
+}
+
+/// A ray that passes behind a small bright thing and meets the wall beyond
+/// reflects the wall, not the thing.
+#[test]
+fn a_ray_that_passes_behind_a_small_light_reflects_the_wall_beyond() {
+    for (name, pane, thin) in [
+        ("solid", Pane::Opaque, false),
+        ("solid, thin objects", Pane::Opaque, true),
+        ("transparent", Pane::Transparent(true), false),
+    ] {
+        let Some((red, green)) = red_behind_a_small_box(pane, thin) else {
+            return;
+        };
+        eprintln!("{name}: most red {red}, {green:.2} of it green");
+        assert!(red < 20, "{name}: none of the box's red in front of the wall: {red}");
+        // A few rays meet the wall right behind the box, where it's hidden.
+        assert!(green > 0.9, "{name}: the wall's green nearly everywhere: {green}");
+    }
+}
