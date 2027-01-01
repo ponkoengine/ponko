@@ -1355,6 +1355,28 @@ fn with_instance_custom(source: String) -> String {
     source
 }
 
+/// The layered build of the built-in shader: the direction the texture runs
+/// in at each corner, carried to the pixels (see `tangents.rs`). No other
+/// shader pays for it.
+fn with_layer_direction(source: String) -> String {
+    source
+        .replacen(
+            "    // LAYER_DIRECTION_VARYING\n",
+            "    @location(11) along_u: vec3<f32>,\n",
+            1,
+        )
+        .replacen(
+            "    // LAYER_DIRECTION_OUT\n",
+            "    if !ponko_tiled() {\n        let at = static_instance(in);\n        out.along_u = mat3x3<f32>(at.m0.xyz, at.m1.xyz, at.m2.xyz) * (ponko_corner_pose * ponko_corner_direction(in.normal));\n    }\n",
+            1,
+        )
+        .replacen(
+            "        // LAYER_DIRECTION_IN\n",
+            "        ponko_layer_along_u = in.along_u;\n",
+            1,
+        )
+}
+
 /// Projected decals in the mesh shader (see `Decal3D`), or the stand-in
 /// where the GPU has no texture slot for them.
 pub(super) const DECALS: &str = include_str!("../decal.wgsl");
@@ -1740,6 +1762,9 @@ pub(super) fn compose_material(user: &str, decals: bool, gi: bool) -> String {
     source.push_str(&MESH_MAIN.replace("// STATIC_INSTANCE_HELPER", include_str!("instance_vertex.wgsl")));
     if reads_instance_custom(user) {
         source = with_instance_custom(source);
+    }
+    if layered {
+        source = with_layer_direction(source);
     }
     crate::render::with_image_names(source)
 }

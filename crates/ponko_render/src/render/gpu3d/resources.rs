@@ -1134,7 +1134,7 @@ impl Resources {
 /// `data`'s corners as the GPU keeps them.
 fn gpu_vertices(data: &MeshData) -> Vec<Vertex> {
     let normals = data.normals_or_computed();
-    (0..data.positions.len())
+    let mut vertices: Vec<Vertex> = (0..data.positions.len())
         .map(|i| Vertex {
             position: data.positions[i].to_array(),
             normal: packed_normal(normals[i]),
@@ -1142,7 +1142,9 @@ fn gpu_vertices(data: &MeshData) -> Vec<Vertex> {
             color: data.colors.get(i).map_or(HALF_WHITE, |&c| half_color(linear(c))),
             uv1: data.uvs1.get(i).map_or([0; 2], |uv| packed_uv1(uv.to_array())),
         })
-        .collect()
+        .collect();
+    super::tangents::fill(&mut vertices, data);
+    vertices
 }
 
 /// Vertex and index buffers of a mesh's own (deformable meshes, and past
@@ -1208,7 +1210,8 @@ fn extent(data: &MeshData) -> (f32, (glam::Vec3, glam::Vec3)) {
 pub struct Vertex {
     #[doc(hidden)]
     pub position: [f32; 3],
-    /// The unit normal as signed bytes (-127 to 127 for -1 to 1), then 0.
+    /// The unit normal as signed bytes (-127 to 127 for -1 to 1), then
+    /// the direction its texture's `u` grows in (see `tangents`).
     #[doc(hidden)]
     pub normal: [i8; 4],
     #[doc(hidden)]
