@@ -298,13 +298,20 @@ const TURNS: i32 = 320;
                 // farther than the one it was behind (see `fs_trace`).
                 let w = line_w(line, s);
                 let surface = scene_w(q, z);
-                let new_surface = surface > behind_w + thickness(behind_w);
+                let past = behind_w + thickness(behind_w);
+                let new_surface = surface > past;
                 behind_w = surface;
                 if new_surface && w - surface < thickness(w) + 2.0 * line_w_change(line, w, s - before) {
+                    // Where the new surface begins: not the old one, whose
+                    // color the ray passed behind.
                     for (var j = 0; j < REFINE; j++) {
                         let mid = (lo + hi) * 0.5;
-                        if line_behind(line, mid, size) { hi = mid; } else { lo = mid; }
+                        if line_behind_past(line, mid, size, past) { hi = mid; } else { lo = mid; }
                     }
+                    // Two pixels in: on the old one's edge, the last frame's
+                    // image still has some of its color.
+                    let inside = hi + 2.0 / pixels;
+                    if on_screen(line_uv(line, inside)) && line_behind_past(line, inside, size, past) { hi = inside; }
                     found = true;
                 }
             }

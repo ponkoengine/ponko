@@ -1231,8 +1231,9 @@ fn ponko_additive_color(lit: vec3<f32>, world: vec3<f32>, alpha: f32) -> vec4<f3
 // or glass marches its reflected ray across the opaque scene behind it: the
 // depth and color the split transparent pass copies (see scene_color). 24
 // jittered steps in screen space (in the offscreen test, 32 drew slightly
-// smoother edges, 16 ragged ones); a step that went behind something closer than
-// twice its own length is a hit, then 4 halvings find the surface. It shows the opaque scene of this
+// smoother edges, 16 ragged ones); where a step went behind something, 4
+// halvings find the surface, and it's a hit unless the ray passed farther
+// behind it than it is thought to be thick. It shows the opaque scene of this
 // frame, sharp (no cone blur: `environment_light` fades reflections out on
 // rough surfaces anyway), fading out toward the screen's edges and the end
 // of the ray. Other transparent surfaces are not in it.
@@ -1259,6 +1260,9 @@ fn transparent_reflection(s: Surface) -> vec4<f32> {
     var before = 0.0;
     var hit = -1.0;
     var previous = s.world;
+    // How far away what the ray was last behind is, with its thickness
+    // (0 in front of everything).
+    var past = 0.0;
     for (var i = 0u; i < 24u; i++) {
         let k = (f32(i) + jitter) / 24.0;
         let p = mix(a, b, k);
@@ -1267,30 +1271,62 @@ fn transparent_reflection(s: Surface) -> vec4<f32> {
         }
         let h = mix(world_a, world_b, k);
         let point = h.xyz / h.w;
+        let step = distance(point, previous);
         // Reversed depth: the opaque scene is nearer than the ray where its
         // depth is greater.
         if opaque_depth_at(p.xy * size) > p.z {
-            let gap = distance(point, scene_position(p.xy * size));
-            if gap < max(2.0 * distance(point, previous), 0.05) {
-                hit = k;
+            let here = scene_distance(p.xy * size);
+            // What it went behind first, then, if it passed behind that,
+            // what's beyond.
+            for (var n = 0; n < 2 && hit < 0.0 && here > past; n++) {
+                var low = before;
+                var high = k;
+                for (var j = 0; j < 4; j++) {
+                    let middle = 0.5 * (low + high);
+                    let q = mix(a, b, middle);
+                    if opaque_depth_at(q.xy * size) > q.z && scene_distance(q.xy * size) > past {
+                        high = middle;
+                    } else {
+                        low = middle;
+                    }
+                }
+                // How far the ray goes where the halvings leave open. Out
+                // from behind something, it may have met what's beyond
+                // anywhere within the step.
+                let under = mix(world_a, world_b, low);
+                let over = mix(world_a, world_b, high);
+                var open = distance(under.xyz / under.w, over.xyz / over.w);
+                if past > 0.0 {
+                    open = step;
+                    // Two pixels in: the nearer thing's smoothed edge has
+                    // some of its color.
+                    let inside = high + 2.0 / max(length((b.xy - a.xy) * size), 0.0001);
+                    let q = mix(a, b, inside);
+                    if opaque_depth_at(q.xy * size) > q.z && scene_distance(q.xy * size) > past {
+                        high = inside;
+                    }
+                }
+                let at = mix(a, b, high).xy * size;
+                let there = mix(world_a, world_b, high);
+                let found = scene_distance(at);
+                let thickness = 0.1 + 0.02 * found;
+                if distance(there.xyz / there.w, scene_position(at)) < thickness + 2.0 * open {
+                    hit = high;
+                }
+                past = found + thickness;
+            }
+            if hit >= 0.0 {
                 break;
             }
+            past = here + 0.1 + 0.02 * here;
+        } else {
+            past = 0.0;
         }
         before = k;
         previous = point;
     }
     if hit < 0.0 {
         return vec4<f32>(0.0);
-    }
-    var low = before;
-    for (var j = 0; j < 4; j++) {
-        let k = 0.5 * (low + hit);
-        let p = mix(a, b, k);
-        if opaque_depth_at(p.xy * size) > p.z {
-            hit = k;
-        } else {
-            low = k;
-        }
     }
     let p = mix(a, b, hit);
     let h = mix(world_a, world_b, hit);
@@ -1558,20 +1594,19 @@ fn reflection_at(pixel: vec2<f32>, roughness: f32, spread: f32) -> vec4<f32> {
     let last = min(5.0, floor(log2(max(size.x, size.y))));
     let footprint = reflection_cone(roughness) * spread;
     let lod = clamp(log2(max(footprint, 1.0)), 1.0, last);
-    let uv = pixel / size;
     if lod < 2.0 {
         // Footprints narrower than a pixel of level 2: four taps of the
         // trace's own level, from one point apart to one of its pixels, so
         // the blur grows smoothly instead of mixing in level 2, which
         // spreads a thin bright detail over four full-size pixels at once.
-        let o = (lod - 1.0) * 0.5 / vec2<f32>(textureDimensions(scene_color_texture, 1));
-        return 0.25 * (reflection_level(uv + o, 1) + reflection_level(uv - o, 1)
-            + reflection_level(uv + vec2<f32>(o.x, -o.y), 1) + reflection_level(uv + vec2<f32>(-o.x, o.y), 1));
+        let o = lod - 1.0;
+        return 0.25 * (reflection_level(pixel + o, 1) + reflection_level(pixel - o, 1)
+            + reflection_level(pixel + vec2<f32>(o, -o), 1) + reflection_level(pixel + vec2<f32>(-o, o), 1));
     }
     let low = i32(floor(lod));
-    var filtered = reflection_level(uv, low);
+    var filtered = reflection_level(pixel, low);
     if fract(lod) > 0.0 && low < i32(last) {
-        filtered = mix(filtered, reflection_level(uv, low + 1), fract(lod));
+        filtered = mix(filtered, reflection_level(pixel, low + 1), fract(lod));
     }
     return filtered;
 }
@@ -1579,8 +1614,11 @@ fn reflection_at(pixel: vec2<f32>, roughness: f32, spread: f32) -> vec4<f32> {
 // Reflection mips contain confidence-premultiplied radiance. Material
 // shaders have no sampler of their own to spare: this borrows the sky's
 // linear one, which wraps around horizontally, so the lookup stays half a
-// pixel inside the edges.
-fn reflection_level(uv: vec2<f32>, level: i32) -> vec4<f32> {
-    let half = 0.5 / vec2<f32>(textureDimensions(scene_color_texture, level));
-    return textureSampleLevel(scene_color_texture, sky_sampler, clamp(uv, half, 1.0 - half), f32(level));
+// pixel inside the edges. A level's pixels are 2^level full-size ones wide
+// even where the screen isn't a whole number of them (the rest is cut off):
+// placing them by the image's size moved the blur by up to half of one.
+fn reflection_level(pixel: vec2<f32>, level: i32) -> vec4<f32> {
+    let size = vec2<f32>(textureDimensions(scene_color_texture, level));
+    let at = clamp(pixel / exp2(f32(level)), vec2<f32>(0.5), size - 0.5);
+    return textureSampleLevel(scene_color_texture, sky_sampler, at / size, f32(level));
 }

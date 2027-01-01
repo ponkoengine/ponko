@@ -175,6 +175,13 @@ fn line_behind(l: Line, s: f32, size: vec2<f32>) -> bool {
     let z = z_at(vec2<i32>(line_uv(l, s) * size));
     return !is_sky(z) && line_depth(l, s) < z;
 }
+// Whether it is, and the surface there lies more than `past` in front of
+// the camera: where the ray went behind a new, farther surface.
+fn line_behind_past(l: Line, s: f32, size: vec2<f32>, past: f32) -> bool {
+    let q = vec2<i32>(line_uv(l, s) * size);
+    let z = z_at(q);
+    return !is_sky(z) && line_depth(l, s) < z && scene_w(q, z) > past;
+}
 // The fraction of the line in clip space (and in the world) that its
 // fraction `s` on screen stands for, for ends `w0` and `w1` in front of the
 // camera.
@@ -391,13 +398,20 @@ struct Traced { @location(0) color: vec4<f32>, @location(1) hit: vec2<f32> };
                 // grain the tight crossing leaves out.
                 let w = line_w(line, s);
                 let surface = scene_w(q, z);
-                let new_surface = surface > behind_w + thickness(behind_w);
+                let past = behind_w + thickness(behind_w);
+                let new_surface = surface > past;
                 behind_w = surface;
                 if new_surface && w - surface < thickness(w) + 2.0 * line_w_change(line, w, step) {
+                    // Where the new surface begins: not the old one, whose
+                    // color the ray passed behind.
                     for (var j = 0; j < REFINE; j++) {
                         let mid = (lo + hi) * 0.5;
-                        if line_behind(line, mid, size) { hi = mid; } else { lo = mid; }
+                        if line_behind_past(line, mid, size, past) { hi = mid; } else { lo = mid; }
                     }
+                    // Two pixels in: on the old one's edge, the last frame's
+                    // image still has some of its color.
+                    let inside = hi + 2.0 / pixels;
+                    if on_screen(line_uv(line, inside)) && line_behind_past(line, inside, size, past) { hi = inside; }
                     found = true;
                 }
             }
@@ -527,13 +541,10 @@ fn slot(x: vec2<i32>) -> i32 { return x.y * TILE + x.x; }
 fn level_size(top: vec2<i32>, steps: u32) -> vec2<i32> {
     return max(top >> vec2<u32>(steps), vec2<i32>(1));
 }
-// The full-size pixel at the center of pixel `x` of an image of `size`.
-fn center_pixel(x: vec2<i32>, size: vec2<i32>) -> vec2<i32> {
-    return vec2<i32>((vec2<f32>(x) + 0.5) / vec2<f32>(size) * vec2<f32>(textureDimensions(depth)));
-}
-// The surface at the center of pixel `x` of an image of `size` (w 0: sky).
-fn center_at(x: vec2<i32>, size: vec2<i32>) -> vec4<f32> {
-    let p = center_pixel(x, size);
+// The surface at the center of pixel `x` of a level whose pixels are `wide`
+// full-size pixels wide (w 0: sky).
+fn center_at(x: vec2<i32>, wide: i32) -> vec4<f32> {
+    let p = coordinate(x * wide + wide / 2);
     return select(vec4<f32>(position(p), 1.0), vec4<f32>(0.0), is_sky(z_at(p)));
 }
 // The step from `c`, at pixel `x` of level 2 (`local` in this workgroup's
@@ -585,7 +596,7 @@ fn cs_blur(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_id
     // Level 2 from the trace's level.
     let size = level_size(top, 1u);
     let x = vec2<i32>(group.xy) * TILE + local;
-    let c = center_at(x, size);
+    let c = center_at(x, 4);
     var colors: array<vec4<f32>, 4>;
     var taps: array<vec4<f32>, 4>;
     var blank = true;
@@ -596,7 +607,7 @@ fn cs_blur(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_id
     // The depth is read only where it counts (reduce skips the rest).
     if !blank && c.w > 0.0 {
         for (var k = 0; k < 4; k++) {
-            taps[k] = center_at(min(x * 2 + vec2<i32>(k & 1, k >> 1u), top - 1), top);
+            taps[k] = center_at(min(x * 2 + vec2<i32>(k & 1, k >> 1u), top - 1), 2);
         }
     }
     centers[slot(local)] = c;
