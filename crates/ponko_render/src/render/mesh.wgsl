@@ -920,14 +920,50 @@ fn punctual_shadow(first: i32, texel: f32, light: vec3<f32>, world: vec3<f32>, n
     let step = frame.light_shadow.y;
     let lo = rect.xy + 0.5 * step;
     let hi = rect.xy + rect.z - 0.5 * step;
-    var lit = 0.0;
-    for (var y = -1; y <= 1; y++) {
-        for (var x = -1; x <= 1; x++) {
-            let at = clamp(uv + vec2<f32>(f32(x), f32(y)) * step, lo, hi);
-            lit += textureSampleCompareLevel(light_shadow_map, shadow_sampler, at, ndc.z);
-        }
+    // Beside the point the surface is nearer to the light or farther, and so
+    // is what the map has of it. Two ways along its plane, in the light's
+    // view, say by how much. A side the light only grazes counts as a little
+    // less steep.
+    let l = normalize(light - world);
+    let side = normalize(n + l * max(0.2 - dot(n, l), 0.0));
+    let across = normalize(cross(side, select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(side.y) > 0.7)));
+    let a4 = frame.light_view_proj[view] * vec4<f32>(across, 0.0);
+    let b4 = frame.light_view_proj[view] * vec4<f32>(cross(side, across), 0.0);
+    let a = a4.xyz - ndc * a4.w;
+    let b = b4.xyz - ndc * b4.w;
+    let det = a.x * b.y - a.y * b.x;
+    var slope = vec2<f32>(0.0);
+    if abs(det) > 1e-12 {
+        slope = vec2<f32>(a.z * b.y - b.z * a.y, a.x * b.z - b.x * a.z) / det * vec2<f32>(2.0, -2.0) / rect.z;
     }
-    return lit / 9.0;
+    // The offset above does a part of it; all of the slope would let light
+    // through where something touches the surface.
+    slope *= 0.6;
+    // A square of seven texels, in 16 lookups of two by two. An edge in the
+    // map goes in steps of a texel, which stretch to stripes on a side that
+    // the light grazes: the wider the square, the less of a step is left.
+    let place = uv / step - 0.5;
+    let corner = floor(place) - 3.0;
+    let f = place - floor(place);
+    var lit = 0.0;
+    var all = 0.0;
+    // Every other lookup first, like the black squares of a chess board. Off
+    // the shadow's edge they all say the same, and that is the answer.
+    for (var odd = 0; odd < 2; odd++) {
+        for (var i = 0; i < 8; i++) {
+            let y = i / 2;
+            let o = vec2<f32>(f32((i % 2) * 2 + ((y + odd) % 2)), f32(y));
+            // The outer texels count for as much of them as is in the square.
+            let second = select(vec2<f32>(1.0), f, o == vec2<f32>(3.0));
+            let w = select(vec2<f32>(1.0), 1.0 - f, o == vec2<f32>(0.0)) + second;
+            let at = clamp((corner + 2.0 * o + second / w + 0.5) * step, lo, hi);
+            let depth = min(ndc.z + dot(slope, at - uv), 1.0);
+            lit += w.x * w.y * textureSampleCompareLevel(light_shadow_map, shadow_sampler, at, depth);
+            all += w.x * w.y;
+        }
+        if lit <= 0.0 || lit >= all - 0.01 { break; }
+    }
+    return lit / all;
 }
 
 fn cluster_word(i: u32) -> u32 {
