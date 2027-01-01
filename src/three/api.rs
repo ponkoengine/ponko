@@ -3026,6 +3026,14 @@ impl Ctx {
         self.gfx.frame3d.probe_bakes.clear();
         self.gfx.frame3d.probe_uploads.clear();
         self.gfx.frame3d.probe_refresh.clear();
+        let scene = &self.scene3d;
+        // From the nearest eye to a box.
+        let away = |center: Vec3, half: Vec3| {
+            let eyes = std::iter::once(&scene.camera).chain(scene.views.iter().map(|v| &v.camera));
+            eyes.map(|eye| ((eye.position - center).abs() - half).max(Vec3::ZERO).length())
+                .fold(f32::INFINITY, f32::min)
+        };
+        self.gfx.keep_probe_slots(&mut self.world, self.time.frame_dt(), away);
         self.gfx.assets3d.probes.take_requests();
         self.gfx
             .frame3d
@@ -3134,10 +3142,11 @@ impl Ctx {
             .iter()
         {
             if (1..=4).contains(&p.content) && p.weight(t.position, t.position) > 0.0 {
+                let hidden = self.gfx.assets3d.probes.slots[p.content as usize - 1].hidden;
                 self.gfx.frame3d.probes[p.content as usize - 1] = super::probe::ProbeUniform {
                     center: t.position.extend(p.content as f32).to_array(),
                     size: (p.size * 0.5).extend(p.blend_distance.max(0.0)).to_array(),
-                    params: [p.intensity, f32::from(p.box_projection), 0.0, 0.0],
+                    params: [p.intensity, f32::from(p.box_projection), hidden, 0.0],
                 };
             }
         }

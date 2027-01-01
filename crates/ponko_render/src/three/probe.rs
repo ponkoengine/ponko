@@ -9,9 +9,9 @@ use ponko_ecs::{Component, Entity};
 
 /// A local environment at an entity's `Transform3D::position`.
 ///
-/// Rotation and scale are ignored. Four baked environments can be resident;
-/// zero content falls back to sky lighting. Capture excludes transparent
-/// objects.
+/// Rotation and scale are ignored. Four environments can be there at a time,
+/// and a probe that goes gives its one back; one without shows the sky.
+/// Capture excludes transparent objects.
 /// ```
 /// use ponko::prelude::*;
 /// let probe = ponko::d3::ReflectionProbe { size: vec3(12.0, 4.0, 8.0), ..Default::default() };
@@ -31,6 +31,7 @@ pub struct ReflectionProbe3D {
     #[field(range = 0.0..=4.0)]
     pub intensity: f32,
     /// Opaque environment index assigned by the context; zero means unbaked.
+    /// One from a saved world, or of a copied entity, is captured again.
     #[field(read_only)]
     pub content: u32,
     /// Correct reflections for the box's walls. Default true.
@@ -139,9 +140,10 @@ pub enum ProbeRefresh {
 /// doesn't show yet. Then the probe blends from its old capture to the new
 /// one over [`blend_seconds`](Self::blend_seconds), easing in and out, so a
 /// changing sky never pops. A probe with no content gets a slot on the next
-/// frame drawn and starts from the sky's environment; one that can't (four
-/// are in use) stays on the sky. Each refreshing probe keeps a 2.5 MiB copy
-/// of its maps on the GPU.
+/// frame drawn and starts from the sky's environment. With more such probes
+/// than the four slots, the nearest to the camera have them: as it moves on, a
+/// probe far behind fades out and a near one in. Each refreshing probe keeps a
+/// 2.5 MiB copy of its maps on the GPU.
 /// `Graphics::bake_reflection_probe` and
 /// `load_reflection_probe` still replace
 /// the content at once, cancelling a refresh in progress.
@@ -501,13 +503,94 @@ pub struct ProbeAssets {
     pub refresh: RefreshState,
     /// `refresh` before the frame being drawn, to undo it if it isn't.
     pub refresh_before: Option<RefreshState>,
-    /// Reused each frame: the probes the scheduler sees, and new ones that
-    /// need a slot.
+    /// Whose each of the `captures` is.
+    pub slots: [ProbeSlot; 4],
+    /// Which world the owners are of: its
+    /// [`id`](ponko_ecs::World::id) and how often it was
+    /// [emptied](ponko_ecs::World::clears).
+    pub world: (u64, u64),
+    /// Reused each frame: the probes the scheduler sees, the ones that want a
+    /// slot and how far away they are, and the baked ones that lost theirs.
     pub seen: Vec<ProbeSeen>,
-    pub fresh: Vec<Entity>,
+    pub wanting: Vec<(f32, Entity)>,
+    pub lost: Vec<Entity>,
 }
 
+/// Who has a slot, and how it is passed on.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[doc(hidden)]
+pub struct ProbeSlot {
+    pub owner: Option<Entity>,
+    /// Where its owner was at the last look.
+    pub at: Vec3,
+    /// What it holds is from a file: nothing captures that again.
+    pub loaded: bool,
+    /// How far from the cameras its owner's box is, if it can do without the
+    /// slot and take one again later: it captures by itself.
+    pub away: Option<f32>,
+    /// A nearer probe is to have it.
+    pub leaves: bool,
+    /// How much of it gives way to the sky, 0 to 1: it fades out for that.
+    pub hidden: f32,
+}
+
+/// Seconds in which a probe fades out of a slot, and the next one in.
+const PASS_ON: f32 = 0.5;
+
 impl ProbeAssets {
+    /// The slot of `e`, from 1, if it has one.
+    pub fn slot_of(&self, e: Entity) -> Option<u32> {
+        let at = self.slots.iter().position(|s| s.owner == Some(e))?;
+        Some(at as u32 + 1)
+    }
+
+    /// Takes `slot` (from 1) from its owner; nothing of its content is shown
+    /// again.
+    pub fn free(&mut self, slot: u32) {
+        let hidden = self.slots[slot as usize - 1].hidden;
+        self.slots[slot as usize - 1] = ProbeSlot {
+            hidden,
+            ..Default::default()
+        };
+        self.refresh.slots[slot as usize - 1] = Refreshing::default();
+        if self.refresh.active == Some(slot) {
+            self.refresh.active = None;
+        }
+        self.pending.retain(|&(s, _)| s != slot);
+        self.uploads.retain(|(s, _)| *s != slot);
+    }
+
+    /// Passes slots on, in a frame of `dt` seconds: with a probe waiting that
+    /// is clearly nearer than the furthest one that has a slot, that one fades
+    /// out, and is done when this gives its slot. `next` is how far away the
+    /// nearest waiting probe is.
+    pub fn pass_on(&mut self, dt: f32, next: Option<f32>) -> Option<u32> {
+        let step = if dt.is_finite() { dt.max(0.0) / PASS_ON } else { 0.0 };
+        let leaving = self.slots.iter().position(|s| s.leaves);
+        let furthest = leaving.or_else(|| {
+            let away = |i: usize| self.slots[i].away.unwrap_or(-1.0);
+            (0..4)
+                .filter(|&i| self.slots[i].owner.is_some() && self.slots[i].away.is_some())
+                .max_by(|&a, &b| away(a).total_cmp(&away(b)))
+        });
+        for (i, slot) in self.slots.iter_mut().enumerate() {
+            let away = slot.away.filter(|_| furthest == Some(i));
+            slot.leaves = match (away, next) {
+                // Once it goes it only comes back if it is the nearer one.
+                (Some(away), Some(next)) if slot.leaves => next < away,
+                (Some(away), Some(next)) => next * 1.25 + 0.5 < away,
+                _ => false,
+            };
+            slot.hidden = if slot.leaves {
+                (slot.hidden + step).min(1.0)
+            } else {
+                (slot.hidden - step).max(0.0)
+            };
+        }
+        let done = self.slots.iter().position(|s| s.leaves && s.hidden >= 1.0)?;
+        Some(done as u32 + 1)
+    }
+
     /// Takes this frame's requests (see `Ctx::collect_views`).
     pub fn take_requests(&mut self) {
         self.in_flight.clear();
@@ -544,7 +627,8 @@ impl ProbeAssets {
     }
 }
 
-/// Packed frame metadata; also the shader uniform layout.
+/// Packed frame metadata; also the shader uniform layout. `params`: the
+/// intensity, whether it has walls, and how much of it gives way to the sky.
 #[repr(C)]
 #[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
 #[doc(hidden)]
