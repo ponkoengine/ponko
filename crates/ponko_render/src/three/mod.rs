@@ -1694,7 +1694,8 @@ pub struct Lighting {
     /// Whether the sun casts shadows, and point and spot lights with
     /// `shadows` set too (off turns every shadow off). Default on.
     pub shadows: bool,
-    /// How far from the camera shadows reach, in world units. Default 60.
+    /// How far from the camera shadows reach, in world units. What throws
+    /// them may be up to eight times as far towards the sun. Default 60.
     pub shadow_distance: f32,
     /// How many shadow maps (cascades) share that distance, 1 to 4: each
     /// covers a stretch further out than the one before, so shadows stay
