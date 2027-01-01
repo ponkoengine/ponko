@@ -27,6 +27,11 @@ half = { version = "2.7.1", optional = true }
 # Baked lighting is kept compressed.
 lz4_flex = "0.13.1"
 rayon = "1.12.0"
+# The CPU's FFT for the water kit's waves from a spectrum (feature `3d`):
+# the most used Rust FFT, with NEON and SSE/AVX paths picked at run time;
+# with it the field costs a fifth of what the plain radix-2 FFT it
+# replaced did (book/src/water.md, "Waves from a spectrum").
+rustfft = { version = "6.4.1", optional = true }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 smallvec = "1.16.4"
@@ -93,6 +98,8 @@ js-sys = "0.3.107"
 web-sys = { version = "0.3.107", features = ["Navigator", "Window", "Document", "HtmlCanvasElement", "OffscreenCanvas", "console", "Event", "EventTarget"] }
 
 [dev-dependencies]
+# The clock of the simulation, which the sea is drawn on.
+ponko_world = { path = "../ponko_world", version = "0.2.0", features = ["3d"] }
 # Another decoder of BC6H, to compare the baked light's blocks with.
 texture2ddecoder = "0.1.2"
 ponko_image_diff = { path = "../ponko_image_diff", version = "0.2.0" }
@@ -110,9 +117,12 @@ log = "0.4.35"
 [features]
 # The GPU renderer. Without it, one that draws nothing stands in.
 window = ["dep:wgpu", "dep:ash", "dep:winit", "dep:pollster", "dep:objc2-metal", "dep:objc2-quartz-core", "dep:objc2_06", "dep:block2", "dep:windows", "dep:libloading", "dep:wgpu-naga-bridge", "dep:xxhash-rust"]
-3d = ["dep:half"]
+3d = ["dep:half", "dep:rustfft"]
 inspector = ["window", "dep:egui", "dep:egui-wgpu"]
 embed = ["window"]
+# The WASM SIMD of the FFT behind the waves from a spectrum (see the engine's
+# `Cargo.toml`).
+wasm-simd = ["rustfft?/wasm_simd"]
 compressed-textures = []
 mesh-simplify = ["3d", "dep:meshopt"]
 video = []

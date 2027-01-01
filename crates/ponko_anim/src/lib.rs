@@ -3,6 +3,7 @@
 #![warn(missing_docs)]
 
 pub mod graph;
+pub mod path;
 pub mod skeleton2d;
 
 /// What the engine reads and draws skeletons with. Not part of the API.
@@ -15,9 +16,10 @@ pub mod internal {
 /// a game has it, `ponko::skeleton2d::...`.
 #[doc(hidden)]
 pub mod ponko {
-    pub use crate::{graph as anim, skeleton2d};
+    pub use crate::{graph as anim, path, skeleton2d};
     pub use ponko_base::{d2, ease as tween, error, texture};
     pub mod prelude {
+        pub use crate::path::Path;
         pub use ponko_base::prelude::*;
         pub use ponko_ecs::World;
 

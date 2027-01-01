@@ -132,9 +132,9 @@ WaterGlint.strength  glint           # prefixed in the flat C struct, with the s
 WaterGlint.sharpness glint_sharpness # same
 WaterGlint.low_sun   -               # not bound yet: C and C++ glints are the same at every sun height (the default)
 
-struct Wave Wave src/water/waves.rs PonkoWave
+struct Wave Wave crates/ponko_render/src/three/water/waves.rs PonkoWave
 
-struct WaveSpectrum WaveSpectrum src/water/spectrum.rs PonkoWaveSpectrum
+struct WaveSpectrum WaveSpectrum crates/ponko_render/src/three/water/spectrum.rs PonkoWaveSpectrum
 
 struct ParticleSettings2D ParticleSettings2D src/particles2d.rs PonkoParticleSettings2D
 ParticleSettings2D.lifetime         lifetime_min         # a range is a _min and a _max field

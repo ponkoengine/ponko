@@ -95,7 +95,7 @@ pub struct RoadLane {
 }
 
 /// What a [`RoadKind`] looks like. Colours are multiplied into the materials
-/// of the [`RoadView`](super::RoadView).
+/// of the `RoadView`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RoadLook {

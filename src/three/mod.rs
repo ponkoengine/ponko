@@ -90,7 +90,7 @@ pub use far_terrain::FarTerrain;
 pub use large_terrain::LargeTerrainColliders;
 pub use large_terrain::{
     LARGE_TERRAIN_MAX_LEVELS, LargeTerrain, LargeTerrainDesc, LargeTerrainStats, LargeTerrainTile, TerrainHit,
-    TerrainRegion, TerrainSample,
+    TerrainSample,
 };
 mod texture_array;
 pub(crate) use files::{Files3D, SharedImage};

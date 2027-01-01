@@ -115,7 +115,7 @@ pub struct WaveSample {
 /// One wave's numbers as both sides use them: direction (unit), `k`,
 /// amplitude, horizontal amplitude, `ω`, phase.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct WaveTerm {
+pub struct WaveTerm {
     pub dir: Vec2,
     pub k: f32,
     pub amplitude: f32,
@@ -190,7 +190,7 @@ impl Serialize for Waves {
 /// about 33 km, precise to 4 mm against ripples 25 cm long and more. The
 /// patterns don't repeat, so each time the shifts add up past it they
 /// change once (not the waves, which follow exactly).
-pub(crate) const DETAIL_PERIOD: f64 = 65536.0;
+pub const DETAIL_PERIOD: f64 = 65536.0;
 
 impl Default for Waves {
     fn default() -> Self {
@@ -247,7 +247,8 @@ impl Waves {
         self.spectrum.as_ref().map(|s| s.settings)
     }
 
-    pub(crate) fn spectrum_field(&self) -> Option<&Arc<SpectrumField>> {
+    #[doc(hidden)]
+    pub fn spectrum_field(&self) -> Option<&Arc<SpectrumField>> {
         self.spectrum.as_ref()
     }
 
@@ -368,17 +369,20 @@ impl Waves {
         self.terms.iter().map(|t| t.sway).sum()
     }
 
-    pub(crate) fn terms(&self) -> &[WaveTerm] {
+    #[doc(hidden)]
+    pub fn terms(&self) -> &[WaveTerm] {
         &self.terms
     }
 
     /// Where a spectrum's field is read from (see the field's docs).
-    pub(crate) fn spectrum_offset(&self) -> Vec2 {
+    #[doc(hidden)]
+    pub fn spectrum_offset(&self) -> Vec2 {
         self.spectrum_offset
     }
 
     /// Where the small patterns are read from (see the field's docs).
-    pub(crate) fn detail_offset(&self) -> Vec2 {
+    #[doc(hidden)]
+    pub fn detail_offset(&self) -> Vec2 {
         self.detail_offset
     }
 
@@ -388,7 +392,8 @@ impl Waves {
     /// (worked out in `f64` and kept within a turn, so no precision is
     /// lost however far the origin goes); a spectrum's field is read
     /// `delta` further on, within its tile (it repeats every tile).
-    pub(crate) fn shift_origin(&mut self, delta: DVec2) {
+    #[doc(hidden)]
+    pub fn shift_origin(&mut self, delta: DVec2) {
         let turn = |phase: f32, k: f32, dir: Vec2| {
             (f64::from(phase) + f64::from(k) * dir.as_dvec2().dot(delta)).rem_euclid(std::f64::consts::TAU) as f32
         };
@@ -493,7 +498,8 @@ impl Waves {
     }
 
     /// [`sample`](Self::sample) at rest point `p`.
-    pub(crate) fn sample_rest(&self, p: Vec2, t: f32) -> WaveSample {
+    #[doc(hidden)]
+    pub fn sample_rest(&self, p: Vec2, t: f32) -> WaveSample {
         if let Some(s) = &self.spectrum {
             return s
                 .field(t, true)
@@ -528,7 +534,7 @@ impl Waves {
 }
 
 /// `v` as a WGSL float literal that reads back as the same `f32`.
-pub(crate) fn lit(v: f32) -> String {
+pub fn lit(v: f32) -> String {
     let s = format!("{v:?}");
     if s.contains('.') || s.contains('e') {
         s

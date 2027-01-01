@@ -7,8 +7,9 @@
 
 use std::fmt::Write;
 
-use super::waves::{Waves, lit};
+use super::Waves;
 use super::{WaterDesc, WaterReflection};
+use ponko_render::three::water::waves::lit;
 
 /// The contact ripple simulation, a compute pass over the ripple target:
 /// red is the height, green how far it rose in the last step (the wave

@@ -28,19 +28,11 @@
 
 #![deny(missing_docs)]
 
-mod crossing;
-mod earth;
-mod kind;
-mod mesh;
-mod network;
-mod plan;
 mod view;
-mod way;
 
-pub use crossing::{RoadLaneId, RoadTurn};
-pub use earth::RoadEarth;
-pub use kind::{RoadBar, RoadKind, RoadLane, RoadLook, RoadPost};
-pub use network::{JointId, PieceId, RoadChange, RoadJoint, RoadNetwork, RoadPiece, RoadSnap, RoadSpot};
-pub use plan::{Bend, RoadGround, RoadOptions, RoadPlan, RoadProblem};
+pub use ponko_render::three::roads::{
+    Bend, JointId, PieceId, RoadBar, RoadChange, RoadEarth, RoadGround, RoadJoint, RoadKind, RoadLane, RoadLaneId,
+    RoadLook, RoadNetwork, RoadOptions, RoadPiece, RoadPlan, RoadPost, RoadProblem, RoadSnap, RoadSpot, RoadTurn,
+    RoadWay, RoadWaySpot, RoadWayTurn,
+};
 pub use view::RoadView;
-pub use way::{RoadWay, RoadWaySpot, RoadWayTurn};

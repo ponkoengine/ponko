@@ -17,6 +17,7 @@ use glam::{Mat4, Vec3, Vec4};
 
 use super::instances::{Batch, InstanceBatchOptions};
 use crate::color::Color;
+use ponko_anim::path::Path;
 use ponko_base::curve::{PathEnd, smooth_line};
 
 /// The most paths one batch has (an instance's path index takes 24 bits).
@@ -65,6 +66,13 @@ pub struct InstancePath {
     /// For a smooth curve: straight segments between two points (at least
     /// 1). More follow the curve closer and cost a little more to look up.
     pub samples: u32,
+}
+
+/// The same line that followers of the path go along.
+impl From<&Path> for InstancePath {
+    fn from(path: &Path) -> Self {
+        Self::polyline(path.line()).with_closed(path.is_closed())
+    }
 }
 
 impl Default for InstancePath {

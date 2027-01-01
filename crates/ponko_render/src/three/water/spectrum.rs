@@ -141,7 +141,7 @@ impl WaveSpectrum {
 
 /// A complex number (the spectrum's and the FFT's).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub(crate) struct C {
+pub struct C {
     pub re: f32,
     pub im: f32,
 }
@@ -186,7 +186,7 @@ impl C {
 /// One moment of the field, `n` x `n` texels row by row (z rows of x):
 /// height, sway along x and z, and the surface's velocity.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Field {
+pub struct Field {
     pub t: f32,
     pub n: usize,
     /// Height, sway x, sway z, rising speed (the GPU texel's layout).
@@ -198,7 +198,7 @@ pub(crate) struct Field {
 /// The spectrum made from a [`WaveSpectrum`]: its random start and each
 /// wave vector's direction and speed, and the last moments the CPU worked out.
 #[derive(Debug)]
-pub(crate) struct SpectrumField {
+pub struct SpectrumField {
     pub settings: WaveSpectrum,
     pub n: usize,
     /// Per texel of the spectrum: `h0(k)` and `conj(h0(-k))`.
@@ -250,11 +250,29 @@ const KEPT_MOMENTS: usize = 3;
 /// are drawn at, that far between them (within the period: see
 /// `water::drawn_steps`).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct DrawnSteps {
+pub struct DrawnSteps {
     pub t0: f32,
     pub t1: f32,
     pub between: f32,
     pub at: f32,
+}
+
+impl DrawnSteps {
+    /// The frame drawn `between` (0 to 1) of the way from tick `tick` of the
+    /// simulation to the next, with `step` seconds a tick.
+    #[must_use]
+    pub fn at(tick: u64, step: f64, between: f32) -> Self {
+        let between = between.clamp(0.0, 1.0);
+        let t0 = tick as f64 * step;
+        let at = t0 + f64::from(between) * step;
+        let period = f64::from(SPECTRUM_PERIOD);
+        Self {
+            t0: t0 as f32,
+            t1: ((tick + 1) as f64 * step) as f32,
+            between,
+            at: (at - (at / period).floor() * period) as f32,
+        }
+    }
 }
 
 /// The CPU's moments and its work space: kept between frames, so a new
@@ -335,7 +353,7 @@ fn gaussian(seed: u32, i: usize, j: usize) -> (f32, f32) {
 
 /// The wave speed `ω` of wave number `k` (rad/m) in deep water, rounded
 /// down to a whole number of turns per [`SPECTRUM_PERIOD`].
-pub(crate) fn omega(k: f32) -> f32 {
+pub fn omega(k: f32) -> f32 {
     turns(k) as f32 * (TAU / SPECTRUM_PERIOD)
 }
 
@@ -344,7 +362,7 @@ fn turns(k: f32) -> u32 {
     ((WAVE_GRAVITY * k).sqrt() / (TAU / SPECTRUM_PERIOD)).floor() as u32
 }
 /// `t` folded into one period (the shader does the same).
-pub(crate) fn wrap_time(t: f32) -> f32 {
+pub fn wrap_time(t: f32) -> f32 {
     let t = f64::from(t);
     let p = f64::from(SPECTRUM_PERIOD);
     (t - (t / p).floor() * p) as f32
@@ -442,7 +460,7 @@ impl SpectrumField {
     /// faster than steps: two moments once, then one a step instead of one
     /// a frame); a frame otherwise never works out more than one moment.
     /// Otherwise it is the moment at `s.at`. Returns whether it blended.
-    pub(crate) fn write_drawn(&self, s: DrawnSteps, floating: bool, out: &mut Vec<u16>) -> bool {
+    pub fn write_drawn(&self, s: DrawnSteps, floating: bool, out: &mut Vec<u16>) -> bool {
         if self.shares(s, floating) {
             let (a, b) = (self.field(s.t0, floating), self.field(s.t1, floating));
             write_half_texels_between(&a.texels, &b.texels, s.between, out);
@@ -470,7 +488,7 @@ impl SpectrumField {
     /// The surface's height at rest point `at` as drawn from `steps` (see
     /// [`write_drawn`](Self::write_drawn)): from the two kept moments, no
     /// new one.
-    pub(crate) fn drawn_height(&self, at: Vec2, s: DrawnSteps) -> f32 {
+    pub fn drawn_height(&self, at: Vec2, s: DrawnSteps) -> f32 {
         let tile = self.settings.tile.max(1.0);
         let (a, b) = (self.field(s.t0, false), self.field(s.t1, false));
         let height = |f: &Field| f.displace(f.rest_point(at, tile), tile).y;
@@ -722,7 +740,7 @@ impl Field {
 /// with `v`'s sign. Branch-free (a loop of it vectorises): the sum with
 /// 0.5 rounds a subnormal half's bits into place, and a normal one's
 /// exponent is rebiased in the same add that rounds its mantissa.
-pub(crate) fn f16_bits(v: f32) -> u16 {
+pub fn f16_bits(v: f32) -> u16 {
     let x = v.to_bits();
     let sign = (x >> 16) & 0x8000;
     let a = x & 0x7fff_ffff;
@@ -772,7 +790,7 @@ fn write_halves(src: &[f32], dst: &mut [u16]) {
 
 /// `texels` as an RGBA half-float upload, into `out` (kept between
 /// frames; its bytes are what `write_render_target` takes).
-pub(crate) fn write_half_texels(texels: &[[f32; 4]], out: &mut Vec<u16>) {
+pub fn write_half_texels(texels: &[[f32; 4]], out: &mut Vec<u16>) {
     let src = texels.as_flattened();
     out.resize(src.len(), 0);
     write_halves(src, out);
@@ -1019,7 +1037,7 @@ mod tests {
 
     /// The CPU field's cost per new moment, the reference (the first FFT) and
     /// the fast one, interleaved run after run. Run by hand in release:
-    /// `cargo test -p ponko --lib --features 3d --release cpu_field_cost -- --ignored --nocapture`.
+    /// `cargo test -p ponko_render --lib --features 3d --release cpu_field_cost -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn cpu_field_cost() {
@@ -1187,7 +1205,7 @@ mod tests {
     /// with something floating (`upload_and_buoyancy_frame`), before (no
     /// guessing: the upload's moment worked out again for buoyancy) and
     /// after, run after run. Run by hand in release:
-    /// `cargo test -p ponko --lib --features 3d --release upload_and_buoyancy_frame_cost -- --ignored --nocapture`.
+    /// `cargo test -p ponko_render --lib --features 3d --release upload_and_buoyancy_frame_cost -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn upload_and_buoyancy_frame_cost() {
@@ -1233,8 +1251,8 @@ mod tests {
     /// upload between the steps, unless it is the last frame's (as
     /// `Water::update`).
     struct Frames {
-        clock: crate::time::Clock,
-        time: crate::time::Time,
+        clock: ponko_world::time::Clock,
+        time: ponko_world::time::Time,
         upload: Vec<u16>,
         /// The steps last drawn between, and whether the upload blended.
         drawn: Option<(DrawnSteps, bool)>,
@@ -1245,11 +1263,16 @@ mod tests {
         query: bool,
     }
 
+    /// `drawn_steps` of the engine's `water`.
+    fn drawn_steps(time: &ponko_world::time::Time) -> DrawnSteps {
+        DrawnSteps::at(time.sim_tick(), time.sim_step(), time.fixed_alpha())
+    }
+
     impl Frames {
         fn new() -> Self {
             Self {
-                clock: crate::time::Clock::new(50),
-                time: crate::time::Time::new(1.0 / 50.0),
+                clock: ponko_world::time::Clock::new(50),
+                time: ponko_world::time::Time::new(1.0 / 50.0),
                 upload: Vec::new(),
                 drawn: None,
                 uploads: 0,
@@ -1269,7 +1292,7 @@ mod tests {
                 }
                 self.time.advance_tick();
             }
-            let steps = crate::water::drawn_steps(&self.time);
+            let steps = drawn_steps(&self.time);
             if self.query {
                 drop(spectrum.field(steps.at, false));
             }
@@ -1370,7 +1393,7 @@ mod tests {
         let mut frames = Frames::new();
         for i in 0..40 {
             frames.frame(&spectrum, frame_dt(60.0, i), true);
-            let at = crate::water::drawn_steps(&frames.time).at;
+            let at = drawn_steps(&frames.time).at;
             assert!(
                 (f64::from(at) - frames.time.elapsed()).abs() < 1e-5,
                 "frame {i}: on the frame's clock"
@@ -1378,14 +1401,14 @@ mod tests {
         }
         frames.time.pause();
         frames.frame(&spectrum, 1.0 / 60.0, true);
-        let paused = crate::water::drawn_steps(&frames.time);
+        let paused = drawn_steps(&frames.time);
         for _ in 0..30 {
             frames.frame(&spectrum, 1.0 / 60.0, true);
         }
-        assert_eq!(crate::water::drawn_steps(&frames.time), paused, "the waves stand still");
+        assert_eq!(drawn_steps(&frames.time), paused, "the waves stand still");
         frames.time.resume();
         frames.frame(&spectrum, 1.0 / 60.0, true);
-        let resumed = crate::water::drawn_steps(&frames.time).at;
+        let resumed = drawn_steps(&frames.time).at;
         let behind = frames.time.elapsed() - f64::from(resumed);
         assert!(
             behind > 0.45,
@@ -1537,7 +1560,7 @@ mod tests {
     /// frame and the thread's CPU time a frame (a busy machine stretches
     /// the wall clock), over 60 frames, run after run. Run by hand in
     /// release:
-    /// `cargo test -p ponko --lib --features 3d --release variable_frame_rate_cost -- --ignored --nocapture`.
+    /// `cargo test -p ponko_render --lib --features 3d --release variable_frame_rate_cost -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn variable_frame_rate_cost() {
@@ -1789,7 +1812,7 @@ mod tests {
 
     /// Every one of the 2^32 floats converts as the reference does. Takes
     /// a few seconds in release (minutes in debug): run by hand,
-    /// `cargo test -p ponko --lib --features 3d --release every_float_converts_as_the_reference -- --ignored`.
+    /// `cargo test -p ponko_render --lib --features 3d --release every_float_converts_as_the_reference -- --ignored`.
     #[test]
     #[ignore]
     fn every_float_converts_as_the_reference() {
@@ -1819,7 +1842,7 @@ mod tests {
     /// a time, by cases) and after (the CPU's own conversion where it has
     /// one), against a moment of the CPU field: thread CPU time per
     /// upload, the medians of five runs of 100. Run by hand in release:
-    /// `cargo test -p ponko --lib --features 3d --release half_upload_cost -- --ignored --nocapture`.
+    /// `cargo test -p ponko_render --lib --features 3d --release half_upload_cost -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn half_upload_cost() {

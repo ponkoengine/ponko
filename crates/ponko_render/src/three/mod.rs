@@ -175,6 +175,8 @@ pub use crate::render::{ShaderDiagnostic, ShaderKind};
 #[doc(hidden)]
 pub use shader_status::{COMPUTE_STAND_IN, EFFECT_STAND_IN};
 #[doc(hidden)]
+pub mod roads;
+#[doc(hidden)]
 pub mod settings;
 #[doc(hidden)]
 pub mod sky;
@@ -185,6 +187,10 @@ pub mod target;
 pub mod terrain;
 #[doc(hidden)]
 pub mod terrain_height;
+mod terrain_region;
+#[doc(hidden)]
+pub mod water;
+pub use terrain_region::TerrainRegion;
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
 pub mod test_alloc;
