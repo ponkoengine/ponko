@@ -315,6 +315,63 @@ impl Link {
     }
 }
 
+/// Where a character's animation took it in the frames since the last step
+/// ([root motion](ponko_render::three::CharacterAnimator::with_root_motion)),
+/// in the world, and in how much time. The steps walk it there, so that walls
+/// stop it and stairs lift it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct Ahead {
+    way: Vec3,
+    time: f32,
+}
+
+impl Ahead {
+    /// More than this isn't made up for: the steps were paused.
+    const LONGEST: f32 = 0.25;
+
+    fn add(&mut self, way: Vec3, time: f32) {
+        if !way.is_finite() {
+            return;
+        }
+        self.way += way;
+        self.time += time;
+        if self.time > Self::LONGEST {
+            self.way *= Self::LONGEST / self.time;
+            self.time = Self::LONGEST;
+        }
+    }
+
+    /// What of it a step of `dt` goes: as much as was played in that time, so
+    /// that it is as smooth with frames longer or shorter than the steps.
+    fn part(&self, dt: f32) -> Self {
+        // A tenth at least, if an animation plays faster than the game.
+        let share = if self.time <= dt {
+            1.0
+        } else {
+            (dt / self.time).max(0.1)
+        };
+        Self {
+            way: self.way * share,
+            time: self.time * share,
+        }
+    }
+}
+
+impl Physics3D {
+    /// Has character `e` go `way` in the next steps, which was played in
+    /// `time`. False if it has no body yet.
+    pub(crate) fn walk_ahead(&mut self, e: Entity, way: Vec3, time: f32) -> bool {
+        let Some(link) = self.links.get_mut(e) else {
+            return false;
+        };
+        let walks = matches!(link.kind, LinkKind::Character(_));
+        if walks {
+            link.ahead.add(way, time);
+        }
+        walks
+    }
+}
+
 /// Memory the controller reuses every step: the engine's share of a step
 /// allocates nothing once these have grown. What is left per character per
 /// tick (about 8 small allocations) is inside rapier's
@@ -341,6 +398,8 @@ pub(super) struct Plan {
     feet: Vec3,
     velocity: Vec3,
     desired: Vec3,
+    /// What of `desired` its animation wanted.
+    ahead: Ahead,
     moved: rapier3d::control::EffectiveCharacterMovement,
     /// What it stands on after the move, and how fast that takes it along.
     ground: Option<(Ground3D, Vec3)>,
@@ -378,7 +437,8 @@ fn plan(physics: &Physics3D, e: Entity, c: &Character3D, dt: f32, hits: &mut Vec
     let body = link.body;
     let feet = physics.world.bodies.get(body).map(|b| from_rp(b.translation()))?;
     hits.clear();
-    let plan = plan_from(physics, Some(body), capsule, c, feet, dt, Some(hits));
+    let ahead = link.ahead.part(dt);
+    let plan = plan_from(physics, Some(body), capsule, c, feet, dt, ahead, Some(hits));
     if c.push_mass > 0.0 {
         hits.retain(|h| physics.is_dynamic(h.handle));
     } else {
@@ -408,7 +468,9 @@ impl Physics3D {
 const TREAD: f32 = 0.6;
 
 /// `c`'s move from `feet`, against the world as it stands, looking through
-/// `body` (its own) if it has one. `hits` gets every collider it walked into.
+/// `body` (its own) if it has one. Its animation takes it `ahead`. `hits` gets
+/// every collider it walked into.
+#[allow(clippy::too_many_arguments)]
 fn plan_from(
     physics: &Physics3D,
     body: Option<rp::RigidBodyHandle>,
@@ -416,6 +478,7 @@ fn plan_from(
     c: &Character3D,
     feet: Vec3,
     dt: f32,
+    ahead: Ahead,
     mut hits: Option<&mut Vec<CharacterCollision>>,
 ) -> Plan {
     crate::collision::check_max_slope(c.max_slope);
@@ -447,7 +510,7 @@ fn plan_from(
     } else {
         velocity += gravity * c.gravity_scale * dt;
     }
-    let desired = velocity * dt;
+    let desired = velocity * dt + ahead.way;
     let shape = capsule.shape();
     let center = rp::Pose::from_translation(to_rp(feet + up * capsule.center()));
     let filter_groups = groups_to_rp(physics.layers.groups(capsule.layer));
@@ -518,6 +581,7 @@ fn plan_from(
         feet,
         velocity,
         desired,
+        ahead,
         moved,
         ground,
         ride,
@@ -729,7 +793,7 @@ impl Physics3D {
         {
             capsule = capsule.or_as_it_was(has, self, link.body, feet);
         }
-        let plan = plan_from(self, body, capsule, character, feet, dt, None);
+        let plan = plan_from(self, body, capsule, character, feet, dt, Ahead::default(), None);
         feet + plan.end(character)
     }
 }
@@ -813,6 +877,10 @@ pub(super) fn move_characters(physics: &mut Physics3D, world: &mut World, dt: f3
             continue;
         };
         let moved_by = plan.end(character);
+        if let Some(link) = physics.links.get_mut(e) {
+            link.ahead.way -= plan.ahead.way;
+            link.ahead.time -= plan.ahead.time;
+        }
         if let Some(b) = physics.world.bodies.get_mut(body) {
             b.set_next_kinematic_translation(to_rp(plan.feet + moved_by));
         }

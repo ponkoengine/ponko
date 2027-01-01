@@ -951,6 +951,8 @@ pub struct Animator {
     /// Extraction uses this joint's local axes, so normally choose a hierarchy root.
     pub root_joint: usize,
     /// Apply extracted motion to the entity Transform3D during automatic updates.
+    /// A `d3::Character` walks it in the next physics steps instead, and a
+    /// `d3::NavAgent` with a destination only turns.
     /// Implies extraction, even when extract_root_motion is false.
     pub apply_root_motion: bool,
     /// Skip automatic engine updates; manual calls still work.

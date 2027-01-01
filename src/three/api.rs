@@ -40,6 +40,38 @@ use crate::time::{Passed, RealTime};
 use crate::{assets, ctx::Ctx};
 use ponko_ecs::World;
 
+/// What moves an entity besides its animation: the steps move a walking
+/// character, so that walls stop it, and an agent on its way goes by itself.
+mod movers {
+    #[cfg(feature = "physics3d")]
+    pub type Walker<'w> = Option<&'w crate::d3::Character>;
+    #[cfg(feature = "navmesh")]
+    pub type Agent<'w> = Option<&'w crate::d3::NavAgent>;
+    // Nothing of the kind: what every entity has.
+    #[cfg(not(feature = "physics3d"))]
+    pub type Walker<'w> = ponko_ecs::Entity;
+    #[cfg(not(feature = "navmesh"))]
+    pub type Agent<'w> = ponko_ecs::Entity;
+
+    /// Whether the clips leave the place of the entity to one of the two.
+    #[cfg_attr(not(all(feature = "physics3d", feature = "navmesh")), allow(unused_variables))]
+    pub fn has_own(walker: Walker, agent: Agent) -> bool {
+        #[cfg(feature = "physics3d")]
+        if walker.is_some() {
+            return true;
+        }
+        is_on_its_way(agent)
+    }
+
+    #[cfg_attr(not(feature = "navmesh"), allow(unused_variables))]
+    pub fn is_on_its_way(agent: Agent) -> bool {
+        #[cfg(feature = "navmesh")]
+        return agent.is_some_and(|agent| agent.destination.is_some());
+        #[cfg(not(feature = "navmesh"))]
+        false
+    }
+}
+
 /// A glTF file's nodes, the mesh made for each node that has one (one
 /// for all the nodes of one glTF mesh), and
 /// where the file is on disk, when it is a file
@@ -3330,16 +3362,18 @@ impl Ctx {
             &mut Skeleton,
             Option<&mut super::Transform3D>,
             Option<&RealTime>,
+            movers::Walker,
+            movers::Agent,
         )>();
         #[cfg(feature = "physics3d")]
         let mut animated = animated.filter::<ponko_ecs::Without<crate::d3::Ragdoll>>();
         // Clocks, events and root motion; the poses come when they are read.
-        animated.par_for_each(|(animator, skeleton, transform, real)| {
+        animated.par_for_each(|(animator, skeleton, transform, real, walker, agent)| {
             if animator.manual {
                 return;
             }
             animator.update(passed.of(real), skeleton);
-            if let (true, Some(t)) = (animator.apply_root_motion, transform) {
+            if let (true, Some(t), false) = (animator.apply_root_motion, transform, movers::has_own(walker, agent)) {
                 animator.root_motion().apply(t);
             }
         });
@@ -3349,15 +3383,60 @@ impl Ctx {
             &mut Skeleton,
             Option<&mut super::Transform3D>,
             Option<&RealTime>,
+            movers::Walker,
+            movers::Agent,
         )>();
         #[cfg(feature = "physics3d")]
         let mut characters = characters.filter::<ponko_ecs::Without<crate::d3::Ragdoll>>();
-        characters.par_for_each(|(animator, skeleton, transform, real)| {
+        characters.par_for_each(|(animator, skeleton, transform, real, walker, agent)| {
             animator.update(passed.of(real), skeleton);
-            if let (true, Some(t)) = (animator.moves(), transform) {
+            if let (true, Some(t), false) = (animator.moves(), transform, movers::has_own(walker, agent)) {
                 animator.root_motion().apply(t);
             }
         });
+        #[cfg(feature = "physics3d")]
+        self.walk_characters(passed);
+    }
+
+    /// Takes walking characters where their clips moved them in this frame:
+    /// the turn at once, the way in the next steps.
+    #[cfg(feature = "physics3d")]
+    fn walk_characters(&mut self, passed: Passed) {
+        let physics = &mut self.physics3d;
+        self.world
+            .query::<(
+                ponko_ecs::Entity,
+                &mut super::Transform3D,
+                Option<&super::Animator>,
+                Option<&super::CharacterAnimator>,
+                Option<&RealTime>,
+                movers::Agent,
+            )>()
+            .filter::<(
+                ponko_ecs::With<crate::d3::Character>,
+                ponko_ecs::Without<crate::d3::Ragdoll>,
+            )>()
+            .for_each(|(e, t, animator, character, real, agent)| {
+                let easy = character
+                    .filter(|a| a.moves())
+                    .map(super::CharacterAnimator::root_motion);
+                let own = animator.filter(|a| a.apply_root_motion && !a.manual);
+                let Some(motion) = own.map(super::Animator::root_motion).or(easy) else {
+                    return;
+                };
+                let from = *t;
+                let mut to = from;
+                motion.apply(&mut to);
+                let way = to.position - from.position;
+                let goes = way != Vec3::ZERO && !movers::is_on_its_way(agent);
+                // Before its first step it has no body, and nothing holds it.
+                if goes && !physics.walk_ahead(e, way, passed.of(real)) {
+                    t.position = to.position;
+                }
+                if to.rotation != from.rotation {
+                    t.rotation = to.rotation;
+                }
+            });
     }
 
     /// The screen effects, target effects and compute passes (of both

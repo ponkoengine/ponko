@@ -665,6 +665,8 @@ struct Link {
     /// a transform that is anywhere else at a step is your change.
     prev: Pose,
     curr: Pose,
+    /// Where its animation takes a character in the next steps.
+    ahead: character::Ahead,
     /// Its entity is disabled: the body keeps its place and speed, out of
     /// the simulation. Only of what moves (see `switch_off`).
     off: bool,
@@ -1878,6 +1880,7 @@ impl Physics3D {
                 pushed: Velocity3D::default(),
                 prev: pose,
                 curr: pose,
+                ahead: character::Ahead::default(),
                 off: false,
                 seen: self.step,
             },
@@ -2733,6 +2736,7 @@ fn sync_one(
         // A teleport isn't blended.
         link.curr = Pose::of(t);
         link.prev = link.curr;
+        link.ahead = character::Ahead::default();
         let rotation = match kind {
             LinkKind::Body(..) | LinkKind::Terrain(..) => link.curr.rotation,
             LinkKind::Character(_) => Quat::IDENTITY,

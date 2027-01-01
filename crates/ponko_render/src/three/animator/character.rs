@@ -703,6 +703,10 @@ impl CharacterAnimator {
     /// [`Transform`](crate::d3::Transform), as with
     /// [`Animator::apply_root_motion`]. The joint is the topmost one that
     /// the clips carry along.
+    ///
+    /// A `d3::Character` walks that way in the next physics steps: walls stop
+    /// it. A `d3::NavAgent` with a destination only turns: it goes at its own
+    /// speed.
     #[must_use]
     pub fn with_root_motion(mut self, on: bool) -> Self {
         self.set_root_motion(on);
