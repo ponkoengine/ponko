@@ -36,6 +36,38 @@ const INNER: [(&str, &str); 9] = [
     ("radio_group", "Radio Buttons"),
 ];
 
+/// A box as menus have them, to see a theme on.
+pub fn some_panel() -> Value {
+    json!({ "kind": "panel", "layout": { "width": 420, "gap": 16 }, "children": [
+        { "kind": "title", "text": "Options" },
+        { "kind": "grid", "layout": { "columns": [1, 2], "align": "center", "gap": [16, 12] }, "children": [
+            { "kind": "label", "text": "Music" },
+            { "kind": "slider", "value": 0.7 },
+            { "kind": "label", "text": "Language" },
+            { "kind": "dropdown", "items": ["English", "Deutsch", "Español"], "selected": 0 },
+            { "kind": "label", "text": "Full screen" },
+            { "kind": "toggle", "value": true }
+        ] },
+        { "kind": "row", "layout": { "spread": "end" }, "children": [
+            { "kind": "button", "text": "Back" },
+            { "kind": "button", "text": "Done", "style": "primary" }
+        ] }
+    ] })
+}
+
+/// Widgets without a box around them, to see a theme on.
+pub fn some_widgets() -> Value {
+    json!({ "kind": "column", "layout": { "width": 300, "gap": 14 }, "children": [
+        { "kind": "title", "text": "Heading" },
+        { "kind": "label", "text": "A line of text" },
+        { "kind": "button", "text": "Play", "style": "primary" },
+        { "kind": "button", "text": "Quit" },
+        { "kind": "progress", "value": 0.6, "layout": { "height": 14 } },
+        { "kind": "text_input", "placeholder": "Your name" },
+        { "kind": "list", "items": ["First", "Second", "Third"], "selected": 1, "layout": { "height": 130 } }
+    ] })
+}
+
 /// A theme with nothing said in it.
 pub fn blank() -> Value {
     json!({ "format": FORMAT, "version": 1, "base": "dark" })

@@ -14,6 +14,7 @@ use serde_json::json;
 
 use crate::document::Document;
 use crate::editor::{Editor, Request};
+use crate::menus::styles::{Board, Cell};
 use crate::options::Options;
 use crate::panels::files::bytes;
 use crate::pieces::Contents;
@@ -22,7 +23,7 @@ use crate::stage::{Look, Stage};
 use crate::theme::{self, size, space};
 use crate::turntable::Turntable;
 use crate::view::Camera;
-use crate::{files, icons, studio, thumbnails, widgets};
+use crate::{files, icons, menus, studio, thumbnails, widgets};
 
 /// The most of a text that is shown.
 const LONGEST: usize = 200_000;
@@ -41,6 +42,8 @@ enum Show {
     Reading(Receiver<Result<Read, String>>),
     Image(TextureHandle),
     Scene(Box<Scene>),
+    Menu(Box<Menu>),
+    Theme(Box<Board>),
     Sound(Box<Sound>),
     Font(Vec<TextureHandle>),
     Text(String),
@@ -63,6 +66,12 @@ pub struct Scene {
     pub clip: Option<String>,
     pub plays: bool,
     again: bool,
+}
+
+/// A menu as the game draws it in its window, with its example values.
+struct Menu {
+    picture: menus::preview::Preview,
+    look: menus::preview::Look,
 }
 
 struct Sound {
@@ -89,6 +98,8 @@ impl Preview {
         match &self.show {
             Show::Reading(_) => true,
             Show::Scene(scene) => scene.table.is_busy(),
+            Show::Menu(menu) => menu.picture.is_busy(),
+            Show::Theme(board) => board.ready().is_none_or(menus::preview::Preview::is_busy) && board.wrong().is_none(),
             _ => false,
         }
     }
@@ -113,12 +124,40 @@ impl Preview {
             AssetKind::Image if !ktx => read_image,
             AssetKind::Sound => read_sound,
             AssetKind::Font => read_font,
-            AssetKind::Text | AssetKind::Table | AssetKind::Shader | AssetKind::Code => read_text,
+            AssetKind::Menu => {
+                self.show = match Menu::new(editor, project, &self.name) {
+                    Ok(menu) => Show::Menu(Box::new(menu)),
+                    Err(why) => Show::Not(why),
+                };
+                return;
+            }
+            AssetKind::Theme => {
+                self.show = Show::Theme(Box::new(Board::new("preview")));
+                return;
+            }
+            AssetKind::Text
+            | AssetKind::Table
+            | AssetKind::Shader
+            | AssetKind::Code
+            | AssetKind::Project
+            | AssetKind::Controls
+            | AssetKind::Look
+            | AssetKind::Scatter
+            | AssetKind::Graph
+            | AssetKind::Timeline => read_text,
             AssetKind::Other => {
                 self.show = Show::Not("There is no preview of files like this".into());
                 return;
             }
-            _ => {
+            AssetKind::Level
+            | AssetKind::Prefab
+            | AssetKind::Effect
+            | AssetKind::Material
+            | AssetKind::Terrain
+            | AssetKind::Tilemap
+            | AssetKind::Skeleton
+            | AssetKind::Image
+            | AssetKind::Model => {
                 self.show = match Scene::new(editor, project, &self.name, self.kind) {
                     Ok(scene) => Show::Scene(Box::new(scene)),
                     Err(why) => Show::Not(why),
@@ -404,6 +443,54 @@ pub fn color(color: Color32) -> Color {
     Color::rgb(r, g, b)
 }
 
+impl Menu {
+    fn new(editor: &Editor, project: &Project, name: &str) -> Result<Self, String> {
+        let size = menus::frames::screens(editor)[0].size;
+        let mut look = menus::preview::Look::new(name, size);
+        look.theme = menus::frames::theme_of(project);
+        let picture = menus::preview::Preview::new(editor, look.clone())?;
+        Ok(Self { picture, look })
+    }
+
+    fn ui(&mut self, ui: &Ui, editor: &Editor) -> Result<(), String> {
+        let room = ui.available_rect_before_wrap();
+        let size = Vec2::from(self.look.size);
+        let fits = (room.size() / size).min_elem();
+        let ppp = ui.pixels_per_point();
+        let at = menus::frames::sharp(Rect::from_center_size(room.center(), size * fits), ppp);
+        self.look.scale = fits * ppp;
+        if self.picture.is_old(editor) {
+            self.picture = menus::preview::Preview::new(editor, self.look.clone())?;
+        }
+        self.picture.show(editor, self.look.clone());
+        if let Some(picture) = self.picture.texture() {
+            let whole = Rect::from_min_max(Pos2::ZERO, egui::pos2(1.0, 1.0));
+            ui.painter().image(picture, at, whole, Color32::WHITE);
+        }
+        Ok(())
+    }
+}
+
+/// Shows the theme `name` on a few widgets.
+fn show_theme(ui: &Ui, editor: &Editor, board: &mut Board, name: &str) {
+    let room = ui.available_rect_before_wrap();
+    let room = menus::frames::sharp(room, ui.pixels_per_point());
+    let (left, right) = Rect::from_min_size(Pos2::ZERO, room.size()).split_left_right_at_fraction(0.5);
+    let cells = [
+        (left, menus::styles::look::some_panel()),
+        (right, menus::styles::look::some_widgets()),
+    ];
+    let cells = cells.map(|(rect, node)| Cell {
+        rect,
+        node,
+        pose: None,
+        on: None,
+    });
+    let behind = menus::preview::Look::new("", [0.0; 2]).behind;
+    board.show(editor, name, &cells, room.size(), behind, false);
+    menus::styles::picture(ui, room, board, behind);
+}
+
 impl Sound {
     fn ui(&mut self, ui: &mut Ui, editor: &Editor, name: &str) -> Result<(), String> {
         let t = theme::theme(ui);
@@ -594,6 +681,11 @@ pub fn ui(ctx: &egui::Context, editor: &mut Editor) {
                 Ok(())
             }
             Show::Scene(scene) => scene.ui(&mut ui, &name, t.raised),
+            Show::Menu(menu) => menu.ui(&ui, editor),
+            Show::Theme(board) => {
+                show_theme(&ui, editor, board, &name);
+                Ok(())
+            }
             Show::Sound(sound) => sound.ui(&mut ui, editor, &name),
             Show::Font(lines) => {
                 show_font(&mut ui, lines, t.text);
