@@ -4,6 +4,7 @@
   "title": "{{title}}",
   "id": "{{project-name}}",
   "start": "levels/title.json",
+  "edit_first": "levels/meadow.json",
   "window": {
     "size": [1280, 720],
     "pixel_art": [320, 180]

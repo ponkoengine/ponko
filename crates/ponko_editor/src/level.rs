@@ -738,6 +738,9 @@ impl Level {
     /// `window` is the size of the game's.
     pub fn frame(&mut self, framing: Framing, size: Vec2, window: Vec2) {
         let kind = self.camera.kind;
+        if framing == Framing::Start && self.look_as_it_starts(size, window) {
+            return;
+        }
         let ids: Vec<Id> = match framing {
             Framing::Everything | Framing::Start => self.doc.ids().to_vec(),
             Framing::Selection | Framing::Reveal => self.selection.ids().to_vec(),
@@ -806,6 +809,9 @@ impl Level {
                 }
                 self.framed = Some((ids, self.camera));
             }
+            Framing::Start if kind == Kind::Flat => {
+                self.camera.frame_start(min.truncate(), max.truncate(), size, window);
+            }
             _ => {
                 self.camera.frame(min, max, size);
                 if framing == Framing::Selection {
@@ -813,6 +819,38 @@ impl Level {
                 }
             }
         }
+    }
+
+    /// Goes where the game's camera starts, if the level says where.
+    fn look_as_it_starts(&mut self, size: Vec2, window: Vec2) -> bool {
+        let Some(look) = self.doc.resources().get("LevelLook") else {
+            return false;
+        };
+        match self.camera.kind {
+            Kind::Flat => {
+                let Some((center, zoom)) = crate::dots::start_2d(look, window) else {
+                    return false;
+                };
+                self.camera.center = center;
+                self.camera.zoom = ((size / window.max(Vec2::ONE)).min_element() * zoom).clamp(0.02, 64.0);
+            }
+            Kind::Solid => {
+                let Some((position, turn, _)) = crate::dots::start_3d(look) else {
+                    return false;
+                };
+                let to = crate::dots::vector(look, "/camera/look_at");
+                let (yaw, pitch, _) = turn.to_euler(glam::EulerRot::YXZ);
+                self.camera = Camera {
+                    position,
+                    yaw,
+                    pitch,
+                    distance: to.map_or(self.camera.distance, |to| to.distance(position).clamp(0.5, 60.0)),
+                    parallel: false,
+                    ..self.camera
+                };
+            }
+        }
+        true
     }
 
     fn middle_of_selection(&self) -> Option<Vec3> {
