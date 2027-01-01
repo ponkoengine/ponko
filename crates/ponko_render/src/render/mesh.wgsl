@@ -882,13 +882,6 @@ fn punctual_light(s: Surface) -> vec3<f32> {
     }
     return sum;
 }
-// How the side of the mesh at this pixel faces (see `ponko_find_side` in
-// mesh_main.wgsl), and how far the round surface that its smoothed normals
-// stand for is from it. Zero where a pass doesn't say: then the lamps'
-// shadows go by the surface's normal.
-var<private> ponko_side: vec3<f32> = vec3<f32>(0.0);
-var<private> ponko_side_bulge: f32 = 0.0;
-
 // How much of a point or spot light at `light` reaches `world` (0 in its
 // shadow, 1 lit), from its shadow views starting at `first`: a spot light's
 // one, or a point light's six cube faces (+X, -X, +Y, -Y, +Z, -Z). `texel`
@@ -897,22 +890,9 @@ fn punctual_shadow(first: i32, texel: f32, light: vec3<f32>, world: vec3<f32>, n
     if f32(first) >= frame.light_shadow.x {
         return 1.0;
     }
-    let far = distance(world, light);
-    let l = (light - world) / max(far, 1e-6);
-    // What is in the map are the mesh's flat sides, not what its smoothed
-    // normals say.
-    var side = n;
-    if any(ponko_side != vec3<f32>(0.0)) {
-        side = select(-ponko_side, ponko_side, dot(ponko_side, n) >= 0.0);
-    }
-    // A side the light only grazes counts as a little less steep: its depth
-    // would change without end across a texel.
-    side = normalize(side + l * max(0.2 - dot(side, l), 0.0));
     // Looking up a little off the surface keeps it from shadowing itself;
-    // texels grow with distance from the light. And from the round surface
-    // instead of a flat side of it: where the light comes from the side,
-    // every other side would be in the shadow of the one before it.
-    let p = world + side * (frame.light_shadow.z * texel * far) + n * ponko_side_bulge;
+    // texels grow with distance from the light.
+    let p = world + n * (frame.light_shadow.z * texel * distance(world, light));
     var view = first;
     if point {
         let v = p - light;
@@ -940,32 +920,50 @@ fn punctual_shadow(first: i32, texel: f32, light: vec3<f32>, world: vec3<f32>, n
     let step = frame.light_shadow.y;
     let lo = rect.xy + 0.5 * step;
     let hi = rect.xy + rect.z - 0.5 * step;
-    // The depth that the plane of the side has beside the point: a plane stays
-    // one in the light's view, so two ways along it say how it leans there.
+    // Beside the point the surface is nearer to the light or farther, and so
+    // is what the map has of it. Two ways along its plane, in the light's
+    // view, say by how much. A side the light only grazes counts as a little
+    // less steep.
+    let l = normalize(light - world);
+    let side = normalize(n + l * max(0.2 - dot(n, l), 0.0));
     let across = normalize(cross(side, select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(side.y) > 0.7)));
-    let along = cross(side, across);
-    let a = frame.light_view_proj[view] * vec4<f32>(across, 0.0);
-    let b = frame.light_view_proj[view] * vec4<f32>(along, 0.0);
-    let da = a.xyz - ndc * a.w;
-    let db = b.xyz - ndc * b.w;
-    let det = da.x * db.y - da.y * db.x;
-    var lean = vec2<f32>(0.0);
+    let a4 = frame.light_view_proj[view] * vec4<f32>(across, 0.0);
+    let b4 = frame.light_view_proj[view] * vec4<f32>(cross(side, across), 0.0);
+    let a = a4.xyz - ndc * a4.w;
+    let b = b4.xyz - ndc * b4.w;
+    let det = a.x * b.y - a.y * b.x;
+    var slope = vec2<f32>(0.0);
     if abs(det) > 1e-12 {
-        lean = vec2<f32>(da.z * db.y - db.z * da.y, da.x * db.z - db.x * da.z) / det;
+        slope = vec2<f32>(a.z * b.y - b.z * a.y, a.x * b.z - b.x * a.z) / det * vec2<f32>(2.0, -2.0) / rect.z;
     }
-    // Of a texel in the map, whose y points down.
-    lean *= vec2<f32>(2.0, -2.0) * step / rect.z;
-    // Each lookup blends the four texels around it, half a texel away.
-    let depth = ndc.z - 0.5 * (abs(lean.x) + abs(lean.y));
+    // The offset above does a part of it; all of the slope would let light
+    // through where something touches the surface.
+    slope *= 0.6;
+    // A square of seven texels, in 16 lookups of two by two. An edge in the
+    // map goes in steps of a texel, which stretch to stripes on a side that
+    // the light grazes: the wider the square, the less of a step is left.
+    let place = uv / step - 0.5;
+    let corner = floor(place) - 3.0;
+    let f = place - floor(place);
     var lit = 0.0;
-    for (var y = -1; y <= 1; y++) {
-        for (var x = -1; x <= 1; x++) {
-            let o = vec2<f32>(f32(x), f32(y));
-            let at = clamp(uv + o * step, lo, hi);
-            lit += textureSampleCompareLevel(light_shadow_map, shadow_sampler, at, min(depth + dot(lean, o), 1.0));
+    var all = 0.0;
+    // Every other lookup first, like the black squares of a chess board. Off
+    // the shadow's edge they all say the same, and that is the answer.
+    for (var odd = 0; odd < 2; odd++) {
+        for (var i = 0; i < 8; i++) {
+            let y = i / 2;
+            let o = vec2<f32>(f32((i % 2) * 2 + ((y + odd) % 2)), f32(y));
+            // The outer texels count for as much of them as is in the square.
+            let second = select(vec2<f32>(1.0), f, o == vec2<f32>(3.0));
+            let w = select(vec2<f32>(1.0), 1.0 - f, o == vec2<f32>(0.0)) + second;
+            let at = clamp((corner + 2.0 * o + second / w + 0.5) * step, lo, hi);
+            let depth = min(ndc.z + dot(slope, at - uv), 1.0);
+            lit += w.x * w.y * textureSampleCompareLevel(light_shadow_map, shadow_sampler, at, depth);
+            all += w.x * w.y;
         }
+        if lit <= 0.0 || lit >= all - 0.01 { break; }
     }
-    return lit / 9.0;
+    return lit / all;
 }
 
 fn cluster_word(i: u32) -> u32 {

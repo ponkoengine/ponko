@@ -433,7 +433,6 @@ fn fs_depth_coverage_fade(in: VertexOut, @builtin(front_facing) front: bool) -> 
 // the depth test keeps exactly the samples it wrote.
 @fragment
 fn fs_main_coverage(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    ponko_find_side(in);
     let dp_x = dpdx(in.world);
     let dp_y = dpdy(in.world);
     let a = coverage(surface_at(in, front).alpha);
@@ -442,7 +441,6 @@ fn fs_main_coverage(in: VertexOut, @builtin(front_facing) front: bool) -> @locat
 
 @fragment
 fn fs_main_coverage_fade(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    ponko_find_side(in);
     let dp_x = dpdx(in.world);
     let dp_y = dpdy(in.world);
     let a = coverage(surface_at(in, front).alpha);
@@ -653,24 +651,6 @@ fn fs_depth_coverage_no_normal_fade(in: VertexOut, @builtin(front_facing) front:
     return PrepassNormals(vec4<f32>(0.0, 0.0, 0.0, a), NO_NORMAL);
 }
 
-// Tells the lamps' shadows which way the flat side of the mesh at this pixel
-// faces, and how far off it the round surface is: its normals turn by so much
-// along the side, so it is part of a ball of that size. Takes screen
-// derivatives, which need uniform control flow: before any branch.
-fn ponko_find_side(in: VertexOut) {
-    let along = dpdx(in.world);
-    let down = dpdy(in.world);
-    let turn = length(dpdx(in.normal)) + length(dpdy(in.normal));
-    let side = cross(along, down);
-    let size = length(side);
-    if size <= 0.0 { return; }
-    let n = normalize(in.normal);
-    ponko_side = side / size * select(-1.0, 1.0, dot(side, n) >= 0.0);
-    let off = n - ponko_side;
-    let radius = (length(along) + length(down)) / max(turn, 1e-6);
-    ponko_side_bulge = min(radius * dot(off, off), 0.25);
-}
-
 // The opaque pass's contact shadow at this pixel (see opaque_color).
 var<private> contact_shadow: f32 = 0.0;
 
@@ -712,7 +692,6 @@ fn shade(s: Surface) -> vec3<f32> {
 // Opaque: the prepass already cut the cut-outs.
 @fragment
 fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    ponko_find_side(in);
     // Screen derivatives need uniform control flow: taken before any branch.
     return opaque_color(in, front, dpdx(in.world), dpdy(in.world));
 }
@@ -720,7 +699,6 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) ve
 // Opaque, for crossfading instances (see `fade_keeps`).
 @fragment
 fn fs_main_fade(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    ponko_find_side(in);
     let dp_x = dpdx(in.world);
     let dp_y = dpdy(in.world);
     if !fade_keeps(in.fade, in.clip.xy) {
@@ -733,7 +711,6 @@ fn fs_main_fade(in: VertexOut, @builtin(front_facing) front: bool) -> @location(
 // prepass, so they cut their own holes and write their own depth.
 @fragment
 fn fs_main_cutout(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    ponko_find_side(in);
     let dp_x = dpdx(in.world);
     let dp_y = dpdy(in.world);
     if surface_at(in, front).alpha < alpha_cutoff() {
@@ -744,7 +721,6 @@ fn fs_main_cutout(in: VertexOut, @builtin(front_facing) front: bool) -> @locatio
 
 @fragment
 fn fs_main_cutout_fade(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    ponko_find_side(in);
     let dp_x = dpdx(in.world);
     let dp_y = dpdy(in.world);
     // Sampled before the branch: `a || f()` only calls f where a is false,
@@ -799,13 +775,11 @@ fn opaque_color(in: VertexOut, front: bool, dp_x: vec3<f32>, dp_y: vec3<f32>) ->
 // Transparent: blended over what's behind it (premultiplied alpha).
 @fragment
 fn fs_transparent(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    ponko_find_side(in);
     return transparent_color(in, front);
 }
 
 @fragment
 fn fs_transparent_fade(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    ponko_find_side(in);
     if !fade_keeps(in.fade, in.clip.xy) {
         discard;
     }
@@ -816,13 +790,11 @@ fn fs_transparent_fade(in: VertexOut, @builtin(front_facing) front: bool) -> @lo
 // same color at the share it asks for.
 @fragment
 fn ponko_fs_covered(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    ponko_find_side(in);
     return ponko_covered_color(in, front);
 }
 
 @fragment
 fn ponko_fs_covered_fade(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    ponko_find_side(in);
     if !fade_keeps(in.fade, in.clip.xy) {
         discard;
     }
