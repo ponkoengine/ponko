@@ -18,6 +18,7 @@ use unicode_bidi::BidiInfo;
 use unicode_script::UnicodeScript;
 use unicode_segmentation::UnicodeSegmentation;
 
+use super::own::is_unseen;
 use super::{Font, Glyph, Placed, Text, outline};
 
 /// Shaped strings kept before the cache starts over.
@@ -26,15 +27,15 @@ const CACHE_MAX: usize = 2048;
 /// A font file's bytes, for the shaper.
 #[derive(Clone)]
 enum Bytes {
-    /// The built-in font.
-    Builtin,
+    /// A font of the engine.
+    Own(&'static [u8]),
     Owned(Arc<[u8]>),
 }
 
 impl Bytes {
     fn get(&self) -> &[u8] {
         match self {
-            Bytes::Builtin => epaint_default_fonts::UBUNTU_LIGHT,
+            Bytes::Own(b) => b,
             Bytes::Owned(b) => b,
         }
     }
@@ -98,13 +99,22 @@ pub(crate) struct Shaper {
 impl Shaper {
     /// Keeps a font's bytes for shaping.
     pub fn set_bytes(&mut self, id: u32, bytes: &[u8], index: u32) {
+        self.set_face(id, Bytes::Owned(bytes.into()), index);
+    }
+
+    /// The same for a font of the engine, which needs no copy.
+    pub fn set_own(&mut self, id: u32, bytes: &'static [u8]) {
+        self.set_face(id, Bytes::Own(bytes), 0);
+    }
+
+    fn set_face(&mut self, id: u32, bytes: Bytes, index: u32) {
         // By slot: a freed font's slot goes to the next font loaded.
         let i = (id & ponko_base::slots::INDEX_MASK) as usize;
         if self.faces.len() <= i {
             self.faces.resize_with(i + 1, || None);
         }
         self.faces[i] = Some(Face {
-            bytes: Bytes::Owned(bytes.into()),
+            bytes,
             index,
             data: None,
         });
@@ -134,7 +144,7 @@ impl Shaper {
                 self.faces.push(None);
             }
             self.faces[0] = Some(Face {
-                bytes: Bytes::Builtin,
+                bytes: Bytes::Own(epaint_default_fonts::UBUNTU_LIGHT),
                 index: 0,
                 data: None,
             });
@@ -317,6 +327,13 @@ impl Text {
             {
                 return Some(f);
             }
+        }
+        let mut i = 0;
+        while let Some(f) = self.own_font(i) {
+            if self.has_letter(f, letter) {
+                return Some(f);
+            }
+            i += 1;
         }
         None
     }
@@ -688,13 +705,6 @@ fn add_to_run(items: &mut Vec<Item>, range: Range<usize>, font: Font, script: Op
     } else {
         items.push(Item { range, font, script });
     }
-}
-
-/// Characters that only say how others are drawn (joiners, variation
-/// selectors, direction marks): no font needs a glyph for them.
-fn is_unseen(c: char) -> bool {
-    matches!(c, '\u{34F}' | '\u{61C}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}'
-        | '\u{2060}'..='\u{2069}' | '\u{FE00}'..='\u{FE0F}' | '\u{FEFF}' | '\u{E0000}'..='\u{E0FFF}')
 }
 
 /// The x of byte `index` inside cluster `c` (start, end, left, right,

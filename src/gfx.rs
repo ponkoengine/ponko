@@ -877,8 +877,13 @@ impl Graphics {
 
     /// Sets the fonts tried, in order, for characters `font` has no glyph
     /// for: a game localized into Arabic, Hindi and Japanese gives its UI
-    /// font one font per script. Replaces the chain set before; an empty
-    /// one turns fallback off. A freed font in the chain is skipped.
+    /// font one font per script. Replaces the chain set before. A freed font
+    /// in the chain is skipped.
+    ///
+    /// What none of them has comes from the engine's own fonts: letters,
+    /// arrows, and symbols such as ♥ ★ ⚔ (on the web with the feature
+    /// `symbol-font`). A character that no font has is drawn as a box, and
+    /// named once in the log.
     ///
     /// Fallback works with or without the `text-shaping` feature: without
     /// it each character is drawn on its own, which is right for scripts

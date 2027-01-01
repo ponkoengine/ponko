@@ -977,8 +977,8 @@ ui.label(row, "Restocks [i]tomorrow[/i] at [b]noon[/b]").rich();
 ```
 
 For a plain label with an italic font file, set that font on the label
-(`.font(italic_font)`) instead. To supply missing symbols for a plain or rich
-label, register a fallback chain with
+(`.font(italic_font)`) instead. To supply symbols that the engine's fonts lack
+for a plain or rich label, register a fallback chain with
 `ctx.gfx.set_font_fallbacks(label_font, &[symbol_font])`. An ordinary label
 uses `Font::DEFAULT` unless you selected another font.
 
