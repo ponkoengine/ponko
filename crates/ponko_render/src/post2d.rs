@@ -22,7 +22,9 @@ use glam::Vec4;
 ///
 /// It runs over everything drawn in the world (sprites, tilemaps, particles,
 /// their light, and a 3D scene behind them), once for each camera of a split
-/// screen. The UI is drawn on top, untouched, unless
+/// screen. A camera inside another's picture (a minimap) is part of that
+/// picture for the glow, the vignette, the colors and the television;
+/// [`effects`](Self::effects) run there with its own view of the world. The UI is drawn on top, untouched, unless
 /// [`include_ui`](Self::include_ui) is on. A frame with a look draws the
 /// world into an image of the window's size (16-bit float) first, then takes
 /// one full-screen pass, one more for each of [`effects`](Self::effects) and

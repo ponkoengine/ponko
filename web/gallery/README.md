@@ -63,7 +63,8 @@ scene; `window` draws nothing), those that need
 something a gallery page doesn't give them (`lockstep`: a second player over
 the network; `two_crabs`: a friend who joins; `net_arena`: a server;
 `lockstep_server`: UDP sockets and threads, and no window; `net_webrtc`: a peer; `hotpatch`: what
-`ponko run --hot` does; `scene_viewer`: a scene file named in the environment;
+`ponko run --hot` does; `mesh_levels`: it simplifies its
+meshes at the start, which the engine only does in native games; `scene_viewer`: a scene file named in the environment;
 `video_player`: a video file named on the command line; `bake_lighting`: a
 file of baked light it writes first; `gamepad`: a controller, which the
 headless check can't plug in; `joystick`: a steering wheel or flight stick,
