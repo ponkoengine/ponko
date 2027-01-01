@@ -17,7 +17,7 @@
   }
  ],
  "layers": [
-  {"id": 1, "name": "sky", "type": "imagelayer", "image": "../art/sky.png", "imagewidth": 320, "imageheight": 180, "x": 0, "y": 0, "offsetx": -160, "offsety": -90, "parallaxx": 0, "parallaxy": 0, "repeatx": true, "opacity": 1, "visible": true},
+  {"id": 1, "name": "sky", "type": "imagelayer", "image": "../art/sky.png", "imagewidth": 320, "imageheight": 280, "x": 0, "y": 0, "offsetx": -160, "offsety": -190, "parallaxx": 0, "parallaxy": 0, "repeatx": true, "opacity": 1, "visible": true},
   {"id": 2, "name": "clouds", "type": "imagelayer", "image": "../art/clouds.png", "imagewidth": 320, "imageheight": 70, "x": 0, "y": 0, "offsetx": 0, "offsety": -80, "parallaxx": 0.06, "parallaxy": 0.06, "repeatx": true, "opacity": 1, "visible": true},
   {"id": 3, "name": "hills_far", "type": "imagelayer", "image": "../art/hills_far.png", "imagewidth": 320, "imageheight": 200, "x": 0, "y": 0, "offsetx": 0, "offsety": 6, "parallaxx": 0.15, "parallaxy": 0.15, "repeatx": true, "opacity": 1, "visible": true},
   {"id": 4, "name": "hills_near", "type": "imagelayer", "image": "../art/hills_near.png", "imagewidth": 320, "imageheight": 200, "x": 0, "y": 0, "offsetx": 0, "offsety": 76, "parallaxx": 0.35, "parallaxy": 0.35, "repeatx": true, "opacity": 1, "visible": true},

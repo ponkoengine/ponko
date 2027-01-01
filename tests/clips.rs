@@ -50,25 +50,29 @@ fn folder(name: &str) -> PathBuf {
     folder
 }
 
-/// Whether there is a GPU to draw with: then a screenshot can be taken.
+/// Whether there is a GPU to draw with: then a screenshot can be taken. Asked
+/// once, for all tests.
 fn gpu() -> bool {
-    let folder = folder("gpu");
-    let shot = folder.join("shot.png");
-    let to = shot.clone();
-    Game::new("Clips", 16, 16)
-        .draw_offscreen(true)
-        .system(move |ctx: &mut Ctx| {
-            if ctx.time.frame() == 1 {
-                ctx.gfx.save_screenshot(&to);
-            }
-        })
-        .run_headless(3);
-    let there = shot.exists();
-    std::fs::remove_dir_all(folder).unwrap();
-    if !there {
-        eprintln!("skipped: no GPU");
-    }
-    there
+    static GPU: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+        let folder = folder("gpu");
+        let shot = folder.join("shot.png");
+        let to = shot.clone();
+        Game::new("Clips", 16, 16)
+            .draw_offscreen(true)
+            .system(move |ctx: &mut Ctx| {
+                if ctx.time.frame() == 1 {
+                    ctx.gfx.save_screenshot(&to);
+                }
+            })
+            .run_headless(3);
+        let there = shot.exists();
+        std::fs::remove_dir_all(folder).unwrap();
+        if !there {
+            eprintln!("skipped: no GPU");
+        }
+        there
+    });
+    *GPU
 }
 
 struct Picture {
@@ -209,11 +213,11 @@ fn the_last_seconds_are_kept_until_asked_for() {
     std::fs::remove_dir_all(folder).unwrap();
 }
 
-/// Plays [`game`] in another process, because the environment says what to
-/// do with it.
-fn play(envs: &[(&str, &Path)]) {
+/// Plays the game of `test` in another process, because the environment says
+/// what to do with it.
+fn play(test: &str, envs: &[(&str, &Path)]) {
     let mut command = std::process::Command::new(std::env::current_exe().unwrap());
-    command.args(["--exact", "a_recorded_input_becomes_a_clip_with_sound", "--nocapture"]);
+    command.args(["--exact", test, "--nocapture"]);
     let output = command
         .envs(envs.iter().copied())
         .env("CLIPS_PLAY", "1")
@@ -244,12 +248,16 @@ fn a_recorded_input_becomes_a_clip_with_sound() {
     }
     let folder = folder("input");
     let (input, clip) = (folder.join("input.json"), folder.join("clip"));
-    play(&[("PONKO_RECORD_INPUT", &input)]);
-    play(&[
-        ("PONKO_CLIP", &clip),
-        ("PONKO_CLIP_INPUT", &input),
-        ("PONKO_CLIP_SIZE", Path::new("640x360")),
-    ]);
+    let test = "a_recorded_input_becomes_a_clip_with_sound";
+    play(test, &[("PONKO_RECORD_INPUT", &input)]);
+    play(
+        test,
+        &[
+            ("PONKO_CLIP", &clip),
+            ("PONKO_CLIP_INPUT", &input),
+            ("PONKO_CLIP_SIZE", Path::new("640x360")),
+        ],
+    );
     let frame = |n: usize| read_png(&clip.join(format!("{n:05}.png")));
     assert!(clip.join("00060.png").exists() && !clip.join("00061.png").exists());
     assert_eq!(frame(1).size, [640, 360]);
@@ -271,5 +279,32 @@ fn a_recorded_input_becomes_a_clip_with_sound() {
     assert_eq!(samples.len(), 48_000, "as long as the pictures");
     let begins = samples.iter().position(|s| s.unsigned_abs() > 1_000).unwrap();
     assert!((30_000..36_000).contains(&begins), "heard when D goes down: {begins}");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// A game that keeps its player's settings starts with the window they had.
+/// Its clip has the window asked for, or the picture is squeezed into it.
+#[test]
+fn a_clip_of_another_shape_is_drawn_for_a_window_of_that_shape() {
+    if std::env::var_os("CLIPS_PLAY").is_some() {
+        return Game::new("shape", 320, 180)
+            .player_settings::<()>()
+            .system(|ctx: &mut Ctx| assert_eq!(ctx.window_size(), vec2(180.0, 180.0)))
+            .run();
+    }
+    if !gpu() {
+        return;
+    }
+    let folder = folder("shape");
+    play(
+        "a_clip_of_another_shape_is_drawn_for_a_window_of_that_shape",
+        &[
+            ("PONKO_CLIP", &folder.join("clip")),
+            ("PONKO_CLIP_SIZE", Path::new("360x360")),
+            ("PONKO_CLIP_SECONDS", Path::new("0.1")),
+            ("PONKO_DATA_DIR", &folder.join("data")),
+        ],
+    );
+    assert_eq!(read_png(&folder.join("clip/00001.png")).size, [360, 360]);
     std::fs::remove_dir_all(folder).unwrap();
 }
