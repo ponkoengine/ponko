@@ -4,6 +4,7 @@
   "title": "{{title}}",
   "id": "{{project-name}}",
   "start": "levels/title.json",
+  "edit_first": "levels/village.json",
   "window": {
     "size": [1280, 720]
   },

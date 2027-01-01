@@ -47,6 +47,7 @@ fn main() {
 | `id` | A name of its own, such as `com.example.crab-cove`: the folder of the [saves](storage.md) and the id of the app. Keep it once the game is out |
 | `icon` | A square image in `assets/`, 512 or 1024 pixels wide. All other sizes are made from it |
 | `start` | The level the game begins with |
+| `edit_first` | The level the [editor](new-editor.md) shows when it opens the project for the first time, where the game begins with a title or a menu |
 | `window.size` | Width and height; 1280 x 720 if nothing is said |
 | `window.bars` | Never more of the 2D world than the picture that `pixel_art`, or else `size`, says: the color of the bars around it, such as `"#000000"`. See [`Game::with_bars`](camera-ui.md#pixel-art) |
 | `window.pixel_art` | The size the art is drawn for, such as `[320, 180]`: see [`Game::pixel_art`](https://docs.rs/ponko/latest/ponko/struct.Game.html#method.pixel_art) |

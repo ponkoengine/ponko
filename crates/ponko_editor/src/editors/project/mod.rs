@@ -75,6 +75,7 @@ const SECTIONS: [Section; 12] = [
             row("", "version", "Version", "number release build semver"),
             row("", "icon", "Icon", "logo picture app"),
             row("", "start", "First level", "main scene startup entry begin boot open"),
+            row("", "edit_first", "Shown first here", "editor level scene open begin"),
             row(
                 "",
                 "id",

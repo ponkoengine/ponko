@@ -411,6 +411,12 @@ impl Project {
         built_in.chain(files.map(|a| a.name.clone())).collect()
     }
 
+    /// The level to show when the project is opened for the first time.
+    pub fn first_level(&self) -> Option<String> {
+        let file = project_file(&self.assets_folder()).map(|(file, _)| file);
+        first_of(&self.of_kind(AssetKind::Level), file.unwrap_or_default())
+    }
+
     /// `name` in folder `parent`, with a number if that is taken:
     /// `level.json`, `level-2.json`.
     pub fn free_name(&self, parent: &str, stem: &str, ending: &str) -> String {
@@ -617,6 +623,15 @@ fn package_name(manifest: &str) -> Option<String> {
     None
 }
 
+/// The one of `levels` to begin with: the one that the project's `file` names
+/// for it, else the one the game begins with, else the main one.
+fn first_of(levels: &[String], file: ProjectFile) -> Option<String> {
+    let mut said = [file.edit_first, file.start].into_iter().flatten();
+    let main = || levels.iter().find(|name| name.ends_with("main.json"));
+    said.find(|name| levels.contains(name))
+        .or_else(|| main().or(levels.first()).cloned())
+}
+
 /// The project file in the folder `assets`, and whether all of it is right.
 pub fn project_file(assets: &Path) -> Option<(ProjectFile, bool)> {
     let text = std::fs::read_to_string(assets.join("project.json")).ok()?;
@@ -735,6 +750,25 @@ mod tests {
         let sizes = code.with(&read(r#"{ "pixel_art": [320, 180] }"#));
         assert_eq!(sizes.window, Some([800.0, 600.0]));
         assert_eq!(code.with(&read("{}")).world(), Some([800.0, 600.0]));
+    }
+
+    #[test]
+    fn a_project_opens_on_the_level_its_file_names() {
+        let levels = ["levels/cave.json", "levels/meadow.json", "levels/title.json"].map(String::from);
+        let first = |levels: &[String], edit_first: Option<&str>, start: Option<&str>| {
+            let mut file = ProjectFile::default();
+            (file.edit_first, file.start) = (edit_first.map(String::from), start.map(String::from));
+            first_of(levels, file)
+        };
+        let (meadow, title) = (Some("levels/meadow.json"), Some("levels/title.json"));
+        assert_eq!(first(&levels, meadow, title).as_deref(), meadow);
+        assert_eq!(first(&levels, None, title).as_deref(), title);
+        // One that is gone doesn't count.
+        assert_eq!(first(&levels, Some("levels/old.json"), title).as_deref(), title);
+        assert_eq!(first(&levels, None, None).as_deref(), Some("levels/cave.json"));
+        let with_main = ["levels/cave.json", "levels/main.json"].map(String::from);
+        assert_eq!(first(&with_main, None, None).as_deref(), Some("levels/main.json"));
+        assert_eq!(first(&[], meadow, title), None);
     }
 
     #[test]

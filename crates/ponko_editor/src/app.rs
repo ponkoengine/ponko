@@ -297,7 +297,7 @@ impl App {
             Some(dock) => dock,
             None => dock::first_layout(self.size, self.editor.project.as_ref().is_some_and(|p| p.solid)),
         };
-        // The levels that were open, else the only one or the main one.
+        // The levels that were open, else the one to begin with.
         let open: Vec<String> = self
             .dock
             .iter_all_tabs()
@@ -311,14 +311,13 @@ impl App {
             let _ = self.editor.load_level(name);
         }
         if open.is_empty() {
-            let levels = self
+            let first = self
                 .editor
                 .project
                 .as_ref()
-                .map_or_else(Vec::new, |p| p.of_kind(crate::project::AssetKind::Level));
-            let main = levels.iter().find(|n| n.ends_with("main.json")).or(levels.first());
-            if let Some(name) = main {
-                dock::open_asset(&mut self.editor, &mut self.dock, name);
+                .and_then(crate::project::Project::first_level);
+            if let Some(name) = first {
+                dock::open_asset(&mut self.editor, &mut self.dock, &name);
             }
         }
     }

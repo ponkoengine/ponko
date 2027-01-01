@@ -149,6 +149,26 @@ impl Camera {
         self.center = (min + max) / 2.0 - vec2(0.0, (top - side) / 2.0 / self.zoom);
     }
 
+    /// 2D: shows the rectangle between two corners, or if that is much longer
+    /// than the view, its left or lower end, where most levels begin.
+    /// `window` is the size of the game's: no less of the world is seen.
+    pub fn frame_start(&mut self, min: Vec2, max: Vec2, view: Vec2, window: Vec2) {
+        let size = (max - min).max(Vec2::splat(1.0));
+        let shape = size / view.max(Vec2::ONE);
+        let (long, short) = (shape.max_element(), shape.min_element());
+        let (mut from, mut to) = (min, max);
+        if long > short * 1.5 {
+            // As much of it as fills the view from side to side.
+            let part = (view * short).max(window).min(size);
+            if shape.x > shape.y {
+                to.x = min.x + part.x;
+            } else {
+                from.y = max.y - part.y;
+            }
+        }
+        self.frame_flat(from, to, view);
+    }
+
     /// 2D: shows the game's window as large as in the game, or smaller if
     /// there is no room for that.
     pub fn frame_window(&mut self, window: Vec2, view: Vec2) {
@@ -275,6 +295,23 @@ mod tests {
         camera.frame(Vec3::splat(-1.0), Vec3::splat(1.0), view);
         camera.yaw += std::f32::consts::PI;
         assert!(!camera.sees(Vec3::splat(-1.0), Vec3::splat(1.0), view), "it is behind");
+    }
+
+    #[test]
+    fn a_long_level_starts_at_its_end_and_fills_the_view() {
+        let (view, window) = (vec2(900.0, 600.0), vec2(320.0, 180.0));
+        let mut camera = Camera::default();
+        camera.frame_start(Vec2::ZERO, vec2(2176.0, 320.0), view, window);
+        let seen = view / camera.zoom;
+        assert!(seen.x < 800.0 && seen.y > 320.0, "{seen}");
+        assert!(camera.center.x < 400.0, "the left end: {}", camera.center);
+        camera.frame_start(Vec2::ZERO, vec2(300.0, 3000.0), view, window);
+        assert!(camera.center.y > 2700.0, "the lower end: {}", camera.center);
+        // One that fits is seen whole.
+        let (min, max) = (Vec2::ZERO, vec2(640.0, 416.0));
+        camera.frame_start(min, max, view, window);
+        let corners = [min, max].map(|at| camera.to_view(at, view));
+        assert!(corners[0].min_element() >= 0.0 && (view - corners[1]).min_element() >= 0.0);
     }
 
     #[test]

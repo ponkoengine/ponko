@@ -216,6 +216,11 @@ pub struct ProjectFile {
     #[field(asset = "level")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub start: Option<String>,
+    /// The level the editor shows first, where the game begins with a title
+    /// or a menu. The game itself doesn't read it.
+    #[field(asset = "level")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub edit_first: Option<String>,
     /// The window.
     #[serde(skip_serializing_if = "unsaid")]
     pub window: ProjectWindow,
@@ -274,11 +279,12 @@ fn unsaid<T: Default + PartialEq>(part: &T) -> bool {
 /// The keys that hold others.
 const PARTS: [&str; 5] = ["window", "physics", "quality", "game", "package"];
 /// The order in the file.
-const ORDER: [&str; 15] = [
+const ORDER: [&str; 16] = [
     "title",
     "id",
     "icon",
     "start",
+    "edit_first",
     "window",
     "physics",
     "input",
