@@ -924,7 +924,7 @@ mod imp {
     use ponko::d3::RigidBody as RigidBody3D;
     use ponko::d3::Shape as Shape3D;
     use ponko::d3::Velocity as Velocity3D;
-    use ponko::prelude::{BodyKind, Handle, Quat, Vec3};
+    use ponko::prelude::{BodyKind, Quat, Vec3};
     use ponko_ecs::Entity;
 
     use super::*;

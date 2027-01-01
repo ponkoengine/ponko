@@ -9,7 +9,8 @@ use crate::collision::SurfaceId;
 
 /// What a collision mesh knows of what it is made of.
 #[derive(Clone, Default)]
-pub(crate) enum Surfaces {
+#[doc(hidden)]
+pub enum Surfaces {
     /// Nothing.
     #[default]
     Unknown,
@@ -20,14 +21,16 @@ pub(crate) enum Surfaces {
 }
 
 /// The layer that shows most at each point of a terrain's weights.
-pub(crate) struct Painted {
+#[doc(hidden)]
+pub struct Painted {
     layers: Vec<SurfaceId>,
     side: u32,
     strongest: Vec<u8>,
 }
 
 impl Surfaces {
-    pub(crate) fn triangles(parts: impl IntoIterator<Item = (u32, SurfaceId)>) -> Self {
+    #[doc(hidden)]
+    pub fn triangles(parts: impl IntoIterator<Item = (u32, SurfaceId)>) -> Self {
         let mut parts: Vec<_> = parts.into_iter().collect();
         parts.sort_by_key(|(first, _)| *first);
         if parts.iter().all(|(_, name)| name.is_empty()) {
@@ -38,7 +41,8 @@ impl Surfaces {
 
     /// The `layers` of a terrain, and which of them is the `strongest` at
     /// each of `side` × `side` points from edge to edge.
-    pub(crate) fn painted(layers: Vec<SurfaceId>, side: u32, strongest: Vec<u8>) -> Self {
+    #[doc(hidden)]
+    pub fn painted(layers: Vec<SurfaceId>, side: u32, strongest: Vec<u8>) -> Self {
         if layers.len() < 2 || side < 2 || strongest.len() != (side * side) as usize {
             return layers.first().map_or(Self::Unknown, |&all| Self::triangles([(0, all)]));
         }
@@ -73,7 +77,8 @@ impl Surfaces {
     }
 
     /// Its triangles' surfaces `by` triangles further on, to join meshes.
-    pub(crate) fn moved(&self, by: u32) -> Vec<(u32, SurfaceId)> {
+    #[doc(hidden)]
+    pub fn moved(&self, by: u32) -> Vec<(u32, SurfaceId)> {
         match self {
             Self::Triangles(parts) => parts.iter().map(|&(first, name)| (first + by, name)).collect(),
             _ => vec![(by, SurfaceId::default())],

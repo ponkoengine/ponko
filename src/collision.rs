@@ -42,12 +42,7 @@ pub use ponko_world::collision::{
     BodyKind, CollisionGroups, CollisionLayer, CollisionLayers, CollisionStarted, CollisionStopped, Excluded,
     JointDrive, JointMotion, SeenLayers, Surface, SurfaceId,
 };
-#[allow(unused_imports)] // some only with one of the two physics
-pub(crate) use ponko_world::collision::{
-    HARD, Kin, MOTOR_DAMPING, capsule_half_line, check_max_slope, distance_limits,
-};
 pub use surface::SurfaceAt;
-pub(crate) use why::{Pair, Side};
 
 /// Lists for [`Touches`], used again so that asking allocates nothing once
 /// they have grown.

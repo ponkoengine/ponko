@@ -1,0 +1,40 @@
+[package]
+name = "ponko_physics"
+version = "0.2.0"
+description = "2D and 3D physics for the Ponko engine, with rapier: bodies, colliders, characters, cars, ragdolls and queries. Use it through `ponko`."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/ponko_physics/"
+
+[package.metadata.docs.rs]
+features = ["2d", "3d"]
+
+[lib]
+# The examples in the docs are for games: `scripts/check-render-docs.py` runs them.
+doctest = false
+
+[dependencies]
+ponko_base = { path = "../ponko_base", version = "0.2.0" }
+ponko_ecs = { path = "../ponko_ecs", version = "0.2.0", features = ["serde", "derive"] }
+ponko_macros = { path = "../ponko_macros", version = "0.2.0" }
+# Components in the inspector and saves.
+ponko_reflect = { path = "../ponko_reflect", version = "0.2.0" }
+# Skeletons, for ragdolls and hit zones.
+ponko_render = { path = "../ponko_render", version = "0.2.0", optional = true }
+ponko_world = { path = "../ponko_world", version = "0.2.0" }
+glam = { version = "0.34.2", features = ["serde"] }
+inventory = "0.3.27"
+rapier2d = { version = "0.36.1", optional = true }
+rapier3d = { version = "0.36.1", optional = true }
+rayon = "1.12.0"
+serde = { version = "1.0.230", features = ["derive"] }
+
+[features]
+2d = ["dep:rapier2d"]
+3d = ["dep:rapier3d", "dep:ponko_render", "ponko_render/3d", "ponko_world/3d"]
+# The same to the bit on every platform, a little slower.
+determinism = ["rapier2d?/enhanced-determinism", "rapier3d?/enhanced-determinism"]

@@ -13,6 +13,10 @@ pub mod hierarchy;
 pub mod moving_platform;
 pub mod spatial;
 pub mod time;
+#[doc(hidden)]
+pub mod walker;
+#[doc(hidden)]
+pub mod walls;
 
 #[cfg(feature = "3d")]
 use ponko_base::d3;

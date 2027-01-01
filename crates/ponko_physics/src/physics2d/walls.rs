@@ -3,11 +3,11 @@
 use rapier2d::prelude as rp;
 
 use super::Physics;
-use crate::audio::walls::{Mover, Seen, Space};
 use glam::Vec3;
 use ponko_ecs::Entity;
+use ponko_world::walls::{Mover, Seen, Space};
 
-/// [`LEAST`](crate::physics_walls::LEAST) for what gets pushed around: from
+/// `LEAST` for what gets pushed around: from
 /// the side, a crate and somebody walking look alike.
 const LEAST_PUSHED: f32 = 2.0;
 
@@ -26,11 +26,7 @@ impl Physics {
 }
 
 fn large(size: Vec3, pushed: bool) -> bool {
-    let least = if pushed {
-        LEAST_PUSHED
-    } else {
-        crate::physics_walls::LEAST
-    };
+    let least = if pushed { LEAST_PUSHED } else { crate::walls::LEAST };
     size.x.max(size.y) >= least
 }
 
@@ -44,4 +40,4 @@ fn pose(collider: &rp::Collider) -> [f32; 7] {
 }
 
 // 50 pixels are a metre, as for the physics itself.
-crate::physics_walls::walls!(Physics, rp, 50.0, true, to, from, large, walks, pose);
+crate::walls::walls!(Physics, rp, 50.0, true, to, from, large, walks, pose);

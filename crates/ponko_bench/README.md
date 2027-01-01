@@ -339,7 +339,7 @@ ray-query reflection prototype's cost and memory, and the decision (defer):
 `cargo run --release -p ponko_bench --bin characters [-- 8 16 32]` prints
 `step_physics3d`'s time per tick with N `Character3D`s walking on a flat
 floor (best of 7 runs of 300 ticks). It places `PARALLEL_FROM` in
-`src/physics3d/character.rs`; to compare the paths, change that constant and
+`crates/ponko_physics/src/physics3d/character.rs`; to compare the paths, change that constant and
 run it twice. Apple M4 Pro (12 cores, load average about 9), release:
 
 | characters | one thread (ms) | rayon pool (ms) |

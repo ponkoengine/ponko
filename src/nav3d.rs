@@ -29,18 +29,6 @@ impl ponko_nav::nav3d::Level3D for Ctx {
     }
 }
 
-#[cfg(feature = "physics3d")]
-impl ponko_nav::nav3d::Walker for crate::d3::Character {
-    fn size(&self) -> ponko_nav::nav3d::WalkerSize {
-        ponko_nav::nav3d::WalkerSize {
-            radius: self.radius,
-            height: self.height,
-            step_height: self.step_height,
-            max_slope: self.max_slope,
-        }
-    }
-}
-
 /// Moves the navigation agents. The game runs it every tick at the end of
 /// [`Phase::AfterPhysics`](crate::game::Phase::AfterPhysics)
 /// ([`Systems::STEP_NAVMESH3D`](crate::game::Systems::STEP_NAVMESH3D)), so a

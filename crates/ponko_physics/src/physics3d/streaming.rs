@@ -15,7 +15,7 @@ use ponko_ecs::{Component, Entity, World};
 
 /// A convex hull, triangle mesh, heightfield or compound shape built on the
 /// CPU, on any thread: the slow half of [`Physics3D::heightfield`] and friends. Build
-/// it in a [`Job`](crate::streaming::Job) with the rest of a streamed cell, then hand
+/// it in a `Job` with the rest of a streamed cell, then hand
 /// it to [`Physics3D::add_mesh`] on the game's thread, which is quick.
 ///
 /// ```
@@ -77,7 +77,8 @@ impl CollisionMeshData {
     }
 
     /// A sphere, cuboid, capsule or cylinder alone, to join with others.
-    pub(crate) fn primitive(shape: Shape3D) -> Option<Self> {
+    #[doc(hidden)]
+    pub fn primitive(shape: Shape3D) -> Option<Self> {
         Some(Self {
             shape: shape.primitive_shape()?,
             offset: Vec3::ZERO,
@@ -89,7 +90,8 @@ impl CollisionMeshData {
     /// shape. With a triangle mesh among them all become triangles, as a
     /// compound holds only solid shapes: right for what is never pushed.
     /// `None` for an empty list or a part without finite bounds.
-    pub(crate) fn joined(parts: &[(Vec3, Quat, Self)]) -> Option<Self> {
+    #[doc(hidden)]
+    pub fn joined(parts: &[(Vec3, Quat, Self)]) -> Option<Self> {
         if parts.is_empty() {
             return None;
         }
@@ -121,7 +123,7 @@ impl CollisionMeshData {
     }
 
     /// The same with what its triangles are made of, for
-    /// [`Ctx::surface`](crate::ctx::Ctx::surface): each name with the first
+    /// `Ctx::surface`: each name with the first
     /// triangle it is of. A mesh from a file has the names of its materials.
     ///
     /// ```
@@ -138,12 +140,13 @@ impl CollisionMeshData {
         self.made_of(Surfaces::triangles(surfaces))
     }
 
-    pub(crate) fn made_of(self, surfaces: Surfaces) -> Self {
+    #[doc(hidden)]
+    pub fn made_of(self, surfaces: Surfaces) -> Self {
         Self { surfaces, ..self }
     }
 
     /// Ground for a terrain tile, from the same n × n heights and size as
-    /// [`TerrainTileData::new`](crate::terrain::TerrainTileData::new) (row after row
+    /// `TerrainTileData::new` (row after row
     /// along +Z, NaN for a hole), as [`Physics3D::heightfield`] makes it.
     ///
     /// ```
@@ -280,6 +283,24 @@ pub(super) fn triangles_of(shape: &rp::SharedShape) -> Option<(Vec<rp::Vector>, 
     }
 }
 
+/// The triangles of `shape`, or of each part of a compound one, each corner
+/// where `place` puts it.
+pub(super) fn surface(shape: &rp::SharedShape, place: &dyn Fn(Vec3) -> Vec3, out: &mut Vec<Vec<[Vec3; 3]>>) {
+    if let Some(parts) = shape.as_compound() {
+        for (pose, part) in parts.shapes() {
+            surface(part, &|p| place(from_rp(pose.transform_point(to_rp(p)))), out);
+        }
+        return;
+    }
+    let found = match shape.as_heightfield() {
+        Some(ground) => Some(ground.to_trimesh()),
+        None => triangles_of(shape),
+    };
+    let Some((corners, faces)) = found else { return };
+    let triangle = |f: &[u32; 3]| f.map(|i| place(from_rp(corners[i as usize])));
+    out.push(faces.iter().map(triangle).collect());
+}
+
 /// Makes an entity's terrain tile solid: a fixed collider of a
 /// [heightfield](Physics3D::heightfield) made from the tile's heights, at the
 /// entity's [`d3::Transform`](crate::d3::Transform) (the tile's corner),
@@ -287,7 +308,7 @@ pub(super) fn triangles_of(shape: &rp::SharedShape) -> Option<(Vec<rp::Vector>, 
 /// triangle.
 ///
 /// Holes are open. Put it on the entity with the
-/// [`TerrainTile`](crate::terrain::TerrainTile) (not with a
+/// `TerrainTile` (not with a
 /// [`RigidBody3D`](super::RigidBody3D)): despawning the tile removes its
 /// collider, and giving it a new mesh after an edit swaps the collider at the
 /// next physics step.
@@ -307,7 +328,7 @@ pub(super) fn triangles_of(shape: &rp::SharedShape) -> Option<(Vec<rp::Vector>, 
 pub struct TerrainCollider {
     /// The heightfield, from [`Physics3D::heightfield`] or
     /// [`Physics3D::add_mesh`] (any collision mesh works). Serde writes it
-    /// as `null` and reads it back as [`CollisionMesh::NONE`](crate::handle::Handle::NONE).
+    /// as `null` and reads it back as `CollisionMesh::NONE`.
     #[serde(with = "super::unsaved_mesh")]
     pub mesh: CollisionMesh,
     /// 0 ice, 1 rubber. Default 0.5.
@@ -320,11 +341,11 @@ pub struct TerrainCollider {
     pub layer: CollisionLayer,
 }
 
-/// The ground of the [`TerrainFile`](crate::terrain::TerrainFile) beside it, with
+/// The ground of the `TerrainFile` beside it, with
 /// the default surface.
 impl Default for TerrainCollider {
     fn default() -> Self {
-        Self::new(<CollisionMesh as crate::handle::Handle>::NONE)
+        Self::new(CollisionMesh::NONE)
     }
 }
 
@@ -375,8 +396,8 @@ impl Physics3D {
     /// Makes terrain tiles solid again after a world load. A saved world
     /// keeps each [`TerrainCollider`] (its friction, restitution and
     /// layer) but not its heightfield, which was made in code: after
-    /// [`Ctx::load_world`](crate::ctx::Ctx::load_world) or
-    /// [`load_scene`](crate::ctx::Ctx::load_scene), `rebuild` is called with
+    /// `Ctx::load_world` or
+    /// `load_scene`, `rebuild` is called with
     /// the loaded world and each tile whose collider has no mesh, and the
     /// mesh it returns (the tile's heightfield, from the same heights as
     /// before: [`CollisionMeshData::heightfield`]) goes in the tile's
@@ -418,7 +439,8 @@ impl Physics3D {
 
     /// After a load: a mesh from the rebuild for every terrain collider
     /// without one.
-    pub(crate) fn rebuild_terrain(&mut self, world: &mut World) {
+    #[doc(hidden)]
+    pub fn rebuild_terrain(&mut self, world: &mut World) {
         let Some(rebuild) = self.terrain_rebuild.take() else {
             return;
         };
@@ -906,7 +928,7 @@ fn find_holders(physics: &mut Physics3D, holders: &mut Vec<Rect>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::physics3d_impl::from_rp;
+    use crate::physics3d::from_rp;
 
     /// Every triangle of `field`, its corners rounded to a millimeter and
     /// sorted, so two fields can be compared as sets of triangles.

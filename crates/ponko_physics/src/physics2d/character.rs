@@ -13,7 +13,7 @@ use super::one_way::{self, Dropping};
 use super::query::scratch::contact;
 use super::{FARTHEST_MOVE, Link, Physics, RigidBody, from_rp, to_rp};
 use crate::collision::{BodyKind, SurfaceId};
-use crate::physics_links::LinkTable;
+use crate::links::LinkTable;
 use glam::Vec2;
 use ponko_ecs::{Component, Entity, World};
 
@@ -136,7 +136,7 @@ pub struct Ground2D {
     pub entity: Entity,
     /// The direction the ground faces there.
     pub normal: Vec2,
-    /// What it is made of, as [`Ctx::surface`](crate::ctx::Ctx::surface) tells
+    /// What it is made of, as `Ctx::surface` tells
     /// it: of a level's tiles, their class.
     pub surface: SurfaceId,
 }

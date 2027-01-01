@@ -20,7 +20,6 @@ use super::query::{Hit3D, QueryFilter3D};
 use super::{Physics3D, Transform3D, from_rp, groups_to_rp, pose_to_rp, rot_from_rp, to_rp};
 use crate::anim::{HumanBone, HumanoidMap, Skeleton};
 use crate::attach::{Attached3D, place3d};
-use crate::ctx::Ctx;
 use crate::hierarchy::{Disabled, Hidden, WorldHierarchy as _};
 
 /// Where a character can be hit: its head, its torso, its arms and legs, as
@@ -593,7 +592,8 @@ const MOST_ABOVE: usize = 32;
 
 /// The characters with [`HitZones`], as the last step left them.
 #[derive(Default)]
-pub(crate) struct Zones {
+#[doc(hidden)]
+pub struct Zones {
     characters: Vec<Character>,
     at: HashMap<Entity, usize>,
     /// Zones found for a skeleton, to share.
@@ -777,26 +777,14 @@ impl Zones {
 }
 
 /// A zone to draw, in the world.
-pub(crate) enum Outline {
+#[doc(hidden)]
+pub enum Outline {
     Ball(Vec3, f32),
     /// Its ends and its radius.
     Capsule(Vec3, Vec3, f32),
     Box(Vec3, Vec3, Quat),
     /// The middles of its ends and its radius.
     Cylinder(Vec3, Vec3, f32),
-}
-
-impl Ctx {
-    /// Where nothing plays the animations, because no frames are drawn, a
-    /// shot still has to find characters as they move: plays them for one
-    /// tick, if anybody has zones.
-    pub(crate) fn play_for_hit_zones(&mut self) {
-        if self.world.query::<&HitZones>().is_empty() {
-            return;
-        }
-        self.advance_animators(crate::time::Passed::all(self.time.fixed_dt()));
-        self.physics3d.zones.ahead = 0.0;
-    }
 }
 
 /// How a query looks at zones: a line or a shape that moves along it, or a

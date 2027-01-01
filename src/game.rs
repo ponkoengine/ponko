@@ -2730,7 +2730,7 @@ impl Game {
     pub fn physics3d(mut self, gravity: glam::Vec3) -> Self {
         self.gravity3d = Some(gravity);
         if !self.fixed_hz_set {
-            self.fixed_hz = crate::physics3d_impl::PHYSICS3D_HZ;
+            self.fixed_hz = crate::d3::Physics::HZ;
         }
         if !self.sim_systems.iter().any(|s| s.builtin == Some(Systems::PHYSICS3D)) {
             self = self.add(
@@ -4149,7 +4149,7 @@ impl Game {
         self.ensure_schedule();
         crate::smooth::begin_tick(&mut ctx.world);
         #[cfg(feature = "physics3d")]
-        crate::physics3d_impl::find_wheels(&mut ctx.physics3d, &mut ctx.world);
+        crate::physics3d_impl::find_wheels(ctx);
         self.keep_moment(ctx);
         let tick = ctx.time.sim_tick();
         self.install_input_scenario(ctx);

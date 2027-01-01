@@ -80,7 +80,7 @@ impl<T> LinkTable<T> {
         self.items.len()
     }
 
-    #[cfg_attr(not(feature = "physics3d"), allow(dead_code))] // only 3D physics uses it
+    #[cfg_attr(not(feature = "3d"), allow(dead_code))] // only 3D physics uses it
     pub(crate) fn is_empty(&self) -> bool {
         self.items.is_empty()
     }
@@ -103,32 +103,32 @@ impl<T> LinkTable<T> {
     }
 
     /// The link at `slot`.
-    #[cfg_attr(not(feature = "physics3d"), allow(dead_code))] // only 3D physics uses it
+    #[cfg_attr(not(feature = "3d"), allow(dead_code))] // only 3D physics uses it
     #[inline]
     pub(crate) fn at(&self, slot: usize) -> &T {
         &self.items[slot]
     }
 
-    #[cfg_attr(not(feature = "physics3d"), allow(dead_code))] // only 3D physics uses it
+    #[cfg_attr(not(feature = "3d"), allow(dead_code))] // only 3D physics uses it
     #[inline]
     pub(crate) fn at_mut(&mut self, slot: usize) -> &mut T {
         &mut self.items[slot]
     }
 
     /// Every link, in no particular order.
-    #[cfg_attr(not(feature = "physics3d"), allow(dead_code))] // only 3D physics uses it
+    #[cfg_attr(not(feature = "3d"), allow(dead_code))] // only 3D physics uses it
     pub(crate) fn iter(&self) -> impl Iterator<Item = &T> {
         self.items.iter()
     }
 
     /// Every link with its entity, in no particular order.
-    #[cfg_attr(not(feature = "physics"), allow(dead_code))] // only 2D physics uses it
+    #[cfg_attr(not(feature = "2d"), allow(dead_code))] // only 2D physics uses it
     pub(crate) fn pairs(&self) -> impl Iterator<Item = (Entity, &T)> {
         self.entities.iter().copied().zip(&self.items)
     }
 
     /// Every link, mutably, in no particular order.
-    #[cfg_attr(not(feature = "physics3d"), allow(dead_code))] // only 3D physics uses it
+    #[cfg_attr(not(feature = "3d"), allow(dead_code))] // only 3D physics uses it
     pub(crate) fn iter_mut(&mut self) -> impl Iterator<Item = &mut T> {
         self.items.iter_mut()
     }
@@ -175,7 +175,7 @@ impl<T> LinkTable<T> {
 
     /// Sets `out` to the slots of the links `keep` accepts, in entity-index
     /// order (the order the links had when they were stored by index).
-    #[cfg_attr(not(feature = "physics3d"), allow(dead_code))] // only 3D physics uses it
+    #[cfg_attr(not(feature = "3d"), allow(dead_code))] // only 3D physics uses it
     pub(crate) fn sorted_slots(&self, out: &mut Vec<u32>, mut keep: impl FnMut(&T) -> bool) {
         out.clear();
         out.extend((0..self.items.len() as u32).filter(|&k| keep(&self.items[k as usize])));

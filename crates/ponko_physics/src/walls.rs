@@ -1,6 +1,6 @@
 //! What the physics worlds tell sound of their walls
-//! ([`Space`](crate::audio::walls::Space)): the same for 2D and 3D, written
-//! once for both rapiers. `physics/walls.rs` and `physics3d/walls.rs` say
+//! ([`Space`](ponko_world::walls::Space)): the same for 2D and 3D, written
+//! once for both rapiers. `physics2d/walls.rs` and `physics3d/walls.rs` say
 //! where the two differ.
 
 /// How long something must be to stand in the way of a sound, in metres: a
@@ -8,12 +8,12 @@
 pub(crate) const LEAST: f32 = 0.7;
 /// And how wide, in 3D: the wall over a doorway and a plank are, the leg of a
 /// table isn't. What can be pushed around must be [`LEAST`] wide too.
-#[cfg(feature = "physics3d")]
+#[cfg(feature = "3d")]
 pub(crate) const BEAM: f32 = 0.15;
 /// How far out of a wall a point is moved, in metres.
 pub(crate) const OUT: f32 = 0.05;
 
-/// [`Space`](crate::audio::walls::Space) for `$world`. `$large` says whether
+/// [`Space`](ponko_world::walls::Space) for `$world`. `$large` says whether
 /// something of a size in metres is large enough, `$walks` whether an entity
 /// walks on its own.
 macro_rules! walls {
@@ -84,7 +84,7 @@ macro_rules! walls {
                         .shape()
                         .project_point(collider.position(), $to(point), false);
                     let out = $from(near.point) - point;
-                    at = point + out + out.normalize_or(Vec3::Y) * crate::physics_walls::OUT * $metre;
+                    at = point + out + out.normalize_or(Vec3::Y) * crate::walls::OUT * $metre;
                 }
                 (at, inside)
             }

@@ -2,38 +2,10 @@
 
 use ponko_ecs::{Entity, World};
 
-use super::{BodyKind, CollisionGroups, CollisionLayer, CollisionLayers};
+use super::{BodyKind, CollisionLayers};
 use crate::ctx::Ctx;
 use crate::hierarchy::Disabled;
-
-/// One of the two, as the physics world has it.
-pub(crate) struct Side {
-    pub kind: BodyKind,
-    pub character: bool,
-    pub sensor: bool,
-    pub one_way: bool,
-    pub ccd: bool,
-    pub layer: CollisionLayer,
-    pub groups: CollisionGroups,
-    /// Its shape has no size, or its mesh is gone.
-    pub empty: bool,
-    /// Switched off: far from every collider focus.
-    pub streamed_out: bool,
-    /// How far it moves in one step.
-    pub step: f32,
-    /// How thick its collider is where it is thinnest.
-    pub thickness: f32,
-    /// How far its collider is from its transform.
-    pub offset: f32,
-}
-
-/// The two, and where they are to each other.
-pub(crate) struct Pair {
-    pub sides: [Side; 2],
-    /// Between the colliders; 0 when they overlap.
-    pub distance: f32,
-    pub touching: bool,
-}
+use ponko_physics::pair::{Pair, Side};
 
 /// One of the two physics worlds.
 struct Dimension {

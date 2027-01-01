@@ -12,6 +12,7 @@ mod compute;
 mod day_night;
 mod effect;
 pub use day_night::DayNight;
+mod draw_skeleton;
 mod environment_map;
 #[cfg(any(test, feature = "bench-internals"))]
 mod extraction_bench;
@@ -29,19 +30,15 @@ mod gltf_parts;
 pub(crate) mod gltf_props;
 mod gltf_scene;
 pub(crate) mod held_item;
-mod ik;
 pub(crate) mod joints;
 pub use held_item::HeldItem;
 pub(crate) mod crowd;
 pub(crate) mod instance_cells;
 pub(crate) mod instances;
 pub(crate) mod paths;
-mod retarget;
 #[cfg(test)]
 mod shadow_tent_test;
-pub use ik::{look_at_joint, two_bone_ik};
 pub use instance_cells::InstanceCellData;
-pub use retarget::{HumanBone, HumanoidMap, RetargetError, Retargeter};
 mod animated_material;
 mod auto_quality;
 pub(crate) mod autotune;

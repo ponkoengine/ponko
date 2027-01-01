@@ -42,7 +42,7 @@ pub(crate) fn solid_models(ctx: &mut Ctx) {
     if ctx.world.get_resource::<super::Drawn3D>().is_none() {
         return;
     }
-    let mut known = std::mem::take(&mut ctx.physics3d.models);
+    let mut known = std::mem::take(&mut ctx.model_colliders);
     let loads = crate::reflect::world_loads(&ctx.world);
     if known.world_loads != loads {
         known.world_loads = loads;
@@ -92,7 +92,7 @@ pub(crate) fn solid_models(ctx: &mut Ctx) {
     }
     known.changed = changed;
     known.since = Some(ctx.world.advance_change_tick());
-    ctx.physics3d.models = known;
+    ctx.model_colliders = known;
 }
 
 /// The models without a collider whose settings name one: where no tick
@@ -103,7 +103,7 @@ pub(crate) fn wanted(ctx: &mut Ctx) -> Vec<(crate::d3::Transform, Collider3D)> {
         .query::<(&crate::d3::Transform, &Model)>()
         .filter::<(Without<Collider3D>, Without<Character3D>, Without<TerrainCollider>)>()
         .for_each(|(t, model)| models.push((*t, model.mesh)));
-    let mut known = std::mem::take(&mut ctx.physics3d.models);
+    let mut known = std::mem::take(&mut ctx.model_colliders);
     let mut wanted = Vec::new();
     for (t, mesh) in models {
         let collider = *known.by_mesh.entry(mesh).or_insert_with(|| {
@@ -112,7 +112,7 @@ pub(crate) fn wanted(ctx: &mut Ctx) -> Vec<(crate::d3::Transform, Collider3D)> {
         });
         wanted.extend(collider.map(|c| (t, c)));
     }
-    ctx.physics3d.models = known;
+    ctx.model_colliders = known;
     wanted
 }
 

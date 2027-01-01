@@ -64,8 +64,6 @@ mod waves;
 
 use crate::error::OrPanic as _;
 #[cfg(feature = "physics3d")]
-pub(crate) use buoyancy::Floating;
-#[cfg(feature = "physics3d")]
 pub use buoyancy::{Buoyancy, float_bodies};
 pub(crate) use kept::WaterShaders;
 pub use spectrum::{SPECTRUM_PERIOD, WaveSpectrum};

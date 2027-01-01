@@ -1,6 +1,6 @@
 //! The level on its own: a copy of the physics with only what stands still
 //! and what moves on a fixed way, for characters that are simulated again
-//! and again ([`net::LevelView`](crate::net::LevelView)).
+//! and again (`net::LevelView`).
 
 use rapier2d::parry::bounding_volume::BoundingVolume as _;
 use rapier2d::prelude as rp;
@@ -24,8 +24,10 @@ struct Platform {
 /// that loaded the same level have the same one, whatever ids their entities
 /// have and in whatever order they came.
 #[derive(Default)]
-pub(crate) struct Level2D {
-    pub(crate) physics: Physics,
+#[doc(hidden)]
+pub struct Level2D {
+    #[doc(hidden)]
+    pub physics: Physics,
     platforms: Vec<Platform>,
     /// What it was made from.
     made: Option<u64>,
@@ -33,7 +35,8 @@ pub(crate) struct Level2D {
 
 impl Level2D {
     /// Follows `from`: made again when a fixed collider came, went or changed.
-    pub(crate) fn follow(&mut self, from: &Physics, world: &mut World) {
+    #[doc(hidden)]
+    pub fn follow(&mut self, from: &Physics, world: &mut World) {
         self.physics.gravity = from.gravity;
         let mut ways = 0;
         let mut same = true;
@@ -140,7 +143,8 @@ impl Level2D {
     }
 
     /// Puts the platforms where they are at `time`, on their way for `dt`.
-    pub(crate) fn at(&mut self, time: f64, dt: f32) {
+    #[doc(hidden)]
+    pub fn at(&mut self, time: f64, dt: f32) {
         let world = &mut self.physics.world;
         for p in &self.platforms {
             let Some(body) = world.bodies.get_mut(p.body) else {
@@ -161,7 +165,8 @@ impl Physics {
     /// One step of a character that isn't in this world, from `at`: where it
     /// gets to. With `falls`, one-way colliders don't hold it until it is out
     /// of them.
-    pub(crate) fn walk(&self, c: &mut Character2D, shape: &Collider, at: Vec2, falls: &mut bool, dt: f32) -> Vec2 {
+    #[doc(hidden)]
+    pub fn walk(&self, c: &mut Character2D, shape: &Collider, at: Vec2, falls: &mut bool, dt: f32) -> Vec2 {
         if dt <= 0.0 || !at.is_finite() {
             return at;
         }

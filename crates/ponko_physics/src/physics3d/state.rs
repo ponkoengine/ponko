@@ -4,7 +4,7 @@
 use rapier3d::prelude as rp;
 
 use super::{ContactModifier3D, Link, Physics3D, joints};
-use crate::physics_links::LinkTable;
+use crate::links::LinkTable;
 use glam::Vec3;
 use ponko_ecs::Entity;
 
@@ -71,7 +71,8 @@ impl std::fmt::Debug for Physics3DState {
 
 impl Physics3DState {
     /// About how many bytes it holds on the heap.
-    pub(crate) fn heap_bytes(&self) -> usize {
+    #[doc(hidden)]
+    pub fn heap_bytes(&self) -> usize {
         fn of<T>(count: usize) -> usize {
             count * std::mem::size_of::<T>()
         }
@@ -190,7 +191,7 @@ mod tests {
     use crate::collision::{CollisionStarted, CollisionStopped};
     use crate::d3::Transform as Transform3D;
     use crate::events::Events;
-    use crate::physics3d_impl::Joint3D;
+    use crate::physics3d::Joint3D;
     use glam::vec3;
     use ponko_ecs::{World, WorldSnapshot};
 

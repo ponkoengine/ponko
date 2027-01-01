@@ -22,11 +22,10 @@ src/three/api.rs 2
 crates/ponko_render/src/three/autotune.rs 1
 crates/ponko_render/src/three/clip.rs 1
 crates/ponko_render/src/three/gi.rs 1
-src/three/ik.rs 1
 crates/ponko_render/src/three/instances.rs 1
 crates/ponko_render/src/three/occlusion.rs 1
 src/three/probe.rs 2
-src/three/retarget.rs 3
+crates/ponko_render/src/three/retarget.rs 3
 crates/ponko_render/src/three/skin.rs 2
 crates/ponko_ui/src/ui/access.rs 3
 crates/ponko_ui/src/ui/anim.rs 1

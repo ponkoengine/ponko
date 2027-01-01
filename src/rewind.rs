@@ -39,20 +39,6 @@ const MEMORY: usize = 256 << 20;
 /// The longest time that can be kept.
 const LONGEST: f32 = 600.0;
 
-/// The engine's crates.
-const ENGINE: [&str; 10] = [
-    "ponko",
-    "ponko_anim",
-    "ponko_aseprite",
-    "ponko_audio",
-    "ponko_base",
-    "ponko_ecs",
-    "ponko_ffi",
-    "ponko_net",
-    "ponko_reflect",
-    "ponko_render",
-];
-
 /// The game before one tick.
 struct Kept {
     state: Box<GameState>,
@@ -441,10 +427,7 @@ impl Rewind {
     pub(crate) fn note_left_out<'a>(&mut self, names: impl Iterator<Item = &'a str>) {
         self.left_out.clear();
         // The engine names its own that matter.
-        let theirs = names.filter(|name| {
-            let crate_name = name.split("::").next().unwrap_or(name);
-            !ENGINE.contains(&crate_name)
-        });
+        let theirs = names.filter(|name| !ponko_base::parts::has(name));
         self.left_out.extend(theirs.map(str::to_string));
     }
 

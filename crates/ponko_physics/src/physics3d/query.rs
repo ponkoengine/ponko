@@ -7,8 +7,7 @@ use rapier3d::prelude as rp;
 
 use super::zones::Probe;
 use super::{LinkKind, Physics3D, Shape3D, from_rp, groups_to_rp, pose_to_rp, to_rp};
-use crate::collision::{Excluded, SeenLayers, SurfaceAt, SurfaceId, capsule_half_line};
-use crate::ctx::Ctx;
+use crate::collision::{Excluded, SeenLayers, SurfaceId, capsule_half_line};
 use glam::{Quat, Vec3};
 use ponko_ecs::Entity;
 
@@ -28,11 +27,19 @@ pub struct Hit3D {
     pub distance: f32,
     /// Which triangle of a triangle mesh was hit, counted as the mesh was
     /// made; `None` for every other shape. The number is good until the mesh
-    /// changes. What it is made of tells [`Ctx::surface`](crate::ctx::Ctx::surface).
+    /// changes. What it is made of tells `Ctx::surface`.
     pub triangle: Option<u32>,
     /// The number of the zone that was hit, of a query that
     /// [`shots`](QueryFilter3D::shots): [`zone`](Self::zone) is its name.
     pub zone: Option<u32>,
+}
+
+/// What has the physics a hit is from: the engine's `Ctx`.
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(message = "`{Self}` has no 3D physics", note = "`Hit::zone` takes the `Ctx`")]
+pub trait Zoned {
+    /// The physics.
+    fn physics3d(&self) -> &Physics3D;
 }
 
 impl Hit3D {
@@ -52,14 +59,8 @@ impl Hit3D {
     /// # let _ = damage;
     /// ```
     #[must_use]
-    pub fn zone<'a>(&self, ctx: &'a Ctx) -> Option<&'a str> {
-        ctx.physics3d.zones.name(self.entity, self.zone?)
-    }
-}
-
-impl SurfaceAt for Hit3D {
-    fn surface_in(&self, ctx: &Ctx) -> SurfaceId {
-        ctx.physics3d.surface_at(self.entity, self.point, self.triangle)
+    pub fn zone<'a>(&self, ctx: &'a impl Zoned) -> Option<&'a str> {
+        ctx.physics3d().zones.name(self.entity, self.zone?)
     }
 }
 
@@ -266,7 +267,8 @@ impl Physics3D {
 
     /// What the collider of `entity` is made of at `point`, where
     /// `triangle` of it is.
-    pub(crate) fn surface_at(&self, entity: Entity, point: Vec3, triangle: Option<u32>) -> SurfaceId {
+    #[doc(hidden)]
+    pub fn surface_at(&self, entity: Entity, point: Vec3, triangle: Option<u32>) -> SurfaceId {
         let own = || {
             let link = self.link(entity)?;
             let (mesh, scale) = match link.kind {
@@ -454,8 +456,8 @@ impl Physics3D {
 
     /// [`cast_sphere`](Self::cast_sphere) past every entity `counts` says
     /// no to: how far the ball gets.
-    #[cfg(feature = "3d")]
-    pub(crate) fn sphere_reach(
+    #[doc(hidden)]
+    pub fn sphere_reach(
         &self,
         origin: Vec3,
         radius: f32,

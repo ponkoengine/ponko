@@ -304,7 +304,7 @@ fn kind(world: &World, ids: &[ComponentId]) -> String {
         "Disabled",
         "Lifetime",
     ];
-    let of_engine = |id: &&ComponentId| world.component_info(**id).name().starts_with("ponko");
+    let of_engine = |id: &&ComponentId| ponko_base::parts::has(world.component_info(**id).name());
     let own = ids.iter().find(|id| !of_engine(id)).map(|&id| name_of(world, id));
     let shown = || {
         let mut names = ids.iter().map(|&id| name_of(world, id));

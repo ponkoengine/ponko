@@ -738,7 +738,7 @@ mod collision {
         }
     }
     impl Handle for CollisionMesh {
-        const NONE: Self = Self { id: u32::MAX };
+        const NONE: Self = Self::NONE;
         fn live_in(self, ctx: &Ctx) -> bool {
             ctx.physics3d.is_live(self)
         }

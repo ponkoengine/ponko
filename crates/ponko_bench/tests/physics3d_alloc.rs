@@ -13,7 +13,6 @@
 //! controller's parallel path. A future parallel path would need a different
 //! approach, such as a process-wide count in a binary with a single test (see
 //! `tests/alloc_counting.rs`).
-#![cfg(feature = "physics3d")]
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -22,17 +21,11 @@ use std::sync::Mutex;
 
 use rapier3d::control::{CharacterAutostep, CharacterLength, KinematicCharacterController};
 
-#[allow(unused_imports)]
-#[cfg(feature = "3d")]
 use ponko::d3::Transform as Transform3D;
-#[allow(unused_imports)]
-#[cfg(feature = "physics3d")]
 use ponko::d3::{
     Character as Character3D, Collider as Collider3D, QueryFilter as QueryFilter3D, RigidBody as RigidBody3D,
     Vehicle as Vehicle3D, Wheel as Wheel3D,
 };
-#[allow(unused_imports)]
-use ponko::net::parts::Pose;
 use ponko::prelude::*;
 use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::prelude as rp;

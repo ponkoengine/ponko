@@ -4168,6 +4168,7 @@ dependencies = [
  "ponko_macros",
  "ponko_nav",
  "ponko_net",
+ "ponko_physics",
  "ponko_reflect",
  "ponko_render",
  "ponko_text",
@@ -4176,8 +4177,6 @@ dependencies = [
  "puffin",
  "puffin_http",
  "quick-xml",
- "rapier2d",
- "rapier3d",
  "rayon",
  "re_rav1d",
  "renet",
@@ -4452,6 +4451,24 @@ dependencies = [
  "wasm-bindgen-futures",
  "web-sys",
  "x25519-dalek",
+]
+
+[[package]]
+name = "ponko_physics"
+version = "0.2.0"
+dependencies = [
+ "glam 0.34.2",
+ "inventory",
+ "ponko_base",
+ "ponko_ecs",
+ "ponko_macros",
+ "ponko_reflect",
+ "ponko_render",
+ "ponko_world",
+ "rapier2d",
+ "rapier3d",
+ "rayon",
+ "serde",
 ]
 
 [[package]]

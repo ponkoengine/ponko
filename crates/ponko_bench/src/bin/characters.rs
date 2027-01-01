@@ -1,6 +1,6 @@
 //! How long `step_physics3d` takes per tick with N `Character3D`s walking on
 //! a flat floor, to place the character controller's parallel threshold
-//! (`PARALLEL_FROM` in `src/physics3d/character.rs`).
+//! (`PARALLEL_FROM` in `crates/ponko_physics/src/physics3d/character.rs`).
 //!
 //! Run with: cargo run --release -p ponko_bench --bin characters [-- 8 16 32]
 //! Prints the best of several runs of the per-tick average, per count.
