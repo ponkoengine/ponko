@@ -62,7 +62,7 @@ fn every_kind_of_save_is_listed_with_its_text_and_playtime() {
         ctx.save_slot("one", "Forest, level 7").unwrap();
         ctx.storage.set_save_note("Cave");
         ctx.storage.set_save_format(SaveFormat::Binary);
-        ctx.save_world_in_background("two").unwrap();
+        ctx.save_world("two").unwrap();
         ctx.save_world_by_region("three").unwrap();
         let slots = ctx.storage.slots().unwrap();
         let mut seen: Vec<_> = slots.iter().map(|s| (&*s.name, &*s.text)).collect();
@@ -169,7 +169,7 @@ fn a_deleted_slot_leaves_nothing_and_a_new_save_has_no_old_picture() {
         for name in ["a.png", "b.png"] {
             std::fs::write(dir.file(name), b"a picture").unwrap();
         }
-        ctx.save_world("a").unwrap();
+        ctx.save_world_now("a").unwrap();
         assert!(!dir.file("a.png").exists());
         ctx.storage.delete_world("a").unwrap();
         ctx.storage.delete_world("b").unwrap();

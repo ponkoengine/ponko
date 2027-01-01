@@ -244,7 +244,7 @@ ponko: this build can use threads, but the page isn't cross-origin isolated (...
 - **Jobs** have half as many workers of their own (at least one), so busy
   jobs never hold up a frame, as natively. [Asset groups](loading.md) and
   streamed textures and meshes read and decode on them. Saves
-  (`World::save`, `save_world`, `save_world_in_background`) build the
+  (`World::save`, `save_world`) build the
   world's JSON on the page's thread, where it is faster (see
   [below](#the-engines-parallel-loops)), unless the build has
   [one heap per thread](#one-heap-per-thread), and encode and write it

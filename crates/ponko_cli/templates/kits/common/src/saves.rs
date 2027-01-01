@@ -128,6 +128,10 @@ fn when(save: &SaveSlot) -> String {
 }
 
 fn buttons(ctx: &mut Ctx) {
+    // The file is written while the game goes on; the disk may refuse it.
+    for e in ctx.storage.take_write_errors() {
+        level::problem(ctx, &e);
+    }
     let mut list = std::mem::take(ctx.world.resource_mut::<List>());
     let Some(screen) = list.screen else { return };
     for row in &mut list.rows {

@@ -240,7 +240,7 @@ impl Pictures {
 
 impl Storage {
     /// What every save from now on says about itself, however it is made
-    /// ([`Ctx::save_world`](crate::ctx::Ctx::save_world), in the background,
+    /// ([`Ctx::save_world`](crate::ctx::Ctx::save_world),
     /// by region): set it where the player gets to a new place, and an
     /// autosave has it too. [`Ctx::save_slot`](crate::ctx::Ctx::save_slot)
     /// has one of its own.
@@ -250,7 +250,7 @@ impl Storage {
     /// # let dir = std::env::temp_dir().join(format!("ponko-doc-save-note-{}", std::process::id()));
     /// Game::new("Crabs", 800, 600).data_dir(&dir).run_headless_with(0, |ctx| {
     ///     ctx.storage.set_save_note("Forest, level 7");
-    ///     ctx.save_world_in_background("autosave").unwrap();
+    ///     ctx.save_world("autosave").unwrap();
     ///     assert_eq!(ctx.storage.slots().unwrap()[0].text, "Forest, level 7");
     /// });
     /// # let _ = std::fs::remove_dir_all(dir);

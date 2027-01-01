@@ -119,6 +119,14 @@ instead of the assets, so its table of what a load replaces and keeps applies.
 removes one. C and C++: `ponko_ctx_save_world`,
 `ponko_ctx_load_world` and `ctx.save_world`, `ctx.load_world`.
 
+A save doesn't stop the game. The call copies the values and returns, and the
+file is written in the background; the save holds the world as it was at the
+call. You need not wait for it: a load, another save and the end of the game do.
+A disk may still refuse the file later: [tell the
+player](#when-a-save-fails-later). `ctx.save_world_now(slot)` returns when the
+file is on the disk, for a tool or a test. That takes 10 to 90 ms, which a player
+sees.
+
 A save holds what the game can't rebuild: entities with `NotSaved` and
 [derived entities](ecs.md#derived-entities) are left out. A [level spawned from Tiled or LDtk](tiles.md#saves-of-a-level-that-doesnt-remember) is, all
 but its prefab objects; after `load_world`, spawn it again with
@@ -167,7 +175,7 @@ wide. The game doesn't stop for it: it is there a few frames after the save, and
 a "save and quit" waits for it. Headless runs draw nothing, so they make none.
 
 An autosave gets the same from `ctx.storage.set_save_note(note)`: every save
-from then on has it, also those made [in the background](#large-worlds) and [by
+from then on has it, also those made [by
 region](#saving-by-region). Set it where the player gets to a new place.
 
 C++ has the same list:
@@ -264,11 +272,11 @@ object. As the key of a map they can't be saved.
 
 ### When a save fails later
 
-A [background save](#large-worlds) writes its file after the call returned,
+`save_world` and `save_slot` write their file after the call returned,
 and [in a browser](#in-the-browser) every write is only handed over: the
 browser may still reject it, usually because the site's storage is full.
 `take_write_errors()` has what failed since the last time you asked, each error
-with its file as the path. Ask once a frame and tell the player:
+with its file as the path; the log says it too. Ask once a frame and tell the player:
 
 ```rust
 # use ponko::prelude::*;
@@ -295,8 +303,7 @@ one `<file>: <reason>` per failure.
 ## Large worlds
 
 A JSON save is easy to read and diff, but for a world of a million entities
-it is hundreds of megabytes, and writing it stops the game for seconds. Two
-settings fix that; use either or both:
+it is hundreds of megabytes. Choose the smaller and quicker format:
 
 ```rust
 # use ponko::prelude::*;
@@ -306,12 +313,7 @@ use ponko::reflect::SaveFormat;
 ctx.storage.set_save_format(SaveFormat::Binary); // once, in setup
 
 // Later, when the player saves:
-let mut saving = ctx.save_world_in_background("autosave").unwrap();
-// The game goes on. Each frame, until it's written:
-if let Some(written) = saving.take() {
-    written.expect("saved");
-}
-# ctx.storage.finish_saves();
+ctx.save_world("autosave").unwrap();
 # });
 # let _ = std::fs::remove_dir_all(dir);
 ```
@@ -325,19 +327,18 @@ if let Some(written) = saving.take() {
   [save migrations](#save-migrations) run on both. Saving a slot removes its
   file in the other format. `SaveFormat::encode` and `SaveFormat::decode`
   convert a save (`World::save`) yourself, for files of your own.
-- **`save_world_in_background`** copies the world's reflected components
+- **`save_world`** copies the world's reflected components
   on the game's thread, column by column (a few milliseconds for a million
   entities), and returns; a [job](streaming.md) builds the save from the
   copy, encodes it and writes it, so the game goes on changing the world
   meanwhile. The save holds the world as it was at the call. The copy's
-  memory is kept for the next background save, so repeated autosaves don't
+  memory is kept for the next save, so repeated autosaves don't
   allocate it again. Storage acts as if the save were written at the call:
-  background saves are written in order, and a call that touches the slot
+  saves are written in order, and a call that touches the slot
   (`read`, `list`, `load_world`, another save) waits for it. `is_saving()`
   is `true` until it is written, `finish_saves()` waits for all of them, and
-  the game waits for them when it ends. The job says how it went;
-  `take_write_errors()` [does too](#when-a-save-fails-later), for a game that
-  doesn't keep the job. On the web, the save is handed to the browser before
+  the game waits for them when it ends. `take_write_errors()` [says what
+  failed](#when-a-save-fails-later). On the web, the save is handed to the browser before
   the call returns, and only `take_write_errors()` knows if it was kept.
 
 A world of 1,000,000 entities in twelve archetypes (a `Transform2D` and a
@@ -347,7 +348,7 @@ measured with `cargo run --release -p ponko_bench --bin capture` on a
 14-core laptop with other builds running (2026-12-10; the median of five
 runs):
 
-| | Before: `World::save` on the game thread | After: `save_world_in_background` |
+| | Before: `World::save` on the game thread | After: `save_world` |
 |---|---|---|
 | Game thread stopped while saving | 13.4 s (best 6.5 s) | 15 ms (best 10 ms) |
 | Until the file is written | the same | 2.9 s (best 2.2 s) |
@@ -415,15 +416,15 @@ ctx.load_world("world").unwrap(); // reads the folder back
 # let _ = std::fs::remove_dir_all(dir);
 ```
 
-It takes the same copy as `save_world_in_background`, and the job makes
+It takes the same copy as `save_world`, and the job makes
 each region's save and compares it with the slot's files: regions that
 didn't change cost the job their save, not a write. Every file is named
 after its content and written before a small manifest that names them;
 the manifest is written last, [safely](#safe-writes), and files no longer
 named are deleted after it. A crash part way therefore leaves the slot as
 it was last saved. `load_world`, `world_slots` and `delete_world` treat
-the folder like any other slot; saving the slot with `save_world` or
-`save_world_in_background` replaces the folder with one file, and the
+the folder like any other slot; saving the slot with `save_world`
+replaces the folder with one file, and the
 other way round. If the game dies in the middle of such a switch, the slot
 has both, and `load_world` takes the newer one, or the other if the newer
 one can't be read.
@@ -646,7 +647,7 @@ that the settings come back from the browser's storage.
 | `ponko_ctx_storage_exists`, `ponko_ctx_storage_delete` | `storage_exists(name)`, `storage_delete(name)` |
 | `ponko_ctx_storage_list` (names, one per line) | `storage_list()` |
 | `ponko_ctx_storage_dir` (empty on the web) | `storage_dir()` |
-| `ponko_ctx_save_world`, `ponko_ctx_load_world` | `save_world(slot)`, `load_world(slot)` |
+| `ponko_ctx_save_world`, `ponko_ctx_save_world_now`, `ponko_ctx_load_world` | `save_world(slot)`, `save_world_now(slot)`, `load_world(slot)` |
 | `ponko_ctx_storage_world_slots` (slots, one per line), `ponko_ctx_delete_world` | `storage_world_slots()`, `delete_world(slot)` |
 | `ponko_ctx_save_slot`, `ponko_ctx_set_save_note` | `save_slot(slot, text, picture)`, `set_save_note(text, picture)` |
 | `ponko_ctx_save_slots` with `ponko_save_slots_count`, `_get`, `_picture` and `_free`; `ponko_ctx_latest_save_slot` | `save_slots()`, `latest_save_slot()` |

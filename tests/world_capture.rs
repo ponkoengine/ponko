@@ -180,8 +180,7 @@ fn a_background_save_taken_while_systems_mutate_loads_as_its_tick() {
     let dir = temp_dir("mutating");
     const SAVE_AT: u64 = 5;
     let reference = std::sync::Arc::new(std::sync::Mutex::new(None));
-    let job = std::sync::Arc::new(std::sync::Mutex::new(None));
-    let (r, j) = (reference.clone(), job.clone());
+    let r = reference.clone();
     let end = Game::new("t", 1, 1)
         .data_dir(&dir)
         .sim_system(churn)
@@ -190,7 +189,7 @@ fn a_background_save_taken_while_systems_mutate_loads_as_its_tick() {
                 ctx.storage.set_save_format(SaveFormat::Binary);
                 // The state at this tick, taken with the game paused.
                 *r.lock().unwrap() = Some((world_hash(&ctx.world), ctx.world.save().unwrap()));
-                *j.lock().unwrap() = Some(ctx.save_world_in_background("slot").unwrap());
+                ctx.save_world("slot").unwrap();
             }
         })
         .run_headless_with(40, |ctx| {
@@ -204,8 +203,7 @@ fn a_background_save_taken_while_systems_mutate_loads_as_its_tick() {
                 ));
             }
         });
-    let job = job.lock().unwrap().take().expect("saved");
-    job.wait().expect("written");
+    // The game waited for the save when it ended.
     let (hash, save) = reference.lock().unwrap().take().unwrap();
     // The systems went on changing the world after the call.
     assert_ne!(world_hash(&end), hash);

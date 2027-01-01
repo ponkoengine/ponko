@@ -29,7 +29,7 @@ cargo run --example builder --features 3d
 | windows, tables, charts | [`ui.desk()`, `window`, `table`, `line_chart`](ui-widgets.md#floating-windows) |
 | vehicles that take part in no physics | one system and `SmoothMotion` |
 | 1x, 4x, 16x with the same result | [`ctx.time.set_speed`](sim-clock.md), `ctx.random().stream(n)` |
-| a big world in a file | [`save_world_in_background`](storage.md), `SaveFormat::Binary` |
+| a big world in a file | [`save_world`](storage.md), `SaveFormat::Binary` |
 | a vehicle added by a file, or by a mod | [`ctx.assets.files_under`](data-files.md#a-file-for-each-thing) |
 
 ## Two halves
@@ -134,7 +134,7 @@ each system, and count time in ticks.
 
 ## Saves
 
-`save_world_in_background` writes the world while the game goes on. For a big
+`save_world` writes the world while the game goes on. For a big
 one, choose the smaller and quicker format in setup:
 
 ```rust

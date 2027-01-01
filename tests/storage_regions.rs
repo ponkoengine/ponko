@@ -174,7 +174,7 @@ fn a_region_slot_and_a_single_file_slot_replace_each_other() {
         save(ctx);
         // A single-file save of the slot makes the region save old.
         ctx.world.spawn((Health(-5),));
-        ctx.save_world("world").unwrap();
+        ctx.save_world_now("world").unwrap();
         assert!(files(&dir).is_empty(), "{:?}", files(&dir));
         assert_eq!(ctx.storage.world_slots().unwrap(), ["world"]);
         // And back.

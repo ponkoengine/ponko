@@ -10680,6 +10680,8 @@ enum PonkoStatus ponko_ctx_storage_dir(struct PonkoCtx *ctx,
 
 enum PonkoStatus ponko_ctx_save_world(struct PonkoCtx *ctx, const char *slot);
 
+enum PonkoStatus ponko_ctx_save_world_now(struct PonkoCtx *ctx, const char *slot);
+
 enum PonkoStatus ponko_ctx_load_world(struct PonkoCtx *ctx, const char *slot);
 
 struct PonkoCellStreamer *ponko_cells_new(float cell_size, float load_radius, float keep_radius);

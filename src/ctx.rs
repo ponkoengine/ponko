@@ -84,7 +84,6 @@ use std::path::Path;
 ///   [`control_addr`](Self::control_addr);
 /// - save slots (the world, the player's storage and the assets):
 ///   [`save_world`](Self::save_world), [`load_world`](Self::load_world),
-///   [`save_world_in_background`](Self::save_world_in_background),
 ///   [`save_world_by_region`](Self::save_world_by_region).
 ///
 /// Every other call is on its service: `ctx.input.mouse_down(..)`,
@@ -969,7 +968,8 @@ impl Ctx {
     }
 
     /// What must be on the disk before the program may end: the player's
-    /// settings, and the picture of a save made in the last frame.
+    /// settings, the saves on their way, and the picture of one made in the last
+    /// frame.
     pub(crate) fn before_leaving(&mut self) {
         self.save_settings();
         #[cfg(all(feature = "clips", not(target_arch = "wasm32")))]
@@ -982,6 +982,7 @@ impl Ctx {
             }
             self.follow_picture(true);
         }
+        self.storage.finish_saves();
     }
 
     /// The version that saves get, for the list of slots.

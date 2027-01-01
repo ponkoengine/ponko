@@ -346,11 +346,11 @@ fn a_background_save_holds_the_world_as_it_was_at_the_call() {
             ctx.storage.set_save_format(format);
             ctx.world.reflect::<Health>();
             let e = ctx.world.spawn((Health(1),));
-            let job = ctx.save_world_in_background("bg").unwrap();
+            ctx.save_world("bg").unwrap();
             // The game goes on at once; the save already has its world.
             ctx.world.get_mut::<Health>(e).unwrap().0 = 99;
             ctx.world.spawn((Health(50),));
-            job.wait().unwrap();
+            ctx.storage.finish_saves();
             assert!(!ctx.storage.is_saving());
             ctx.load_world("bg").unwrap();
         });
@@ -370,21 +370,18 @@ fn background_saves_are_written_in_order_and_reads_wait_for_them() {
         for i in 0..2000 {
             ctx.world.spawn((Health(i),));
         }
-        let mut jobs = Vec::new();
         for _ in 0..4 {
-            jobs.push(ctx.save_world_in_background("slot").unwrap());
+            ctx.save_world("slot").unwrap();
         }
         ctx.world.clear();
         ctx.world.spawn((Health(-1),));
-        jobs.push(ctx.save_world_in_background("slot").unwrap());
+        ctx.save_world("slot").unwrap();
         // A read of the slot waits for every save of it: it sees the last.
         let bytes = ctx.storage.read("saves/slot.save").unwrap();
         let save = SaveFormat::decode(&bytes).unwrap();
         assert_eq!(save["entities"].as_array().unwrap().len(), 1);
         assert!(!ctx.storage.is_saving());
-        for job in jobs {
-            job.wait().unwrap();
-        }
+        assert!(ctx.storage.take_write_errors().is_empty());
         // The backup is the save before the last one.
         let backup = SaveFormat::decode(&ctx.storage.read_backup("saves/slot.save").unwrap()).unwrap();
         assert_eq!(backup["entities"].as_array().unwrap().len(), 2000);
@@ -402,8 +399,7 @@ fn background_saves_finish_before_the_game_ends() {
         for i in 0..5000 {
             ctx.world.spawn((Health(i),));
         }
-        // The job is dropped: the save is written anyway.
-        drop(ctx.save_world_in_background("last").unwrap());
+        ctx.save_world("last").unwrap();
     });
     let mut world = Game::new("t", 1, 1).data_dir(&dir).run_headless_with(0, |ctx| {
         ctx.world.reflect::<Health>();
@@ -416,12 +412,12 @@ fn background_saves_finish_before_the_game_ends() {
 #[test]
 fn a_background_save_without_storage_or_with_a_bad_slot_fails_at_once() {
     Game::new("t", 1, 1).run_headless_with(0, |ctx| {
-        let err = ctx.save_world_in_background("a").unwrap_err();
+        let err = ctx.save_world("a").unwrap_err();
         assert_eq!(err.kind(), ErrorKind::Unsupported);
     });
     let dir = temp_dir("background-bad-slot");
     Game::new("t", 1, 1).data_dir(&dir).run_headless_with(0, |ctx| {
-        let err = ctx.save_world_in_background("a/b").unwrap_err();
+        let err = ctx.save_world("a/b").unwrap_err();
         assert_eq!(err.kind(), ErrorKind::Invalid);
         assert!(!ctx.storage.is_saving());
     });
@@ -429,7 +425,7 @@ fn a_background_save_without_storage_or_with_a_bad_slot_fails_at_once() {
 }
 
 #[test]
-fn a_game_that_dropped_the_job_still_learns_that_its_background_save_failed() {
+fn a_game_learns_that_its_save_failed_later() {
     let dir = temp_dir("background-errors");
     std::fs::create_dir_all(&dir).unwrap();
     // A file where the slots' folder goes: no slot can be written.
@@ -437,7 +433,7 @@ fn a_game_that_dropped_the_job_still_learns_that_its_background_save_failed() {
     Game::new("t", 1, 1).data_dir(&dir).run_headless_with(0, |ctx| {
         assert!(ctx.storage.take_write_errors().is_empty());
         for _ in 0..2 {
-            ctx.save_world_in_background("a").unwrap();
+            ctx.save_world("a").unwrap();
         }
         ctx.save_world_by_region("b").unwrap();
         ctx.storage.finish_saves();
@@ -448,10 +444,13 @@ fn a_game_that_dropped_the_job_still_learns_that_its_background_save_failed() {
         assert_eq!(paths[0], "saves/a.json");
         assert!(paths[1].starts_with("saves/b."), "{}", paths[1]);
         assert!(errors.iter().all(|e| e.kind() == ErrorKind::Io));
+        let said = |m: &ponko::messages::Message| m.text.starts_with("saves/a.json was not saved: ");
+        assert!(ponko::messages::all().iter().any(said), "the log has it");
+        assert_eq!(ctx.save_world_now("a").unwrap_err().kind(), ErrorKind::Io);
         assert!(ctx.storage.take_write_errors().is_empty(), "each is told once");
 
         std::fs::remove_file(dir.join("saves")).unwrap();
-        ctx.save_world_in_background("a").unwrap();
+        ctx.save_world("a").unwrap();
         ctx.storage.finish_saves();
         assert!(ctx.storage.take_write_errors().is_empty(), "this one was kept");
     });
@@ -475,10 +474,10 @@ fn finish_saves_waits_for_saves_of_different_slots_and_both_files_load_back() {
         for i in 0..3000 {
             ctx.world.spawn((Health(i),));
         }
-        ctx.save_world_in_background("big").unwrap();
+        ctx.save_world("big").unwrap();
         ctx.world.clear();
         ctx.world.spawn((Health(-7),));
-        ctx.save_world_in_background("small").unwrap();
+        ctx.save_world("small").unwrap();
         ctx.storage.finish_saves();
         assert!(!ctx.storage.is_saving(), "nothing is left in flight");
         assert_eq!(entities_on_disk(&dir, "big"), Some(3000), "the first slot is on disk");
@@ -505,11 +504,11 @@ fn finish_saves_leaves_the_last_of_several_saves_to_one_slot_on_disk() {
             ctx.world.spawn((Health(i),));
         }
         for _ in 0..3 {
-            ctx.save_world_in_background("slot").unwrap();
+            ctx.save_world("slot").unwrap();
         }
         ctx.world.clear();
         ctx.world.spawn((Health(-1),));
-        ctx.save_world_in_background("slot").unwrap();
+        ctx.save_world("slot").unwrap();
         ctx.storage.finish_saves();
         assert!(!ctx.storage.is_saving());
         assert_eq!(entities_on_disk(&dir, "slot"), Some(1), "the file holds the last save");

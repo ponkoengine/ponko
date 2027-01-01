@@ -10869,8 +10869,11 @@ public:
         }
         return names;
     }
-    /// Saves the world's reflected components and resources in save slot `slot`.
+    /// Saves the world's reflected components and resources, as they are now, in save slot `slot`. The file is written in
+    /// the background; storage_take_write_errors has a save that failed later.
     void save_world(const char* slot) { detail::check(ponko_ctx_save_world(raw_, slot)); }
+    /// save_world that returns when the file is on the disk. The game stands still meanwhile.
+    void save_world_now(const char* slot) { detail::check(ponko_ctx_save_world_now(raw_, slot)); }
     /// Replaces the world with save slot `slot` (as load_scene does).
     void load_world(const char* slot) { detail::check(ponko_ctx_load_world(raw_, slot)); }
     /// save_world with a line of text for the load menu and, with `picture`, a small picture of the world as the next

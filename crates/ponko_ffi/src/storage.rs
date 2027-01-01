@@ -238,7 +238,10 @@ pub unsafe extern "C" fn ponko_ctx_storage_dir(
 }
 
 /// Saves the world's reflected components and resources in the save slot
-/// `slot` (the stored file `saves/<slot>.json`), safely.
+/// `slot` (the stored file `saves/<slot>.json`), safely. The save holds the
+/// world as it is now; the file is written in the background, so the game
+/// goes on. `ponko_ctx_storage_take_write_errors` has a save that failed
+/// later, and the end of the game waits for those on their way.
 /// # Safety
 /// Live ctx; `slot` NUL-terminated.
 /// ```
@@ -248,6 +251,20 @@ pub unsafe extern "C" fn ponko_ctx_storage_dir(
 pub unsafe extern "C" fn ponko_ctx_save_world(ctx: *mut PonkoCtx, slot: *const c_char) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe { ctx_access(ctx, |c| c.save_world(text(slot)?).map_err(engine_error)) })
+}
+
+/// `ponko_ctx_save_world` that returns when the file is on the disk, or says
+/// why it isn't. The game stands still meanwhile, often for longer than a
+/// frame.
+/// # Safety
+/// Live ctx; `slot` NUL-terminated.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_save_world_now(std::ptr::null_mut(), c"slot1".as_ptr()) } as u32, 1);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_save_world_now(ctx: *mut PonkoCtx, slot: *const c_char) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe { ctx_access(ctx, |c| c.save_world_now(text(slot)?).map_err(engine_error)) })
 }
 
 /// Replaces the world with the save slot `slot` (as `ponko_ctx_load_scene`
