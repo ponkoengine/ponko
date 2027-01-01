@@ -2081,6 +2081,32 @@ impl<'w, Q: QueryData> Query<'w, Q> {
             .sum()
     }
 
+    /// Whether no entity matches. It stops at the first one and, like
+    /// [`count`](Self::count), doesn't count as a change to anything.
+    ///
+    /// ```
+    /// # use ponko_ecs::*;
+    /// #[derive(Component)]
+    /// struct Enemy;
+    ///
+    /// let mut world = World::new();
+    /// assert!(world.query::<&Enemy>().is_empty());
+    /// world.spawn((Enemy,));
+    /// assert!(!world.query::<&Enemy>().is_empty());
+    /// ```
+    pub fn is_empty(&mut self) -> bool {
+        let ids = self.ids;
+        let filters = self.filters;
+        let clock = self.clock();
+        let tracking = self.tracking();
+        !self.archetypes().any(|a| {
+            !a.is_empty()
+                && filters.matches(a)
+                && Q::state(a, &ids).is_some()
+                && (!tracking || !a.tracked() || change::count_at_most(a, &filters, clock, 1) > 0)
+        })
+    }
+
     /// Shows `f` the matching entities in the order that
     /// [`for_each`](Self::for_each) visits them, a run at a time: those of one
     /// run have the same components. For queries without

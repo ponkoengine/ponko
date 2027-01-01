@@ -58,7 +58,7 @@ fn a_dash_goes_further_than_walking() {
 fn a_wave_comes_and_hurts_who_stands_still() {
     let mut world = play("wave", &[], 240);
     assert_eq!(world.query::<&Waves>().single().unwrap().come, 1);
-    assert!(world.query::<&Enemy>().iter().count() > 0);
+    assert!(!world.query::<&Enemy>().is_empty());
     let world = play("wave", &[], 1500);
     assert!(world.resource::<Run>().hearts < HEARTS);
 }

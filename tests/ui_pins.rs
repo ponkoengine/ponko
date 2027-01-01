@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use ponko::d2;
 use ponko::prelude::*;
-use ponko::ui::{BehindWalls, UiId, UiLayout, UiWorldPin};
+use ponko::ui::{UiId, UiLayout, UiWorldPin};
 
 #[derive(Component)]
 struct Health(f32);
@@ -233,7 +233,7 @@ mod three {
                     let e = ctx.world.spawn((at, RigidBody::fixed(), Collider::sphere(0.5)));
                     let id = tag(&mut ctx.ui, e, Vec3::ZERO);
                     let mut pin = ctx.ui.world_pin(id).unwrap();
-                    pin.behind_walls = BehindWalls::Hide;
+                    pin.behind_walls = ponko::ui::BehindWalls::Hide;
                     ctx.ui.set_world_pin(id, pin);
                     ctx.world.insert(e, Health(open));
                     ctx.world.insert(e, Tag(id));

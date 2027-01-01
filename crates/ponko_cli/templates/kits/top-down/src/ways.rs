@@ -32,7 +32,7 @@ impl Plugin for WaysPlugin {
 }
 
 fn find(ctx: &mut Ctx) {
-    if ctx.world.query::<&Level>().filter::<Added<Level>>().iter().next().is_some() {
+    if !ctx.world.query::<&Level>().filter::<Added<Level>>().is_empty() {
         let area = ctx.world.get_resource::<LevelLook>().and_then(|look| look.camera_2d.bounds);
         let grid = area.map(|area| NavGrid::bake_level(ctx, area, CELL, RADIUS));
         ctx.world.insert_resource(Ways { grid, ..Ways::default() });

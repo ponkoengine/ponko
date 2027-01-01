@@ -581,7 +581,7 @@ impl PathFollower {
 /// Before the systems of a tick of `dt` seconds: what the physics step moves
 /// gets its speed, the rest is where it will be.
 pub(crate) fn before_tick(ctx: &mut Ctx, dt: f32) {
-    if ctx.world.query::<&PathFollower>().iter().next().is_none() {
+    if ctx.world.query::<&PathFollower>().is_empty() {
         return;
     }
     let mut list = std::mem::take(&mut ctx.followers);

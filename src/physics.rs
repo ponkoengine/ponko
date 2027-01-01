@@ -1276,7 +1276,7 @@ pub(crate) fn start(ctx: &mut Ctx, gravity: Vec2) {
 /// moves them: the game never called [`Game::physics`](crate::game::Game::physics).
 pub(crate) fn warn_if_off(ctx: &mut Ctx, path: &str) {
     static SAID: std::sync::Once = std::sync::Once::new();
-    if ctx.world.get_resource::<Drawn2D>().is_none() && ctx.world.query::<&RigidBody>().iter().next().is_some() {
+    if ctx.world.get_resource::<Drawn2D>().is_none() && !ctx.world.query::<&RigidBody>().is_empty() {
         SAID.call_once(|| {
             ponko_base::say!(
                 Warn,

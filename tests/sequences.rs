@@ -238,6 +238,7 @@ fn it_ends_with_the_state_it_belongs_to() {
     assert_eq!(ticks(&world), [(30, "tick")]);
 }
 
+#[cfg(feature = "physics")]
 /// A scene with everything in it, skipped in tick `skip`.
 fn scene(skip: u64) -> (Vec<Vec2>, Vec<String>, bool) {
     let world = game()
@@ -280,6 +281,7 @@ fn scene(skip: u64) -> (Vec<Vec2>, Vec<String>, bool) {
     (places, said, end)
 }
 
+#[cfg(feature = "physics")]
 #[test]
 fn skipping_at_any_time_leaves_the_same_world() {
     let first = scene(0);
@@ -292,6 +294,7 @@ fn skipping_at_any_time_leaves_the_same_world() {
     }
 }
 
+#[cfg(feature = "physics")]
 #[test]
 fn who_is_held_up_is_put_there_after_a_second() {
     let world = game().physics(vec2(0.0, 0.0)).run_headless_with(200, |ctx| {

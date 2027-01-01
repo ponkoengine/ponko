@@ -289,15 +289,11 @@ fn the_engines_components_say_what_they_are() {
 #[test]
 #[ignore = "prints"]
 fn print_the_engines_components() {
-    let mut game = Game::new("t", 1, 1);
+    let game = Game::new("t", 1, 1);
     #[cfg(feature = "physics")]
-    {
-        game = game.physics(Vec2::ZERO);
-    }
+    let game = game.physics(Vec2::ZERO);
     #[cfg(feature = "physics3d")]
-    {
-        game = game.physics3d(Vec3::ZERO);
-    }
+    let game = game.physics3d(Vec3::ZERO);
     let world = game.run_headless(0);
     println!("{}", serde_json::to_string_pretty(&list(&world)).unwrap());
 }

@@ -52,7 +52,7 @@ fn tiles_show_no_line_of_their_neighbors_and_no_gap() {
                         crate::tilemap::draw_tilemaps(&mut ctx);
                         let view_proj = ctx.camera.view_proj();
                         let pixels = rig.render_list(SIZE, &mut ctx.gfx.draw_list, view_proj);
-                        let wrong = pixels.chunks_exact(4).filter(|p| **p != [255, 0, 0, 255]).count();
+                        let wrong = pixels.as_chunks().0.iter().filter(|p| **p != [255, 0, 0, 255]).count();
                         if wrong > 0 {
                             bad.push((side, filter, flipped, zoom, step, wrong));
                         }

@@ -19,6 +19,19 @@ fn query_matches_across_archetypes() {
 }
 
 #[test]
+fn an_empty_query_says_so_with_filters_and_changes_nothing() {
+    let mut w = World::new();
+    assert!(w.query::<&Pos>().is_empty(), "nobody has one yet");
+    let e = w.spawn((Pos(0.0, 0.0),));
+    assert!(!w.query::<&Pos>().is_empty());
+    assert!(w.query::<(&Pos, &Vel)>().is_empty());
+    assert!(w.query::<&Pos>().filter::<With<Vel>>().is_empty());
+    assert!(!w.query::<&Pos>().filter::<Without<Vel>>().is_empty());
+    w.despawn(e);
+    assert!(w.query::<&Pos>().is_empty(), "its archetype is still there");
+}
+
+#[test]
 fn iter_and_for_each_agree() {
     let mut w = World::new();
     for i in 0..100 {

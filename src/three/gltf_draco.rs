@@ -104,6 +104,11 @@ impl Written {
     }
 }
 
+/// Decompressed geometry: its triangles, and its attributes with their Draco
+/// id and number of components.
+#[cfg(feature = "gltf-draco")]
+type Geometry = (Written, Vec<(u32, u8, Written)>);
+
 /// What reading a primitive's compressed data changes in it.
 #[cfg(feature = "gltf-draco")]
 struct Change {
@@ -126,7 +131,7 @@ struct Decompressed {
     views: Vec<Value>,
     /// The compressed buffer views read already (primitives can share one):
     /// each with its triangles and its attributes by their Draco id.
-    read: std::collections::HashMap<usize, (Written, Vec<(u32, u8, Written)>)>,
+    read: std::collections::HashMap<usize, Geometry>,
 }
 
 #[cfg(feature = "gltf-draco")]
@@ -204,7 +209,7 @@ impl Decompressed {
     }
 
     /// Decompresses `source` and writes its triangles and all its attributes.
-    fn decode(&mut self, source: &[u8]) -> Result<(Written, Vec<(u32, u8, Written)>), String> {
+    fn decode(&mut self, source: &[u8]) -> Result<Geometry, String> {
         use draco_core::{DataType, DecodeLimits, MeshDecoder};
         let left = (MAX_BYTES - self.bytes.len().min(MAX_BYTES)) as u64;
         let limits = DecodeLimits::default()

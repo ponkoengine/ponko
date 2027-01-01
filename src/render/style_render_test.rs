@@ -172,8 +172,8 @@ fn toon_shadows_have_one_edge_and_a_material_may_stay_smooth() {
 
 /// How many pixels are of the lines' red.
 fn red(image: &Image) -> usize {
-    let line = |p: &&[u8]| p[0] > 150 && p[1] < 90 && p[2] < 90;
-    image.rgba.chunks_exact(4).filter(line).count()
+    let line = |p: &&[u8; 4]| p[0] > 150 && p[1] < 90 && p[2] < 90;
+    image.rgba.as_chunks().0.iter().filter(line).count()
 }
 
 #[test]
