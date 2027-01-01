@@ -389,7 +389,10 @@ and allocate nothing.
 
 Resolve each name once and keep the `ActionId` (C++ `ponko::action_id`):
 queries by id are an array index instead of a name lookup, and an unknown name
-is an error when you resolve it, not a silent `false` every frame.
+is an error when you resolve it. By name it is only `false` every frame: a
+debug build warns of it once, with the name you may have meant, when the action
+is still not bound after half a second of asking. An action that may be missing
+is asked for with `try_action_id`, which says nothing.
 `ctx.input.action_id("jump")` resolves one, `ctx.input.action_ids(&["jump", "fire"])`
 several, and the Rust `actions!` macro (as in the example above) declares the
 names in one place. Ids stay valid when you rebind with `set_actions`. The

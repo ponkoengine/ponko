@@ -14,8 +14,10 @@ use crate::input::{InputDevice, MAX_PLAYERS};
 use crate::input::{Joystick, JoystickInfo, JoystickKind};
 use crate::input::{Key, MAX_GAMEPADS, MouseButton};
 use glam::{IVec2, Vec2};
+use ponko_base::suggest::Missing;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Mutex, PoisonError};
 
 mod groups;
 mod saved;
@@ -955,6 +957,9 @@ pub trait ActionRef: sealed::Sealed + Copy {
     /// as on-screen controls.
     #[doc(hidden)]
     fn names(self, map: &ActionMap, name: &str, slot: Option<u32>) -> bool;
+    /// The name it is asked for by, if it is one.
+    #[doc(hidden)]
+    fn name(&self) -> Option<&str>;
 }
 mod sealed {
     pub trait Sealed {}
@@ -971,6 +976,10 @@ impl ActionRef for ActionId {
     fn names(self, map: &ActionMap, name: &str, slot: Option<u32>) -> bool {
         !self.is_none() && slot.or_else(|| map.slots.get(name).copied()) == Some(self.0)
     }
+    #[inline]
+    fn name(&self) -> Option<&str> {
+        None
+    }
 }
 impl<T: AsRef<str> + ?Sized> ActionRef for &T {
     #[inline]
@@ -980,6 +989,22 @@ impl<T: AsRef<str> + ?Sized> ActionRef for &T {
     #[inline]
     fn names(self, _: &ActionMap, name: &str, _: Option<u32>) -> bool {
         self.as_ref() == name
+    }
+    #[inline]
+    fn name(&self) -> Option<&str> {
+        Some((*self).as_ref())
+    }
+}
+
+/// The names that are asked for and not bound. Queries only borrow the map,
+/// from several threads at once.
+#[derive(Debug, Default)]
+struct Unknown(Mutex<Missing<()>>);
+impl Clone for Unknown {
+    fn clone(&self) -> Self {
+        Self(Mutex::new(
+            self.0.lock().unwrap_or_else(PoisonError::into_inner).clone(),
+        ))
     }
 }
 
@@ -997,8 +1022,10 @@ struct State {
 
 /// Serializable bindings, ordered by name. Runtime state is never serialized.
 /// Equality compares bindings only, ignoring runtime edges and context-local ids.
-/// Unknown names and queries of the wrong kind return false/zero; resolve a
-/// name once with [`ActionMap::resolve`] or `Input::action_id` to learn of a typo.
+/// Unknown names and queries of the wrong kind return false/zero. A debug build
+/// warns once of a name that is asked for again and again and never bound;
+/// resolve it with [`ActionMap::resolve`] or `Input::action_id` to learn of a
+/// typo at once.
 ///
 /// The bindings read back with [`get`](Self::get) and [`iter`](Self::iter),
 /// so a rebinding screen can show `ctx.input.actions()` instead of keeping
@@ -1050,6 +1077,8 @@ pub struct ActionMap {
     /// One is bound to how long a button is held.
     #[serde(skip)]
     reads_time: bool,
+    #[serde(skip)]
+    unknown: Unknown,
 }
 
 /// A saved map's players, without numbers no player can have.
@@ -1295,6 +1324,7 @@ impl ActionMap {
         self.states = vec![State::default(); old.states.len()];
         self.own = Default::default();
         self.press_once = old.press_once.clone();
+        self.unknown = old.unknown.clone();
         self.sync();
     }
     /// The bindings of the action in state slot `slot` (an `ActionId`), for
@@ -1334,6 +1364,19 @@ impl ActionMap {
         for s in self.all_states() {
             s.button.end_frame();
         }
+        let (slots, bindings) = (&self.slots, &self.bindings);
+        let unknown = self.unknown.0.get_mut().unwrap_or_else(PoisonError::into_inner);
+        unknown.end_frame(|name, ()| {
+            if slots.contains_key(name) {
+                return;
+            }
+            let known: Vec<&str> = bindings.keys().map(String::as_str).collect();
+            let near = ponko_base::suggest::did_you_mean(name, &known);
+            ponko_base::say!(
+                Warn,
+                "the game asks for the action {name:?}, but no action is called that{near}"
+            );
+        });
     }
     /// Simulation systems have seen the edges.
     #[doc(hidden)]
@@ -1376,7 +1419,26 @@ impl ActionMap {
     }
     #[inline]
     fn state(&self, action: impl ActionRef, player: Option<usize>) -> Option<&State> {
-        self.states_of(player).get(action.slot(self)?)
+        let Some(slot) = action.slot(self) else {
+            self.miss(action.name());
+            return None;
+        };
+        self.states_of(player).get(slot)
+    }
+    /// The game asks for an action that isn't bound. Without any the game
+    /// hasn't set them yet.
+    #[cold]
+    fn miss(&self, name: Option<&str>) {
+        if let Some(name) = name
+            && cfg!(debug_assertions)
+            && !self.bindings.is_empty()
+        {
+            self.unknown
+                .0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .ask(name, ());
+        }
     }
     #[inline]
     pub(crate) fn down(&self, action: impl ActionRef, player: Option<usize>, reader: Reader) -> bool {
