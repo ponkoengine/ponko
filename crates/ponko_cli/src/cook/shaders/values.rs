@@ -251,7 +251,7 @@ impl ShaderValues {
             let here = start + line.len() - text.len()..start + line.trim_end().len();
             let fail = |what: String| (here.clone(), what);
             let line = n as u32 + 1;
-            let (name, what) = declared(code).map_err(&fail)?;
+            let (name, what) = declared(code).map_err(fail)?;
             match what {
                 Declared::Image => {
                     if all.images.len() == 2 {
@@ -262,7 +262,7 @@ impl ShaderValues {
                     all.images.push(ShaderImage { name, help, line });
                 }
                 Declared::Value(mut kind, default) => {
-                    let range = says_more(says, &mut kind).map_err(&fail)?;
+                    let range = says_more(says, &mut kind).map_err(fail)?;
                     all.values.push(ShaderValue {
                         name,
                         help,

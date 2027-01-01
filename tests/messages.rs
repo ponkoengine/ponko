@@ -5,7 +5,6 @@ use std::sync::{Arc, Mutex};
 
 use ponko::messages::{Level, Message, all};
 use ponko::prelude::*;
-use ponko::render::MaterialDesc;
 
 /// The messages about something named `part`, which no other test has.
 fn about(part: &str) -> Vec<Message> {
@@ -67,8 +66,12 @@ fn a_mistake_in_a_file_is_an_error_until_the_file_loads_again() {
         })
         .run_headless_with(6, move |ctx| {
             ctx.assets.load_resource::<Tuning>(&mut ctx.world, &names[0]);
-            let shader = ctx.gfx.load_shader(&names[1]);
-            ctx.gfx.create_material(MaterialDesc::default().with_shader(shader));
+            #[cfg(feature = "3d")]
+            {
+                let shader = ctx.gfx.load_shader(&names[1]);
+                ctx.gfx
+                    .create_material(ponko::render::MaterialDesc::default().with_shader(shader));
+            }
             ctx.audio.load_sound(&names[2]);
             ctx.spawn_level(&names[3], Vec2::ZERO).unwrap();
         });
@@ -77,14 +80,19 @@ fn a_mistake_in_a_file_is_an_error_until_the_file_loads_again() {
         .into_iter()
         .enumerate()
     {
+        if name == "water.wgsl" && !cfg!(feature = "3d") {
+            continue; // Materials, and so their shaders, are 3D.
+        }
         let levels = |tick: usize| seen[tick][i].iter().map(|m| m.level).collect::<Vec<_>>();
         assert_eq!(levels(0), [], "{name} is all right at first");
         assert_eq!(levels(2), [Level::Error], "{name}: {:?}", seen[2][i]);
         assert_eq!(levels(3), [Level::Error], "{name} is still wrong");
         assert_eq!(levels(4), [Level::Done], "{name}: {:?}", seen[4][i]);
     }
-    let shader = seen[2][1][0].place().unwrap();
-    assert!(shader.ends_with("water.wgsl:2"), "{shader}");
+    if cfg!(feature = "3d") {
+        let shader = seen[2][1][0].place().unwrap();
+        assert!(shader.ends_with("water.wgsl:2"), "{shader}");
+    }
     let data = seen[2][0][0].place().unwrap();
     assert!(data.ends_with("tuning.json:1"), "{data}");
 }

@@ -50,7 +50,7 @@ pub(super) const AIR_MAIN: &str = include_str!("sky_kit_air.wgsl");
 pub(super) const SHADOW_RECT: [u32; 3] = [0, 1408, CLOUD_SHADOW_TEXELS];
 
 /// Where the kit's air lookup (the sky texture's layout, 256 x 128) is in
-/// the IBL atlas, beside the shadow map (`KIT_AIR_ORIGIN` in sky_kit.wgsl).
+/// the IBL atlas, beside the shadow map (`ponko_kit_air_origin` in sky_kit.wgsl).
 pub(super) const AIR_ORIGIN: [u32; 2] = [CLOUD_SHADOW_TEXELS, 1408];
 
 /// The kit's sky shader as the game's code of a sky shader (what

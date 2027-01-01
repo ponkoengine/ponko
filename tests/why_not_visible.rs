@@ -1,6 +1,7 @@
 //! "I spawned it and I can't see it": `Ctx::why_not_visible` finds the reason
 //! in 2D and 3D, without a window or a GPU, and calls nothing invisible that
 //! is on the screen.
+#![cfg(feature = "3d")]
 use ponko::camera::RenderLayers;
 use ponko::d3;
 use ponko::hierarchy::EntityName;

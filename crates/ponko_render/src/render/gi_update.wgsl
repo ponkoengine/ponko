@@ -131,7 +131,7 @@ var<workgroup> gi_buried: bool;
 
 // A probe inside a wall gives no light: it is marked (its code negated). Its
 // own views tell where it is: they also draw the backs of one-sided
-// surfaces, dark and marked (GI_BACK_FACE), and a probe that sees them over
+// surfaces, dark and marked (ponko_gi_back_face), and a probe that sees them over
 // more than GI_INSIDE of the sphere is inside something.
 //
 // A wall thinner than the views' near plane they miss. The probe sees
@@ -321,7 +321,7 @@ fn cs_update(
         let depth = textureLoad(gi_view_depth, at, 0);
         let drawn = textureLoad(gi_views, at, 0);
         var radiance = drawn.rgb;
-        let back = drawn.a > 0.5 * (1.0 + GI_BACK_FACE);
+        let back = drawn.a > 0.5 * (1.0 + ponko_gi_back_face);
         if depth <= 0.0 {
             // Nothing there: the sky.
             radiance = gi_soft_sky(environment_sample(0.0, ray / length1, 0.3, false));

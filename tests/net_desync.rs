@@ -3,7 +3,7 @@
 //!
 //! Whole headless games over the in-memory loopback, one thread per peer.
 //! The protocol's corner cases (loss, limits, stale checks) are pinned with
-//! a simulated clock in `src/net/desync_conformance.rs`.
+//! a simulated clock in `crates/ponko_net/src/desync_conformance.rs`.
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};

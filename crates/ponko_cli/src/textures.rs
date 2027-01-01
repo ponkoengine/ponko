@@ -488,7 +488,8 @@ pub struct Encoded {
     pub gpu_bytes: u64,
 }
 
-/// Encodes `width` x `height` RGBA8 pixels per `rule`.
+/// Encodes `width` x `height` RGBA8 pixels per `rule` (a model's textures).
+#[cfg(feature = "meshes")]
 pub fn encode(rgba: &[u8], width: u32, height: u32, rule: Rule) -> Result<Encoded, String> {
     encode_with(rgba, width, height, rule, &[])
 }

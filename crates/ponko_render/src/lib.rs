@@ -4,11 +4,13 @@
 // The docs of hidden modules are for who works on them.
 #![allow(rustdoc::private_intra_doc_links)]
 // Without a window nothing draws; what a scene is made of stays.
-#![cfg_attr(not(feature = "window"), allow(dead_code))]
+// What only this crate's own tests use is built for the engine's as well.
+#![cfg_attr(
+    any(not(feature = "window"), all(feature = "test-support", not(test))),
+    allow(dead_code)
+)]
 // Much is public only for the engine's own files, which ask for no more.
 #![allow(clippy::len_without_is_empty, clippy::should_implement_trait)]
-// What only this crate's own tests use is built for the engine's as well.
-#![cfg_attr(all(feature = "test-support", not(test)), allow(dead_code))]
 
 // The derives of `ponko_macros` name this crate, here and in its examples.
 extern crate self as ponko_render;

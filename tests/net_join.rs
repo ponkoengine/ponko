@@ -2,7 +2,7 @@
 //!
 //! Whole headless games over the in-memory loopback, one thread per peer.
 //! The protocol's corner cases (loss, reordering, damage, rejoining) are
-//! pinned with a simulated clock in `src/net/lockstep_conformance.rs`.
+//! pinned with a simulated clock in `crates/ponko_net/src/lockstep_conformance.rs`.
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;

@@ -1,7 +1,6 @@
 //! `live.look`: what the editor shows of a running game.
 
 use ponko::d2::Transform as Transform2D;
-use ponko::hierarchy::EntityName;
 use ponko::prelude::*;
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Write};
@@ -228,7 +227,7 @@ fn in_3d_a_ground_is_picked_only_where_nothing_stands_on_it() {
         let grey = ctx.gfx.create_material(MaterialDesc::color(Color::WHITE));
         let ground = ctx.gfx.create_mesh(&MeshData::plane(100.0), grey);
         let stone = ctx.gfx.create_mesh(&MeshData::cube(1.0), grey);
-        let name = |name: &str| EntityName::new(name);
+        let name = |name: &str| ponko::hierarchy::EntityName::new(name);
         ctx.world
             .spawn((name("Ground"), Transform::default(), Model::new(ground)));
         let at = Transform::at(vec3(0.0, 0.5, 0.0));
