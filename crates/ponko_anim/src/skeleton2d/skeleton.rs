@@ -1,7 +1,7 @@
 //! [`Skeleton`]: one entity's playback and pose of a shared
 //! [`SkeletonData`].
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use glam::{Affine2, Mat2, Vec2};
 use ponko_ecs::{Component, Entity};
@@ -420,7 +420,8 @@ impl Skeleton {
     }
 
     /// Plays a clip from its start, looping, cutting off what played.
-    /// Returns `false` (and changes nothing) if there is no such clip.
+    /// Returns `false` (and changes nothing) if there is no such clip, which
+    /// a debug build warns of once; [`SkeletonData::clip`] asks without that.
     /// Takes effect at the next [`update`](Self::update).
     ///
     /// `clip` is a [`ClipId`] from [`clip_id`](Self::clip_id) (no lookup:
@@ -468,8 +469,35 @@ impl Skeleton {
                 self.pending = Some((Playing::Clip(c), duration, 0.0, looping));
                 true
             }
-            None => false,
+            None => {
+                if let Some(name) = clip.name() {
+                    self.missing_clip(name);
+                }
+                false
+            }
         }
+    }
+
+    /// Warns of a clip that isn't there, once for each name of a skeleton.
+    #[cold]
+    fn missing_clip(&self, name: &str) {
+        static SAID: Mutex<Vec<(usize, Box<str>)>> = Mutex::new(Vec::new());
+        if !cfg!(debug_assertions) {
+            return;
+        }
+        let of = Arc::as_ptr(&self.data) as usize;
+        let mut said = SAID.lock().unwrap_or_else(PoisonError::into_inner);
+        // A game that makes up names doesn't fill the memory.
+        if said.len() >= 64 || said.iter().any(|(data, n)| *data == of && **n == *name) {
+            return;
+        }
+        said.push((of, name.into()));
+        let known: Vec<&str> = self.data.clips.iter().map(|c| &*c.name).collect();
+        let near = ponko_base::suggest::did_you_mean(name, &known);
+        ponko_base::say!(
+            Warn,
+            "a 2D skeleton is told to play {name:?}, but none of its clips is called that{near}"
+        );
     }
 
     /// Switches the graph to `state` (its normalized time `offset`),

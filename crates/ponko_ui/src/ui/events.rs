@@ -339,6 +339,9 @@ impl Ui {
     ///
     /// Every system sees it, and asking doesn't take it from
     /// [`events`](Self::events).
+    ///
+    /// A debug build warns once of a name that nothing in the screen has,
+    /// if something there is called nearly the same.
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::ui::{Ui, UiInput, UiLayout};
@@ -373,7 +376,36 @@ impl Ui {
         });
         let found = found.map(rows);
         self.events = events;
+        if cfg!(debug_assertions) && found.is_none() {
+            self.asked_actions.ask(name, screen);
+        }
         found
+    }
+
+    /// Warns of the actions the game asks for that nothing in their screen
+    /// has. A button can be missing on purpose ("Continue" without a saved
+    /// game), so only a name that is nearly right counts as a mistake.
+    pub(super) fn check_asked_actions(&mut self) {
+        let mut asked = std::mem::take(&mut self.asked_actions);
+        asked.end_frame(|name, &screen| {
+            let (mut known, mut todo) = (Vec::new(), vec![screen]);
+            while let Some(id) = todo.pop() {
+                known.extend(self.action_of(id));
+                todo.extend(self.children(id));
+            }
+            // What is this short is near everything.
+            if known.contains(&name) || name.chars().count() < 3 {
+                return;
+            }
+            let near = crate::suggest::did_you_mean(name, &known);
+            if !near.is_empty() {
+                ponko_base::say!(
+                    Warn,
+                    "the game asks a screen for the action {name:?}, but nothing in it has that{near}"
+                );
+            }
+        });
+        self.asked_actions = asked;
     }
 
     /// Notes in which list rows the new events happened, before the rows

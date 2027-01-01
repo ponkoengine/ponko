@@ -32,6 +32,9 @@ pub struct ClipId(pub usize);
 pub trait ClipRef: sealed::Sealed + Copy {
     #[doc(hidden)]
     fn clip_index(self, data: &SkeletonData) -> Option<usize>;
+    /// The name it is asked for by, if it is one.
+    #[doc(hidden)]
+    fn name(&self) -> Option<&str>;
 }
 mod sealed {
     pub trait Sealed {}
@@ -43,11 +46,19 @@ impl ClipRef for ClipId {
     fn clip_index(self, data: &SkeletonData) -> Option<usize> {
         (self.0 < data.clips.len()).then_some(self.0)
     }
+    #[inline]
+    fn name(&self) -> Option<&str> {
+        None
+    }
 }
 impl<T: AsRef<str> + ?Sized> ClipRef for &T {
     #[inline]
     fn clip_index(self, data: &SkeletonData) -> Option<usize> {
         data.clip(self.as_ref())
+    }
+    #[inline]
+    fn name(&self) -> Option<&str> {
+        Some((*self).as_ref())
     }
 }
 

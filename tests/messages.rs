@@ -111,3 +111,69 @@ fn a_game_says_things_of_its_own_and_the_same_thing_counts_up() {
     let place = Some("levels/nowhere.json:7".to_string());
     assert_eq!(said, [(Level::Warn, 3, None), (Level::Error, 1, place)]);
 }
+
+/// What is said about `part`, in one line each.
+fn said(part: &str) -> Vec<String> {
+    about(part).into_iter().map(|m| m.text).collect()
+}
+
+#[test]
+fn an_action_nobody_bound_is_said_once_with_the_right_name() {
+    Game::new("messages", 1, 1)
+        .sim_system(|ctx: &mut Ctx| {
+            if ctx.time.sim_tick() == 10 {
+                ctx.input.set_action("dash later", Action::button(Key::X));
+            }
+            assert!(!ctx.input.action_pressed("grapple jupm"));
+            assert!(!ctx.input.action_down("dash later"));
+            assert!(ctx.input.try_action_id("only some games").is_err());
+        })
+        .run_headless_with(90, |ctx| {
+            let mut map = ActionMap::default();
+            map.button("grapple jump", Key::Space);
+            ctx.input.set_actions(map);
+        });
+    assert_eq!(
+        said("grapple jupm"),
+        [
+            "the game asks for the action \"grapple jupm\", but no action is called that (did you mean \"grapple jump\"?)"
+        ]
+    );
+    assert!(said("dash later").is_empty(), "it was bound in time");
+    assert!(said("only some games").is_empty(), "it was only looked for");
+}
+
+#[test]
+fn an_action_no_button_has_is_said_once_with_the_right_name() {
+    use ponko::ui::{Ui, UiInput, UiLayout};
+    let mut ui = Ui::default();
+    let shop = ui.root().layout(UiLayout::fill()).id();
+    ui.button(shop, "Buy").action("buy the sword");
+    ui.push_modeless(shop);
+    for _ in 0..90 {
+        ui.frame(vec2(320.0, 240.0), &UiInput::default());
+        assert!(!ui.action(shop, "buy the sowrd"));
+        assert!(!ui.action(shop, "buy the sword"));
+        // Not every game has one to go on with.
+        assert!(!ui.action(shop, "continue the last run"));
+    }
+    let text = said("buy the sowrd");
+    assert_eq!(text.len(), 1, "{text:?}");
+    assert!(text[0].ends_with("(did you mean \"buy the sword\"?)"), "{text:?}");
+    assert!(said("continue the last run").is_empty());
+}
+
+#[test]
+fn a_clip_a_2d_skeleton_lacks_is_said_once_with_the_right_name() {
+    use ponko::skeleton2d::{Clip, Skeleton, SkeletonData};
+    let mut data = SkeletonData::new();
+    data.add_clip(Clip::new("run to the left", 1.0));
+    let mut crab = Skeleton::new(Arc::new(data));
+    for _ in 0..3 {
+        assert!(!crab.play("rnu to the left"));
+    }
+    assert!(crab.play("run to the left"));
+    let text = said("rnu to the left");
+    assert_eq!(text.len(), 1, "{text:?}");
+    assert!(text[0].ends_with("(did you mean \"run to the left\"?)"), "{text:?}");
+}

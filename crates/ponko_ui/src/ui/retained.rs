@@ -1001,6 +1001,8 @@ pub struct Ui {
     pub fade_groups: Marked<Vec<UiId>>,
     #[doc(hidden)]
     pub events: super::events::UiEvents,
+    /// The actions the game asks for, and in which screen.
+    pub(super) asked_actions: crate::suggest::Missing<UiId>,
     /// The screens the player closed in this frame (each also sent a
     /// `ScreenPopped`), kept apart from `events`, which systems drain.
     closed: Vec<UiId>,
@@ -1178,6 +1180,7 @@ impl Default for Ui {
             visible: Vec::new(),
             fade_groups: Default::default(),
             events: Default::default(),
+            asked_actions: Default::default(),
             closed: Vec::new(),
             ime: Default::default(),
             locale: Default::default(),
@@ -3226,6 +3229,7 @@ impl Ui {
             self.viewport = viewport.max(Vec2::ZERO);
             self.apply_rules();
             self.files_frame();
+            self.check_asked_actions();
         }
         if again {
             self.frame_with_sounds(viewport, input, true);
