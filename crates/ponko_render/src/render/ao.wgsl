@@ -300,7 +300,11 @@ fn surface_weight(tap: vec4<f32>, scale: i32, center: vec3<f32>, surface: Surfac
     var total = 0.0;
     for (var i = 0; i < 16; i++) {
         let step = vec2<i32>(i % 4, i / 4) - 1;
-        let w = surface_weight(taps[i], 2, center, surface, near);
+        // The whole block lies within eight pixels: on a surface seen from
+        // the side its far taps count as much as its near ones, or the
+        // kinds in it don't even out and the pattern shows as beads where a
+        // wall meets the ground. Other surfaces are off this one's plane.
+        let w = surface_weight(taps[i], 8, center, surface, near);
         // An empty tap weighs nothing, wherever it is read.
         sum += textureLoad(image, clamp(p + step, vec2<i32>(0), limit), 0).r * w;
         total += w;

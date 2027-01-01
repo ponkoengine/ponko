@@ -489,6 +489,58 @@ fn ambient_occlusion_darkens_the_crease_and_leaves_open_ground_alone() {
     stage.finish();
 }
 
+/// Along the foot of a wall seen from the side, the occlusion at half
+/// resolution is an even line. The average over the traced pattern counted
+/// the far pixels of such a wall for next to nothing, and left the pattern
+/// in the picture: dark beads, one every eight pixels.
+#[test]
+fn ambient_occlusion_lies_evenly_along_a_wall_seen_from_the_side() {
+    let Some(mut stage) = Stage::with(super::regression_stage::Setup {
+        size: (1280, 720),
+        ..Default::default()
+    }) else {
+        return;
+    };
+    if !needs(&stage.device, GpuFeature::AmbientOcclusion) {
+        return;
+    }
+    let white = stage.cube(Color::WHITE);
+    stage.block(white, vec3(-30.0, -1.0, -60.0), vec3(30.0, 0.0, 10.0));
+    stage.block(white, vec3(3.5, 0.0, -26.0), vec3(4.5, 5.0, -10.0));
+    stage.ctx.scene3d.lighting.sun_intensity = 0.0;
+    stage.ctx.scene3d.camera.position = vec3(0.0, 1.7, 0.0);
+    stage.ctx.scene3d.camera.look_at(vec3(0.0, 1.5, -10.0));
+    stage.ctx.scene3d.post.ambient_occlusion.enabled = true;
+    stage.ctx.scene3d.post.ao_temporal = false;
+    let image = stage.settled(2);
+    // Six pixels above the wall's foot, in each column of pixels from 25 to
+    // 11 in front of the camera (1 / distance runs straight on screen): how
+    // much the line goes up and down beyond the way between its ends.
+    let column = |distance: f32| stage.pixel(vec3(3.5, 0.0, -distance)).0;
+    let (from, to) = (column(25.0), column(11.0));
+    let line: Vec<f32> = (from..to)
+        .map(|x| {
+            let t = (x - from) as f32 / (to - from) as f32;
+            let distance = 1.0 / (1.0 / 25.0 + t * (1.0 / 11.0 - 1.0 / 25.0));
+            let (_, foot) = stage.pixel(vec3(3.5, 0.0, -distance));
+            let [r, g, b, _] = image.pixel(x, foot - 6).map(f32::from);
+            luma([r, g, b])
+        })
+        .collect();
+    let travelled: f32 = line.windows(2).map(|w| (w[1] - w[0]).abs()).sum();
+    let low = line.iter().copied().fold(f32::MAX, f32::min);
+    let high = line.iter().copied().fold(0.0, f32::max);
+    let waves = travelled - (high - low);
+    eprintln!(
+        "over {} columns {low:.0} to {high:.0}, up and down {waves:.0}",
+        line.len()
+    );
+    crate::render::render_test_support::keep_image(&image);
+    assert!(low < high - 4.0, "the wall's foot is darker in places: {low} to {high}");
+    assert!(waves < 62.0, "an even line along the wall: {waves}");
+    stage.finish();
+}
+
 #[test]
 fn light_bounced_off_the_red_wall_tints_the_floor_beside_it() {
     let Some(mut off) = Stage::new() else { return };
