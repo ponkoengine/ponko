@@ -133,7 +133,9 @@ With [fog of war](fog.md) the minimap shows the same fog as the big picture.
 
 A 3D model off a camera's layers still casts its shadow in that camera's
 picture: hide a player's own body from their first-person camera and
-their shadow stays on the ground.
+their shadow stays on the ground. An icon that hangs over the world for the
+map gets [`ShadowMesh(None)`](3d-light.md#light-and-shadows-1), or its shadow lies
+there in every view.
 
 ## Two players in 2D
 

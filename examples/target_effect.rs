@@ -14,11 +14,17 @@ use ponko::d3::*;
 use ponko::prelude::*;
 use ponko::render::{MaterialDesc, MeshData, Sky, TargetEffect};
 
-/// Writes the frame's light into its render target; a smaller target than
-/// the frame is a coarse copy, which the screen effect samples smoothly.
+/// Writes the frame's light into its render target, which is smaller than the
+/// frame: each of its pixels is the middle of 16 around it, so that edges come
+/// out soft. `p.color` alone would be one of them, and the edges jagged.
 const COPY: &str = "
 fn effect(p: Pixel) -> vec3<f32> {
-    return p.color;
+    var sum = vec3<f32>(0.0);
+    for (var i = 0; i < 16; i++) {
+        let step = vec2<f32>(f32(i % 4), f32(i / 4)) - 1.5;
+        sum += scene_color(p.screen + step * 2.0);
+    }
+    return sum / 16.0;
 }";
 
 /// Blends toward the soft copy (custom_texture0) with distance from the

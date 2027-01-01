@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs every Rust example natively, the way a newcomer would, and checks it.
 
-    examples-native.py [--only a,b] [--batch 3d] [--no-window] [--keep]
+    examples-native.py [--only a,b] [--batch 3d] [--offscreen] [--no-window] [--keep]
                        [--out target/examples-native] [--list]
     examples-native.py selftest
 
@@ -18,7 +18,9 @@ Then, by what the example is (the table EXAMPLES below):
   an input scenario, a second screenshot a second after them, and its documented
   quit (Escape, else ``game.quit``). Both screenshots must not be blank, one
   flat color or nearly black (the thresholds of web/smoke/gallery-lib.mjs),
-  and the process must exit 0.
+  and the process must exit 0. With ``--offscreen`` no window opens
+  (``PONKO_OFFSCREEN=1``): the same run, drawn by the GPU into an image.
+  That the pictures are right only a person can say: look at them.
 - ``cli``: runs to its end with the given arguments (no window, or one it
   closes itself) and must exit 0.
 - ``skip``: why it can't run here, printed in the summary.
@@ -58,14 +60,17 @@ RUN_TIMEOUT = 240
 
 # What each example needs that the default (a window, its keys from its doc
 # comment) doesn't give. keys: pressed in order, a few ticks each, while the
-# window runs. pause: a key that pauses the simulation, pressed last (a
+# window runs. start: pressed before the first picture, for a game that is
+# paused on its title screen or empty until then. in_out: a command-line example that writes files where it
+# runs runs in its output folder. pause: a key that pauses the simulation, pressed last (a
 # paused game runs no scenario ticks), which must pause it; the endpoint
 # then resumes it. peer: arguments for a second copy, started alongside
 # without a window (a multiplayer example's other player). keys_at: the tick the keys start (10 by default). It quits with Escape when its code reads Key::Escape, else
 # through the control endpoint's game.quit; "quit": "control" for those whose
 # Escape pauses or opens a menu.
 EXAMPLES = {
-    "3d": {"keys": ["Space", "U", "Space"]},
+    "3d": {"keys": ["U", "U"], "pause": "Space"},
+    "accessibility": {"keys": ["O"]},
     "action_map": {"mode": "cli"},
     "ai_guards": {"keys": []},
     "ants": {"keys": ["Num2", "Num1"], "pause": "Space"},
@@ -78,14 +83,17 @@ EXAMPLES = {
     "bunnymark": {"keys": []},
     "bunnymark_ecs": {"keys": []},
     "aseprite": {"keys": ["C", "Space", "S", "Right", "Left"]},
+    "builder": {"keys": ["C", "W", "E", "Z"]},
     "coin_dash": {"keys": ["Enter", "Right", "Up", "P", "P", "R"], "quit": "control"},
     "compute": {"keys": []},
     "console": {"keys": ["F8", "F8"]},
     "crowd": {"keys": []},
-    "ecs": {"keys": ["Num2", "Num1", "Mouse:Left"], "pause": "Space", "keys_at": 300},
+    "crowd_animals": {"keys": []},
+    "ecs": {"keys": ["Num2", "Num1", "Mouse:Left"], "pause": "Space", "picture": False, "must_change": True},
     "inspector": {"keys": []},
     "ember_hop": {"keys": ["Enter", "Right", "Space", "X", "Escape", "Escape"], "quit": "control"},
     "ffi_bench": {"mode": "skip", "why": "a release-only benchmark (it says so and refuses a dev build); cpp/bench.cpp is its pair"},
+    "fog": {"keys": ["D", "Up", "M", "M"]},
     "flow": {"keys": ["H", "H"], "pause": "Space"},
     # One crab on a dark floor, under 1% of the window: too little for the
     # picture check, which the window's changed share replaces.
@@ -93,6 +101,7 @@ EXAMPLES = {
     "headless": {"mode": "cli", "env": {"AGENTS": "10000", "TICKS": "60"}},
     "hotpatch": {"keys": []},
     "hdr_display": {"keys": []},
+    "joints2d": {"keys": ["D", "D", "A", "R"]},
     "joystick": {"keys": [], "picture": False},  # prints readings to the terminal; its window stays empty
     "large_terrain": {"keys": ["Left", "W", "Q", "E", "S"]},
     "legions": {"keys": ["A", "H", "Num2", "Num1"], "pause": "Space"},
@@ -104,6 +113,10 @@ EXAMPLES = {
     # The host waits for its second player: a headless bot joins it.
     "lockstep": {"args": ["host", "17777"], "keys": ["Right", "Up", "Space"],
                  "peer": ["join", "127.0.0.1:17777", "--headless", "100000"]},
+    # The server and two clients in one process; they write desync reports.
+    "lockstep_server": {"mode": "cli", "args": ["demo"], "in_out": True},
+    "meadow": {"keys": ["Num2", "T", "G", "Num1", "W"]},
+    "mesh_levels": {"keys": []},
     "move_sprite": {"keys": []},
     "navmesh3d": {"mode": "cli"},
     "navmesh3d_bake": {"mode": "cli", "args": ["{out}/village.nav", "20"]},
@@ -114,13 +127,17 @@ EXAMPLES = {
     "net_webrtc": {"mode": "cli", "timeout": 120},
     "particles": {"keys": []},
     "particles2d": {"keys": []},
+    "path_instances": {"keys": ["Num3", "Space", "Space", "Num1"]},
     "phone": {"keys": [], "env": {"PONKO_PHONE_CLIPBOARD": "0"}},
     "physics": {"keys": ["Space", "R"]},
     "physics3d": {"keys": ["W", "D", "Space", "S"], "quit": "control"},
+    "planet": {"keys": ["Space"]},
     "post_volumes": {"keys": ["Space", "Space"]},
+    "precipitation": {"keys": ["S", "Num3", "W", "V", "R"]},
     "prefabs": {"keys": []},
     "reflection_refresh": {"keys": ["Space", "Space"]},
     "ribbons": {"keys": []},
+    "save_slots": {"keys": ["K", "L"]},
     "scene_compute": {"keys": []},
     "scene_viewer": {"mode": "skip", "why": "needs a scene file (SCENE=path under assets/); the repository has none, and without one it exits 2"},
     "shaders": {"keys": ["Left", "Right", "F"]},
@@ -129,23 +146,29 @@ EXAMPLES = {
     "skinning": {"keys": []},
     "sky_kit": {"keys": ["Space", "C", "Q", "Space"]},
     "sound_rooms": {"keys": ["E", "C", "W"]},
-    "split_screen": {"keys": ["W", "Up", "Tab", "Tab"]},
+    "split_screen": {"keys": ["Space", "W", "D", "Space"]},
     "sprite_effects": {"keys": []},
     "looks2d": {"keys": []},
     "sprites": {"keys": ["Right", "Down", "A"]},
     "stencil": {"keys": []},
     "streaming": {"keys": ["Left", "W", "Q", "E", "S"]},
+    "strategy": {"keys": ["W", "Q", "Space"]},
+    "styles": {"keys": ["Num1", "Num2", "Num3", "Num5", "T", "Num4"]},
     "stylized_sky": {"keys": ["Space", "A", "Space", "A"]},
+    "tactics": {"keys": ["Space"]},
     "target_effect": {"keys": []},
     "terrain": {"keys": ["W", "Q", "Left", "U", "U"]},
     "tiles": {"keys": []},
-    "tutorial_2d": {"keys": ["Right", "Space", "Left"], "quit": "control"},
+    "tutorial_2d": {"start": "Enter", "keys": ["Right", "Space", "Left"], "quit": "control"},
     "small_adventure": {"keys": ["Enter", "W", "J"]},
     "tutorial_3d": {"keys": ["W", "Q", "Space"]},
+    # The host waits for a friend, who joins it.
+    "two_crabs": {"keys": ["Right", "Up"], "peer": ["join", "127.0.0.1"], "peer_env": {"PONKO_OFFSCREEN": "1"}},
     "ui": {"keys": []},
-    "menus": {"keys": ["Enter", "Right", "Escape", "Down", "Enter"]},
+    "menus": {"keys": ["Enter", "Right", "Escape", "Down", "Enter"], "quit": "control"},
     "tunnel_walk": {"keys": ["Num1", "Num2", "Num3", "Num4", "Num5", "Num5"]},
     "ui_menu": {"keys": ["Tab", "Down", "Enter", "Escape"]},
+    "ui_data": {"keys": ["Down", "B"]},
     "ui_cards": {"keys": ["Right", "Right", "Enter", "Up", "Enter"]},
     "ui_panel": {"keys": []},
     "ui_shop": {"keys": ["Tab", "Right", "Enter", "Escape"]},
@@ -383,13 +406,19 @@ def fill(values, out):
     return [v.replace("{out}", str(out)) for v in values]
 
 
+def environment(spec, out, **more):
+    """An example's environment. Its saves go to its output folder, not among
+    the player's own, and every run starts without any."""
+    return dict(os.environ, PONKO_DATA_DIR=str(out.resolve() / "data"), **more, **spec.get("env", {}))
+
+
 def run_cli(name, spec, out):
-    env = dict(os.environ, **spec.get("env", {}))
+    env = environment(spec, out)
     args = fill(spec.get("args", []), out)
     log = out / "stderr.log"
     try:
-        done = subprocess.run([binary(name), *args], cwd=ROOT, env=env, capture_output=True, text=True,
-                              timeout=spec.get("timeout", RUN_TIMEOUT))
+        done = subprocess.run([binary(name), *args], cwd=out if spec.get("in_out") else ROOT, env=env,
+                              capture_output=True, text=True, timeout=spec.get("timeout", RUN_TIMEOUT))
     except subprocess.TimeoutExpired:
         return [f"still running after {spec.get('timeout', RUN_TIMEOUT)} s"]
     log.write_text(done.stdout + "\n--- stderr ---\n" + done.stderr)
@@ -400,7 +429,7 @@ def run_cli(name, spec, out):
 
 
 def run_smoke(name, spec, out):
-    env = dict(os.environ, PONKO_SMOKE=str(SMOKE_TICKS), **spec.get("env", {}))
+    env = environment(spec, out, PONKO_SMOKE=str(SMOKE_TICKS))
     args = fill(spec.get("args", []), out)
     try:
         done = subprocess.run([binary(name), *args], cwd=ROOT, env=env, capture_output=True, text=True,
@@ -417,18 +446,19 @@ def run_smoke(name, spec, out):
 
 
 def take_shot(control, out, label):
-    result = control.call("screenshot", {"max_size": 400})
+    result = control.call("screenshot", {"max_size": 640})
     target = out / f"{label}.png"
     shutil.move(result["path"], target)
     return decode_png(target.read_bytes())
 
 
-def run_window(name, spec, out):
+def run_window(name, spec, out, offscreen=False):
     instances = out / "instances"
     shutil.rmtree(instances, ignore_errors=True)
     instances.mkdir(parents=True)
-    env = dict(os.environ, PONKO_CONTROL="1", PONKO_INPUT_INJECTION="1", PONKO_INSTANCES_DIR=str(instances),
-               **spec.get("env", {}))
+    env = environment(spec, out, PONKO_CONTROL="1", PONKO_INPUT_INJECTION="1", PONKO_INSTANCES_DIR=str(instances))
+    if offscreen:
+        env["PONKO_OFFSCREEN"] = "1"
     args = fill(spec.get("args", []), out)
     log = open(out / "stderr.log", "w")
     proc = subprocess.Popen([binary(name), *args], cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)
@@ -436,7 +466,8 @@ def run_window(name, spec, out):
     if spec.get("peer"):
         time.sleep(1)
         peer_log = open(out / "peer.log", "w")
-        peer = subprocess.Popen([binary(name), *spec["peer"]], cwd=ROOT, stdout=peer_log, stderr=subprocess.STDOUT)
+        peer = subprocess.Popen([binary(name), *spec["peer"]], cwd=ROOT,
+                                env=dict(env, PONKO_CONTROL="0", **spec.get("peer_env", {})), stdout=peer_log, stderr=subprocess.STDOUT)
     problems, notes, control = [], [], None
     try:
         end = time.time() + START_TIMEOUT
@@ -448,7 +479,12 @@ def run_window(name, spec, out):
             time.sleep(0.2)
         time.sleep(0.2)
         control = Control(next(instances.glob("*.json")))
-        first_tick = control.wait_tick(SHOT_TICK, proc, START_TIMEOUT)
+        if spec.get("start"):
+            # Steps run the scenario in a paused game too.
+            control.call("input.scenario.load", {"scenario": scenario([spec["start"]], start=5)})
+            control.call("sim.step", {"ticks": 40})
+            control.call("sim.resume")
+        control.wait_tick(SHOT_TICK, proc, START_TIMEOUT)
         first = take_shot(control, out, "shot-1")
         keys = spec.get("keys", [])
         if keys:
@@ -458,8 +494,10 @@ def run_window(name, spec, out):
         # The smoke run has already run 600 ticks headless; in the window the
         # second shot waits until a second after the keys (a loaded machine
         # draws a dev build's 3D scenes at a few frames a second).
-        start = first_tick + spec.get("keys_at", 10)
-        control.wait_tick(first_tick + max(120, start - first_tick + 20 * len(keys) + 60), proc, RUN_TIMEOUT)
+        # Counted from here: without a window a light game runs many times
+        # faster than the clock, also while the first picture was read.
+        now = control.call("info")["tick"]
+        control.wait_tick(now + max(120, spec.get("keys_at", 10) + 20 * len(keys) + 60), proc, RUN_TIMEOUT)
         if keys:
             status = control.call("input.scenario.status")
             if status and status.get("status") not in ("passed", "finished"):
@@ -532,6 +570,7 @@ def main(argv):
     parser.add_argument("--only", help="comma-separated examples")
     parser.add_argument("--batch", help="only the batch with these features (comma-separated; '-' for none)")
     parser.add_argument("--no-window", action="store_true", help="smoke and command-line runs only")
+    parser.add_argument("--offscreen", action="store_true", help="draw the window runs without opening windows")
     parser.add_argument("--no-build", action="store_true", help="use the binaries already built")
     parser.add_argument("--keep", action="store_true", help="keep the example binaries after each batch")
     parser.add_argument("--list", action="store_true")
@@ -580,7 +619,7 @@ def main(argv):
             else:
                 problems = run_smoke(name, spec, out)
                 if not args.no_window:
-                    more, notes = run_window(name, spec, out)
+                    more, notes = run_window(name, spec, out, args.offscreen)
                     problems += more
             verdict = "FAIL" if problems else "pass"
             failed += bool(problems)
