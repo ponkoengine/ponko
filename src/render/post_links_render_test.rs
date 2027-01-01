@@ -115,16 +115,16 @@ fn each_post_link_replaces_images_and_counts_draws_as_its_own() {
     assert_eq!(links(), [true, true, false, false]);
     assert!(!rig.renderer.scales_output());
 
-    // Depth of field: one pass, and no image of its own (it swaps between
-    // the lit frame and the effects' scratch).
+    // Depth of field: two passes, and no image of its own (it goes to the
+    // effects' scratch and back).
     rig.ctx.scene3d.post.bloom = 0.0;
     rig.ctx.scene3d.post.anti_aliasing = AntiAliasing::None;
     assert_eq!(frame(&mut rig), (true, plain), "FXAA off again");
     rig.ctx.scene3d.post.depth_of_field.enabled = true;
     DOF.with(|on| on.set(true));
-    assert_eq!(frame(&mut rig), (false, plain + 1), "depth of field on");
+    assert_eq!(frame(&mut rig), (false, plain + 2), "depth of field on");
     assert_eq!(links(), [false; 4]);
-    assert_eq!(frame(&mut rig), (false, plain + 1), "depth of field stays on");
+    assert_eq!(frame(&mut rig), (false, plain + 2), "depth of field stays on");
     rig.ctx.scene3d.post.depth_of_field.enabled = false;
     DOF.with(|on| on.set(false));
     assert_eq!(frame(&mut rig), (false, plain), "depth of field off");
@@ -138,11 +138,11 @@ fn each_post_link_replaces_images_and_counts_draws_as_its_own() {
     assert_eq!(links(), [false; 4]);
     rig.ctx.scene3d.post.depth_of_field.enabled = true;
     DOF.with(|on| on.set(true));
-    assert_eq!(frame(&mut rig), (false, plain + 2), "with depth of field");
+    assert_eq!(frame(&mut rig), (false, plain + 3), "with depth of field");
     rig.ctx.scene3d.post.bloom = 0.3;
     assert_eq!(
         frame(&mut rig),
-        (false, plain + 9),
+        (false, plain + 10),
         "and bloom reading where they left the frame"
     );
     rig.ctx.scene3d.post = literal!(crate::d3::Post {
