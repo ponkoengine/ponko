@@ -212,6 +212,10 @@ pub fn validate(name: &str, source: &str, kind: Option<ShaderKind>) -> Result<Sh
         let place = at_line(name, source, 0, range.start).unwrap_or_else(|| name.to_string());
         return Err(format!("{place}: {message}"));
     }
+    if let Some((range, message)) = rules::missing_parentheses(source) {
+        let place = at_line(name, source, 0, range.start).unwrap_or_else(|| name.to_string());
+        return Err(format!("{place}: {message}"));
+    }
     let place = match kind {
         ShaderKind::Material => Some(&values::MESH),
         ShaderKind::Sprite => Some(&values::SPRITE),

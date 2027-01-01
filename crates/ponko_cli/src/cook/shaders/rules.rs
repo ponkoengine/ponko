@@ -211,3 +211,138 @@ pub(crate) fn tokens(source: &str) -> Vec<(&str, Range<usize>)> {
     }
     tokens
 }
+
+/// Whether a token is the name of something that takes `<...>`, so that the
+/// `<` after it opens a list and compares nothing.
+fn takes_list(token: &str) -> bool {
+    matches!(token, "array" | "ptr" | "atomic" | "var" | "bitcast")
+        || token.starts_with("texture_")
+        || ["vec2", "vec3", "vec4"].contains(&token)
+        || (token.starts_with("mat") && token.len() == 6 && token.as_bytes()[4] == b'x')
+}
+
+/// What is read so far of an expression between two parentheses, commas or
+/// ends of a statement.
+#[derive(Default)]
+struct Level<'a> {
+    /// It is a `<...>` list.
+    list: bool,
+    /// The last operator of the expression.
+    last: Option<&'a str>,
+    /// Its `&`, `|` or `^`: those mix with no other operator.
+    bits: Option<&'a str>,
+    /// Its `&&` or `||`: one doesn't mix with the other.
+    logic: Option<&'a str>,
+    /// The last operator since the last comparison, `&&` or `||`: a shift
+    /// stands alone there.
+    side: Option<&'a str>,
+}
+
+/// The first place where WGSL asks for parentheses between two operators and
+/// has none, as `a * b ^ c`. Browsers refuse such a shader; naga, which the
+/// engine checks shaders with, reads it by the usual order of operators.
+pub(crate) fn missing_parentheses(source: &str) -> Option<(Range<usize>, String)> {
+    let tokens = tokens(source);
+    let mut levels = vec![Level::default()];
+    // Whether a value ends here, so that `-`, `*` and `&` take two.
+    let mut value = false;
+    let mut i = 0;
+    while let Some((token, span)) = tokens.get(i) {
+        i += 1;
+        let first = token.as_bytes()[0];
+        let before = i.checked_sub(2).map_or("", |n| tokens[n].0);
+        if first.is_ascii_alphanumeric() || first == b'_' {
+            value = !matches!(*token, "return" | "if" | "while" | "switch" | "case" | "else");
+            continue;
+        }
+        let level = levels.last_mut().expect("the first one is never closed");
+        // A longer operator is written without spaces.
+        let after = tokens.get(i).filter(|t| t.1.start == span.end).map_or("", |t| t.0);
+        let operator = match (*token, after) {
+            ("<", _) if value && takes_list(before) => {
+                levels.push(Level {
+                    list: true,
+                    ..Level::default()
+                });
+                value = false;
+                continue;
+            }
+            (">", _) if level.list => {
+                levels.pop();
+                value = true;
+                continue;
+            }
+            ("(" | "[", _) => {
+                levels.push(Level::default());
+                value = false;
+                continue;
+            }
+            (")" | "]", _) => {
+                if levels.len() > 1 {
+                    levels.pop();
+                }
+                value = true;
+                continue;
+            }
+            ("{" | "}" | ";", _) => {
+                levels = vec![Level::default()];
+                value = false;
+                continue;
+            }
+            ("+", "+") | ("-", "-") if value => {
+                i += 1;
+                continue;
+            }
+            ("<", "<") | (">", ">") | ("&", "&") | ("|", "|") | ("=" | "!" | "<" | ">", "=") => {
+                i += 1;
+                &source[span.start..span.end + 1]
+            }
+            ("+" | "-" | "*" | "/" | "%" | "&" | "|" | "^", "=") | ("," | ":" | "=", _) => {
+                let list = level.list;
+                *level = Level {
+                    list,
+                    ..Level::default()
+                };
+                i += usize::from(after == "=");
+                value = false;
+                continue;
+            }
+            // `1e-3`
+            ("+" | "-", _) if before.starts_with(|c: char| c.is_ascii_digit()) && before.ends_with(['e', 'E']) => {
+                continue;
+            }
+            ("+" | "-" | "*" | "/" | "%" | "&" | "|" | "^" | "<" | ">", _) if value => token,
+            _ => {
+                value = false;
+                continue;
+            }
+        };
+        value = false;
+        let clash = match operator {
+            "&" | "|" | "^" => level.last.filter(|last| *last != operator),
+            "&&" | "||" => level.bits.or(level.logic.filter(|logic| *logic != operator)),
+            "<<" | ">>" => level.bits.or(level.side),
+            "+" | "-" | "*" | "/" | "%" => level.bits.or(level.side.filter(|side| matches!(*side, "<<" | ">>"))),
+            _ => level.bits,
+        };
+        if let Some(other) = clash {
+            return Some((
+                span.start..span.start + operator.len(),
+                format!(
+                    "`{other}` and `{operator}` need parentheses that say which comes first, like `(a {other} b) {operator} c`: browsers refuse the shader without them"
+                ),
+            ));
+        }
+        level.last = Some(operator);
+        match operator {
+            "&" | "|" | "^" => level.bits = Some(operator),
+            "&&" | "||" => {
+                level.logic = Some(operator);
+                level.side = None;
+            }
+            "<<" | ">>" | "+" | "-" | "*" | "/" | "%" => level.side = Some(operator),
+            _ => level.side = None,
+        }
+    }
+    None
+}

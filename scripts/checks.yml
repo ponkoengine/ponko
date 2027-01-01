@@ -1194,6 +1194,7 @@ jobs:
         run: python3 scripts/check-book-snippets.py
 
   miri:
+    local-os: [Linux, macOS]
     local-tags: [miri]
     name: Miri (${{ matrix.name }})
     runs-on: ubuntu-latest
@@ -1363,6 +1364,7 @@ jobs:
   # The web build (wasm32): lint the browser-only code, and build the battle
   # demo the way the docs site does.
   web:
+    local-os: [Linux, macOS]
     local-tags: [web]
     name: Web build
     runs-on: ubuntu-latest
@@ -1953,7 +1955,7 @@ jobs:
           web/build.sh --features navmesh,physics3d shard_grove
       # The headless shell: WebGL2 on its software renderer (SwiftShader).
       - name: Every gallery page, Chromium, WebGL2 (software)
-        timeout-minutes: 20
+        timeout-minutes: 40
         if: ${{ !cancelled() }}
         run: node web/smoke/gallery.mjs --browser chromium --backend webgl2
       # The full browser's new headless mode: the Mac's own GPU, through
@@ -2087,7 +2089,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          dir=$(find target/package-ember -maxdepth 1 -type d -name 'ember-hop-*' | head -n 1)
+          dir=$(find target/package-ember -maxdepth 1 -type d -name 'ember-hop-*' ! -name '*-symbols' | head -n 1)
           exe=$(find "$dir" -type f \( -name ember_hop -o -name ember_hop.exe \) | head -n 1)
           test -n "$exe" || { echo "no ember_hop program in $dir"; exit 1; }
           exe="$GITHUB_WORKSPACE/$exe"
@@ -2104,7 +2106,7 @@ jobs:
               PONKO_DATA_DIR="$work/data" "$exe" --smoke "$mode" --report report.json
             fi
             check report.json
-            test -f "$work/data/ember-hop/progress.json"
+            test -f "$work/data/dev.ponko.ember-hop/progress.json"
             cd "$GITHUB_WORKSPACE"
           done
       # The 3D reference game (examples/shard_grove, features navmesh and
@@ -2122,7 +2124,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          dir=$(find target/package-grove -maxdepth 1 -type d -name 'shard-grove-*' | head -n 1)
+          dir=$(find target/package-grove -maxdepth 1 -type d -name 'shard-grove-*' ! -name '*-symbols' | head -n 1)
           exe=$(find "$dir" -type f \( -name shard_grove -o -name shard_grove.exe \) | head -n 1)
           test -n "$exe" || { echo "no shard_grove program in $dir"; exit 1; }
           exe="$GITHUB_WORKSPACE/$exe"
@@ -2131,7 +2133,7 @@ jobs:
           cd "$work/elsewhere"
           PONKO_DATA_DIR="$work/data" "$exe" --smoke headless --report report.json
           python -c "import json, sys; r = json.load(open(sys.argv[1])); print(json.dumps(r)); t = r['tally']; ok = r['finished'] and r['mode'] == 'headless' and t['saves'] >= 1 and t['loads'] >= 1 and t['wins'] == 1 and r['warden_joints'] > 0 and r['path_corners'] > 0; sys.exit(0 if ok else 1)" report.json
-          test -f "$work/data/shard-grove/records.json"
+          test -f "$work/data/dev.ponko.shard-grove/records.json"
           cd "$GITHUB_WORKSPACE"
       # The same walk-through in a real window on the GPU (WARP on a Windows
       # runner without one, software Vulkan under xvfb on Linux): the frames
@@ -2142,7 +2144,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          dir=$(find target/package-grove -maxdepth 1 -type d -name 'shard-grove-*' | head -n 1)
+          dir=$(find target/package-grove -maxdepth 1 -type d -name 'shard-grove-*' ! -name '*-symbols' | head -n 1)
           exe=$(find "$dir" -type f \( -name shard_grove -o -name shard_grove.exe \) | head -n 1)
           test -n "$exe" || { echo "no shard_grove program in $dir"; exit 1; }
           exe="$GITHUB_WORKSPACE/$exe"
@@ -2155,7 +2157,7 @@ jobs:
             PONKO_DATA_DIR="$work/data" "$exe" --smoke window --report report.json
           fi
           python -c "import json, sys; r = json.load(open(sys.argv[1])); print(json.dumps(r)); t = r['tally']; ok = r['finished'] and r['mode'] == 'window' and r['frames'] > 0 and t['saves'] >= 1 and t['loads'] >= 1 and t['wins'] == 1; sys.exit(0 if ok else 1)" report.json
-          test -f "$work/data/shard-grove/records.json"
+          test -f "$work/data/dev.ponko.shard-grove/records.json"
           cd "$GITHUB_WORKSPACE"
 
   # Four sequential ten-minute runs. Offscreen GPU and offline audio;

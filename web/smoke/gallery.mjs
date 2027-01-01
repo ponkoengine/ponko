@@ -7,8 +7,8 @@
 //
 // The index must link every example. Each example's page must then start its
 // game and keep drawing (draw calls or WebGPU submissions go on), with no
-// panic, page error, WebGL error or failed asset request; survive a click and its
-// documented keys (`keys` in examples.json); and show a
+// panic, page error, WebGL or WebGPU error or failed asset request; survive a
+// click and its documented keys (`keys` in examples.json); and show a
 // canvas that isn't blank, nor one flat color or nearly black (pictureProblem
 // in gallery-lib.mjs). A demo that needs WebGPU, on a page without it
 // (`--backend webgl2` hides it), must instead say it needs WebGPU and not
@@ -37,6 +37,7 @@ import {
   pictureProblem,
   selectExamples,
   webglErrorOf,
+  webgpuErrorOf,
 } from "./gallery-lib.mjs";
 import { GAME_CANVAS, LAUNCHERS, canvasBackend, canvasStats, probe, serve } from "./smoke.mjs";
 
@@ -180,6 +181,8 @@ async function checkExample(browser, url, entry, args, caps, report) {
       if (report.pageErrors.length) return new Failure("page-error", report.pageErrors[0].message.split("\n")[0]);
       const glError = report.console.map((m) => webglErrorOf(m.text)).find(Boolean);
       if (glError) return new Failure("webgl-error", `the browser refused a WebGL call: ${glError}`);
+      const gpuError = report.console.map((m) => webgpuErrorOf(m.text)).find(Boolean);
+      if (gpuError) return new Failure("webgpu-error", `the browser refused a shader or a WebGPU call: ${gpuError}`);
       if (state?.gallery === "error") return new Failure("page-error", state.status);
       return null;
     };

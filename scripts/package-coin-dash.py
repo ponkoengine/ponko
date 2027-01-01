@@ -219,7 +219,9 @@ def smoke_headless(package, work, timeout):
     check(code == 0, f"run with the default save place exited {code}:\n{err}{out}")
     default = expected_default_save(home)
     check_progress_file(default, "default place", 1)
-    check((default.parent / "settings.json").is_file(), "settings were not saved in the default place")
+    # A run without a window leaves the player's own settings alone: it keeps
+    # them only in a folder PONKO_DATA_DIR names.
+    check(not (default.parent / "settings.json").exists(), "a headless run wrote the player's own settings")
     print(f"  ok: default save place ({default.parent.name}/ under the data folder)")
 
 

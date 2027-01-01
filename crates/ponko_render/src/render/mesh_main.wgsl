@@ -326,7 +326,7 @@ fn surface_at(corner: VertexOut, front: bool) -> Surface {
 // A number in 0..1 for lattice point `i`, repeating every `n` points.
 fn ponko_weather_hash(i: vec2<f32>, n: f32) -> f32 {
     let w = vec2<u32>(i - floor(i / n) * n);
-    var h = w.x * 0x27d4eb2du ^ (w.y * 0x165667b1u + 0x9e3779b9u);
+    var h = (w.x * 0x27d4eb2du) ^ (w.y * 0x165667b1u + 0x9e3779b9u);
     h = (h ^ (h >> 15u)) * 0x2c1b3c6du;
     h = (h ^ (h >> 12u)) * 0x297a2d39u;
     return f32((h ^ (h >> 15u)) >> 8u) / 16777216.0;
