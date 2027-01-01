@@ -7,8 +7,8 @@ use super::lights::{LightShadows, MAX_LIGHT_SHADOW_VIEWS};
 use super::retained::{self, Lists, Tracked, Transients};
 use super::{
     Assets3D, Camera3D, Lighting, LodFadeTime, LodGroup, LodHysteresis, LodPick, LodRenderer, LodSettings, LodShadow,
-    Model, ModelMaterial, ModelMaterials, ReceivesDecals, ShadowMesh, ShadowOnly, SkinFrame, TERRAIN_LODS, TerrainTile,
-    Transform3D, linear,
+    Model, ModelMaterial, ModelMaterials, ReceivesDecals, ShadowMesh, ShadowOnly, SkinFrame, TerrainTile, Transform3D,
+    linear,
 };
 use crate::hierarchy::Hidden;
 use ponko_ecs::{Changed, Or, QueryFilter, Tick, With, Without, World};
@@ -1576,8 +1576,8 @@ impl Frame3D {
             );
         // Terrain: the detail level for how far the camera is from the
         // tile's bounds (the finest level's, which hold every coarser one).
-        // Shadow cascade i draws at least level i: its texels are too big
-        // for finer detail to show.
+        // Every shadow cascade draws the level the camera sees: a coarser one
+        // spans dips of the ground it is above, and would shade them.
         // A `ShadowMesh(None)` on the tile turns its shadow off; a tile on
         // none of the camera's layers casts its shadow only, as a model.
         world
@@ -1598,14 +1598,7 @@ impl Frame3D {
                 let scale = t.scale.abs().max_element();
                 let away = t.matrix().transform_point3(center).distance(camera.position) - radius * scale;
                 let level = tile.lod(away.max(0.0));
-                let meshes: [u32; 1 + MAX_CASCADES] = std::array::from_fn(|i| {
-                    tile.lods[if i == 0 {
-                        level
-                    } else {
-                        level.max(i - 1).min(TERRAIN_LODS - 1)
-                    }]
-                    .id
-                });
+                let meshes = [tile.lods[level].id; 1 + MAX_CASCADES];
                 if meshes.iter().all(|&m| assets.live_bounds(m).is_some()) {
                     let meshes = meshes.map(|m| m & super::SLOT_MASK);
                     let casts = !matches!(shadow, Some(ShadowMesh(None)));
@@ -2889,7 +2882,7 @@ mod tests {
     }
 
     #[test]
-    fn farther_shadow_cascades_draw_coarser_terrain() {
+    fn terrain_casts_the_shadow_of_the_level_the_camera_sees() {
         let mut world = World::new();
         // Bounds big enough to reach into every cascade.
         let assets = Assets3D {
@@ -2915,7 +2908,7 @@ mod tests {
             .take(MAX_CASCADES)
             .map(|c| c.iter().map(|r| r.0).collect())
             .collect();
-        assert_eq!(meshes, vec![vec![0], vec![1], vec![2], vec![3]]);
+        assert_eq!(meshes, vec![vec![0]; MAX_CASCADES]);
     }
 
     #[test]

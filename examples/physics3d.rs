@@ -97,9 +97,10 @@ fn build_world(ctx: &mut Ctx) {
 
 /// A one-layer terrain material: grass everywhere.
 fn grass(ctx: &mut Ctx) -> Material {
+    let mut random = ponko::random::Rng::new(7);
     let green: Vec<u8> = (0..16 * 16)
-        .flat_map(|i| {
-            let shade = 200 + (i * 37 % 56) as u8;
+        .flat_map(|_| {
+            let shade = random.range(200.0, 255.0) as u8;
             [
                 (60 * shade as u32 / 255) as u8,
                 (110 * shade as u32 / 255) as u8,

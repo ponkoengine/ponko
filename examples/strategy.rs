@@ -57,9 +57,10 @@ fn build_map(ctx: &mut Ctx) {
         .map(|i| height(corner + vec2((i % N) as f32, (i / N) as f32) * step))
         .collect();
     // Grass everywhere, in patches so that the eye has something to hold on to.
+    let mut random = ponko::random::Rng::new(7);
     let grass: Vec<u8> = (0..32 * 32)
-        .flat_map(|i| {
-            let shade = 170 + (i * 73 % 61) as u8;
+        .flat_map(|_| {
+            let shade = random.range(170.0, 230.0) as u8;
             [shade / 4, shade / 2, shade / 7, 255]
         })
         .collect();
