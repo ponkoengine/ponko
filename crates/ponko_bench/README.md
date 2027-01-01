@@ -251,23 +251,23 @@ and cache-cold, and structural-change costs: [MEMBERSHIP.md](MEMBERSHIP.md)
 Static instance batches, GPU-driven against CPU culling, over batch counts
 and sizes, occlusion and shadows, with the crossover the renderer uses:
 [STATIC_BATCHES.md](STATIC_BATCHES.md) (an offscreen renderer benchmark:
-`cargo test --release --lib --features 3d static_batch_benchmark -- --ignored --nocapture`).
+`cargo test --release --lib --features gpu-tests static_batch_benchmark -- --ignored --nocapture`).
 
 Instance cells streamed around a flying camera, one cell at a time against
 one batch made again, with upload time per cell and frame-time percentiles:
 [INSTANCE_CELLS.md](INSTANCE_CELLS.md) (an offscreen renderer benchmark:
-`cargo test --release --lib --features 3d instance_cells_benchmark -- --ignored --nocapture`).
+`cargo test --release --lib --features gpu-tests instance_cells_benchmark -- --ignored --nocapture`).
 
 Moving 1% of a 100,000-instance batch every frame, by replacing every
 transform against moving just those instances, with bytes uploaded and
 frame-time percentiles: [INSTANCE_MOVES.md](INSTANCE_MOVES.md) (an offscreen
 renderer benchmark:
-`cargo test --release --lib --features 3d instance_moves_benchmark -- --ignored --nocapture`).
+`cargo test --release --lib --features gpu-tests instance_moves_benchmark -- --ignored --nocapture`).
 
 A whole 3D frame of ordinary models (prepare, record, submit, GPU), before
 and after the renderer's split into subsystems:
 [RENDERER_FRAME.md](RENDERER_FRAME.md) (an offscreen renderer benchmark:
-`cargo test --release --lib --features 3d renderer_frame_benchmark -- --ignored --nocapture`).
+`cargo test --release --lib --features gpu-tests renderer_frame_benchmark -- --ignored --nocapture`).
 
 Levels of detail under a moving camera: picking every `LodGroup`'s level on
 the CPU against the same groups as a static batch whose levels the GPU's
@@ -298,7 +298,7 @@ Whether mesh shaders are worth adopting (issue #164): the support matrix
 from wgpu and naga, a meshlet prototype measured against indexed indirect
 draws with distance levels, the maintenance and portability cost, and the
 recommendation: [MESH_SHADERS.md](MESH_SHADERS.md)
-(`cargo test --release --lib --features 3d mesh_shader_benchmark -- --ignored --nocapture`).
+(`cargo test --release --lib --features gpu-tests mesh_shader_benchmark -- --ignored --nocapture`).
 
 Whole systems at the same time (the parallel system scheduler), its
 overhead and its crossover: [SCHEDULE.md](SCHEDULE.md) (`-- schedule`).
@@ -310,7 +310,7 @@ Hardware ray tracing through wgpu's ray queries: the backend support
 matrix, what screen-space reflections and probe GI miss, an isolated
 ray-query reflection prototype's cost and memory, and the decision (defer):
 [RAY_TRACING.md](RAY_TRACING.md) (offscreen tests:
-`cargo test --release --lib --features 3d -- --ignored --nocapture --test-threads=1 ray_query_reflection_cost`).
+`cargo test --release --lib --features gpu-tests -- --ignored --nocapture --test-threads=1 ray_query_reflection_cost`).
 
 ## Many small archetypes and query construction (2026-11-22)
 

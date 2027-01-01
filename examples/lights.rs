@@ -1,7 +1,7 @@
 //! A dark scene with many colored entity lights (one quarter spotlights).
 //! `LIGHTS=1000 cargo run --release --features 3d --example lights`
 //! `SHOT=lights.png` saves one frame and exits. For a windowless GPU benchmark:
-//! `cargo test --release --features 3d --lib offscreen_light_benchmark -- --ignored --nocapture`
+//! `cargo test --release --features gpu-tests --lib offscreen_light_benchmark -- --ignored --nocapture`
 use ponko::prelude::*;
 
 #[path = "common/lights_scene.rs"]

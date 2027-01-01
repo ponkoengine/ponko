@@ -8,7 +8,7 @@ or goes.
 ## How to run it
 
 ```sh
-cargo test --release --lib --features 3d instance_cells_benchmark -- --ignored --nocapture
+cargo test --release --lib --features gpu-tests instance_cells_benchmark -- --ignored --nocapture
 ```
 
 `PONKO_CELLS_BENCH=draws` runs only the draw table below, `stream` only
@@ -276,7 +276,7 @@ What it says:
 
 ## A world origin shift with thousands of cells
 
-`PONKO_CELLS_BENCH=shift cargo test --release --lib --features 3d instance_cells_benchmark -- --ignored --nocapture`
+`PONKO_CELLS_BENCH=shift cargo test --release --lib --features gpu-tests instance_cells_benchmark -- --ignored --nocapture`
 (macOS 27.2, Apple M4 Max, Metal, rustc 1.100.1, 1280 x 720, sun shadows on).
 4,096 live cells of 16 instances, in four batches, and 20 shifts of
 1,024 m back and forth. A shift is one `Graphics::shift_origin` and the

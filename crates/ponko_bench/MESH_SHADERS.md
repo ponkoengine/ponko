@@ -148,7 +148,7 @@ Command (headless, offscreen; needs a GPU with mesh shaders and skips
 otherwise):
 
 ```sh
-cargo test --release --lib --features 3d mesh_shader_benchmark -- --ignored --nocapture
+cargo test --release --lib --features gpu-tests mesh_shader_benchmark -- --ignored --nocapture
 ```
 
 The branch's head when this note was committed (the benchmark code of all
@@ -505,9 +505,9 @@ this study did not profile those passes.
 
 ```sh
 # Probe (prints this adapter's row of the matrix) and the tests:
-cargo test -p ponko --lib --features 3d mesh_shader -- --nocapture
+cargo test -p ponko --lib --features gpu-tests mesh_shader -- --nocapture
 # Benchmark (release; delete target/release afterwards):
-cargo test --release --lib --features 3d mesh_shader_benchmark -- --ignored --nocapture
+cargo test --release --lib --features gpu-tests mesh_shader_benchmark -- --ignored --nocapture
 ```
 
 Tests (`src/render/mesh_shader_render_test.rs`): the probe, its negative

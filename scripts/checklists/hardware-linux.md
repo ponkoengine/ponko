@@ -122,14 +122,14 @@ Record their results on that sheet.
 
 ## G1. GPU timing on this backend
 
-- **Run:** `WGPU_BACKEND=<backend> cargo test -p ponko --lib --features gpu-tests a_compute_pass_with_real_work_gets_a_time_within_the_frame -- --nocapture`, once for each backend you have (`vulkan`, `dx12` on Windows, `gl`, `metal` on macOS).
+- **Run:** `WGPU_BACKEND=<backend> cargo test -p ponko_render --lib --features gpu-tests a_compute_pass_with_real_work_gets_a_time_within_the_frame -- --nocapture`, once for each backend you have (`vulkan`, `dx12` on Windows, `gl`, `metal` on macOS).
 - **Look for:** It passes and prints the adapter. A skip because there are no timestamp queries is recorded as a skip, not a pass.
 - **Record:** date ______ · hardware ______ · result ______ · issue # if it failed ______
 
 
 ## G2. Query-set limits
 
-- **Run:** `WGPU_BACKEND=<backend> cargo test -p ponko --lib --features 3d -- more_timed_devices_than_metal_has_query_sets_for_all_keep_working passes_beyond_the_query_sets_limit_are_counted_not_silently_dropped a_quick_drop_and_create_cycle_never_holds_more_sets_than_it_counts --nocapture` for each backend you have.
+- **Run:** `WGPU_BACKEND=<backend> cargo test -p ponko_render --lib --features gpu-tests -- more_timed_devices_than_metal_has_query_sets_for_all_keep_working passes_beyond_the_query_sets_limit_are_counted_not_silently_dropped a_quick_drop_and_create_cycle_never_holds_more_sets_than_it_counts --nocapture` for each backend you have.
 - **Look for:** All pass with no device lost and no refused timer.
 - **Record:** date ______ · hardware ______ · result ______ · issue # if it failed ______
 

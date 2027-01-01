@@ -300,7 +300,7 @@ Rust-only.
 ## Testing
 
 ```sh
-cargo test -p ponko --no-default-features --features webrtc,lobby --lib -- net::rtc net::stun net::turn
+cargo test -p ponko_net --features webrtc,lobby --lib -- rtc stun turn
 cargo test -p ponko_lobby --features webrtc --test webrtc --test stun
 cargo test -p ponko_ffi --features webrtc --test rtc
 ```

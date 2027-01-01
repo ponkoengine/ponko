@@ -476,7 +476,7 @@ fn without_a_texture_slot_decals_are_skipped_not_broken() {
 }
 
 /// Frame time with many decals, offscreen at 1280 x 720 (`cargo test --release
-/// --features 3d -- --ignored --nocapture decal_cost`). Prints CPU collection
+/// --features gpu-tests -- --ignored --nocapture decal_cost`). Prints CPU collection
 /// and GPU frame times.
 #[test]
 #[ignore = "benchmark: run in release"]

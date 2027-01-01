@@ -4,8 +4,8 @@
 //! prelude, which most kinds share, by another.
 //!
 //! When a prelude, entry point or composition changes, this test fails;
-//! `PONKO_UPDATE_COOK_SHADERS=1 cargo test --features 3d --lib
-//! cook_shader_parts` writes the files again.
+//! `PONKO_UPDATE_COOK_SHADERS=1 cargo test -p ponko_render --features gpu-tests
+//! --lib cook_shader_parts` writes the files again.
 
 use super::shaders::{MESH_PRELUDE, compose_compute, compose_effect, compose_material};
 
@@ -66,7 +66,7 @@ fn cook_shader_parts_match_the_engine() {
     assert!(
         stale.is_empty(),
         "ponko cook's shader parts are out of date ({}): run \
-         PONKO_UPDATE_COOK_SHADERS=1 cargo test --features 3d --lib cook_shader_parts",
+         PONKO_UPDATE_COOK_SHADERS=1 cargo test -p ponko_render --features gpu-tests --lib cook_shader_parts",
         stale.join(", ")
     );
 }

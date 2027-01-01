@@ -395,8 +395,8 @@ fn the_engine_and_the_cook_put_the_same_names_in_scope() {
     }
 }
 
-/// `PONKO_PRINT_SHADER_NAMES=1 cargo test --features 3d --lib shader_namespace -- --nocapture`
-/// prints every name by kind, in the fixture's format.
+/// `PONKO_PRINT_SHADER_NAMES=1 cargo test -p ponko_render --features gpu-tests --lib shader_namespace_test
+/// -- --nocapture` prints every name by kind, in the fixture's format.
 #[test]
 fn print_engine_names_on_request() {
     if std::env::var_os("PONKO_PRINT_SHADER_NAMES").is_none() {

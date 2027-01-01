@@ -1141,7 +1141,7 @@ fn without_the_texture_slot_bounced_light_is_skipped() {
 /// at the defaults, and at the most probes a frame. The town has 900
 /// buildings (models), 1682 bushes in one instance batch and a shadowed
 /// point light by the camera. Run in release (`cargo test --release --lib
-/// --features 3d -- --ignored --nocapture gi_cost`); prints the GPU frame
+/// --features gpu-tests -- --ignored --nocapture gi_cost`); prints the GPU frame
 /// time and the GI passes' times from the engine's timestamp profiler, and
 /// the CPU time to collect a frame. Then the town without the bushes and
 /// with the lamp's shadow left out of the probes (what instance batches

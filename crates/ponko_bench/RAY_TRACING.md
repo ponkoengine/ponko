@@ -31,12 +31,12 @@ skinned geometry). §5 lists what would change this.
 
 | What | Where | Command |
 |---|---|---|
-| Adapter probe (§1) | `src/render/ray_tracing_probe_render_test.rs` | `cargo test --lib --features 3d ray_tracing_probe -- --nocapture` |
-| SSR failures (§2) | `src/render/ssr_render_test.rs`, `screen_space_reflections_lose_*` | `cargo test --lib --features 3d screen_space_reflections_lose -- --nocapture` |
-| GI leak (§2) | `src/render/gi_render_test.rs`, `bounced_light_stops_at_a_thin_partition_on_a_probe_plane` | `cargo test --lib --features 3d bounced_light_stops -- --nocapture` |
-| Prototype (§3) | `src/render/ray_query_prototype_render_test.rs` | `cargo test --lib --features 3d ray_query_prototype -- --nocapture` |
-| Prototype cost (§3) | same file, `ray_query_reflection_cost` (ignored) | `cargo test --release --lib --features 3d -- --ignored --nocapture --test-threads=1 ray_query_reflection_cost` |
-| SSR cost baseline (§3) | `ssr_render_test.rs`, `reflection_filter_gpu_cost` (ignored, existing) | `cargo test --release --lib --features 3d -- --ignored --nocapture --test-threads=1 reflection_filter_gpu_cost` |
+| Adapter probe (§1) | `src/render/ray_tracing_probe_render_test.rs` | `cargo test --lib --features gpu-tests ray_tracing_probe -- --nocapture` |
+| SSR failures (§2) | `src/render/ssr_render_test.rs`, `screen_space_reflections_lose_*` | `cargo test --lib --features gpu-tests screen_space_reflections_lose -- --nocapture` |
+| GI leak (§2) | `src/render/gi_render_test.rs`, `bounced_light_stops_at_a_thin_partition_on_a_probe_plane` | `cargo test --lib --features gpu-tests bounced_light_stops -- --nocapture` |
+| Prototype (§3) | `src/render/ray_query_prototype_render_test.rs` | `cargo test --lib --features gpu-tests ray_query_prototype -- --nocapture` |
+| Prototype cost (§3) | same file, `ray_query_reflection_cost` (ignored) | `cargo test --release --lib --features gpu-tests -- --ignored --nocapture --test-threads=1 ray_query_reflection_cost` |
+| SSR cost baseline (§3) | `ssr_render_test.rs`, `reflection_filter_gpu_cost` (ignored, existing) | `cargo test --release --lib --features gpu-tests -- --ignored --nocapture --test-threads=1 reflection_filter_gpu_cost` |
 
 ## 1. What wgpu 30.0.1 offers
 
