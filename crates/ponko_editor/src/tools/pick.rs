@@ -57,7 +57,7 @@ pub fn under_that(view: &View, at: Vec2, may: impl Fn(Id) -> bool) -> Vec<Id> {
             // The sphere around it first: it costs next to nothing.
             if ray.sphere(body.center, body.radius).is_some()
                 && may(id)
-                && let Some(hit) = body.shape.hit(&body.at, ray.from, ray.dir)
+                && let Some(hit) = body.hit(ray.from, ray.dir)
             {
                 hits.push((hit.distance, i, id));
             }
@@ -113,7 +113,7 @@ pub fn part(view: &View, at: Vec2, id: Id) -> Option<String> {
     let depth = |spot: &Spot| {
         if view.is_solid() {
             let body = spot.body.as_ref()?;
-            Some(body.shape.hit(&body.at, ray.from, ray.dir)?.distance)
+            Some(body.hit(ray.from, ray.dir)?.distance)
         } else {
             spot.quad.as_ref().filter(|quad| quad.hit(world)).map(|quad| -quad.z)
         }
@@ -147,7 +147,7 @@ pub fn hit(doc: &Document, stage: &Stage, ray: &Ray, may: impl Fn(Id) -> bool) -
             let near = ray.sphere(body.center, body.radius);
             if near.is_some_and(|near| best.is_none_or(|(_, b)| near < b.distance))
                 && may(id)
-                && let Some(hit) = body.shape.hit(&body.at, ray.from, ray.dir)
+                && let Some(hit) = body.hit(ray.from, ray.dir)
                 && best.is_none_or(|(_, b)| hit.distance < b.distance)
             {
                 best = Some((id, hit));

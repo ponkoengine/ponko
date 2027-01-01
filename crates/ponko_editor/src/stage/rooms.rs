@@ -15,11 +15,11 @@ use crate::rooms::{Before, Rooms};
 use crate::shapes::Shape;
 
 /// The layer of what the view leaves out.
-const LEFT_OUT: u32 = 31;
+pub const LEFT_OUT: RenderLayers = RenderLayers::layer(31);
 /// The layer of what stands in for it.
 const TWINS: u32 = 30;
 /// What the view draws.
-pub const OPEN: RenderLayers = RenderLayers::ALL.without(LEFT_OUT);
+pub const OPEN: RenderLayers = RenderLayers::ALL.without(31);
 /// What the game would draw.
 pub const CLOSED: RenderLayers = RenderLayers::ALL.without(TWINS);
 
@@ -137,7 +137,7 @@ impl Stage {
                 self.game.ctx().world.insert(*twin, at);
             }
         }
-        let out = RenderLayers::layer(LEFT_OUT);
+        let out = LEFT_OUT;
         let world = &mut self.game.ctx().world;
         self.open.layers.retain(|id, was| {
             let e = Entity::from_bits(*id);

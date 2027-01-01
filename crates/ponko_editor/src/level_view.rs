@@ -291,6 +291,9 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
         ui.ctx().request_repaint();
     }
     let lens = *stage.lens();
+    if let Some(at) = pointer.filter(|_| camera.kind == Kind::Solid) {
+        stage.pose_near(&Ray::from_screen(&lens, at));
+    }
     let marks = icons.update(&mut parts, &camera, size, &options, |stage, id| {
         let spot = stage.spot(id)?;
         match camera.kind {

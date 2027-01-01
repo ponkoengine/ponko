@@ -1151,6 +1151,15 @@ impl Graphics {
         Ok(())
     }
 
+    /// The material of a mesh that has the same one all over; `None` for
+    /// one with several.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn mesh_material(&self, mesh: Mesh) -> Option<Material> {
+        let slot = self.assets3d.mesh_slot(mesh.id)?;
+        self.assets3d.mesh_materials.get(slot).copied().flatten()
+    }
+
     /// Puts a material on the GPU: a color (and texture), how rough and how
     /// metallic, and light it gives off.
     ///

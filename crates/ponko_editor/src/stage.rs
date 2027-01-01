@@ -4,6 +4,7 @@
 
 pub mod land;
 pub mod maps;
+mod rings;
 mod rooms;
 mod scatter;
 
@@ -12,6 +13,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 
 use eframe::egui;
 use egui_wgpu::wgpu;
@@ -33,9 +35,10 @@ use crate::live;
 use crate::manifest;
 use crate::mood::{LOOK, Mood};
 use crate::options::{Options, Shading};
-use crate::places::{self, Body, Outlines, Quad, Spot};
+use crate::places::{self, Body, Outlines, Posed, Quad, Spot};
 use crate::prefabs::{self, Part, Prefabs, link_to};
 use crate::shapes::{Loops, Picture, Shape};
+use crate::tools::gizmo::Ray;
 use crate::transform;
 use crate::view::{Camera, Kind};
 
@@ -316,6 +319,7 @@ pub struct Stage {
     cut: Option<(Id, i32)>,
     /// The rooms that are seen into.
     open: rooms::Open,
+    rings: rings::Rings,
 }
 
 impl Stage {
@@ -385,6 +389,7 @@ impl Stage {
             maps: maps::Maps::default(),
             cut: None,
             open: rooms::Open::default(),
+            rings: rings::Rings::default(),
         })
     }
 
@@ -910,7 +915,7 @@ impl Stage {
             } else {
                 *at
             };
-            *body = Body::new(at, body.shape.clone());
+            *body = body.moved(at);
         }
         (spot.flat, spot.solid) = (to.flat, to.solid);
         true
@@ -1517,6 +1522,7 @@ impl Stage {
             }
             self.lines(camera, look);
         }
+        self.ring(size, scale, solid);
         let ctx = self.game.ctx();
         ctx.views2d.clear();
         ctx.scene3d.views.clear();
@@ -1566,6 +1572,7 @@ impl Stage {
         }
         self.dim_layers();
         self.game.frame(std::mem::take(&mut self.passing));
+        self.rings.give_back(&mut self.game.ctx().world);
         self.look_for_maps();
         Mood::after(self.game.ctx(), usual);
         let view = self.game.view()?;
@@ -1733,6 +1740,12 @@ impl Stage {
         }
         let mut room = 400_000usize;
         let around = self.drawn.as_ref().map_or(&[][..], |d| &d.around);
+        let ctx = self.game.ctx();
+        // Those of most models come from the picture.
+        let around: Vec<_> = (around.iter().copied())
+            .filter(|(id, _)| !rings::is_drawn(ctx, *id))
+            .collect();
+        let debug = &mut ctx.debug;
         // The last ones are the most important.
         for &(id, color) in around.iter().rev() {
             let Some(body) = self.spots.get(&id).and_then(|s| s.body.as_ref()) else {
@@ -1755,6 +1768,21 @@ impl Stage {
                 }
             }
         }
+    }
+
+    /// Draws the lines around the models that [`lines`](Self::lines) leaves
+    /// out.
+    fn ring(&mut self, size: [u32; 2], scale: f32, solid: bool) {
+        let around = self.drawn.as_ref().map_or(&[][..], |d| &d.around);
+        let ctx = self.game.ctx();
+        let mut colors: Vec<(Color, Vec<Id>)> = Vec::new();
+        for &(id, color) in around.iter().filter(|(id, _)| solid && rings::is_drawn(ctx, *id)) {
+            match colors.iter_mut().find(|(c, _)| *c == color) {
+                Some((_, ids)) => ids.push(id),
+                None => colors.push((color, vec![id])),
+            }
+        }
+        self.rings.draw(ctx, &colors, size, scale);
     }
 
     /// Lets time pass in the next frame, for clips that play.
@@ -1859,6 +1887,37 @@ impl Stage {
         Some(shape.max.y - shape.min.y)
     }
 
+    /// Has the figures near `ray` be met where they are drawn: in the clip
+    /// and at the time that they show.
+    pub fn pose_near(&mut self, ray: &Ray) {
+        let ctx = self.game.ctx();
+        for (id, spot) in &mut self.spots {
+            let Some(body) = &mut spot.body else { continue };
+            // An arm may reach out of the sphere around the pose before.
+            if ray.sphere(body.center, body.radius * 1.5).is_none() {
+                continue;
+            }
+            let Some(skeleton) = ctx.world.get::<Skeleton>(Entity::from_bits(*id)) else {
+                continue;
+            };
+            let pose = &skeleton.pose[..];
+            let known = match &body.posed {
+                // One that moves isn't read again for every picture.
+                Some(known) => known.pose == pose || known.since.elapsed() < POSE_EVERY,
+                None => Skeleton::from_shared(skeleton.shared_joints().clone()).pose[..] == *pose,
+            };
+            let model = self.applied.get(id).and_then(|e| e.get("Model")?.get("mesh")?.as_str());
+            let Some(model) = model.filter(|_| !known) else {
+                continue;
+            };
+            let data = ctx.gfx.try_load_posed_mesh_data(model, skeleton).ok();
+            if let Some(shape) = data.and_then(|data| Shape::new(&data)) {
+                let (pose, since) = (pose.to_vec(), Instant::now());
+                *body = body.clone().in_pose(Arc::new(Posed { pose, shape, since }));
+            }
+        }
+    }
+
     /// The shape of mesh `name`, once that is loaded.
     fn shape(&mut self, name: &str) -> Option<Arc<Shape>> {
         let built_in = name.starts_with("shape:");
@@ -1890,6 +1949,9 @@ fn shown_asset<'v>(name: &str, value: &'v Value) -> Option<&'v str> {
     };
     value.get(field)?.as_str()
 }
+
+/// How often the shape of a figure that moves is made anew.
+const POSE_EVERY: Duration = Duration::from_millis(200);
 
 /// The image that stands in for a missing one.
 const STAND_IN: &str = "shape:square";
