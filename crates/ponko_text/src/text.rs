@@ -54,6 +54,7 @@ mod atlas;
 mod edge;
 #[cfg(feature = "text-shaping")]
 mod outline;
+mod own;
 #[cfg(feature = "text-shaping")]
 #[doc(hidden)]
 pub mod shape;
@@ -548,6 +549,8 @@ pub struct Text {
     /// Each font's fallback chain, by font slot: fonts tried in order for a
     /// character the font lacks.
     fallbacks: Vec<Vec<Font>>,
+    /// The engine's fonts for what is missing then.
+    own: own::OwnFonts,
     /// Which strings are shaped (with `text-shaping`).
     shaping: TextShaping,
     /// The direction lines are laid out in ([`Text::set_direction`]).
@@ -656,6 +659,7 @@ impl Text {
             line_widths: Vec::new(),
             sdf: SdfAtlas::default(),
             fallbacks: Vec::new(),
+            own: own::OwnFonts::default(),
             shaping: TextShaping::Auto,
             direction: None,
             #[cfg(feature = "text-shaping")]
@@ -735,7 +739,7 @@ impl Text {
 
     /// Fonts loaded and not freed, not counting the built-in one.
     pub fn loaded_fonts(&self) -> usize {
-        self.live.len() - 1
+        self.live.len() - 1 - self.own.loaded()
     }
 
     /// Adds a font from the bytes of a font file.
@@ -751,7 +755,21 @@ impl Text {
     /// [`add_font`](Self::add_font) for face `index` of a font collection
     /// (`.ttc`); 0 for a single font.
     pub fn add_font_at(&mut self, bytes: &[u8], index: u32) -> Result<Font, crate::error::Error> {
-        let font = decode_font_at(bytes, index)?;
+        let font = self.put_font(decode_font_at(bytes, index)?);
+        #[cfg(feature = "text-shaping")]
+        self.shaper.set_bytes(font.0, bytes, index);
+        Ok(font)
+    }
+
+    /// [`add_font`](Self::add_font) for one of the engine's.
+    fn add_own_font(&mut self, bytes: &'static [u8]) -> Result<Font, crate::error::Error> {
+        let font = self.put_font(decode_font(bytes)?);
+        #[cfg(feature = "text-shaping")]
+        self.shaper.set_own(font.0, bytes);
+        Ok(font)
+    }
+
+    fn put_font(&mut self, font: fontdue::Font) -> Font {
         let id = self.ids.make(self.fonts.len(), "font");
         let slot = (id & ponko_base::slots::INDEX_MASK) as usize;
         if slot == self.fonts.len() {
@@ -763,9 +781,7 @@ impl Text {
         }
         self.live.insert(id);
         self.revision += 1;
-        #[cfg(feature = "text-shaping")]
-        self.shaper.set_bytes(id, bytes, index);
-        Ok(Font(id))
+        Font(id)
     }
 
     /// Sets the fonts tried, in order, for characters `font` has no glyph
@@ -828,19 +844,21 @@ impl Text {
         self.direction = None;
     }
 
-    /// Whether characters of `font` may be drawn with another font: it has
-    /// a fallback chain (or system fonts are searched).
+    /// Whether each character of `font` is looked up, and not only what isn't
+    /// ASCII: it has a fallback chain (or system fonts are searched), or it
+    /// isn't the built-in font, which has all of ASCII.
     fn chained(&self, font: Font) -> bool {
         #[cfg(all(feature = "system-fonts", not(target_arch = "wasm32")))]
         if self.shaper.system.fallback {
             return true;
         }
-        !self.fallbacks(font).is_empty()
+        font != Font::DEFAULT || !self.fallbacks(font).is_empty()
     }
 
     /// The font `c` is drawn with when the text's font is `font`: itself if
     /// it has the glyph, else the first font in its chain that does (then
-    /// a system font, if those are searched), else itself.
+    /// a system font, if those are searched, then one of the engine's), else
+    /// itself.
     fn font_for(&mut self, font: Font, c: char) -> Font {
         if self.font(font).lookup_glyph_index(c) != 0 {
             return font;
@@ -856,7 +874,7 @@ impl Text {
         if let Some(f) = self.system_font_for(font, c) {
             return f;
         }
-        font
+        self.own_font_for(c).unwrap_or(font)
     }
 
     /// Drops a loaded font and its glyphs; true if it was live. Text in it
@@ -1091,7 +1109,11 @@ impl Text {
                 prev = None;
                 continue;
             }
-            let used = if chained { self.font_for(font, c) } else { font };
+            let used = if chained || !c.is_ascii() {
+                self.font_for(font, c)
+            } else {
+                font
+            };
             let f = self.font(used);
             if let Some((p, pf)) = prev
                 && pf == used
@@ -1142,7 +1164,11 @@ impl Text {
                 prev = None;
                 continue;
             }
-            let used = if chained { self.font_for(font, c) } else { font };
+            let used = if chained || !c.is_ascii() {
+                self.font_for(font, c)
+            } else {
+                font
+            };
             let f = self.font(used);
             if let Some((p, pf)) = prev
                 && pf == used

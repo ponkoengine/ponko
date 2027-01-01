@@ -549,8 +549,14 @@ straight on the game's picture, not on a panel or a button.
 ### Other languages: fallback fonts, shaping and right-to-left text
 
 A font covers some scripts and not others; the built-in one has Latin,
-Greek and Cyrillic. Give a font a **fallback chain** and every character it
-lacks comes from the first font in the chain that has it:
+Greek and Cyrillic. Symbols come from two more fonts of the engine, so
+`"♥ ".repeat(lives)` works in any font: ♥ ★ ☆ ● ■ ♦ ♪ ⚙ ☠ ⚔ and the arrows
+← → ↑ ↓ ▶. (A build for the web has the arrows and plain shapes; the feature
+`symbol-font` adds the rest, and 324 KB.) A character that no font has is drawn
+as a box, and the log names it once.
+
+Give a font a **fallback chain** and every character it lacks comes from the
+first font in the chain that has it:
 
 <div class="lang-pair">
 <div>

@@ -1420,6 +1420,9 @@ jobs:
       # Shaping works in the browser; system fonts build and report that the
       # web has none.
       - run: cargo check -p ponko --target wasm32-unknown-unknown --features system-fonts
+      # Hearts, stars and other symbols in text, which a web build has only
+      # with this feature.
+      - run: cargo clippy -p ponko --target wasm32-unknown-unknown --features symbol-font --lib -- -D warnings
       # The threaded web configuration (atomics, std rebuilt, nightly): the
       # nightly clippy has lints the stable one lacks, and some code is only
       # compiled with atomics. `web/build.sh --threads --clippy` lints the

@@ -433,6 +433,9 @@ text-shaping = ["ponko_text/text-shaping", "ponko_ui/text-shaping"]
 # and `set_system_font_fallback`, which finds a system font for characters
 # no loaded font has. Off (and on the web): those calls report `Unsupported`.
 system-fonts = ["text-shaping", "ponko_text/system-fonts"]
+# Hearts, stars, suits, swords and other symbols in text on the web: the font
+# that has them makes the build 324 KB larger. Every other build has it.
+symbol-font = ["ponko_text/symbol-font"]
 
 # Image formats `load_texture` and the other texture loaders can read, chosen
 # without the `3d` feature. PNG is always built in (screenshots are PNG files).
