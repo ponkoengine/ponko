@@ -1154,7 +1154,7 @@ fn opaque_color(in: VertexOut, front: bool, dp_x: vec3<f32>, dp_y: vec3<f32>) ->
     // for the probe to know it is inside something (see gi_update.wgsl).
     // Every other pass culls it.
     if !front && (material.layer_info.z & 4u) != 0u && frame.gi[0].x > 0.5 {
-        return vec4<f32>(0.0, 0.0, 0.0, GI_BACK_FACE);
+        return vec4<f32>(0.0, 0.0, 0.0, ponko_gi_back_face);
     }
     return color;
 }

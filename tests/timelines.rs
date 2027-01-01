@@ -648,6 +648,7 @@ mod three {
 }
 
 /// One second of silence.
+#[cfg(feature = "audio")]
 fn wav() -> Vec<u8> {
     let (rate, len) = (8000u32, 16_000u32);
     let mut out = b"RIFF".to_vec();
@@ -664,6 +665,7 @@ fn wav() -> Vec<u8> {
     out
 }
 
+#[cfg(feature = "audio")]
 #[test]
 fn a_sound_near_its_part_goes_along_and_ends_with_the_timeline() {
     use ponko::d2::AudioSource;

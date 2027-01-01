@@ -393,7 +393,7 @@ mod cook_rules {
         assert!(
             std::fs::read_to_string(&path).ok().as_deref() == Some(engine),
             "ponko cook's copy of the shader rules is out of date: run \
-             PONKO_UPDATE_COOK_SHADERS=1 cargo test --lib the_cooks_shader_rules_are_the_engines"
+             PONKO_UPDATE_COOK_SHADERS=1 cargo test -p ponko_render --features gpu-tests --lib the_cooks_shader_rules_are_the_engines"
         );
     }
 
@@ -409,7 +409,7 @@ mod cook_rules {
         assert!(
             std::fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n") == VALUES.replace("\r\n", "\n"),
             "the cook's shader values differ from the engine's; write them again with \
-             PONKO_UPDATE_COOK_SHADERS=1 cargo test --lib the_cooks_shader_values_are_the_engines"
+             PONKO_UPDATE_COOK_SHADERS=1 cargo test -p ponko_render --features gpu-tests --lib the_cooks_shader_values_are_the_engines"
         );
     }
 
@@ -426,7 +426,7 @@ mod cook_rules {
         assert!(
             std::fs::read_to_string(&path).ok().as_deref() == Some(engine),
             "ponko cook's copy of the shader error names is out of date: run \
-             PONKO_UPDATE_COOK_SHADERS=1 cargo test --lib the_cooks_error_names_are_the_engines"
+             PONKO_UPDATE_COOK_SHADERS=1 cargo test -p ponko_render --features gpu-tests --lib the_cooks_error_names_are_the_engines"
         );
     }
 }

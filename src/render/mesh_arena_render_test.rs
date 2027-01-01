@@ -104,7 +104,7 @@ fn the_webgl2_tier_grows_the_arena_from_its_index_mirror() {
 
 /// Streams a large synthetic world through the renderer in cells, freeing
 /// the oldest as new ones come in, and prints the arena's GPU and CPU bytes.
-/// `cargo test --release --lib -- --ignored streaming_world_arena_memory --nocapture`
+/// `cargo test --release --lib --features gpu-tests -- --ignored streaming_world_arena_memory --nocapture`
 #[test]
 #[ignore = "a measurement: prints numbers"]
 fn streaming_world_arena_memory() {

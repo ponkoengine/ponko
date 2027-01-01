@@ -247,7 +247,7 @@ returns `Ok(false)` for an entity without water.
 
 The cost, measured in a release build on an Apple M4 Max (Metal) with a
 1280x720 sea at `Medium` drawn offscreen (`cargo test --release --features
-3d --lib live_look_and_rebuild_cost -- --ignored --nocapture`):
+gpu-tests --lib live_look_and_rebuild_cost -- --ignored --nocapture`):
 
 | What | Cost (three runs) | Compared with |
 |---|---|---|

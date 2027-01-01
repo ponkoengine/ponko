@@ -600,6 +600,12 @@ def main():
     system = SYSTEMS.get(platform.system())
     if not system:
         parser.error(f"unsupported operating system: {platform.system()}")
+    # Homebrew keeps LLVM off PATH, for Apple's clang to stay the default.
+    if system == "macOS" and not shutil.which("llvm-ar"):
+        for llvm in map(Path, ("/opt/homebrew/opt/llvm/bin", "/usr/local/opt/llvm/bin")):
+            if (llvm / "llvm-ar").is_file():
+                os.environ["PATH"] += os.pathsep + str(llvm)
+                break
     try:
         inventory = read_inventory((ROOT / "scripts/checks.yml").read_text(encoding="utf-8"))
         jobs = inventory[1]

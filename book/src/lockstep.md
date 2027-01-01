@@ -148,8 +148,8 @@ economy in a resource the engine doesn't reflect) adds it to the check
 with a **`StateHash`**: every `checksum_every` ticks its `hash` adds named
 sections, each a 64-bit hash. A game that keeps a hash up to date as its
 state changes hands it over as it is: that costs about 70 ns per check
-(`cargo test --release --lib net::desync::tests::cost_of_a_ready_hash --
---ignored --nocapture`, an M4 Max), so under 2 ns a tick at the default
+(`cargo test --release -p ponko_net --lib desync::tests::cost_of_a_ready_hash
+-- --ignored --nocapture`, an M4 Max), so under 2 ns a tick at the default
 interval. `StateSections::bytes` hashes bytes for a game that has no hash
 of its own. A desync then says what differs:
 `desync.components` (the reflected world), `desync.world` (whether the

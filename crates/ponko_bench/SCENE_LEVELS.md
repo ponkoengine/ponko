@@ -10,7 +10,7 @@ at every distance.
 ## How to run it
 
 ```sh
-cargo test --release --lib --features 3d scene_levels_benchmark -- --ignored --nocapture
+cargo test --release --lib --features gpu-tests scene_levels_benchmark -- --ignored --nocapture
 ```
 
 The benchmark (`src/render/scene_levels_bench.rs`) opens no window: it

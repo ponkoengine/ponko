@@ -15,10 +15,10 @@
 //! `127.0.0.1:7700`), `TURN` (`turn:127.0.0.1:3478`), `TURN_USER` (`game`)
 //! and `TURN_PASSWORD` (`secret`).
 
-use std::io;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+use ponko::error::Error;
 use ponko::net::lobby::{LobbyClient, LobbyEvent};
 use ponko::net::rtc::RtcConfig;
 use ponko::net::{Lane, MessageEvent, NetMessages, PeerId};
@@ -29,18 +29,18 @@ fn setting(name: &str, default: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| default.to_owned())
 }
 
-fn fail(why: impl Into<String>) -> io::Error {
-    io::Error::other(why.into())
+fn fail(why: impl Into<String>) -> Error {
+    why.into().into()
 }
 
 fn main() {
     if let Err(e) = run() {
-        eprintln!("online_check: {e}");
+        eprintln!("online_check: {}", String::from(e));
         std::process::exit(1);
     }
 }
 
-fn run() -> io::Result<()> {
+fn run() -> Result<(), Error> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (code, path) = match args.as_slice() {
         [mode, path] if mode == "host" => (None, path.as_str()),

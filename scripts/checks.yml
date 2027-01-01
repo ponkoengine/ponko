@@ -115,11 +115,19 @@ jobs:
       - name: Panics have a message
         run: python3 scripts/collect-panics.py --check
       - name: Every cargo feature is checked by a job
-        run: python3 scripts/check-feature-coverage.py
+        run: |
+          python3 scripts/check-feature-coverage.py
+          python3 scripts/check-feature-coverage.py --selftest
+      # `cargo test` passes when its filter matches nothing: a test
+      # that moved leaves commands behind that check nothing.
+      - name: Every written test command names a test
+        run: python3 scripts/check-test-commands.py
       - name: Every fuzz target is on the list
         run: python3 scripts/check-fuzz-list.py
       - name: Links between files
-        run: python3 scripts/project-url.py check
+        run: |
+          python3 scripts/project-url.py check
+          python3 scripts/project-url.py selftest
       # Every chapter and top-level module says how proven it is, and the
       # generated list of levels (book/src/maturity.md) is up to date.
       - name: Maturity levels
@@ -136,7 +144,9 @@ jobs:
       - name: Shape of the guide's snippets
         run: python3 scripts/check-book-snippets.py --no-compile
       - name: The scripts' own tests
-        run: python3 -m unittest discover -s scripts
+        run: |
+          python3 -m unittest discover -s scripts
+          python3 -m unittest discover -s scripts/checklists
       - name: Find the cbindgen version in Cargo.lock
         shell: bash
         run: echo "CBINDGEN_VERSION=$(awk '/^name = "cbindgen"$/ { getline; gsub(/version = |"/, ""); print }' Cargo.lock)" >> "$GITHUB_ENV"
@@ -273,6 +283,7 @@ jobs:
   # engine features on (the C library enables 3d and navmesh; the MCP
   # server's tests, the defaults).
   clippy:
+    local-os: [Linux, macOS]
     local-tags: [lint]
     name: Clippy (${{ matrix.name }})
     runs-on: ubuntu-latest
@@ -473,8 +484,8 @@ jobs:
   # Mac or Linux machine, so it isn't left unlinted until someone runs the
   # Windows legs above. cargo-xwin (`cargo install cargo-xwin`) downloads
   # the MSVC CRT and the Windows SDK headers on its first run; it needs
-  # clang (clang-cl), llvm-ar and lld-link on PATH (Homebrew's `llvm` and
-  # `lld`). Without cargo-xwin or the target the job is skipped with the
+  # clang (clang-cl), llvm-ar and lld-link (Homebrew's `llvm` and `lld`;
+  # the runner finds the first where Homebrew keeps it, off PATH). Without cargo-xwin or the target the job is skipped with the
   # reason. It only compiles: nothing Windows runs here.
   clippy-windows-cross:
     local-os: [Linux, macOS]
@@ -1030,7 +1041,7 @@ jobs:
         if: ${{ !cancelled() }}
         shell: bash
         run: |
-          cargo test -p ponko --no-fail-fast --features accessibility --lib -- ui::access_kit ui::access_native
+          cargo test -p ponko_ui --no-fail-fast --features accessibility --lib -- access_kit access_native
           cargo test -p ponko --no-fail-fast --features accessibility --test ui_access_macos --test ui_access_platforms --test ui_access --test ui_access_changes
           # Built, not run: the engine's own window needs a person
           # (`ui_access_window -- --ignored`, see the file's header).

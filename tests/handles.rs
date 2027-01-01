@@ -12,6 +12,7 @@ use ponko::d3::Transform;
 #[cfg(feature = "3d")]
 use ponko::d3::{Effect, ScreenEffect};
 use ponko::prelude::*;
+#[cfg(feature = "3d")]
 use ponko::render::{
     Compute, ComputePass, GpuBuffer, InstanceBatch, InstanceBatchOptions, Material, MaterialDesc, Mesh, MeshData,
     Model, ModelMaterial, Shader, TargetCamera,

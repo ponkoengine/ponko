@@ -184,7 +184,7 @@ fn sky(dir: vec3<f32>) -> vec3<f32> {
     // background reads that march back from its own lookup.
     var light: vec3<f32>;
     if drawing_background() {
-        light = kit_air_lookup(dir);
+        light = ponko_kit_air_lookup(dir);
     } else {
         light = kit_air(dir);
     }

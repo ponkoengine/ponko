@@ -1,4 +1,4 @@
-// The sky kit's air lookup (see `KIT_AIR_ORIGIN` in sky_kit.wgsl): an
+// The sky kit's air lookup (see `ponko_kit_air_origin` in sky_kit.wgsl): an
 // entry point of the engine's, composed after the kit's sky shader and the
 // sky shaders' own entry points (sky_shader.wgsl).
 

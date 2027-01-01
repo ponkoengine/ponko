@@ -543,7 +543,7 @@ mod tests {
     /// holds 16 sets of 4,096 queries (65,536 queries); a second then gets
     /// 16 sets of 8, and the 33rd set loses it. Ignored: it loses a device
     /// on purpose and takes every set of the process, so it runs alone:
-    /// `cargo test -p ponko --features 3d --lib render::query_sets -- --ignored`.
+    /// `cargo test -p ponko_render --features gpu-tests --lib render::query_sets -- --ignored`.
     #[cfg(feature = "3d")]
     #[test]
     #[ignore = "loses a device on purpose; run alone"]

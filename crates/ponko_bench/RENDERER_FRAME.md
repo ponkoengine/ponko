@@ -8,7 +8,7 @@ This is the check that it also costs the same.
 ## How to run it
 
 ```sh
-cargo test --release --lib --features 3d renderer_frame_benchmark -- --ignored --nocapture
+cargo test --release --lib --features gpu-tests renderer_frame_benchmark -- --ignored --nocapture
 ```
 
 The benchmark (`src/render/frame_bench.rs`) opens no window: it draws into

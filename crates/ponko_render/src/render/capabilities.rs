@@ -1598,7 +1598,7 @@ mod tests {
         table
     }
 
-    /// `PONKO_UPDATE_BOOK=1 cargo test -p ponko --features 3d --lib web_backend_table`
+    /// `PONKO_UPDATE_BOOK=1 cargo test -p ponko_render --features gpu-tests --lib web_backend_table`
     /// rewrites the table after a change to the tiers or their fallbacks.
     #[cfg(all(feature = "window", feature = "3d"))]
     #[test]
@@ -1620,7 +1620,7 @@ mod tests {
         }
         assert_eq!(
             current, table,
-            "book/src/web.md's WebGPU/WebGL2 table is stale: run PONKO_UPDATE_BOOK=1 cargo test -p ponko --features 3d --lib web_backend_table"
+            "book/src/web.md's WebGPU/WebGL2 table is stale: run PONKO_UPDATE_BOOK=1 cargo test -p ponko_render --features gpu-tests --lib web_backend_table"
         );
         // What the table must show for its point to hold: WebGPU runs the
         // compute features, WebGL2 falls back from them.

@@ -55,9 +55,9 @@ Actual GPU resident memory and frame-time percentiles were not measured.
 Reproduction (set `CARGO_TARGET_DIR` to the existing build cache):
 
 ```sh
-PONKO_STATIC_BENCH='one batch' cargo test -p ponko --release --lib --features 3d static_batch_benchmark -- --ignored --nocapture
-PONKO_GPU_TIER=webgl2 PONKO_STATIC_BENCH='million instance levels' cargo test -p ponko --release --lib --features 3d static_batch_benchmark -- --ignored --nocapture
-PONKO_REQUIRE_GPU=1 PONKO_GPU_TIER=baseline cargo test -p ponko --lib --features 3d static_batch_render_test -- --nocapture --test-threads=1
+PONKO_STATIC_BENCH='one batch' cargo test -p ponko --release --lib --features gpu-tests static_batch_benchmark -- --ignored --nocapture
+PONKO_GPU_TIER=webgl2 PONKO_STATIC_BENCH='million instance levels' cargo test -p ponko --release --lib --features gpu-tests static_batch_benchmark -- --ignored --nocapture
+PONKO_REQUIRE_GPU=1 PONKO_GPU_TIER=baseline cargo test -p ponko --lib --features gpu-tests static_batch_render_test -- --nocapture --test-threads=1
 ```
 
 The before level benchmark adds only the new scenario to the original source;

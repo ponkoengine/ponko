@@ -511,30 +511,30 @@ fn sky_radiance(dir: vec3<f32>) -> vec3<f32> {
 // draws it (into the sky texture, copied here) whenever the sky texture is
 // drawn. The kit's background reads it instead of marching the atmosphere at
 // every pixel, and so does the fog.
-const KIT_AIR_ORIGIN: vec2<f32> = vec2<f32>(128.0, 1408.0);
-const KIT_AIR_SIZE: vec2<f32> = vec2<f32>(256.0, 128.0);
+const ponko_kit_air_origin: vec2<f32> = vec2<f32>(128.0, 1408.0);
+const ponko_kit_air_size: vec2<f32> = vec2<f32>(256.0, 128.0);
 
 // The air's light in direction `dir`, from that lookup (as `sample_sky`,
 // across the seam where the directions wrap around).
-fn kit_air_lookup(dir: vec3<f32>) -> vec3<f32> {
+fn ponko_kit_air_lookup(dir: vec3<f32>) -> vec3<f32> {
     let uv = sky_uv(dir);
     let atlas = vec2<f32>(textureDimensions(sky_texture));
-    let pixel = vec2<f32>(fract(uv.x) * KIT_AIR_SIZE.x, clamp(uv.y * KIT_AIR_SIZE.y, 0.5, KIT_AIR_SIZE.y - 0.5));
-    if pixel.x < 0.5 || pixel.x > KIT_AIR_SIZE.x - 0.5 {
-        let first = textureSampleLevel(sky_texture, sky_sampler, (KIT_AIR_ORIGIN + vec2<f32>(0.5, pixel.y)) / atlas, 0.0).rgb;
-        let last = textureSampleLevel(sky_texture, sky_sampler, (KIT_AIR_ORIGIN + vec2<f32>(KIT_AIR_SIZE.x - 0.5, pixel.y)) / atlas, 0.0).rgb;
+    let pixel = vec2<f32>(fract(uv.x) * ponko_kit_air_size.x, clamp(uv.y * ponko_kit_air_size.y, 0.5, ponko_kit_air_size.y - 0.5));
+    if pixel.x < 0.5 || pixel.x > ponko_kit_air_size.x - 0.5 {
+        let first = textureSampleLevel(sky_texture, sky_sampler, (ponko_kit_air_origin + vec2<f32>(0.5, pixel.y)) / atlas, 0.0).rgb;
+        let last = textureSampleLevel(sky_texture, sky_sampler, (ponko_kit_air_origin + vec2<f32>(ponko_kit_air_size.x - 0.5, pixel.y)) / atlas, 0.0).rgb;
         return mix(last, first, fract(pixel.x + 0.5));
     }
-    return textureSampleLevel(sky_texture, sky_sampler, (KIT_AIR_ORIGIN + pixel) / atlas, 0.0).rgb;
+    return textureSampleLevel(sky_texture, sky_sampler, (ponko_kit_air_origin + pixel) / atlas, 0.0).rgb;
 }
 
 // The color the fog takes in direction `dir`: the sky's behind it. The sky
 // kit's clouds stay out of it: they are farther than anything in the fog,
 // and one cloud's shape would show on whatever stands in front of it.
-fn fog_sky(dir: vec3<f32>) -> vec3<f32> {
+fn ponko_fog_sky(dir: vec3<f32>) -> vec3<f32> {
     let toward = normalize(vec3<f32>(dir.x, max(dir.y, 0.03), dir.z));
     if frame.sky_kit[5].y > 0.0 {
-        return kit_air_lookup(toward);
+        return ponko_kit_air_lookup(toward);
     }
     return sky_radiance(toward);
 }
@@ -579,7 +579,7 @@ fn fog_along(color: vec3<f32>, world: vec3<f32>, distance: bool) -> vec3<f32> {
     let dir = ray / max(span, 1e-6);
     var fog_color = frame.fog_color.rgb;
     if frame.atmosphere.x > 0.0 {
-        fog_color = fog_sky(dir);
+        fog_color = ponko_fog_sky(dir);
     }
     let mu = dot(dir, frame.sun_dir.xyz);
     // Light scattered forward out of the sun (Henyey-Greenstein, 1 at focus 0).
@@ -734,7 +734,7 @@ fn fbm2(p: vec2<f32>) -> f32 {
 }
 
 // The alpha of the back of a one-sided surface in a probe's view.
-const GI_BACK_FACE: f32 = 5.0;
+const ponko_gi_back_face: f32 = 5.0;
 
 // ---- Light in steps (`Lighting::toon`, `MaterialDesc::toon`) ----
 // This material's steps (0: smooth light), softness and rim: its own from

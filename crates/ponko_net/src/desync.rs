@@ -597,7 +597,7 @@ mod tests {
     }
 
     /// What the hook adds to a check when the game hands over a ready
-    /// hash. `cargo test --release --lib net::desync::tests::cost_of_a_ready_hash -- --ignored --nocapture`
+    /// hash. `cargo test --release -p ponko_net --lib desync::tests::cost_of_a_ready_hash -- --ignored --nocapture`
     #[test]
     #[ignore = "a measurement; run in release with --nocapture"]
     fn cost_of_a_ready_hash() {

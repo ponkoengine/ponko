@@ -344,7 +344,7 @@ the group usable after 6 to 10 frames, with the same ordering.
 
 **Uploads on a real GPU.** The offscreen timing test
 `group_upload_cost_on_the_gpu` (`cargo test --release -p ponko --lib
---features 3d group_upload_cost_on_the_gpu -- --ignored --nocapture`)
+--features gpu-tests group_upload_cost_on_the_gpu -- --ignored --nocapture`)
 loads sixteen 1024 × 1024 noise PNGs (64 MiB of RGBA) as a group on the
 production renderer, drawing and reading back a frame after each step.
 On the same M4 Max (Metal, release), three runs on an idle machine

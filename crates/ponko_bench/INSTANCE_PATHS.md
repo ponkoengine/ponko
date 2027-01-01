@@ -10,7 +10,7 @@ the same arithmetic, and handing every transform over with
 ## How to run it
 
 ```sh
-cargo test --release --lib --features 3d instance_paths_benchmark -- --ignored --nocapture
+cargo test --release --lib --features gpu-tests instance_paths_benchmark -- --ignored --nocapture
 ```
 
 The benchmark (`src/render/instance_paths_bench.rs`) opens no window: it

@@ -81,6 +81,9 @@ windows = { version = "0.62.2", optional = true, default-features = false, featu
 libloading = { version = "0.8", optional = true }
 wgpu-naga-bridge = { version = "30.0.1", optional = true }
 xxhash-rust = { version = "0.8.19", optional = true, features = ["xxh3"] }
+# The Direct3D 12 shader cache's test compares its HLSL with the HLSL
+# wgpu-hal logs (`dx12_shaders::verify`). The `log` wgpu already uses.
+log = { version = "0.4.35", optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wgpu = { version = "30.0.1", optional = true, features = ["webgl"] }
@@ -101,6 +104,9 @@ naga = { version = "30.0.1", features = ["wgsl-in", "glsl-out"] }
 # (`Device::get_internal_counters`), which wgpu only counts with this feature.
 wgpu = { version = "30.0.1", features = ["counters"] }
 
+[target.'cfg(target_os = "windows")'.dev-dependencies]
+log = "0.4.35"
+
 [features]
 # The GPU renderer. Without it, one that draws nothing stands in.
 window = ["dep:wgpu", "dep:ash", "dep:winit", "dep:pollster", "dep:objc2-metal", "dep:objc2-quartz-core", "dep:objc2_06", "dep:block2", "dep:windows", "dep:libloading", "dep:wgpu-naga-bridge", "dep:xxhash-rust"]
@@ -115,6 +121,6 @@ clips = []
 # Unstable: what the engine's benchmarks measure.
 bench-internals = ["ponko_base/bench-internals"]
 # Unstable: what the unit tests of `ponko` look into.
-test-support = ["dep:ponko_image_diff", "dep:naga", "dep:image"]
+test-support = ["dep:ponko_image_diff", "dep:naga", "dep:image", "dep:log"]
 # The offscreen tests of `ponko` that draw.
 gpu-tests = ["3d", "window", "test-support"]

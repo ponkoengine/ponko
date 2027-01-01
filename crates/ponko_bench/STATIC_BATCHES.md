@@ -12,9 +12,9 @@ are retained as historical evidence, not measurements of the current shader.
 ## How to run it
 
 ```sh
-cargo test --release --lib --features 3d static_batch_benchmark -- --ignored --nocapture
-PONKO_GPU_TIER=baseline cargo test --release --lib --features 3d static_batch_benchmark -- --ignored --nocapture
-PONKO_GPU_TIER=webgl2   cargo test --release --lib --features 3d static_batch_benchmark -- --ignored --nocapture
+cargo test --release --lib --features gpu-tests static_batch_benchmark -- --ignored --nocapture
+PONKO_GPU_TIER=baseline cargo test --release --lib --features gpu-tests static_batch_benchmark -- --ignored --nocapture
+PONKO_GPU_TIER=webgl2   cargo test --release --lib --features gpu-tests static_batch_benchmark -- --ignored --nocapture
 PONKO_STATIC_BENCH="one batch" cargo test ...   # only the scenarios whose name contains the text
 ```
 

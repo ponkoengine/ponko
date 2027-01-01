@@ -1,12 +1,12 @@
 //! Names, bars and arrows pinned over things in the world, in 2D and 3D.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 use ponko::d2;
 use ponko::prelude::*;
-use ponko::ui::{UiId, UiLayout, UiWorldPin};
+use ponko::ui::{UiId, UiLayout};
 
 #[derive(Component)]
 struct Health(f32);
@@ -126,7 +126,7 @@ mod three {
 
     #[test]
     fn an_arrow_at_the_edge_leads_to_a_goal_behind_the_player() {
-        let arrow = Rc::new(Cell::new(None));
+        let arrow = Rc::new(std::cell::Cell::new(None));
         let made = arrow.clone();
         run(
             8,
@@ -179,7 +179,7 @@ mod three {
                 ctx.scene3d.views.push(second);
                 let e = at(ctx, Vec3::ZERO);
                 let mine = tag(&mut ctx.ui, e, Vec3::ZERO);
-                let mut pin = UiWorldPin::new(e, Vec3::ZERO);
+                let mut pin = ponko::ui::UiWorldPin::new(e, Vec3::ZERO);
                 pin.view = 1;
                 let theirs = tag(&mut ctx.ui, e, Vec3::ZERO);
                 ctx.ui.set_world_pin(theirs, pin);

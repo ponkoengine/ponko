@@ -49,7 +49,7 @@ fn turned(ctx: &mut Ctx) {
 }
 fn turn_some(ctx: &mut Ctx) {
     let t = ctx.time.sim_tick();
-    if t % 50 != 0 {
+    if !t.is_multiple_of(50) {
         return;
     }
     let mut n = 0;
@@ -58,7 +58,7 @@ fn turn_some(ctx: &mut Ctx) {
         .for_each(|(at, _)| {
             n += 1;
             if n % 3 == 0 {
-                at.rotation = at.rotation * Quat::from_rotation_y(t as f32 * 0.013);
+                at.rotation *= Quat::from_rotation_y(t as f32 * 0.013);
             }
         });
 }
@@ -166,7 +166,8 @@ fn hash(build: fn(&mut Ctx), each: fn(&mut Ctx)) -> u64 {
 #[test]
 fn a_simulation_is_the_same_on_every_processor() {
     let nothing: fn(&mut Ctx) = |_| {};
-    let scenes: [(&str, u64, fn(&mut Ctx), fn(&mut Ctx)); 5] = [
+    type Scene = (&'static str, u64, fn(&mut Ctx), fn(&mut Ctx));
+    let scenes: [Scene; 5] = [
         ("turned bodies", 0x14933e895f0769e4, turned, turn_some),
         ("a driven car", 0xa5039a99c5ac079b, car, steer),
         ("floating bodies", 0x3c3a312515f4421c, boat, nothing),
