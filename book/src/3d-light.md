@@ -588,10 +588,13 @@ inside a bigger one wins in its interior, and fades into the bigger one (or the
 sky) across its `blend_distance`. Sky lighting fills any remaining weight;
 outside all volumes, only the sky contributes.
 Unbaked probes have no influence. `content` is context-owned: leave it zero
-until baking or loading assigns it.
+until baking or loading assigns it. A saved world keeps that a probe was baked,
+not its picture: after loading it is captured again.
 
-A context supports four resident probe environments. Repeated bakes reuse the
-same slot; attempting to allocate a fifth returns an error. A probe can instead
+Four probes can have an environment at a time. Repeated bakes reuse the same
+slot, and a despawned probe gives its slot back. Baking a fifth is an error,
+unless one of the four [captures by itself](#probes-that-refresh-by-themselves):
+that one makes room. A probe can instead
 load a linear HDR or EXR 2:1 equirectangular image (+Y at the top, +X at the
 center). Loading and runtime capture use the same prefilter. Images must have
 finite radiance; negative values clamp to zero and values above 65504 clamp to
@@ -639,7 +642,9 @@ mirror balls with such a probe (Space turns the refresh off and on, to see the
 stale capture a probe baked once would keep).
 
 A refreshing probe needs no bake: it gets its slot on the first frame drawn and
-starts from the sky's environment. A refresh never stalls a frame. It is
+starts from the sky's environment. A level can have more of them than the four
+slots: the ones nearest to the camera have them, and as the camera moves on, a
+far one fades out within half a second and a near one fades in. A refresh never stalls a frame. It is
 spread over `ReflectionRefresh::REFRESH_STEPS` (14) frames, and each frame
 does at most one step for all probes together: render one 128² face of the
 cube, filter one face's roughness levels, project the spherical harmonics, or
