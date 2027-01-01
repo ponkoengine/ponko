@@ -933,7 +933,7 @@ jobs:
       # tests must pass with it on all the same.
       - name: Tests, water spectrum with wasm-simd
         if: ${{ !cancelled() }}
-        run: cargo test -p ponko --no-fail-fast --features 3d,wasm-simd --lib water::spectrum
+        run: cargo test -p ponko_render --no-fail-fast --features 3d,wasm-simd --lib water::spectrum
       # Shaped text, fallback chains and the system font search, with the
       # offscreen reference images of shaped text where a GPU is found.
       - name: Tests, text shaping and system fonts

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::kind::RoadKind;
 use super::plan::RoadPlan;
-use crate::camera::Rect;
+use ponko_base::rect::Rect;
 
 /// Which joint of a [`RoadNetwork`]. An id is never given twice, so one of a
 /// joint that is gone finds nothing.
@@ -79,7 +79,8 @@ impl RoadSpot {
 }
 
 /// From above: x and z.
-pub(super) fn flat(p: Vec3) -> Vec2 {
+#[doc(hidden)]
+pub fn flat(p: Vec3) -> Vec2 {
     Vec2::new(p.x, p.z)
 }
 /// The right-hand side of something that goes `d` (x and z).
@@ -102,7 +103,8 @@ pub struct RoadPiece {
     // What follows from the rest:
     along: Vec<f32>,
     bounds: Rect,
-    pub(super) hash: u64,
+    #[doc(hidden)]
+    pub hash: u64,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -134,11 +136,13 @@ impl From<RoadPiece> for SavedPiece {
 }
 
 /// Mixes `value` into `hash` (FNV-1a over words).
-pub(super) fn mix(hash: u64, value: u64) -> u64 {
+#[doc(hidden)]
+pub fn mix(hash: u64, value: u64) -> u64 {
     let h = (hash ^ value).wrapping_mul(0x0000_0100_0000_01B3);
     h ^ (h >> 29)
 }
-pub(super) const SEED: u64 = 0xCBF2_9CE4_8422_2325;
+#[doc(hidden)]
+pub const SEED: u64 = 0xCBF2_9CE4_8422_2325;
 
 impl RoadPiece {
     pub(super) fn new(
@@ -225,12 +229,12 @@ impl RoadPiece {
             .sum()
     }
 
-    /// The same line as a [`Path`](crate::path::Path): for a
-    /// [`PathFollower`](crate::path::PathFollower), instances that go along
+    /// The same line as a `Path`: for a
+    /// `PathFollower`, instances that go along
     /// it, or a sound beside it.
     #[must_use]
-    pub fn path(&self) -> crate::path::Path {
-        crate::path::Path::straight(self.points.iter().copied())
+    pub fn path(&self) -> ponko_anim::path::Path {
+        ponko_anim::path::Path::straight(self.points.iter().copied())
     }
 
     /// The stretch between two points that `distance` lies on.
@@ -341,7 +345,8 @@ pub struct RoadJoint {
     pub(super) at: Vec3,
     /// Clockwise seen from above.
     pub(super) arms: Vec<Arm>,
-    pub(super) hash: u64,
+    #[doc(hidden)]
+    pub hash: u64,
 }
 
 impl RoadJoint {
@@ -376,7 +381,7 @@ fn cell(at: Vec2) -> (i32, i32) {
 /// simulation changes, saves and rolls back like any other.
 ///
 /// The ground ([`shape`](Self::shape), [`RoadEarth`](super::RoadEarth)), the
-/// picture ([`RoadView`](super::RoadView)) and the ways of the vehicles
+/// picture (`RoadView`) and the ways of the vehicles
 /// ([`way`](Self::way)) all follow from it, so nothing else has to be undone,
 /// saved or sent.
 ///
@@ -405,8 +410,10 @@ fn cell(at: Vec2) -> (i32, i32) {
 #[serde(from = "SavedNetwork", into = "SavedNetwork")]
 pub struct RoadNetwork {
     pub(super) kinds: Vec<RoadKind>,
-    pub(super) pieces: BTreeMap<PieceId, Arc<RoadPiece>>,
-    pub(super) joints: BTreeMap<JointId, Arc<RoadJoint>>,
+    #[doc(hidden)]
+    pub pieces: BTreeMap<PieceId, Arc<RoadPiece>>,
+    #[doc(hidden)]
+    pub joints: BTreeMap<JointId, Arc<RoadJoint>>,
     next: u32,
     // What follows from the rest:
     index: BTreeMap<(i32, i32), Arc<Vec<Near>>>,
@@ -765,7 +772,7 @@ impl RoadNetwork {
 
     /// What is under the mouse: a joint within `reach`, else a place on a
     /// piece within `reach`, else the free ground at `point`
-    /// ([`MapCamera::ground_under`](crate::d3::MapCamera::ground_under)
+    /// (`MapCamera::ground_under`
     /// gives one). A place just beside a joint counts as the joint.
     #[must_use]
     pub fn snap(&self, point: Vec3, reach: f32) -> RoadSnap {

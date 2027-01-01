@@ -5,10 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use glam::{DVec3, Vec2, Vec3, vec2};
 use ponko_ecs::{Component, Entity};
 
-use super::kind::{RoadKind, RoadLane};
-use super::mesh::{Meshes, REPEAT};
-use super::network::{JointId, PieceId, RoadNetwork, SEED, flat, mix};
-use super::plan::RoadGround;
+use super::{JointId, PieceId, RoadGround, RoadKind, RoadLane, RoadNetwork};
 use crate::color::Color;
 use crate::ctx::Ctx;
 use crate::d3::Transform;
@@ -16,6 +13,8 @@ use crate::random::Noise;
 use crate::reflect::NotSaved;
 use crate::render::{LodGroup, LodLevel, LodRenderer, Material, MaterialDesc, Mesh, MeshData, Model};
 use crate::texture::Texture;
+use ponko_render::three::roads::mesh::{Meshes, REPEAT};
+use ponko_render::three::roads::network::{SEED, flat, mix};
 
 /// Roads are drawn in squares of this size, so that a town is a few draws.
 const SQUARE: f32 = 160.0;

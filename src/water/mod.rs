@@ -57,17 +57,15 @@
 
 mod buoyancy;
 mod kept;
-mod ripples;
 pub(crate) mod shaders;
-pub(crate) mod spectrum;
-mod waves;
 
 use crate::error::OrPanic as _;
 #[cfg(feature = "physics3d")]
 pub use buoyancy::{Buoyancy, float_bodies};
 pub(crate) use kept::WaterShaders;
-pub use spectrum::{SPECTRUM_PERIOD, WaveSpectrum};
-pub use waves::{MAX_WAVES, WAVE_GRAVITY, Wave, WaveSample, Waves};
+pub use ponko_render::three::water::{MAX_WAVES, SPECTRUM_PERIOD, WAVE_GRAVITY, Wave, WaveSample, WaveSpectrum, Waves};
+pub(crate) use ponko_render::three::water::{ripples, spectrum};
+use ripples::CONTACTS_PER_STEP;
 
 use glam::{DVec2, DVec3, IVec2, Vec2, Vec3, Vec4};
 use ponko_ecs::{Component, Entity, World};
@@ -876,9 +874,6 @@ pub(crate) struct SpectrumPasses {
     pub count: usize,
 }
 
-/// How many ripple contacts one step of the simulation takes; more wait
-/// for the next steps.
-const CONTACTS_PER_STEP: usize = 3;
 /// How many contacts may wait; older ones are dropped past it.
 const MAX_WAITING_CONTACTS: usize = 64;
 
@@ -2445,17 +2440,7 @@ fn ripple_step(time: &crate::time::Time) -> i64 {
 /// simulation's speed; until the first pause or speed change it is the
 /// frame's clock ([`Time::elapsed`](crate::time::Time::elapsed)).
 pub(crate) fn drawn_steps(time: &crate::time::Time) -> spectrum::DrawnSteps {
-    let (step, tick) = (time.sim_step(), time.sim_tick());
-    let between = time.fixed_alpha().clamp(0.0, 1.0);
-    let t0 = tick as f64 * step;
-    let at = t0 + f64::from(between) * step;
-    let period = f64::from(SPECTRUM_PERIOD);
-    spectrum::DrawnSteps {
-        t0: t0 as f32,
-        t1: ((tick + 1) as f64 * step) as f32,
-        between,
-        at: (at - (at / period).floor() * period) as f32,
-    }
+    spectrum::DrawnSteps::at(time.sim_tick(), time.sim_step(), time.fixed_alpha())
 }
 
 /// The water entities of this frame and the surfaces shown (kept, so the

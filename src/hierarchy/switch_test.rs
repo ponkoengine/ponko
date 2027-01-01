@@ -1,6 +1,6 @@
 //! Hidden and disabled entities across the engine.
 
-use super::{Disabled, Hidden};
+use super::Disabled;
 use crate::prelude::*;
 use crate::{d2, reflect::WorldReflect};
 

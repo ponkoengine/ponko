@@ -7,8 +7,8 @@ use std::sync::{Arc, PoisonError, RwLock};
 use glam::Vec2;
 
 use super::network::{REACH, RoadNetwork, RoadPiece, around, flat};
-use crate::camera::Rect;
-use crate::terrain::TerrainRegion;
+use crate::three::TerrainRegion;
+use ponko_base::rect::Rect;
 
 impl RoadNetwork {
     /// The height of the ground at a place (x and z) with the roads in it,
@@ -79,7 +79,7 @@ impl RoadNetwork {
     }
 
     /// [`shape`](Self::shape) for a whole region of a
-    /// [`LargeTerrain`](crate::terrain::LargeTerrain), whose heights without
+    /// `LargeTerrain`, whose heights without
     /// roads are in `heights` already.
     pub fn shape_region(&self, region: &TerrainRegion, heights: &mut [f32]) {
         let n = region.count();
@@ -208,7 +208,7 @@ impl RoadEarth {
     }
 
     /// [`RoadNetwork::shape_region`] of these roads: for the function that
-    /// gives a [`LargeTerrain`](crate::terrain::LargeTerrain) its heights.
+    /// gives a `LargeTerrain` its heights.
     pub fn shape_region(&self, region: &TerrainRegion, heights: &mut [f32]) {
         self.roads().shape_region(region, heights);
     }

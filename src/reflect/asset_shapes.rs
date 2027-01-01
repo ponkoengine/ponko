@@ -439,7 +439,6 @@ pub(in crate::reflect) mod tests {
             assert!(fills_an_optional(&shape_of::<crate::d3::RigidBody>(), &json_of(body)));
             check!(crate::d3::RigidBody, body);
             use crate::d3::Collider as Collider3D;
-            use crate::handle::Handle;
             use crate::physics3d_impl::CollisionMesh;
             for collider in [
                 Collider3D::sphere(1.0),

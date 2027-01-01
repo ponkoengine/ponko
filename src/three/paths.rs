@@ -7,15 +7,7 @@ use super::Mesh;
 use super::instances::{Batch, InstanceBatch, InstanceBatchOptions, InstanceLevel};
 use crate::color::Color;
 use crate::gfx::Graphics;
-use crate::path::Path;
 use ponko_base::curve::PathEnd;
-
-/// The same line that followers of the path go along.
-impl From<&Path> for InstancePath {
-    fn from(path: &Path) -> Self {
-        Self::polyline(path.line()).with_closed(path.is_closed())
-    }
-}
 
 /// Panics unless `index`'s instances, from `first`, fit `len` instances.
 fn check_range(what: &str, first: usize, given: usize, len: usize) {

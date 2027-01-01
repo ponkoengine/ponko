@@ -4,14 +4,17 @@
 //! second, uploaded into the ripple target as the compute pass would leave
 //! it: red the height, green how far it rose in the last step.
 
-use super::{CONTACTS_PER_STEP, MaterialDesc};
+use crate::render::MaterialDesc;
 use glam::{IVec2, Vec2, Vec4};
 
+/// How many ripple contacts one step of the simulation takes; more wait
+/// for the next steps.
+pub const CONTACTS_PER_STEP: usize = 3;
 /// How many steps the ripples take a second, on the simulation's clock.
-pub(crate) const STEPS_PER_SECOND: f32 = 60.0;
+pub const STEPS_PER_SECOND: f32 = 60.0;
 /// The most steps one frame takes: after a longer frame (under 15 a
 /// second) the ripples fall behind instead of slowing the next one down.
-pub(crate) const MAX_STEPS: usize = 4;
+pub const MAX_STEPS: usize = 4;
 /// How fast rings spread, in m/s, whatever the field's size and texels.
 const SPEED: f32 = 3.0;
 /// The most of a texel a wave crosses in a step, squared: at half a texel
@@ -23,7 +26,7 @@ const DAMPING: f32 = 0.985;
 
 /// One step's values.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Step {
+pub struct Step {
     /// The field's -x, -z corner, its side in metres, and how much of a
     /// texel a wave crosses in the step, squared.
     region: Vec4,
@@ -53,17 +56,17 @@ impl Step {
     /// The compute pass's values.
     pub fn material(&self) -> MaterialDesc {
         let [a, b, c] = self.contacts;
-        literal!(MaterialDesc {
+        MaterialDesc {
             custom: [self.region, a, b, c],
             texture_transform: crate::render::TextureTransform::IDENTITY.with_offset(self.shift.as_vec2()),
             ..Default::default()
-        })
+        }
     }
 }
 
 /// The ripple field, stepped on the CPU.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct CpuRipples {
+pub struct CpuRipples {
     side: usize,
     /// The heights now.
     now: Vec<f32>,

@@ -11,7 +11,7 @@ use crate::color::Color;
 use crate::render::MeshData;
 
 /// Units of road to one repeat of its image.
-pub(super) const REPEAT: f32 = 8.0;
+pub const REPEAT: f32 = 8.0;
 /// How far the floor of a bridge hangs under its surface.
 const DECK: f32 = 0.95;
 /// How thick the walls beside a bridge are.
@@ -202,7 +202,7 @@ fn bridge_shape(kind: &RoadKind) -> Vec<(Vec2, Color)> {
 
 /// What is drawn of the roads in one part of the world.
 #[derive(Default)]
-pub(super) struct Meshes {
+pub struct Meshes {
     /// The painted surfaces, by kind.
     pub lined: Vec<MeshData>,
     /// The surfaces of the joints.
@@ -214,7 +214,8 @@ pub(super) struct Meshes {
 }
 
 impl RoadNetwork {
-    pub(super) fn draw_piece(&self, out: &mut Meshes, id: PieceId, ground: &dyn RoadGround) {
+    #[doc(hidden)]
+    pub fn draw_piece(&self, out: &mut Meshes, id: PieceId, ground: &dyn RoadGround) {
         let piece = &self.pieces[&id];
         let kind = self.kind_of(piece);
         let look = &kind.look;
@@ -488,7 +489,8 @@ impl RoadNetwork {
         }
     }
 
-    pub(super) fn draw_joint(&self, out: &mut Meshes, id: JointId, ground: &dyn RoadGround) {
+    #[doc(hidden)]
+    pub fn draw_joint(&self, out: &mut Meshes, id: JointId, ground: &dyn RoadGround) {
         let joint = &self.joints[&id];
         // Fences and walls: something stands at every corner.
         if let Some(arm) = joint.arms.iter().find(|a| self.arm_kind(a).look.surface.is_none()) {
@@ -753,7 +755,7 @@ fn strip(mesh: &mut MeshData, rows: &[Row], half: f32, lift: f32, color: Color) 
 impl RoadPlan {
     /// A flat strip that lies just over where the road will be, as wide as
     /// everything of it: the preview. Give it to
-    /// [`update_mesh`](crate::gfx::Graphics::update_mesh) while the player
+    /// `update_mesh` while the player
     /// draws.
     #[must_use]
     pub fn mesh(&self) -> MeshData {
