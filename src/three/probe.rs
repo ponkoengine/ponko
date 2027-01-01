@@ -341,6 +341,7 @@ impl Graphics {
 mod tests {
     use super::*;
     use crate::prelude::Ctx;
+    use crate::reflect::WorldReflect;
     use glam::{Vec2, vec3};
 
     fn game() -> Ctx {

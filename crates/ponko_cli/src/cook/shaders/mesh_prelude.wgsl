@@ -997,7 +997,8 @@ fn probe_weight(p: ReflectionVolume, world: vec3<f32>) -> f32 {
     let edge = p.size.xyz - abs(world - p.center.xyz);
     let distance = min(edge.x, min(edge.y, edge.z));
     if distance <= 0.0 { return 0.0; }
-    return clamp(distance / max(p.size.w, 0.00001), 0.0, 1.0);
+    // `params.z` of it gives way to the sky while it passes its slot on.
+    return clamp(distance / max(p.size.w, 0.00001), 0.0, 1.0) * (1.0 - p.params.z);
 }
 fn probe_direction(p: ReflectionVolume, world: vec3<f32>, ray: vec3<f32>) -> vec3<f32> {
     if p.params.y == 0.0 { return ray; }
