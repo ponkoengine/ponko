@@ -51,6 +51,7 @@ ctx.world.query::<(Entity, &Enemy, &mut Transform)>().for_each(|(e, enemy, t)| {
     t.position.x += 1.0;
     if enemy.health <= 0 {
         ctx.commands.despawn(e);            // in a query: done after the system
+        ctx.later.shake_camera(0.3);        // the same, for what needs all of `ctx`
     }
 });
 ctx.world.insert_resource(Score(0));

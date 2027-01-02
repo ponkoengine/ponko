@@ -75,18 +75,19 @@ impl Plugin for Players {
         ctx.assets.load_resource::<Numbers>(&mut ctx.world, "player.json");
         ctx.world.reflect_resource::<Numbers>();
         ctx.world.track_changes::<Player>();
-        let mut camera = ThirdPersonCamera::default();
-        camera.pitch = -0.32;
-        // Keeps out of the leaves of trees. Smaller than the player, who may
-        // stand at a wall.
-        camera.collision_radius = 0.3;
-        // With a wall behind the player it rises over the big helmet.
-        camera.over_head = 2.0;
-        // Under a low ceiling that helmet would fill the view: not drawn.
-        camera.hide_within = 1.4;
-        // Behind the player again, for who has only a stick or the keys.
-        camera.behind = Some(Behind::default());
-        ctx.world.insert_resource(camera);
+        ctx.world.insert_resource(ThirdPersonCamera {
+            pitch: -0.32,
+            // Keeps out of the leaves of trees. Smaller than the player, who
+            // may stand at a wall.
+            collision_radius: 0.3,
+            // With a wall behind the player it rises over the big helmet.
+            over_head: 2.0,
+            // Under a low ceiling that helmet would fill the view: not drawn.
+            hide_within: 1.4,
+            // Behind the player again, for who has only a stick or the keys.
+            behind: Some(Behind::default()),
+            ..Default::default()
+        });
     }
 }
 
@@ -128,31 +129,31 @@ fn control(ctx: &mut Ctx) {
     let (attack, roll) = (ctx.input.action_pressed("attack"), ctx.input.action_pressed("roll"));
     let wish = ctx.world.resource::<ThirdPersonCamera>().walk_direction(stick);
     let (time, dt) = (&ctx.time, ctx.time.dt());
+    let sounds = *ctx.world.resource::<Sounds>();
+    ctx.world.resource_mut::<Run>().seconds += dt;
 
     let players = ctx.world.query::<(&mut Player, &mut Character, &mut Transform)>();
     let Ok((player, body, t)) = players.single() else {
         return;
     };
     let front = t.rotation * Vec3::Z;
-    let mut rolls = false;
-    let mut swings = false;
 
     player.roll.set_seconds(numbers.roll_again_seconds);
     if roll && body.grounded && player.roll.try_use(time) {
         player.rolled.mark(time);
         player.way = wish.try_normalize().unwrap_or(front);
         player.swing = None;
-        rolls = true;
+        let at = t.position;
+        ctx.audio.play(sounds.roll);
+        ctx.later.run(move |ctx| effects::dust(ctx, at, 10));
     }
     let rolling = player.rolled.within(time, numbers.roll_seconds);
-    if attack && !rolling {
-        match player.swing {
-            None => {
-                (player.swing, player.second, player.again) = (Some(0.0), false, false);
-                swings = true;
-            }
-            Some(_) => player.again = true,
-        }
+    let swings = attack && !rolling && player.swing.is_none();
+    if swings {
+        (player.swing, player.second, player.again) = (Some(0.0), false, false);
+        ctx.audio.play(sounds.swing);
+    } else if attack && !rolling {
+        player.again = true;
     }
 
     // Along the ground; falling stays as it is.
@@ -173,22 +174,12 @@ fn control(ctx: &mut Ctx) {
     if swings {
         body.velocity += front * numbers.step_forward;
     }
-
-    let at = t.position;
-    let sounds = *ctx.world.resource::<Sounds>();
-    if rolls {
-        effects::dust(ctx, at, 10);
-        ctx.audio.play(sounds.roll);
-    }
-    if swings {
-        ctx.audio.play(sounds.swing);
-    }
-    ctx.world.resource_mut::<Run>().seconds += dt;
 }
 
 /// The sword on its way: it hits once, and a second swing may follow.
 fn swing(ctx: &mut Ctx) {
     let numbers = ctx.world.resource::<Numbers>().clone();
+    let sound = ctx.world.resource::<Sounds>().swing;
     let dt = ctx.time.dt();
     let Ok((player, body, t)) = ctx.world.query::<(&mut Player, &mut Character, &Transform)>().single() else {
         return;
@@ -199,17 +190,13 @@ fn swing(ctx: &mut Ctx) {
     let front = t.rotation * Vec3::Z;
     let (at, second) = (t.position, player.second);
     let hits = before < numbers.hit_after && now >= numbers.hit_after;
-    let mut again = false;
     if now >= numbers.swing_seconds {
-        again = player.again && !second;
+        let again = player.again && !second;
         (player.swing, player.second, player.again) = (again.then_some(0.0), again, false);
         if again {
             body.velocity += front * numbers.step_forward;
+            ctx.audio.play(sound);
         }
-    }
-    if again {
-        let sound = ctx.world.resource::<Sounds>().swing;
-        ctx.audio.play(sound);
     }
     if hits {
         effects::slash(ctx, at + Vec3::Y * 1.1 + front * 1.1, front);

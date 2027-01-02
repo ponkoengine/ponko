@@ -114,10 +114,11 @@ fn replication() -> Replication {
 
 // On the server. `SpawnPlayer` comes there only.
 fn spawn_players(ctx: &mut Ctx) {
-    let new: Vec<_> = ctx.events.read::<SpawnPlayer>().to_vec();
-    for new in new {
+    for new in ctx.events.read::<SpawnPlayer>() {
         let mark = Replicated::owned_by(new.player);
-        ctx.spawn_replicated("prefabs/player.json", Vec2::ZERO, mark).expect("the prefab");
+        ctx.later.run(move |ctx| {
+            ctx.spawn_replicated("prefabs/player.json", Vec2::ZERO, mark).expect("the prefab");
+        });
     }
 }
 # let game = Game::new("Crab Co-op", 1280, 720).replication(replication()).sim_system(spawn_players);
@@ -560,7 +561,7 @@ use ponko::net::{PlayerLeft, Replicated};
 
 /// The key lies where the player was.
 fn put_down(ctx: &mut Ctx) {
-    for left in ctx.events.read::<PlayerLeft>().to_vec() {
+    for left in ctx.events.read::<PlayerLeft>() {
         let mut keys = Vec::new();
         ctx.world
             .query::<(Entity, &Attached, &DoorKey)>()
@@ -645,7 +646,7 @@ use std::collections::HashMap;
 # struct NextWave(f32);
 
 fn new_host(ctx: &mut Ctx) {
-    for changed in ctx.events.read::<HostChanged>().to_vec() {
+    for changed in ctx.events.read::<HostChanged>() {
         println!("{} hosts now", changed.name);
         // The host's id is always the same, so two players changed places.
         let coins = ctx.world.resource_mut::<Coins>();
@@ -1077,9 +1078,8 @@ fn chat(ctx: &mut Ctx) {
     if ctx.input.key_pressed(Key::Enter) {
         ctx.net.replication.to_server(&Chat { text: "gg".into() });
     }
-    let heard: Vec<Chat> = ctx.events.read::<NetEvent<Chat>>().iter().map(|e| e.event.clone()).collect();
-    for line in heard {
-        ctx.net.replication.to_clients(&line); // does nothing on a client
+    for line in ctx.events.read::<NetEvent<Chat>>() {
+        ctx.net.replication.to_clients(&line.event); // does nothing on a client
     }
 }
 

@@ -20,7 +20,7 @@ fn play(test: &str, input: &[(u64, InputEvent)], ticks: u64) -> World {
         .at(5, InputEvent::Key(Key::Enter, true))
         .at(7, InputEvent::Key(Key::Enter, false));
     for (tick, event) in input {
-        scenario = scenario.at(START + tick, event.clone());
+        scenario = scenario.at(START + tick, *event);
     }
     let (world, report) = game()
         .headless_frames(true)

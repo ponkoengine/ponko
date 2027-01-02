@@ -115,38 +115,41 @@ fn show_hint(ctx: &mut Ctx) {
 
 /// What the player opens with the button "use".
 fn open(ctx: &mut Ctx) {
-    let used = ctx.events.read::<Used>().to_vec();
+    for &Used { by, thing, .. } in ctx.events.read::<Used>() {
+        ctx.later.run(move |ctx| use_thing(ctx, by, thing));
+    }
+}
+
+fn use_thing(ctx: &mut Ctx, by: Entity, thing: Entity) {
     let sounds = *ctx.world.resource::<Sounds>();
-    for Used { by, thing, .. } in used {
-        if let Some(door) = ctx.world.get::<Door>(thing).cloned() {
-            if door.locked && ctx.world.resource::<Run>().keys == 0 {
-                ctx.ui.toast("Locked");
+    if let Some(door) = ctx.world.get::<Door>(thing).cloned() {
+        if door.locked && ctx.world.resource::<Run>().keys == 0 {
+            ctx.ui.toast("Locked");
+            ctx.audio.play(sounds.locked);
+            return;
+        }
+        if door.locked {
+            ctx.world.resource_mut::<Run>().keys -= 1;
+        }
+        let from = ctx.world.get::<Transform>(by).map_or(Vec3::ZERO, |t| t.position);
+        turn(ctx, thing, !door.open, from);
+        // Doors are not quiet.
+        let at = ctx.world.get::<Transform>(thing).map_or(Vec3::ZERO, |t| t.position);
+        let heard = ctx.world.resource::<Numbers>().step_heard;
+        guards::hear(ctx, at, heard);
+    } else if let Some(exit) = ctx.world.get::<Exit>(thing).cloned() {
+        match gems_left(ctx) {
+            0 if exit.to.is_empty() => {
+                ctx.audio.play(sounds.win);
+                level::win(ctx);
+            }
+            0 => {
+                ctx.audio.play(sounds.door);
+                level::enter(ctx, &exit.to);
+            }
+            n => {
+                ctx.ui.toast(format!("Not without the gems: {n} to go"));
                 ctx.audio.play(sounds.locked);
-                continue;
-            }
-            if door.locked {
-                ctx.world.resource_mut::<Run>().keys -= 1;
-            }
-            let from = ctx.world.get::<Transform>(by).map_or(Vec3::ZERO, |t| t.position);
-            turn(ctx, thing, !door.open, from);
-            // Doors are not quiet.
-            let at = ctx.world.get::<Transform>(thing).map_or(Vec3::ZERO, |t| t.position);
-            let heard = ctx.world.resource::<Numbers>().step_heard;
-            guards::hear(ctx, at, heard);
-        } else if let Some(exit) = ctx.world.get::<Exit>(thing).cloned() {
-            match gems_left(ctx) {
-                0 if exit.to.is_empty() => {
-                    ctx.audio.play(sounds.win);
-                    level::win(ctx);
-                }
-                0 => {
-                    ctx.audio.play(sounds.door);
-                    level::enter(ctx, &exit.to);
-                }
-                n => {
-                    ctx.ui.toast(format!("Not without the gems: {n} to go"));
-                    ctx.audio.play(sounds.locked);
-                }
             }
         }
     }

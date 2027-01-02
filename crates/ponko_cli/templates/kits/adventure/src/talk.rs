@@ -50,8 +50,8 @@ impl Plugin for Talking {
 }
 
 fn begin(ctx: &mut Ctx) {
-    let used: Vec<Entity> = ctx.events.read::<Used>().iter().map(|used| used.thing).collect();
-    for person in used {
+    let sound = ctx.world.resource::<Sounds>().talk;
+    for &Used { thing: person, .. } in ctx.events.read::<Used>() {
         let Some(talks) = ctx.world.get::<Talks>(person).cloned() else { continue };
         let run = ctx.world.resource_mut::<Run>();
         let lines = match (run.asked, run.keys >= KEYS) {
@@ -61,10 +61,11 @@ fn begin(ctx: &mut Ctx) {
         };
         run.asked = true;
         ctx.world.insert_resource(Talk { name: talks.name, lines, shown: false });
-        face(ctx, person);
-        let sound = ctx.world.resource::<Sounds>().talk;
         ctx.audio.play(sound);
-        ctx.push_state(Screen::Talking);
+        ctx.later.run(move |ctx| {
+            face(ctx, person);
+            ctx.push_state(Screen::Talking);
+        });
     }
 }
 

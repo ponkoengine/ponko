@@ -301,7 +301,7 @@ Everything a tick reads that an earlier tick wrote. In this engine:
 | 2D and 3D physics (rapier) | Yes: bodies, colliders, joints, contacts, islands, the broad phase | `ctx.physics.save_state` / `restore_state` (and `ctx.physics3d`'s): a loaded world steps bit for bit like the original. Your own rapier world: every part is `Clone`, but load it with a fresh `PhysicsPipeline`, as the joint solver keeps indices there |
 | Events | Only those read in a later tick than they were sent | `GameRollback` restores the event store; with `Rollback` alone, keep such events in the state |
 | Timers and cooldowns | Yes | Fields or components in the state |
-| Sounds and effects | No: they are output | `GameRollback` drops sounds of ticks that run again; otherwise play them only for confirmed ticks, or remember (tick, what) and skip repeats |
+| Sounds and effects | No: they are output | `GameRollback` drops the sounds and camera shakes of ticks that run again, and takes `play_effect`'s effects back with the tick that played them; otherwise play them only for confirmed ticks, or remember (tick, what) and skip repeats |
 | Derived data rebuilt every tick (the spatial grid) | No | — |
 | What each peer sees for itself (streamed ground, a water's surface, `play_effect`) | No | [Derived entities](ecs.md#derived-entities): not in the world hash, with ids of their own |
 

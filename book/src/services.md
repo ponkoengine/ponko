@@ -15,6 +15,7 @@ methods, so you find a call by asking "which area is this?" and typing
 | Field | Type | What lives there |
 |---|---|---|
 | `ctx.world`, `ctx.commands`, `ctx.events` | `World`, `Commands`, `Events` | Entities, components and resources; changes to make after the system; messages between systems. |
+| `ctx.later` | `Later` | Work for the whole game, done after the system: for loops that have a part of `ctx`. |
 | `ctx.time` | `Time` | The frame clock and the simulation clock, pause, step, speed. |
 | `ctx.input` | `Input` | Keyboard, mouse, gamepads, named actions, typed text, the cursor lock. |
 | `ctx.gfx` | `Graphics` | Drawing sprites, text and shapes; textures, fonts, screenshots; with the `3d` feature meshes, materials, shaders, effects, compute, instance batches, terrain, render targets, texture arrays, reflection probes and the quality presets. |

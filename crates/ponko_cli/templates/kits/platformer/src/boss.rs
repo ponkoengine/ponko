@@ -70,9 +70,7 @@ fn think(ctx: &mut Ctx) {
         return;
     }
     let dt = ctx.time.dt();
-    let mut landed = Vec::new();
-    let mut hopped = Vec::new();
-    let mut spits = Vec::new();
+    let sounds = *ctx.world.resource::<Sounds>();
     let mut toads = ctx.world.query::<(Entity, &d2::Transform, &mut d2::Character, &mut Toad)>();
     for (e, t, body, toad) in toads.iter() {
         let at = t.position;
@@ -85,40 +83,33 @@ fn think(ctx: &mut Ctx) {
             Mood::Ready if over => {
                 body.velocity = vec2((way * 1.1).clamp(-95.0, 95.0), -330.0);
                 toad.hops += 1;
-                hopped.push(e);
+                ctx.later.run(move |ctx| effects::squash(ctx, e, vec2(0.8, 1.2)));
                 (Mood::Hopping, 0.2)
             }
             // It is too heavy for planks and falls through them.
             Mood::Hopping if over && body.grounded && !ctx.physics.drop_through(e) => {
                 body.velocity.x = 0.0;
-                landed.push((e, at));
+                ctx.audio.play(sounds.stomp);
+                ctx.later.shake_camera(0.4);
+                ctx.later.run(move |ctx| {
+                    effects::squash(ctx, e, vec2(1.25, 0.75));
+                    effects::dust(ctx, at + vec2(0.0, 20.0), 14);
+                });
                 if toad.hops >= 3 { (Mood::Spitting, 0.7) } else { (Mood::Ready, 0.5) }
             }
             Mood::Spitting if over => {
                 toad.hops = 0;
-                spits.push((at, way.signum()));
+                let way = way.signum();
+                for i in 0..3 {
+                    let speed = vec2(way * (45.0 + 40.0 * i as f32), -150.0);
+                    ctx.later.run(move |ctx| spit(ctx, at + vec2(way * 18.0, -8.0), speed));
+                }
                 (Mood::Tired, 1.8)
             }
             Mood::Tired if over => (Mood::Ready, 0.6),
             same => (same, toad.left),
         };
         (toad.mood, toad.left) = (mood, seconds);
-    }
-    for e in hopped {
-        effects::squash(ctx, e, vec2(0.8, 1.2));
-    }
-    for (e, at) in landed {
-        effects::squash(ctx, e, vec2(1.25, 0.75));
-        effects::dust(ctx, at + vec2(0.0, 20.0), 14);
-        ctx.shake_camera(0.4);
-        let sound = ctx.world.resource::<Sounds>().stomp;
-        ctx.audio.play(sound);
-    }
-    for (at, way) in spits {
-        for i in 0..3 {
-            let speed = vec2(way * (45.0 + 40.0 * i as f32), -150.0);
-            spit(ctx, at + vec2(way * 18.0, -8.0), speed);
-        }
     }
 }
 
@@ -138,17 +129,14 @@ fn spit(ctx: &mut Ctx, at: Vec2, speed: Vec2) {
 fn seeds(ctx: &mut Ctx) {
     let dt = ctx.time.dt();
     let ground = d2::QueryFilter::default().layers(["default"]);
-    let mut burst = Vec::new();
     let mut seeds = ctx.world.query::<(Entity, &d2::Transform, &mut d2::Velocity, &Seed)>();
     for (e, t, velocity, _) in seeds.iter() {
         velocity.linear.y += 260.0 * dt;
         if ctx.physics.cast_ray(t.position, velocity.linear, 4.0, ground).is_some() {
-            burst.push((e, t.position));
+            let at = t.position;
+            ctx.commands.despawn(e);
+            ctx.later.run(move |ctx| effects::sparkle(ctx, at, Color::hex(0xb5d667), 5));
         }
-    }
-    for (e, at) in burst {
-        ctx.world.despawn(e);
-        effects::sparkle(ctx, at, Color::hex(0xb5d667), 5);
     }
 }
 

@@ -123,10 +123,9 @@ pub fn mark(ctx: &mut Ctx, guard: Entity, sign: &str) {
 
 /// Every new `Fire` gets its flames.
 fn light_fires(ctx: &mut Ctx) {
-    let new = ctx.world.query::<(Entity, &Fire)>().filter::<Added<Fire>>();
-    let mut new = new;
-    let new: Vec<(Entity, f32)> = new.iter().map(|(e, fire)| (e, fire.size)).collect();
-    for (fire, size) in new {
+    let glow = ctx.gfx.load_texture("shape:glow");
+    for (e, fire) in ctx.world.query::<(Entity, &Fire)>().filter::<Added<Fire>>().iter() {
+        let size = fire.size;
         let colors = ParticleGradient::new(vec![
             (0.0, Color::rgba(1.0, 0.75, 0.3, 1.0)),
             (0.4, Color::rgba(1.0, 0.35, 0.06, 0.9)),
@@ -142,11 +141,11 @@ fn light_fires(ctx: &mut Ctx) {
             .with_size(0.28 * size, 0.5 * size)
             .with_size_over_life(ParticleCurve::new(vec![(0.0, 1.0), (1.0, 0.1)]))
             .with_color_over_life(colors)
-            .with_texture(Some(ctx.gfx.load_texture("shape:glow")))
+            .with_texture(Some(glow))
             .with_blend(ParticleBlend::Additive)
             // The flames go where the torch goes.
             .with_space(ParticleSpace::Local);
-        ctx.world.insert(fire, ParticleEmitter::new(flames));
+        ctx.commands.insert(e, ParticleEmitter::new(flames));
     }
 }
 

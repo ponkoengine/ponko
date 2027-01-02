@@ -85,7 +85,6 @@ fn take(ctx: &mut Ctx) {
     let Some((_, player)) = player::find(ctx) else { return };
     let dt = ctx.time.dt();
     let healthy = ctx.world.resource::<Run>().hearts == HEARTS;
-    let mut taken = Vec::new();
     for (e, t, pickup) in ctx.world.query::<(Entity, &mut Transform, &Pickup)>().iter() {
         let far = t.position.distance(player);
         // Coins come by themselves.
@@ -94,43 +93,45 @@ fn take(ctx: &mut Ctx) {
         }
         let full = pickup.kind == Kind::Heart && healthy;
         if far < 1.1 && !full {
-            taken.push((e, t.position, pickup.kind));
+            let (at, kind) = (t.position, pickup.kind);
+            ctx.later.despawn_prefab(e);
+            ctx.later.run(move |ctx| took(ctx, at, kind));
         }
     }
+}
+
+/// What a thing that lay at `at` is worth.
+fn took(ctx: &mut Ctx, at: Vec3, kind: Kind) {
     let sounds = *ctx.world.resource::<Sounds>();
-    for (e, at, kind) in taken {
-        ctx.despawn_prefab(e);
-        let run = ctx.world.resource_mut::<Run>();
-        let (sound, color) = match kind {
-            Kind::Coin => {
-                run.coins += 1;
-                (sounds.coin, 0xffd35a)
-            }
-            Kind::Key => {
-                run.keys += 1;
-                let left = KEYS.saturating_sub(run.keys);
-                ctx.ui.toast(if left == 0 { "That was the last key!" } else { "A key!" });
-                (sounds.key, 0xffd35a)
-            }
-            Kind::Potion => {
-                run.potions += 1;
-                (sounds.key, 0x7ee08a)
-            }
-            Kind::Heart => {
-                run.hearts += 1;
-                (sounds.heart, 0xff7a8a)
-            }
-        };
-        effects::sparkle(ctx, at + Vec3::Y * 0.5, Color::hex(color), 10);
-        ctx.audio.play(sound);
-    }
+    let run = ctx.world.resource_mut::<Run>();
+    let (sound, color) = match kind {
+        Kind::Coin => {
+            run.coins += 1;
+            (sounds.coin, 0xffd35a)
+        }
+        Kind::Key => {
+            run.keys += 1;
+            let left = KEYS.saturating_sub(run.keys);
+            ctx.ui.toast(if left == 0 { "That was the last key!" } else { "A key!" });
+            (sounds.key, 0xffd35a)
+        }
+        Kind::Potion => {
+            run.potions += 1;
+            (sounds.key, 0x7ee08a)
+        }
+        Kind::Heart => {
+            run.hearts = (run.hearts + 1).min(HEARTS);
+            (sounds.heart, 0xff7a8a)
+        }
+    };
+    effects::sparkle(ctx, at + Vec3::Y * 0.5, Color::hex(color), 10);
+    ctx.audio.play(sound);
 }
 
 /// What the player opens with the button "use".
 fn open(ctx: &mut Ctx) {
-    let used: Vec<Entity> = ctx.events.read::<Used>().iter().map(|used| used.thing).collect();
     let sounds = *ctx.world.resource::<Sounds>();
-    for thing in used {
+    for &Used { thing, .. } in ctx.events.read::<Used>() {
         if let Some(door) = ctx.world.get::<Door>(thing).cloned() {
             let run = ctx.world.resource_mut::<Run>();
             let keys = run.keys;
@@ -140,11 +141,11 @@ fn open(ctx: &mut Ctx) {
                 ctx.audio.play(sounds.locked);
             } else {
                 ctx.audio.play(sounds.door);
-                level::enter(ctx, &door.to);
+                ctx.later.run(move |ctx| level::enter(ctx, &door.to));
             }
         } else if let Some(chest) = ctx.world.get::<Chest>(thing).cloned() {
-            open_chest(ctx, thing, &chest);
             ctx.audio.play(sounds.door);
+            ctx.later.run(move |ctx| open_chest(ctx, thing, &chest));
         }
     }
 }

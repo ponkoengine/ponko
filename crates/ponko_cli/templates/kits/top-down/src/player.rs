@@ -97,6 +97,7 @@ fn control(ctx: &mut Ctx) {
     let shoot = ctx.input.action_down("shoot") || stick.length() > 0.3;
     let dash = ctx.input.action_pressed("dash");
     let (time, dt) = (&ctx.time, ctx.time.dt());
+    let sounds = *ctx.world.resource::<Sounds>();
 
     let players = ctx.world.query::<(&mut Player, &mut d2::Velocity, &d2::Transform)>();
     let Ok((player, velocity, t)) = players.single() else {
@@ -115,10 +116,11 @@ fn control(ctx: &mut Ctx) {
 
     // Walking, and dashing where it walks.
     player.dash.set_seconds(numbers.dash_again_seconds);
-    let dashes = dash && player.dash.try_use(time);
-    if dashes {
+    if dash && player.dash.try_use(time) {
         player.dash_way = walk.try_normalize().unwrap_or(player.aim);
         player.dashed.mark(time);
+        ctx.audio.play(sounds.dash);
+        ctx.later.run(move |ctx| effects::dust(ctx, at + vec2(0.0, 7.0), 8));
     }
     velocity.linear = if player.dashed.within(time, numbers.dash_seconds) {
         player.dash_way * numbers.dash_speed
@@ -131,22 +133,13 @@ fn control(ctx: &mut Ctx) {
     player.rapid = (player.rapid - dt).max(0.0);
     let faster = if player.rapid > 0.0 { numbers.rapid } else { 1.0 };
     player.shot.set_seconds(1.0 / (numbers.shots_a_second * faster));
-    let mut angles: &[f32] = &[];
     if shoot && player.shot.try_use(time) {
-        angles = if player.spread > 0.0 { &[-0.22, 0.0, 0.22] } else { &[0.0] };
-    }
-    let aim = player.aim;
-
-    let sounds = *ctx.world.resource::<Sounds>();
-    if dashes {
-        effects::dust(ctx, at + vec2(0.0, 7.0), 8);
-        ctx.audio.play(sounds.dash);
-    }
-    for angle in angles {
-        let way = Vec2::from_angle(*angle).rotate(aim);
-        shots::shoot(ctx, "prefabs/spark.json", at + way * 12.0, way * numbers.shot_speed, numbers.shot_damage);
-    }
-    if !angles.is_empty() {
+        let angles: &[f32] = if player.spread > 0.0 { &[-0.22, 0.0, 0.22] } else { &[0.0] };
+        for angle in angles {
+            let way = Vec2::from_angle(*angle).rotate(player.aim);
+            let (from, speed, damage) = (at + way * 12.0, way * numbers.shot_speed, numbers.shot_damage);
+            ctx.later.run(move |ctx| shots::shoot(ctx, "prefabs/spark.json", from, speed, damage));
+        }
         ctx.audio.play_ex(sounds.shoot, SoundParams::default().with_volume(0.35));
     }
 }

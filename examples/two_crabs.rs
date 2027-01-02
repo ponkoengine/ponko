@@ -69,9 +69,11 @@ fn steer(ctx: &mut Ctx) {
 
 /// A crab for everyone who plays.
 fn spawn_crabs(ctx: &mut Ctx) {
-    for new in ctx.events.read::<SpawnPlayer>().to_vec() {
-        ctx.spawn_replicated(CRAB, Vec2::ZERO, Replicated::owned_by(new.player))
-            .expect("the crab's prefab");
+    for new in ctx.events.read::<SpawnPlayer>() {
+        let mark = Replicated::owned_by(new.player);
+        ctx.later.run(move |ctx| {
+            ctx.spawn_replicated(CRAB, Vec2::ZERO, mark).expect("the crab's prefab");
+        });
     }
 }
 

@@ -99,40 +99,36 @@ fn find_ways(ctx: &mut Ctx) {
 
 /// Every guard within `far` metres of a noise goes to look.
 pub fn hear(ctx: &mut Ctx, at: Vec3, far: f32) {
-    let mut heard = Vec::new();
+    let sound = ctx.world.resource::<Sounds>().huh;
     for (e, t, guard) in ctx.world.query::<(Entity, &Transform, &mut Guard)>().iter() {
         if t.position.distance(at) > far || !matches!(guard.mood, Mood::Walking | Mood::Searching) {
             continue;
         }
         if guard.mood == Mood::Walking {
-            heard.push((e, t.position));
+            ctx.audio.play_at(sound, t.position, AudioSettings::default());
+            ctx.later.run(move |ctx| effects::mark(ctx, e, "?"));
         }
         (guard.mood, guard.clock, guard.place) = (Mood::Searching, 0.0, at);
         guard.noticed = guard.noticed.max(0.4);
-    }
-    let sound = ctx.world.resource::<Sounds>().huh;
-    for (guard, at) in heard {
-        effects::mark(ctx, guard, "?");
-        ctx.audio.play_at(sound, at, AudioSettings::default());
     }
 }
 
 /// Whether something thrown at `at` hits a guard: it lies down for a while.
 pub fn knock_down(ctx: &mut Ctx, at: Vec3) -> bool {
-    let mut hit = None;
+    let sound = ctx.world.resource::<Sounds>().bones;
+    let mut hit = false;
     for (t, guard, anim) in ctx.world.query::<(&Transform, &mut Guard, &mut CharacterAnimator)>().iter() {
         let near = (at - t.position).with_y(0.0).length() < 0.6 && (0.0..2.2).contains(&(at.y - t.position.y));
         if near && guard.mood != Mood::Down {
             (guard.mood, guard.clock, guard.noticed) = (Mood::Down, 0.0, 0.0);
             anim.play_once("die").hold();
-            hit = Some(t.position);
+            let at = t.position;
+            ctx.audio.play_at(sound, at, AudioSettings::default());
+            ctx.later.run(move |ctx| effects::dust(ctx, at, 12));
+            hit = true;
         }
     }
-    let Some(at) = hit else { return false };
-    effects::dust(ctx, at, 12);
-    let sound = ctx.world.resource::<Sounds>().bones;
-    ctx.audio.play_at(sound, at, AudioSettings::default());
-    true
+    hit
 }
 
 fn think(ctx: &mut Ctx) {
@@ -143,10 +139,7 @@ fn think(ctx: &mut Ctx) {
         (shape.height, player.torch, player.crouches)
     };
     let dt = ctx.time.dt();
-    let mut strikes = Vec::new();
-    let mut sees_now = Vec::new();
-    let mut at_doors = Vec::new();
-    let mut steps = Vec::new();
+    let sounds = *ctx.world.resource::<Sounds>();
     let physics = &ctx.physics3d;
     for (e, t, agent, anim, guard) in ctx
         .world
@@ -199,10 +192,14 @@ fn think(ctx: &mut Ctx) {
         };
         if let Some(next) = next {
             match next {
-                Mood::Hunting if guard.mood != Mood::Resting => sees_now.push((e, t.position)),
+                Mood::Hunting if guard.mood != Mood::Resting => {
+                    ctx.audio.play_at(sounds.alarm, t.position, AudioSettings::default());
+                    ctx.later.run(move |ctx| effects::mark(ctx, e, "!"));
+                }
                 Mood::Resting => {
                     anim.play_once("attack");
-                    strikes.push(t.position);
+                    let at = t.position;
+                    ctx.later.run(move |ctx| player::hurt(ctx, at));
                 }
                 _ => {}
             }
@@ -228,28 +225,15 @@ fn think(ctx: &mut Ctx) {
         guard.stepped += speed * dt;
         if guard.stepped > STEP {
             guard.stepped = 0.0;
-            steps.push(t.position);
+            // Listen at a door: walls muffle them, and an open door doesn't.
+            ctx.audio.play_at(sounds.stone[0], t.position, AudioSettings::default());
         }
         if speed > 0.2 {
-            at_doors.push((t.position, t.position + velocity.normalize() * 0.8));
+            let (from, at) = (t.position, t.position + velocity.normalize() * 0.8);
+            ctx.later.run(move |ctx| things::open_for_guard(ctx, from, at));
         }
     }
     walk_rounds(ctx);
-    for (from, at) in at_doors {
-        things::open_for_guard(ctx, from, at);
-    }
-    let sounds = *ctx.world.resource::<Sounds>();
-    // Listen at a door: walls muffle them, and an open door doesn't.
-    for at in steps {
-        ctx.audio.play_at(sounds.stone[0], at, AudioSettings::default());
-    }
-    for (guard, at) in sees_now {
-        effects::mark(ctx, guard, "!");
-        ctx.audio.play_at(sounds.alarm, at, AudioSettings::default());
-    }
-    for at in strikes {
-        player::hurt(ctx, at);
-    }
 }
 
 /// Puts the place of a guard on its round a little ahead of it.

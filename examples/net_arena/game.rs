@@ -247,16 +247,20 @@ fn rounds(ctx: &mut Ctx) {
 /// A player for everyone who plays, the host included. It goes by
 /// itself when its player leaves.
 fn spawn_players(ctx: &mut Ctx) {
-    let new: Vec<PeerId> = ctx.events.read::<SpawnPlayer>().iter().map(|s| s.player).collect();
-    for id in new {
-        let corner = (id.to_bits() % 4) as f32 * std::f32::consts::FRAC_PI_2;
-        let at = vec2(corner.cos(), corner.sin()) * (HALF - 40.0);
-        // Players matter more than orbs when the budget is tight.
-        let mark = Replicated::owned_by(id).with_priority(4.0);
-        let player = ctx.spawn_replicated(PLAYER, at, mark).expect("the player's prefab");
-        ctx.world.insert(player, Player { at, vel: Vec2::ZERO });
-        ctx.world.insert(player, Score(0));
+    for new in ctx.events.read::<SpawnPlayer>() {
+        let id = new.player;
+        ctx.later.run(move |ctx| spawn_player(ctx, id));
     }
+}
+
+fn spawn_player(ctx: &mut Ctx, id: PeerId) {
+    let corner = (id.to_bits() % 4) as f32 * std::f32::consts::FRAC_PI_2;
+    let at = vec2(corner.cos(), corner.sin()) * (HALF - 40.0);
+    // Players matter more than orbs when the budget is tight.
+    let mark = Replicated::owned_by(id).with_priority(4.0);
+    let player = ctx.spawn_replicated(PLAYER, at, mark).expect("the player's prefab");
+    ctx.world.insert(player, Player { at, vel: Vec2::ZERO });
+    ctx.world.insert(player, Score(0));
 }
 
 /// Orbs drift around their circles.
@@ -322,11 +326,10 @@ fn push(ctx: &mut Ctx) {
 /// Tells everyone who waved (by their player's id: a client that
 /// waves before its player is replicated isn't heard).
 fn relay_waves(ctx: &mut Ctx) {
-    let waves: Vec<PeerId> = ctx.events.read::<NetEvent<Wave>>().iter().map(|w| w.from).collect();
-    for from in waves {
+    for wave in ctx.events.read::<NetEvent<Wave>>() {
         let mut by = None;
         ctx.world.query::<(&Player, &Replicated)>().for_each(|(_, r)| {
-            if r.owner() == Some(from) {
+            if r.owner() == Some(wave.from) {
                 by = r.net_id();
             }
         });

@@ -66,37 +66,39 @@ pub fn drop_from(ctx: &mut Ctx, enemy: Entity, at: Vec2, gems: u32) {
 fn pick_up(ctx: &mut Ctx) {
     let Some((player, at)) = player::find(ctx) else { return };
     let dt = ctx.time.dt();
-    let mut taken = Vec::new();
     for (e, t, pickup) in ctx.world.query::<(Entity, &mut d2::Transform, &Pickup)>().iter() {
         let far = t.position.distance(at);
         if far < 12.0 {
-            taken.push((e, pickup.kind));
+            let kind = pickup.kind;
+            ctx.commands.despawn(e);
+            ctx.later.run(move |ctx| take(ctx, player, at, kind));
         } else if far < 44.0 {
             t.position = t.position.move_towards(at, 170.0 * dt);
         }
     }
+}
+
+/// What a thing is worth to the player at `at`.
+fn take(ctx: &mut Ctx, player: Entity, at: Vec2, kind: Kind) {
     let sounds = *ctx.world.resource::<Sounds>();
     let seconds = ctx.world.resource::<Numbers>().book_seconds;
-    for (e, kind) in taken {
-        ctx.world.despawn(e);
-        let (sound, color) = match kind {
-            Kind::Gem => (sounds.gem, 0x7ec4ee),
-            Kind::Heart => (sounds.heart, 0xff7a8a),
-            Kind::SpreadBook | Kind::RapidBook => (sounds.book, 0xffd35a),
-        };
-        effects::sparkle(ctx, at, Color::hex(color), 6);
-        ctx.audio.play(sound);
-        let run = ctx.world.resource_mut::<Run>();
-        match kind {
-            Kind::Gem => run.gems += 1,
-            Kind::Heart => run.hearts = (run.hearts + 1).min(HEARTS),
-            Kind::SpreadBook | Kind::RapidBook => {
-                if let Some(player) = ctx.world.get_mut::<Player>(player) {
-                    let book = if kind == Kind::SpreadBook { &mut player.spread } else { &mut player.rapid };
-                    *book = seconds;
-                }
-                ctx.ui.toast(if kind == Kind::SpreadBook { "Three at once!" } else { "Faster!" });
+    let (sound, color) = match kind {
+        Kind::Gem => (sounds.gem, 0x7ec4ee),
+        Kind::Heart => (sounds.heart, 0xff7a8a),
+        Kind::SpreadBook | Kind::RapidBook => (sounds.book, 0xffd35a),
+    };
+    effects::sparkle(ctx, at, Color::hex(color), 6);
+    ctx.audio.play(sound);
+    let run = ctx.world.resource_mut::<Run>();
+    match kind {
+        Kind::Gem => run.gems += 1,
+        Kind::Heart => run.hearts = (run.hearts + 1).min(HEARTS),
+        Kind::SpreadBook | Kind::RapidBook => {
+            if let Some(player) = ctx.world.get_mut::<Player>(player) {
+                let book = if kind == Kind::SpreadBook { &mut player.spread } else { &mut player.rapid };
+                *book = seconds;
             }
+            ctx.ui.toast(if kind == Kind::SpreadBook { "Three at once!" } else { "Faster!" });
         }
     }
 }

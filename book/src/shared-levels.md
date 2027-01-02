@@ -62,10 +62,11 @@ fn next_level(ctx: &mut Ctx, path: &str) {
 
 // Each player needs a character in each level.
 fn spawn_players(ctx: &mut Ctx) {
-    let new: Vec<_> = ctx.events.read::<SpawnPlayer>().to_vec();
-    for new in new {
+    for new in ctx.events.read::<SpawnPlayer>() {
         let mark = Replicated::owned_by(new.player);
-        ctx.spawn_replicated("prefabs/player.json", Vec2::ZERO, mark).expect("the prefab");
+        ctx.later.run(move |ctx| {
+            ctx.spawn_replicated("prefabs/player.json", Vec2::ZERO, mark).expect("the prefab");
+        });
     }
 }
 # let _ = (replication, next_level, spawn_players);

@@ -113,8 +113,7 @@ fn find_ways(ctx: &mut Ctx) {
 fn skeletons(ctx: &mut Ctx) {
     let Some((_, target)) = player::find(ctx) else { return };
     let dt = ctx.time.dt();
-    let mut struck = Vec::new();
-    let mut woke = Vec::new();
+    let sound = ctx.world.resource::<Sounds>().bones;
     for (t, agent, anim, skeleton, enemy) in ctx
         .world
         .query::<(&mut Transform, &mut NavAgent, &mut CharacterAnimator, &mut Skeleton, &Enemy)>()
@@ -149,7 +148,8 @@ fn skeletons(ctx: &mut Ctx) {
                 if clock >= STRIKE_AT && clock - dt < STRIKE_AT {
                     let front = t.rotation * Vec3::Z;
                     if far < skeleton.reach + 0.4 && to.normalize_or_zero().dot(front) > 0.3 {
-                        struck.push(t.position);
+                        let at = t.position;
+                        ctx.later.run(move |ctx| player::hurt(ctx, at, 1));
                     }
                 }
                 (clock > STRIKE_SECONDS).then_some(Mood::Resting)
@@ -159,22 +159,18 @@ fn skeletons(ctx: &mut Ctx) {
         if let Some(next) = next {
             (skeleton.mood, skeleton.clock) = (next, 0.0);
             match next {
-                Mood::Rising => woke.push(t.position),
-                Mood::Striking => drop(anim.play_once("attack")),
+                Mood::Rising => {
+                    let at = t.position;
+                    ctx.audio.play_at(sound, at, AudioSettings::default());
+                    ctx.later.run(move |ctx| effects::dust(ctx, at, 8));
+                }
+                Mood::Striking => _ = anim.play_once("attack"),
                 _ => {}
             }
         }
         let hunts = skeleton.mood == Mood::Hunting;
         agent.destination = hunts.then_some(target);
         walk(t, agent, anim, dt);
-    }
-    let sound = ctx.world.resource::<Sounds>().bones;
-    for at in woke {
-        effects::dust(ctx, at, 8);
-        ctx.audio.play_at(sound, at, AudioSettings::default());
-    }
-    for at in struck {
-        player::hurt(ctx, at, 1);
     }
 }
 
@@ -189,7 +185,7 @@ pub fn walk(t: &mut Transform, agent: &NavAgent, anim: &mut CharacterAnimator, d
 
 /// The player's sword: everybody in front of `at` within `reach`.
 pub fn strike(ctx: &mut Ctx, at: Vec3, front: Vec3, reach: f32, damage: u32) {
-    let mut hits = Vec::new();
+    let sounds = *ctx.world.resource::<Sounds>();
     for (e, t, anim, enemy, skeleton) in ctx
         .world
         .query::<(Entity, &Transform, &mut CharacterAnimator, &mut Enemy, Option<&mut Skeleton>)>()
@@ -212,24 +208,20 @@ pub fn strike(ctx: &mut Ctx, at: Vec3, front: Vec3, reach: f32, damage: u32) {
             (skeleton.mood, skeleton.clock) = (Mood::Resting, 0.3);
             anim.play_once("hurt");
         }
-        hits.push((e, t.position + Vec3::Y * 1.3 * t.scale.y, enemy.health == 0));
-    }
-    let sounds = *ctx.world.resource::<Sounds>();
-    for &(e, at, beaten) in &hits {
-        effects::number(ctx, e, damage);
-        effects::sparkle(ctx, at, Color::hex(0xfff0c0), if beaten { 26 } else { 12 });
-        effects::flash(ctx, e);
+        let (at, beaten) = (t.position + Vec3::Y * 1.3 * t.scale.y, enemy.health == 0);
         ctx.audio.play(if beaten { sounds.bones } else { sounds.hit });
-    }
-    if !hits.is_empty() {
-        ctx.shake_camera(0.2);
+        ctx.later.shake_camera(0.2);
+        ctx.later.run(move |ctx| {
+            effects::number(ctx, e, damage);
+            effects::sparkle(ctx, at, Color::hex(0xfff0c0), if beaten { 26 } else { 12 });
+            effects::flash(ctx, e);
+        });
     }
 }
 
 /// Pushes who was hit, and takes away who is beaten.
 fn fall_apart(ctx: &mut Ctx) {
     let dt = ctx.time.dt();
-    let mut gone = Vec::new();
     ctx.world.resource_scope(|world, ways: &mut NavMesh| {
         for (e, t, enemy) in world.query::<(Entity, &mut Transform, &mut Enemy)>().iter() {
             if enemy.push != Vec3::ZERO {
@@ -242,16 +234,16 @@ fn fall_apart(ctx: &mut Ctx) {
             let Some(beaten) = &mut enemy.beaten else { continue };
             *beaten += dt;
             if *beaten > 2.4 {
-                gone.push((e, t.position, enemy.coins));
+                let (at, coins) = (t.position, enemy.coins);
+                ctx.later.run(move |ctx| {
+                    effects::dust(ctx, at, 14);
+                    things::drop_coins(ctx, e, at, coins);
+                    if ctx.world.has::<boss::Captain>(e) {
+                        boss::beaten(ctx, at);
+                    }
+                    ctx.despawn_prefab(e);
+                });
             }
         }
     });
-    for (e, at, coins) in gone {
-        effects::dust(ctx, at, 14);
-        things::drop_coins(ctx, e, at, coins);
-        if ctx.world.has::<boss::Captain>(e) {
-            boss::beaten(ctx, at);
-        }
-        ctx.despawn_prefab(e);
-    }
 }
