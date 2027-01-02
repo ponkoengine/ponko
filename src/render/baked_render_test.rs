@@ -76,6 +76,8 @@ impl Place {
             spacing,
             probes_per_frame: GlobalIllumination::MAX_PROBES_PER_FRAME,
             intensity: 1.0,
+            reach: 0.0,
+            sky_indoors: 0.0,
         }
     }
 }

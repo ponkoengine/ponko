@@ -4979,6 +4979,8 @@ typedef struct PonkoLighting {
   float gi_spacing;
   uint32_t gi_probes_per_frame;
   float gi_intensity;
+  float gi_reach;
+  float gi_sky_indoors;
 } PonkoLighting;
 
 typedef struct PonkoLightingEx {

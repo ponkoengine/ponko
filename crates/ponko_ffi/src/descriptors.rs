@@ -1069,7 +1069,7 @@ pub unsafe extern "C" fn ponko_ctx_lighting_ex(ctx: *mut PonkoCtx, out_lighting:
 /// `shadow_filter` 1 to 6; the shadow resolutions and `light_shadow_views`
 /// must be in their ranges (see `PonkoLighting`). With `gi_enabled`,
 /// `gi_extent` and `gi_spacing` must be above zero, `gi_probes_per_frame` 1
-/// to 16 and `gi_intensity` not negative. `shadow_sun_size_degrees` is 0 to 10,
+/// to 16, `gi_intensity` and `gi_reach` not negative and `gi_sky_indoors` 0 to 1. `shadow_sun_size_degrees` is 0 to 10,
 /// `shadow_sun_step` 0 or more, `shadow_strength` 0 to 1 and `shadow_splits`
 /// three growing fractions or all 0. Fields newer than the caller's version keep their current values. Nothing
 /// changes when it fails.

@@ -416,7 +416,8 @@ the opaque one. On Ultra the Bistro's global illumination views cost about
 whole street. Since they draw only the pieces of it they see
 ([Global illumination](3d-bake.md#global-illumination)), they cost 1.6 to
 1.9 ms, and the GPU takes 23 to 24 ms for the frame at 1920×1080 (two
-release runs, the same busy machine).
+release runs, the same busy machine). High has global illumination too
+since then: [what it costs](3d-bake.md#what-global-illumination-costs).
 
 ## Updating after a fix
 

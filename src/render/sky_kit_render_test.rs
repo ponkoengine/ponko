@@ -67,6 +67,8 @@ fn stage_with(setup: Setup) -> Option<Stage> {
     // a black flat sky), without bloom.
     let scene = &mut stage.ctx.scene3d;
     scene.lighting = crate::render::Lighting::default();
+    // Its light comes in over seconds: the pictures are of the sky.
+    scene.lighting.gi.enabled = false;
     scene.sky = crate::render::Sky::default();
     scene.post.tonemap = crate::d3::Post::default().tonemap;
     scene.post.bloom = 0.0;

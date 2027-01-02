@@ -1840,7 +1840,7 @@ pub struct Lighting {
     /// the views don't fit, the largest shrink. Changing it at run time
     /// makes a new atlas. Default `PointLight::SHADOW_ATLAS_SIZE`.
     pub light_shadow_atlas: u32,
-    /// Light bounced off the world's surfaces (global illumination). Off
+    /// Light bounced off the world's surfaces (global illumination). On
     /// by default; see [`GlobalIllumination`].
     pub gi: GlobalIllumination,
     /// Light in a few even steps, as in a drawn film, on everything that

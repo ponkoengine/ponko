@@ -1542,6 +1542,8 @@ fn the_views_around_the_probes_keep_up() {
     let mut scene = Scene::new(1500);
     scene.assets.gi_supported = true;
     scene.lighting.gi.enabled = true;
+    // The fine grid alone: whose turn it is would tell the two frames apart.
+    scene.lighting.gi.reach = 0.0;
     scene.check("first");
     let seen = |scene: &Scene| scene.frame.gi.as_ref().map_or(0, |gi| gi.capture.visible);
     assert!(seen(&scene) > 0, "the probes' views see models");

@@ -2916,6 +2916,8 @@ static void bounced_light(ponko::ctx& ctx) {
     light.gi_spacing = 2.0f;         // a probe every 2 world units
     light.gi_probes_per_frame = 4;   // how many look around each frame
     light.gi_intensity = 1.0f;
+    light.gi_reach = 48.0f;          // how far the light goes on, coarser, past the grid
+    light.gi_sky_indoors = 0.0f;     // how much of the sky's light is in closed rooms too
     ctx.set_lighting(light);
 }
 // ANCHOR_END: gi

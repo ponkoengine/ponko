@@ -1984,9 +1984,9 @@ fn a_render_scale_below_one_is_rebuilt_over_frames_unless_asked_otherwise() {
 }
 
 #[test]
-fn global_illumination_is_off_until_turned_on() {
+fn global_illumination_is_on_from_high_up() {
     Game::new("gi settings", 64, 64).run_headless_with(0, |ctx| {
-        assert!(!ctx.scene3d.lighting.gi.enabled);
+        assert!(ctx.scene3d.lighting.gi.enabled, "what a game starts with");
         // ANCHOR: gi
         // Sunlight bounces off walls and floors onto other surfaces.
         ctx.scene3d.lighting.gi = GlobalIllumination {
@@ -1995,13 +1995,16 @@ fn global_illumination_is_off_until_turned_on() {
             spacing: 2.0,                   // a probe every 2 world units
             probes_per_frame: 4,            // how many look around each frame
             intensity: 1.0,
+            reach: 48.0,      // how far the light goes on, coarser, past the grid
+            sky_indoors: 0.0, // how much of the sky's light is in closed rooms too
         };
         // ANCHOR_END: gi
         assert_eq!(ctx.scene3d.lighting.gi.probe_counts(), [25, 9, 25]);
-        ctx.scene3d.set_quality(GraphicsQuality::High);
-        assert!(!ctx.scene3d.lighting.gi.enabled, "high turns it off");
-        ctx.scene3d.set_quality(GraphicsQuality::Ultra);
-        assert!(ctx.scene3d.lighting.gi.enabled, "ultra turns it on");
+        for quality in GraphicsQuality::ALL {
+            ctx.scene3d.set_quality(quality);
+            let on = quality >= GraphicsQuality::High;
+            assert_eq!(ctx.scene3d.lighting.gi.enabled, on, "{quality:?}");
+        }
         assert_eq!(
             ctx.scene3d.lighting.gi.extent,
             vec3(48.0, 16.0, 48.0),

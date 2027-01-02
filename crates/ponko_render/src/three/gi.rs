@@ -58,21 +58,23 @@ pub const MAX_GI_PROBES_PER_FRAME: u32 = 16;
 /// triangles, fewer probes look around each frame, at least one. Fewer probes per frame are cheaper but slower to
 /// catch up when the light changes or the camera moves. The probes'
 /// memory is 8 bytes times 320 texels per probe (about 6.5 MB for the
-/// default 17x9x17 grid).
+/// default 17x9x17 grid, and as much for the coarse one past it).
 ///
-/// Off by default. Needs a GPU with compute shaders and 18 texture slots
+/// On from the [`High`](crate::render::GraphicsQuality::High) preset up, which
+/// is what a game starts with, and off in the lighter ones. Needs a GPU with compute shaders and 18 texture slots
 /// per shader (any desktop or laptop GPU); elsewhere (WebGL2) it's off and
 /// the ambient light is unchanged.
 /// ```
 /// use ponko::prelude::*;
 /// let mut lighting = ponko::render::Lighting::default();
-/// assert!(!lighting.gi.enabled);
-/// lighting.gi.enabled = true;
+/// assert!(lighting.gi.enabled);
 /// assert_eq!(lighting.gi.probe_counts(), [17, 9, 17]);
+/// // The sky's light everywhere, indoors too:
+/// lighting.gi.enabled = false;
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GlobalIllumination {
-    /// Whether bounced light is on. Default off.
+    /// Whether bounced light is on. Default on.
     pub enabled: bool,
     /// The size of the probe grid around the camera, in world units (x, y,
     /// z). Default 32 x 16 x 32.
@@ -82,20 +84,36 @@ pub struct GlobalIllumination {
     /// Default 2.
     pub spacing: f32,
     /// How many probes look around each frame, 1 to
-    /// [`GlobalIllumination::MAX_PROBES_PER_FRAME`](crate::render::GlobalIllumination::MAX_PROBES_PER_FRAME). Default 4.
+    /// [`GlobalIllumination::MAX_PROBES_PER_FRAME`](crate::render::GlobalIllumination::MAX_PROBES_PER_FRAME).
+    /// Up to four times as many while some haven't yet (the game just began,
+    /// or the camera came somewhere new). Default 4.
     pub probes_per_frame: u32,
     /// How bright the bounced light is: 1 is physically based. Default 1.
     pub intensity: f32,
+    /// How far from the camera the light reaches along the ground, in world
+    /// units: past `extent`, a second grid of probes three times as far
+    /// apart carries it on. Nothing past `extent` when that is as far
+    /// already, or at 0. Default 48.
+    pub reach: f32,
+    /// How much of the sky's light (the ambient light) is in rooms it
+    /// doesn't get into, 0 to 1. At 0 they are as dark as their walls make
+    /// them; above, it is the least light there is anywhere, and a lamp's
+    /// bounced light tints it and counts where it is more: for a cellar that
+    /// is never black, however few lamps it has. The ready look for indoors
+    /// has 1. Default 0.
+    pub sky_indoors: f32,
 }
 
 impl Default for GlobalIllumination {
     fn default() -> Self {
         Self {
-            enabled: false,
+            enabled: true,
             extent: Vec3::new(32.0, 16.0, 32.0),
             spacing: 2.0,
             probes_per_frame: 4,
             intensity: 1.0,
+            reach: 48.0,
+            sky_indoors: 0.0,
         }
     }
 }
@@ -153,10 +171,27 @@ impl GlobalIllumination {
         counts
     }
 
-    /// A box around all that the probes see when the camera is at `camera`,
+    /// The grid that carries the light past this one: coarser, as far as
+    /// `reach`, and as much higher as it's wider. `None` when this one
+    /// reaches as far.
+    fn outer(&self) -> Option<Self> {
+        let across = self.extent.x.max(self.extent.z);
+        let wanted = self.reach.is_finite() && self.reach * 2.0 > across + self.spacing;
+        wanted.then(|| Self {
+            extent: Vec3::new(
+                self.reach * 2.0,
+                self.extent.y * GI_COARSER.min(self.reach * 2.0 / across),
+                self.reach * 2.0,
+            ),
+            spacing: self.spacing * GI_COARSER,
+            ..*self
+        })
+    }
+
+    /// A box around all that the fine grid's probes see when the camera is at `camera`,
     /// which their grid is centered on to the nearest probe.
     #[doc(hidden)]
-    pub fn reach(&self, camera: Vec3) -> (Vec3, Vec3) {
+    pub fn seen_box(&self, camera: Vec3) -> (Vec3, Vec3) {
         let spacing = if self.spacing.is_finite() && self.spacing > 0.0 {
             self.spacing
         } else {
@@ -167,14 +202,25 @@ impl GlobalIllumination {
     }
 }
 
+/// How much further apart the coarse grid's probes are.
+const GI_COARSER: f32 = 3.0;
+/// The coarse grid's probes take one in this many frames, and twice as many
+/// look around in it.
+const GI_OUTER_TURN: u32 = 6;
+/// How many times as many probes look around each frame while some of their
+/// grid haven't yet: after the game starts or the camera arrives somewhere
+/// new.
+const GI_FILLING: usize = 4;
 /// Width and height of the shadow map the probes' views are lit with.
 #[doc(hidden)]
 pub const GI_SHADOW_SIZE: u32 = 1024;
 /// How much of the light a probe already had stays when it looks again:
 /// smooths the steps as probes update one after another.
 pub(crate) const GI_KEEP: f32 = 0.3;
-/// How far past the grid the probes' views see, in probe spacings.
+/// How far past the grid the probes' views see, in probe spacings, and how
+/// far past the coarse one.
 const CAPTURE_MARGIN: f32 = 4.0;
+const OUTER_MARGIN: f32 = 2.0;
 /// The probes' views: the way each looks and its up direction (+X, -X,
 /// +Y, -Y, +Z, -Z). `render/gi_update.wgsl` has the same table.
 pub(crate) const GI_FACES: [(Vec3, Vec3); 6] = [
@@ -198,7 +244,7 @@ pub(crate) const GI_SMALLEST: f32 = 1.0 / 16.0;
 /// one), so a detailed world's bounced light catches up later instead of
 /// costing more.
 pub(crate) const GI_TRIANGLES: u64 = 1_000_000;
-/// How many frames the probes' sun shadow map is used for before it is
+/// How many frames a grid's sun shadow map is used for before it is
 /// drawn again (sooner when the grid moves): it costs as much as the
 /// probes' views, and light that bounces changes slowly.
 const GI_SUN_FRAMES: u32 = 4;
@@ -207,7 +253,8 @@ const GI_SUN_FRAMES: u32 = 4;
 const MAX_PIECES: usize = 8;
 
 /// Where the probe grid is: its size, spacing, and the cell of its lowest
-/// corner. Probe `cell` sits at `cell * spacing`; the grid wraps around in
+/// corner. Probe `cell` sits at `cell * spacing`, or up to half a spacing
+/// above it, clear of a floor it lay in (its lift, see [`GiProbes`]); the grid wraps around in
 /// its slots, so moving it keeps every probe still inside where it was.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[doc(hidden)]
@@ -218,6 +265,17 @@ pub struct GiGrid {
 }
 
 impl GiGrid {
+    /// A grid of `counts` probes, `spacing` apart, centered on the probe
+    /// nearest `camera`.
+    pub fn around(counts: UVec3, spacing: f32, camera: Vec3) -> Self {
+        let center = (camera / spacing).round().as_ivec3();
+        Self {
+            counts,
+            spacing,
+            origin: center - (counts.as_ivec3() - 1) / 2,
+        }
+    }
+
     pub fn total(&self) -> usize {
         (self.counts.x * self.counts.y * self.counts.z) as usize
     }
@@ -241,10 +299,11 @@ impl GiGrid {
     /// What tells which probe a slot holds: the grid wraps around, so the
     /// same slot holds probes a grid's width apart. The shader skips a slot
     /// whose code isn't that of the probe it wants (it holds an older one,
-    /// or none yet: 0).
+    /// or none yet: 0). The slot's code is this and the probe's lift, a
+    /// multiple of 1/16 below 1/2: a half float has both exactly.
     pub fn code(&self, cell: IVec3) -> f32 {
-        let k = cell.div_euclid(self.counts.as_ivec3()).rem_euclid(IVec3::splat(8));
-        (1 + k.x + 8 * k.y + 64 * k.z) as f32
+        let k = cell.div_euclid(self.counts.as_ivec3()).rem_euclid(IVec3::splat(4));
+        (1 + k.x + 4 * k.y + 16 * k.z) as f32
     }
 
     pub fn position(&self, cell: IVec3) -> Vec3 {
@@ -258,7 +317,7 @@ impl GiGrid {
 pub struct GiUpdate {
     pub slot: u32,
     pub position: Vec3,
-    /// Its [`GiGrid::code`].
+    /// Its [`GiGrid::code`] and its lift.
     pub code: f32,
     /// How much of the slot's old light stays (0: it held another probe).
     pub keep: f32,
@@ -281,21 +340,36 @@ thread_local! {
     pub static GI_UNBOOSTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// How much each slot's light changed the last time it looked around, as a
-/// fraction of its light: the renderer reads it back from the GPU a frame
+/// What each slot's probe found the last time it looked around: how much
+/// its light changed, as a fraction of its light, and its code with the
+/// lift it wants (see [`GiGrid::code`]; `gi_update.wgsl` works it out). The renderer reads it back from the GPU a frame
 /// or two late (see `render/gi.rs`) and leaves it here; empty or another
 /// grid's length until then.
-pub(crate) type GiChanges = std::sync::Arc<std::sync::Mutex<Vec<f32>>>;
+pub(crate) type GiChanges = std::sync::Arc<std::sync::Mutex<Vec<[f32; 2]>>>;
 
 /// Which probe each slot holds, and how long ago it looked around: what
 /// picks the probes to update.
+///
+/// A probe that lies in a floor, or close above it, stands a little higher:
+/// a quarter of a spacing over the floor. Floors are mostly built at whole
+/// numbers, where the probes are too. Buried in it they would give no light,
+/// and the floor be lit by the probes at head height alone, which see a
+/// window's light come in from the side (a third of what reaches the
+/// floor). Each probe's own views tell how high it has to stand; it then
+/// looks around again from there.
 #[derive(Default)]
 pub(crate) struct GiProbes {
     grid: GiGrid,
     held: Vec<Option<IVec3>>,
     age: Vec<u32>,
+    /// How much higher each slot's probe stands, in spacings.
+    lift: Vec<f32>,
     order: Vec<(bool, f32, u32)>,
     changes: GiChanges,
+    /// The grid's first slot in the atlas and in `changes`.
+    first: usize,
+    /// Whether some of its probes haven't looked around yet.
+    missing: bool,
 }
 
 impl GiProbes {
@@ -315,37 +389,47 @@ impl GiProbes {
         if counts != self.grid.counts || spacing != self.grid.spacing {
             self.held.clear();
             self.age.clear();
+            self.lift.clear();
         }
-        let center = (camera / spacing).round().as_ivec3();
-        let origin = center - (counts.as_ivec3() - 1) / 2;
-        self.grid = GiGrid {
-            counts,
-            spacing,
-            origin,
-        };
+        self.grid = GiGrid::around(counts, spacing, camera);
         let total = self.grid.total();
         self.held.resize(total, None);
         self.age.resize(total, 0);
+        self.lift.resize(total, 0.0);
         self.order.clear();
+        let mut missing_probes = 0;
         // A poisoned lock only means a renderer panicked mid-write: the
         // changes are a hint, so then they're left out.
         let changes = self.changes.lock().ok();
-        let changes = changes.as_deref().filter(|c| c.len() == total);
+        let changes = changes.as_deref().and_then(|c| c.get(self.first..self.first + total));
         #[cfg(any(test, feature = "test-support"))]
-        let changes = changes.filter(|_| !GI_UNBOOSTED.with(|u| u.get()));
+        let boosted = !GI_UNBOOSTED.with(|u| u.get());
+        #[cfg(not(any(test, feature = "test-support")))]
+        let boosted = true;
         for slot in 0..total {
             let cell = self.grid.cell(slot);
             let distance = self.grid.position(cell).distance(camera) / spacing;
+            if self.held[slot] != Some(cell) {
+                self.lift[slot] = 0.0;
+            } else if let Some(wanted) = changes.map(|c| c[slot][1] - self.grid.code(cell))
+                && (0.0..0.5).contains(&wanted)
+                && wanted != self.lift[slot]
+            {
+                self.lift[slot] = wanted;
+                self.held[slot] = None; // it looks around from there as a new one
+            }
             let missing = self.held[slot] != Some(cell);
+            missing_probes += usize::from(missing);
             let score = if missing {
                 -distance
             } else {
-                let change = changes.map_or(0.0, |c| c[slot].clamp(0.0, 1.0));
+                let change = changes.map_or(0.0, |c| if boosted { c[slot][0].clamp(0.0, 1.0) } else { 0.0 });
                 self.age[slot] as f32 * (1.0 + GI_CHANGE_BOOST * change) / (1.0 + distance)
             };
             self.order.push((missing, score, slot as u32));
         }
         let budget = budget.min(total);
+        self.missing = missing_probes > budget;
         // Highest first: missing ones, then by score.
         let first = |a: &(bool, f32, u32), b: &(bool, f32, u32)| b.0.cmp(&a.0).then(b.1.total_cmp(&a.1));
         if budget < total && budget > 0 {
@@ -359,9 +443,9 @@ impl GiProbes {
         for &(missing, _, slot) in &self.order[..budget] {
             let cell = self.grid.cell(slot as usize);
             out.push(GiUpdate {
-                slot,
-                position: self.grid.position(cell),
-                code: self.grid.code(cell),
+                slot: self.first as u32 + slot,
+                position: self.grid.position(cell) + Vec3::Y * (self.lift[slot as usize] * self.grid.spacing),
+                code: self.grid.code(cell) + self.lift[slot as usize],
                 keep: if missing { 0.0 } else { GI_KEEP },
             });
             self.held[slot as usize] = Some(cell);
@@ -390,8 +474,16 @@ pub struct GiLeaveOut {
 #[derive(Default)]
 #[doc(hidden)]
 pub struct GiFrame {
+    /// The fine grid around the camera, and the coarse one that carries the
+    /// light on past it (no probes when there is none), whose slots follow.
     pub grid: GiGrid,
+    pub outer: GiGrid,
+    /// Whether this frame's updates are the coarse grid's probes: a frame
+    /// updates probes of one grid.
+    pub outer_turn: bool,
     pub intensity: f32,
+    /// How much of the ambient light is where the sky isn't.
+    pub sky_indoors: f32,
     /// The probes to update this frame.
     pub updates: Vec<GiUpdate>,
     /// What's around the grid: what the probes' views draw, and the lights
@@ -407,16 +499,8 @@ pub struct GiFrame {
     /// The views' near and far planes.
     pub near: f32,
     pub far: f32,
-    /// The sun's shadow map of the views: world to its clip space, and a
-    /// texel's size in world units.
-    pub sun_view_proj: Mat4,
-    pub sun_texel: f32,
-    /// Counts the times that shadow map is to be drawn: while it stays the
-    /// same, the renderer uses the one it has.
-    pub sun_drawing: u32,
-    /// How many frames it was used for, and the grid it was drawn around.
-    sun_age: u32,
-    sun_grid: GiGrid,
+    /// The sun's shadow map of each grid's views.
+    suns: [GiSun; 2],
     /// What the instance batches are culled for, for the probes: the sun
     /// shadow map's view; one view per face direction ([`GI_FACES`] order)
     /// holding that face of every probe updated this frame (for batches
@@ -425,14 +509,32 @@ pub struct GiFrame {
     /// culled on the CPU), with their probe. Cut off at the side of the
     /// views' box ahead. None without updates.
     pub batch_views: Vec<(Mat4, Option<Vec3>)>,
-    probes: GiProbes,
+    /// Each grid's probes.
+    probes: [GiProbes; 2],
+    /// Frames so far: whose turn it is.
+    frames: u32,
     /// Each captured instance's bounding sphere in the world.
     spheres: Vec<Vec4>,
     /// Scratch: the runs of one big mesh a view sees, before their pieces.
     whole: Vec<((u32, u32, u32), Drawn)>,
-    /// How many triangles of models the last frame's views drew for each
+    /// How many triangles of models each grid's last views drew for each
     /// probe (0: none yet).
-    triangles_per_probe: u64,
+    triangles_per_probe: [u64; 2],
+}
+
+/// The sun's shadow map the probes' views of one grid are lit with.
+#[derive(Clone, Copy, Default)]
+#[doc(hidden)]
+pub struct GiSun {
+    /// World to its clip space, and a texel's size in world units.
+    pub view_proj: Mat4,
+    pub texel: f32,
+    /// Counts the times it is to be drawn: while it stays the same, the
+    /// renderer uses the one it has.
+    pub drawing: u32,
+    /// How many frames it was used for, and the grid it was drawn around.
+    age: u32,
+    grid: GiGrid,
 }
 
 impl Frame3D {
@@ -454,19 +556,34 @@ impl Frame3D {
         }
         let mut gi = self.gi.take().unwrap_or_default();
         let budget = settings.probes_per_frame.clamp(1, MAX_GI_PROBES_PER_FRAME) as usize;
-        let budget = affordable(budget, gi.triangles_per_probe);
-        let grid = gi.probes.plan(
-            settings.probe_counts(),
-            settings.spacing,
+        let outer = settings.outer();
+        let wanted = [Some(settings), outer];
+        gi.place_grids(wanted, camera.position);
+        let turn = gi.next_turn();
+        let planned = wanted[turn].unwrap_or(settings);
+        let more = match (gi.probes[turn].missing, turn) {
+            (true, _) => GI_FILLING,
+            (false, 1) => 2,
+            _ => 1,
+        };
+        let budget = (budget * more).min(MAX_GI_PROBES_PER_FRAME as usize);
+        let grid = gi.probes[turn].plan(
+            planned.probe_counts(),
+            planned.spacing,
             camera.position,
-            budget,
+            affordable(budget, gi.triangles_per_probe[turn]),
             &mut gi.updates,
         );
-        gi.grid = grid;
+        *(if turn == 1 { &mut gi.outer } else { &mut gi.grid }) = grid;
         gi.intensity = settings.intensity;
+        gi.sky_indoors = if settings.sky_indoors.is_nan() {
+            0.0
+        } else {
+            settings.sky_indoors.clamp(0.0, 1.0)
+        };
 
         // What the views see: the grid and a margin around it.
-        let margin = grid.spacing * CAPTURE_MARGIN;
+        let margin = grid.spacing * if turn == 1 { OUTER_MARGIN } else { CAPTURE_MARGIN };
         let lo = grid.position(grid.origin) - margin;
         let hi = grid.position(grid.origin + grid.counts.as_ivec3() - 1) + margin;
         let (center, half) = ((lo + hi) * 0.5, (hi - lo) * 0.5);
@@ -507,12 +624,13 @@ impl Frame3D {
         gi.capture.collect(world, assets, skins, &eye, &inner);
         gi.capture_view_proj = eye.view_proj();
 
-        if gi.sun_age == 0 || gi.sun_age >= GI_SUN_FRAMES || gi.sun_grid != grid {
-            gi.place_sun(lighting.sun_direction, center, half.length());
-            (gi.sun_age, gi.sun_grid) = (0, grid);
-            gi.sun_drawing = gi.sun_drawing.wrapping_add(1);
+        let sun = &mut gi.suns[turn];
+        if sun.age == 0 || sun.age >= GI_SUN_FRAMES || sun.grid != grid {
+            sun.place(lighting.sun_direction, center, half.length());
+            (sun.age, sun.grid) = (0, grid);
+            sun.drawing = sun.drawing.wrapping_add(1);
         }
-        gi.sun_age += 1;
+        sun.age += 1;
 
         gi.cull_faces(assets);
         gi.plan_batch_views(lo, hi);
@@ -556,17 +674,10 @@ impl Frame3D {
     }
 }
 
-impl GiFrame {
-    /// Where the renderer leaves how much each slot's light changed (see
-    /// [`GiChanges`]).
-    #[doc(hidden)]
-    pub fn changes(&self) -> &GiChanges {
-        &self.probes.changes
-    }
-
-    /// The sun's shadow map: a box around the views' box (at `center`,
-    /// `radius` to its corners), reaching back towards the sun.
-    fn place_sun(&mut self, sun_direction: Vec3, center: Vec3, radius: f32) {
+impl GiSun {
+    /// Around the views' box (at `center`, `radius` to its corners),
+    /// reaching back towards the sun.
+    fn place(&mut self, sun_direction: Vec3, center: Vec3, radius: f32) {
         let light = sun_direction.try_normalize().unwrap_or(Vec3::NEG_Y);
         let up = if light.y.abs() > 0.99 { Vec3::Z } else { Vec3::Y };
         let texel = 2.0 * radius / GI_SHADOW_SIZE as f32;
@@ -577,8 +688,61 @@ impl GiFrame {
         let view = glam::camera::rh::view::look_to_mat4(center - light * back, light, up);
         let projection =
             glam::camera::rh::proj::directx::orthographic(-radius, radius, -radius, radius, 0.0, back + radius);
-        self.sun_view_proj = projection * view;
-        self.sun_texel = texel;
+        self.view_proj = projection * view;
+        self.texel = texel;
+    }
+}
+
+impl GiFrame {
+    /// Where the renderer leaves how much each slot's light changed (see
+    /// [`GiChanges`]).
+    #[doc(hidden)]
+    pub fn changes(&self) -> &GiChanges {
+        &self.probes[0].changes
+    }
+
+    /// The sun's shadow map this frame's views are lit with.
+    #[doc(hidden)]
+    pub fn sun(&self) -> &GiSun {
+        &self.suns[usize::from(self.outer_turn)]
+    }
+
+    /// Keeps the two grids as `wanted` (the fine one's settings, and the
+    /// coarse one's if there is one): a grid of another shape is placed
+    /// around `camera`, and where the number of slots changes, so the atlas
+    /// is made again, every probe starts over.
+    fn place_grids(&mut self, wanted: [Option<GlobalIllumination>; 2], camera: Vec3) {
+        let grids = wanted.map(|g| {
+            g.map_or(GiGrid::default(), |g| {
+                GiGrid::around(UVec3::from_array(g.probe_counts()), g.spacing, camera)
+            })
+        });
+        let slots = grids.map(|g| g.total());
+        if slots != [self.grid.total(), self.outer.total()] {
+            let probes = |first| GiProbes {
+                changes: self.probes[0].changes.clone(),
+                first,
+                missing: true,
+                ..Default::default()
+            };
+            self.probes = [probes(0), probes(slots[0])];
+            self.triangles_per_probe = [0; 2];
+        }
+        for (grid, new) in [&mut self.grid, &mut self.outer].into_iter().zip(grids) {
+            if (grid.counts, grid.spacing) != (new.counts, new.spacing) {
+                *grid = new;
+            }
+        }
+    }
+
+    /// Which grid's probes this frame updates: 0 the fine one's, 1 the
+    /// coarse one's (see [`GI_OUTER_TURN`]).
+    fn next_turn(&mut self) -> usize {
+        let frame = self.frames;
+        self.frames = frame.wrapping_add(1);
+        let turn = self.outer.total() > 0 && frame % GI_OUTER_TURN == GI_OUTER_TURN - 1;
+        self.outer_turn = turn;
+        usize::from(turn)
     }
 
     /// View `face` of [`face_view_proj`](Self::face_view_proj) measured
@@ -606,7 +770,7 @@ impl GiFrame {
         if self.updates.is_empty() {
             return;
         }
-        self.batch_views.push((self.sun_view_proj, None));
+        self.batch_views.push((self.sun().view_proj, None));
         let ahead = |forward: Vec3| Vec3::select(forward.cmpgt(Vec3::ZERO), hi, lo).dot(forward);
         let perspective = |near: f32, far: f32| {
             glam::camera::rh::proj::directx::perspective(std::f32::consts::FRAC_PI_2, 1.0, near, far)
@@ -755,7 +919,7 @@ impl GiFrame {
                 self.faces.push((first, self.face_runs.len() as u32));
             }
         }
-        self.triangles_per_probe = triangles / self.updates.len().max(1) as u64;
+        self.triangles_per_probe[usize::from(self.outer_turn)] = triangles / self.updates.len().max(1) as u64;
     }
 }
 
@@ -822,7 +986,7 @@ mod tests {
         let next = cell + IVec3::new(4, 0, 0);
         assert_eq!(grid.slot(next), 5);
         assert_ne!(grid.code(next), grid.code(cell));
-        assert!(grid.code(cell) >= 1.0 && grid.code(IVec3::splat(-1000)) <= 512.0);
+        assert!(grid.code(cell) >= 1.0 && grid.code(IVec3::splat(-1000)) <= 64.0);
     }
 
     #[test]
@@ -855,6 +1019,33 @@ mod tests {
         let fresh = out.iter().filter(|u| u.keep == 0.0).count();
         assert_eq!(fresh, 15);
         assert!(out.iter().all(|u| u.position.x == 3.0));
+    }
+
+    #[test]
+    fn a_probe_in_a_floor_looks_again_from_above_it_until_its_slot_holds_another() {
+        let mut probes = GiProbes::default();
+        let mut out = Vec::new();
+        let (counts, camera) = ([2, 2, 2], Vec3::ZERO);
+        let grid = probes.plan(counts, 2.0, camera, 8, &mut out);
+        assert!(out.iter().all(|u| u.position.y % 2.0 == 0.0 && u.code.fract() == 0.0));
+        // What the renderer reads back: the probe at zero wants to stand a
+        // quarter of a spacing higher, the others where they are.
+        let slot = grid.slot(IVec3::ZERO);
+        let mut found: Vec<[f32; 2]> = (0..8).map(|s| [0.0, grid.code(grid.cell(s))]).collect();
+        found[slot][1] += 0.25;
+        *probes.changes.lock().unwrap() = found;
+        probes.plan(counts, 2.0, camera, 1, &mut out);
+        let again = out[0];
+        assert_eq!((again.slot, again.position), (slot as u32, vec3(0.0, 0.5, 0.0)));
+        assert_eq!((again.code, again.keep), (grid.code(IVec3::ZERO) + 0.25, 0.0));
+        // Once there it is like the others, and keeps its light.
+        probes.plan(counts, 2.0, camera, 8, &mut out);
+        assert!(out.iter().all(|u| u.keep == GI_KEEP));
+        assert_eq!(out.iter().filter(|u| u.position.y == 0.5).count(), 1);
+        // Another probe in its slot starts from the grid, whatever is read
+        // back of the last one.
+        probes.plan(counts, 2.0, vec3(4.0, 0.0, 0.0), 8, &mut out);
+        assert!(out.iter().all(|u| u.position.y % 2.0 == 0.0 && u.keep == 0.0));
     }
 
     #[test]
@@ -922,6 +1113,39 @@ mod tests {
         gi.updates.clear();
         gi.plan_batch_views(lo, hi);
         assert!(gi.batch_views.is_empty());
+    }
+
+    #[test]
+    fn the_coarse_grid_reaches_further_and_takes_its_turns() {
+        let gi = GlobalIllumination::default();
+        let outer = gi.outer().expect("one by default");
+        assert_eq!((outer.spacing, outer.probe_counts()), (6.0, [17, 9, 17]));
+        assert_eq!(GlobalIllumination { reach: 0.0, ..gi }.outer(), None);
+        assert_eq!(GlobalIllumination { reach: 16.0, ..gi }.outer(), None, "no further");
+        let mut frame = GiFrame::default();
+        let mut out = Vec::new();
+        let mut update = |frame: &mut GiFrame, outer: Option<GlobalIllumination>| {
+            let wanted = [Some(gi), outer];
+            frame.place_grids(wanted, Vec3::ZERO);
+            let turn = frame.next_turn();
+            let g = wanted[turn].expect("only a grid there is takes a turn");
+            frame.probes[turn].plan(g.probe_counts(), g.spacing, Vec3::ZERO, 16, &mut out);
+            (turn, out.iter().map(|u| u.slot).collect::<Vec<_>>())
+        };
+        let turns: Vec<_> = (0..12).map(|_| update(&mut frame, Some(outer))).collect();
+        assert_eq!(
+            turns.iter().map(|t| t.0).collect::<Vec<_>>(),
+            [0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1]
+        );
+        let fine = gi.probe_counts().iter().product::<u32>();
+        for (turn, slots) in &turns {
+            assert!(slots.iter().all(|&s| (s >= fine) == (*turn == 1)), "slots of its own");
+        }
+        // Without it, every frame is the fine grid's, whose probes start over
+        // (the atlas is made again).
+        let (turn, slots) = update(&mut frame, None);
+        assert_eq!((turn, slots), (0, turns[0].1.clone()));
+        assert!((0..8).all(|_| update(&mut frame, None).0 == 0));
     }
 
     #[test]

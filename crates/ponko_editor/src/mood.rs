@@ -150,6 +150,7 @@ impl Mood {
         if solid && options.shading == Shading::Unlit {
             scene.lighting.sun_intensity = 0.0;
             scene.lighting.ambient_intensity = 1.6;
+            scene.lighting.gi.enabled = false;
             scene.lighting.ambient_saturation = 0.0;
             scene.sky.atmosphere = false;
             scene.sky.sky_color = Color::rgb(0.6, 0.6, 0.6);
@@ -165,6 +166,8 @@ impl Mood {
         }
         if lamp {
             scene.lighting.ambient_intensity = scene.lighting.ambient_intensity.max(1.2);
+            // The lamp shines into rooms too.
+            scene.lighting.gi.sky_indoors = 1.0;
             scene.lighting.ambient_saturation = 0.0;
             scene.sky.sky_color = Color::rgb(0.75, 0.75, 0.75);
             scene.sky.equator_color = Some(Color::rgb(0.5, 0.5, 0.5));

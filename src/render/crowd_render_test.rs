@@ -994,6 +994,8 @@ fn red_crowd_room(crowd: bool, cpu: bool) -> Option<super::gi_render_test::Rig> 
         spacing: 1.0,
         probes_per_frame: crate::render::GlobalIllumination::MAX_PROBES_PER_FRAME,
         intensity: 1.0,
+        reach: 0.0,
+        sky_indoors: 0.0,
     };
     rig.ctx.scene3d.camera.position = vec3(2.0, 1.3, 0.3);
     rig.ctx.scene3d.camera.look_at(vec3(-3.5, -0.2, 0.0));
@@ -1494,6 +1496,8 @@ fn kept_by_the_probe_cut(cpu: bool, frames: usize, all_jump: bool) -> Option<(u3
         spacing: 3.0,
         probes_per_frame: 2,
         intensity: 1.0,
+        reach: 0.0,
+        sky_indoors: 0.0,
     };
     rig.ctx.scene3d.camera.position = vec3(0.0, 2.0, 6.0);
     rig.ctx.scene3d.camera.look_at(vec3(0.0, 0.0, 0.0));

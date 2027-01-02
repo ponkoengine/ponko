@@ -258,6 +258,8 @@ fn draw_with(profile: &Profile, size: (u32, u32), setup: impl Fn(&mut Ctx)) -> O
         spacing: 1.0,
         probes_per_frame: crate::render::GlobalIllumination::MAX_PROBES_PER_FRAME,
         intensity: 1.0,
+        reach: 0.0,
+        sky_indoors: 0.0,
     };
     ctx.scene3d.post.anti_aliasing = AntiAliasing::Taa;
     ctx.scene3d.post.ambient_occlusion.enabled = true;

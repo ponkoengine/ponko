@@ -120,6 +120,7 @@ impl Stage {
         ));
         ctx.gfx.assets3d.decals_supported = supports_decals(&device);
         ctx.gfx.assets3d.gi_supported = supports_gi(&device);
+        ctx.scene3d.lighting.gi.enabled = false; // scenes about it turn it on
         // A black background, and the picture as lit: no curve, no glow.
         // Scenes about those turn them on.
         ctx.scene3d.sky.atmosphere = false;
@@ -758,6 +759,8 @@ pub(super) fn red_room(stage: &mut Stage, gi: bool) -> (Vec3, Vec3, Vec3) {
         spacing: 1.0,
         probes_per_frame: crate::render::GlobalIllumination::MAX_PROBES_PER_FRAME,
         intensity: 1.0,
+        reach: 0.0,
+        sky_indoors: 0.0,
     };
     stage.ctx.scene3d.camera.position = vec3(2.0, 1.3, 0.3);
     stage.ctx.scene3d.camera.look_at(vec3(-3.5, -0.2, 0.0));

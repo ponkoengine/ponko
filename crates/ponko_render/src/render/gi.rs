@@ -78,6 +78,19 @@ struct Updates {
     strength: [f32; 4],
 }
 
+/// A sun shadow map the probes' views are lit with.
+#[doc(hidden)]
+pub struct GiShadow {
+    /// The map as a one-layer array (for the frame), and as the pass's target.
+    pub array: wgpu::TextureView,
+    pub target: wgpu::TextureView,
+    /// Each view's frame bind group with this map (made by the renderer,
+    /// from its frame sources).
+    pub face_groups: Vec<wgpu::BindGroup>,
+    /// Which drawing it holds (`GiSun::drawing`).
+    drawing: Option<u32>,
+}
+
 #[doc(hidden)]
 pub struct Gi {
     layout: wgpu::BindGroupLayout,
@@ -106,21 +119,16 @@ pub struct Gi {
     depth_read: wgpu::TextureView,
     scratch: wgpu::Texture,
     group: wgpu::BindGroup,
-    /// Each view's frame (camera and light), and its bind group (made by
-    /// the renderer, from its frame sources).
+    /// Each view's frame (camera and light).
     pub face_buffers: Vec<wgpu::Buffer>,
     /// What each of `face_buffers` holds.
     pub face_mirrors: Vec<crate::render::traffic::Mirror>,
-    pub face_groups: Vec<wgpu::BindGroup>,
     /// The lights near the probes.
     pub lights: LightTextures,
-    /// The views' sun shadow map: as a one-layer array (for the frame) and
-    /// as the pass's target.
-    pub shadow_array: wgpu::TextureView,
-    pub shadow: wgpu::TextureView,
-    /// Which drawing of the shadow map it holds (`GiFrame::sun_drawing`),
-    /// and whether this frame draws it again.
-    shadow_drawing: Option<u32>,
+    /// The views' sun shadow maps, one for each grid's probes.
+    pub shadows: [GiShadow; 2],
+    /// Which of them this frame's probes use, and whether it's drawn again.
+    turn: usize,
     pub draw_shadow: bool,
     /// This frame's updates: (slot, tile column, tile row).
     updates: Vec<(u32, u32, u32)>,
@@ -272,16 +280,23 @@ impl Gi {
             ATLAS_FORMAT,
             wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::COPY_SRC,
         );
-        let shadow_map = image(
-            "3d gi shadow map",
-            (GI_SHADOW_SIZE, GI_SHADOW_SIZE),
-            1,
-            DEPTH_FORMAT,
-            attachment | sampled,
-        );
-        let shadow_array = shadow_map.create_view(&wgpu::TextureViewDescriptor {
-            dimension: Some(wgpu::TextureViewDimension::D2Array),
-            ..Default::default()
+        let shadows = [(); 2].map(|()| {
+            let map = image(
+                "3d gi shadow map",
+                (GI_SHADOW_SIZE, GI_SHADOW_SIZE),
+                1,
+                DEPTH_FORMAT,
+                attachment | sampled,
+            );
+            GiShadow {
+                array: map.create_view(&wgpu::TextureViewDescriptor {
+                    dimension: Some(wgpu::TextureViewDimension::D2Array),
+                    ..Default::default()
+                }),
+                target: map.create_view(&Default::default()),
+                face_groups: Vec::new(),
+                drawing: None,
+            }
         });
         let face_buffers = (0..MAX_UPDATES * 6)
             .map(|_| {
@@ -336,11 +351,9 @@ impl Gi {
             group,
             face_mirrors: (0..MAX_UPDATES * 6).map(|_| Default::default()).collect(),
             face_buffers,
-            face_groups: Vec::new(),
             lights: LightTextures::new(device),
-            shadow_array,
-            shadow: shadow_map.create_view(&Default::default()),
-            shadow_drawing: None,
+            shadows,
+            turn: 0,
             draw_shadow: false,
             updates: Vec::new(),
             readback,
@@ -439,6 +452,16 @@ impl Gi {
         }));
     }
 
+    /// The sun shadow map this frame's probes are lit with.
+    pub fn shadow(&self) -> &GiShadow {
+        &self.shadows[self.turn]
+    }
+
+    /// Whether the views' frame bind groups are still to be made.
+    pub fn unbound(&self) -> bool {
+        self.shadows.iter().any(|s| s.face_groups.is_empty())
+    }
+
     /// Rows of tiles the atlas has.
     pub fn rows(&self) -> u32 {
         self.rows
@@ -454,7 +477,7 @@ impl Gi {
         sky: super::environment::SoftSky,
     ) -> bool {
         let [soften, strength] = sky.settings();
-        let slots = frame.grid.total();
+        let slots = frame.grid.total() + frame.outer.total();
         let remade = slots != self.slots;
         if remade {
             self.slots = slots;
@@ -473,14 +496,21 @@ impl Gi {
                 &self.history,
             );
         }
-        self.draw_shadow = self.shadow_drawing != Some(frame.sun_drawing);
-        self.shadow_drawing = Some(frame.sun_drawing);
+        self.turn = usize::from(frame.outer_turn);
+        let (shadow, drawing) = (&mut self.shadows[self.turn], Some(frame.sun().drawing));
+        self.draw_shadow = shadow.drawing != drawing;
+        shadow.drawing = drawing;
         self.read_changes(frame.changes());
         self.updates.clear();
+        let (grid, first) = if frame.outer_turn {
+            (&frame.outer, frame.grid.total())
+        } else {
+            (&frame.grid, 0)
+        };
         let mut updates = Updates {
             list: [ProbeUpdate::default(); MAX_UPDATES as usize],
-            params: [frame.near, frame.far, self.rows as f32, VIEW_SIZE as f32],
-            grid: frame.grid.counts.as_vec3().extend(frame.grid.spacing).to_array(),
+            params: [frame.near, frame.far, self.rows as f32, first as f32],
+            grid: grid.counts.as_vec3().extend(grid.spacing).to_array(),
             soften,
             strength,
         };
@@ -616,7 +646,7 @@ impl Gi {
                 out.clear();
                 out.extend(history.iter().take(r.slots).map(|h| {
                     let light = h[2].max(h[0].abs());
-                    if light > 1e-4 { h[0].abs() / light } else { 0.0 }
+                    [if light > 1e-4 { h[0].abs() / light } else { 0.0 }, h[3]]
                 }));
             }
         }
@@ -627,7 +657,7 @@ impl Gi {
 
 #[cfg(any(test, feature = "test-support"))]
 impl Gi {
-    /// Each slot's code: which probe it holds (`GiGrid::code`), negated
+    /// Each slot's code: which probe it holds (`GiGrid::code`) and its lift, negated
     /// where the update found the probe buried in a wall (see
     /// `gi_update.wgsl`), 0 where none yet. Waits for the GPU.
     pub fn probe_codes(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Vec<f32> {
@@ -677,8 +707,8 @@ impl Gi {
         for (label, view) in [
             ("probe capture resolve", &self.resolve),
             ("probe capture depth", &self.depth),
-            ("probe capture shadow map", &self.shadow_array),
-            ("probe capture shadow", &self.shadow),
+            ("probe capture shadow map", &self.shadows[0].target),
+            ("coarse probe capture shadow map", &self.shadows[1].target),
         ] {
             t.view(C::Probes, label, view);
         }

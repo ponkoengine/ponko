@@ -47,7 +47,7 @@ use super::{
 /// | `post.ssr` | 0 | 0 | 0 | 1 | 1 |
 /// | `post.ssr_thin_objects` | off | off | off | off | on |
 /// | `post.cloud_quality` | `Flat` | `Low` | `Medium` | `Medium` | `High` |
-/// | `lighting.gi.enabled` | off | off | off | off | on |
+/// | `lighting.gi.enabled` | off | off | off | on | on |
 ///
 /// Every preset turns shadows on (`lighting.shadows`).
 ///
@@ -84,7 +84,8 @@ pub enum GraphicsQuality {
     /// (`SceneSettings::default()`): 4x multisampling, four 2048² cascades
     /// reaching 60 units, twelve views of up to
     /// 1024² for point and spot lights in a 4096² atlas, light AO (2 slices,
-    /// 4 steps) and, where something is smooth enough to show them,
+    /// 4 steps), global illumination (rooms are as dark as their walls make
+    /// them) and, where something is smooth enough to show them,
     /// screen-space reflections. It leaves the thin-objects reflection trace
     /// ([`Post::ssr_thin_objects`]) off, as it costs 0.3 to 2.3 ms a frame in
     /// busy scenes; set it after the preset where thin things in reflections
@@ -95,8 +96,7 @@ pub enum GraphicsQuality {
     /// contact-hardening edges, 24 views of up to 2048² for point and spot
     /// lights in an 8192² atlas (another 256 MB), finer AO (4 slices, 8
     /// steps), screen-space reflections that keep thin things whole without
-    /// TAA ([`Post::ssr_thin_objects`]), global illumination, the finest
-    /// clouds. Never chosen by itself.
+    /// TAA ([`Post::ssr_thin_objects`]), the finest clouds. Never chosen by itself.
     Ultra,
 }
 
@@ -187,6 +187,7 @@ impl GraphicsQuality {
             ao_half_resolution: true,
             ssr: 1.0,
             cloud_quality: CloudQuality::Medium,
+            gi: true,
             ..low
         };
         match self {
@@ -230,7 +231,6 @@ impl GraphicsQuality {
                 ao_steps: 8,
                 ssr_thin_objects: true,
                 cloud_quality: CloudQuality::High,
-                gi: true,
                 ..high
             },
         }
@@ -702,7 +702,7 @@ mod tests {
             (24, 2048, 8192)
         );
         assert_eq!((ultra.ao_slices, ultra.ao_steps, ultra.ssr), (4, 8, 1.0));
-        assert!(ultra.gi && !high.gi);
+        assert_eq!([low, medium, high, ultra].map(|p| p.gi), [false, false, true, true]);
     }
 
     #[test]

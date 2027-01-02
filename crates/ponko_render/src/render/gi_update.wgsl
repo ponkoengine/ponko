@@ -19,14 +19,14 @@
 // overshoot.
 
 struct GiProbeUpdate {
-    probe: vec4<f32>, // xyz: where the probe is; w: its code (see GiGrid::code)
+    probe: vec4<f32>, // xyz: where the probe is; w: its code and its lift (see GiGrid::code)
     tile: vec4<f32>,  // xy: its tile column and row; z: how much old light stays; w: its slot
 };
 
 struct GiUpdates {
     list: array<GiProbeUpdate, 16>,
-    params: vec4<f32>, // x: the views' near plane, y: far plane, z: rows of tiles, w: view size
-    grid: vec4<f32>,   // xyz: probes along each axis, w: the spacing
+    params: vec4<f32>, // x: the views' near plane, y: far plane, z: rows of tiles, w: the first slot of their grid
+    grid: vec4<f32>,   // the updated probes' grid: xyz: probes along each axis, w: the spacing
     soften: vec4<f32>, // rgb: the night's light, w: how much color the rest of the sky's keeps
     strength: vec4<f32>, // x: how bright the sky's light is, y: how bright its maps already are
 };
@@ -41,7 +41,7 @@ struct GiUpdates {
 // Each slot's history: x its light tile's last change of brightness (the
 // sum over its inside texels; 0: none yet), y the gain that change was
 // measured at (0: none), z the brightness its light is expected to settle
-// at (0: none yet).
+// at (0: none yet), w its code with the lift it wants (see gi_lift).
 @group(3) @binding(5) var<storage, read_write> gi_history: array<vec4<f32>>;
 
 // The most a probe's light may gain from one update to the next where its
@@ -153,28 +153,88 @@ const GI_INSIDE: f32 = 0.25;
 const GI_BURIED: vec2<f32> = vec2<f32>(-0.03, 0.25);
 const GI_BURIED_SHARE: f32 = 0.5;
 
+// How high above a floor beneath it a probe wants to stand, and the most it
+// moves up for that, in spacings. In steps of 1/16.
+const GI_CLEAR: f32 = 0.25;
+const GI_LIFTED: f32 = 0.4375;
+
+// How much higher than its place in the grid this probe, which stands `lift`
+// higher, should stand, in spacings: GI_CLEAR over the floor it lies on, is
+// close above or a little under (in the ground: nothing near it to any other
+// side), and no nearer to what is over it than to where it stood. Inside a
+// wall or a roof it stays, buried: over the top it would see the far side.
+fn gi_lift(lift: f32, row: u32) -> f32 {
+    let middle = GI_VIEW / 2u;
+    var under = GI_FARTHEST;
+    var over = GI_FARTHEST;
+    var out = 0.0; // how far up it leaves what it is inside of
+    var sunk = false;
+    var inside = true;
+    var beside = GI_FARTHEST;
+    var grounded = true; // the inside of something, or nothing at all, below
+    for (var k = 0u; k < 4u; k++) {
+        let at = (middle - (k >> 1u)) * GI_VIEW + middle - (k & 1u);
+        // Views 2 and 3: up and down.
+        let up = unpack2x16float(gi_seen[2u * GI_VIEW * GI_VIEW + at].y).y / gi_updates.grid.w;
+        let down = unpack2x16float(gi_seen[3u * GI_VIEW * GI_VIEW + at].y).y / gi_updates.grid.w;
+        for (var side = 0u; side < 4u; side++) {
+            // Views 0, 1, 4 and 5: to the sides.
+            let face = side + 2u * (side / 2u);
+            beside = min(beside, abs(unpack2x16float(gi_seen[face * GI_VIEW * GI_VIEW + at].y).y) / gi_updates.grid.w);
+        }
+        under = min(under, abs(down));
+        over = min(over, abs(up));
+        out = max(out, -up);
+        sunk = sunk || down < 0.0;
+        let seen_down = textureLoad(gi_view_depth, vec2<u32>(3u * GI_VIEW + at % GI_VIEW, row * GI_VIEW + at / GI_VIEW), 0);
+        grounded = grounded && (down < 0.0 || seen_down <= 0.0);
+        inside = inside && up < 0.0;
+    }
+    var wanted = lift + GI_CLEAR - under;
+    if inside {
+        wanted = lift + out + GI_CLEAR;
+        if wanted > GI_LIFTED + GI_CLEAR * 0.5 || !grounded || min(under, beside) < 0.5 {
+            return lift; // deep in it, or in a wall or a roof
+        }
+    } else {
+        if sunk {
+            wanted = lift + GI_CLEAR;
+        }
+        if wanted > lift {
+            wanted = min(wanted, lift + over * 0.5);
+        }
+    }
+    wanted = clamp(round(wanted * 16.0) / 16.0, 0.0, GI_LIFTED);
+    return select(wanted, lift, abs(wanted - lift) < 0.07);
+}
+
 // What tells which probe a slot holds (GiGrid::code).
 fn gi_code(cell: vec3<f32>, counts: vec3<f32>) -> f32 {
     let wrap = floor(cell / counts);
-    let k = wrap - 8.0 * floor(wrap / 8.0);
-    return 1.0 + k.x + 8.0 * k.y + 64.0 * k.z;
+    let k = wrap - 4.0 * floor(wrap / 4.0);
+    return 1.0 + k.x + 4.0 * k.y + 16.0 * k.z;
 }
 
 // Whether the probe at `cell`, if a slot holds it (and it isn't marked
-// itself), sees a surface towards `toward` (a unit axis) before going
-// `spacing` that way, near its end (see GI_BURIED).
-fn gi_blocked(cell: vec3<f32>, toward: vec3<f32>) -> bool {
+// itself), sees a surface towards the probe one cell along `step` from it,
+// which stands `lift` higher, just before reaching it (see GI_BURIED).
+fn gi_blocked(cell: vec3<f32>, step: vec3<f32>, lift: f32) -> bool {
     let counts = gi_updates.grid.xyz;
-    let spacing = gi_updates.grid.w;
     let rows = gi_updates.params.z;
     let wrap = floor(cell / counts);
     let s = cell - wrap * counts;
-    let slot = s.x + counts.x * (s.y + counts.y * s.z);
+    let slot = gi_updates.params.w + s.x + counts.x * (s.y + counts.y * s.z);
     let tile = vec2<i32>(i32(slot % 64.0), i32(floor(slot / 64.0)));
     let code = textureLoad(gi_old, tile * 8 + vec2<i32>(1), 0).a;
-    if abs(code - gi_code(cell, counts)) > 0.25 {
+    let own = code - gi_code(cell, counts);
+    if abs(own - 0.22) > 0.25 {
         return false;
     }
+    var toward = step;
+    toward.y += lift - own;
+    let away = length(toward);
+    let spacing = gi_updates.grid.w * away;
+    toward /= away;
     // The distance tile's four texels around that way (its inside is 14
     // across): an axis falls on their corner, so the cone they make up is
     // centred on it, where any one of them leans to one side (and a probe
@@ -188,7 +248,9 @@ fn gi_blocked(cell: vec3<f32>, toward: vec3<f32>) -> bool {
     }
     seen *= 0.25;
     let mean = seen.r;
-    return (mean < spacing * (1.0 - GI_BURIED.x) && mean > spacing * (1.0 - GI_BURIED.y)) || seen.b >= GI_BURIED_SHARE;
+    return (mean < spacing * (1.0 - GI_BURIED.x) && mean > spacing * (1.0 - GI_BURIED.y))
+        // (Its share is of what is one spacing away.)
+        || (seen.b >= GI_BURIED_SHARE && abs(away - 1.0) < 0.1);
 }
 
 // The octahedral map of unit direction `d` (as gi.wgsl's).
@@ -482,13 +544,14 @@ fn cs_update(
                     expected = max(expected, now);
                 }
             }
-            gi_history[slot] = vec4<f32>(change, gain, expected, 0.0);
-            let cell = round(update.probe.xyz / gi_updates.grid.w);
+            let lift = fract(update.probe.w);
+            gi_history[slot] = vec4<f32>(change, gain, expected, floor(update.probe.w) + gi_lift(lift, block.z));
+            let cell = round(update.probe.xyz / gi_updates.grid.w - vec3<f32>(0.0, lift, 0.0));
             var buried = false;
             for (var axis = 0u; axis < 3u; axis++) {
                 var step = vec3<f32>(0.0);
                 step[axis] = 1.0;
-                buried = buried || (gi_blocked(cell + step, -step) && gi_blocked(cell - step, step));
+                buried = buried || (gi_blocked(cell + step, -step, lift) && gi_blocked(cell - step, step, lift));
             }
             gi_buried = buried || sum.w > GI_INSIDE;
             gi_ahead = clamp(expected / max(now, 1e-6), 0.0, 1.0 / (1.0 - GI_MAX_GAIN));

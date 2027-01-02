@@ -396,6 +396,8 @@ fn one_sample_updates_global_illumination() {
         spacing: 2.0,
         probes_per_frame: crate::render::GlobalIllumination::MAX_PROBES_PER_FRAME,
         intensity: 1.0,
+        reach: 0.0,
+        sky_indoors: 0.0,
     };
     for _ in 0..3 {
         let image = rig.image();

@@ -531,7 +531,7 @@ pub struct PonkoLighting {
     /// Light from the horizon, on surfaces facing sideways (with `has_equator`).
     pub equator_color: PonkoColor,
     /// Light bounced off surfaces (global illumination) from a grid of
-    /// probes around the camera. Off by default. Needs compute shaders and
+    /// probes around the camera. On by default, off in the presets below high. Needs compute shaders and
     /// 18 texture slots; elsewhere it's skipped.
     pub gi_enabled: bool,
     /// The probe grid's size, in world units. Default 32 x 16 x 32.
@@ -542,6 +542,12 @@ pub struct PonkoLighting {
     pub gi_probes_per_frame: u32,
     /// How bright the bounced light is (1: physically based). Default 1.
     pub gi_intensity: f32,
+    /// How far from the camera the light reaches, past `gi_extent` by a
+    /// coarser grid of probes; 0 for none. Default 48.
+    pub gi_reach: f32,
+    /// How much of the sky's light is in rooms it doesn't get into, 0 (they
+    /// are as dark as their walls make them) to 1. Default 0.
+    pub gi_sky_indoors: f32,
 }
 
 /// The sky behind the 3D world and the fog in front of it (Rust
@@ -2758,6 +2764,8 @@ pub(crate) fn lighting_to_c(l: &ponko::render::Lighting, sky: &Sky) -> PonkoLigh
         gi_spacing: l.gi.spacing,
         gi_probes_per_frame: l.gi.probes_per_frame,
         gi_intensity: l.gi.intensity,
+        gi_reach: l.gi.reach,
+        gi_sky_indoors: l.gi.sky_indoors,
     }
 }
 
@@ -2800,10 +2808,13 @@ pub(crate) unsafe fn set_lighting(ctx: *mut PonkoCtx, lighting: *const PonkoLigh
                     && l.gi_spacing > 0.0
                     && (1..=ponko::render::GlobalIllumination::MAX_PROBES_PER_FRAME).contains(&l.gi_probes_per_frame)
                     && l.gi_intensity.is_finite()
-                    && l.gi_intensity >= 0.0)
+                    && l.gi_intensity >= 0.0
+                    && l.gi_reach.is_finite()
+                    && l.gi_reach >= 0.0
+                    && (0.0..=1.0).contains(&l.gi_sky_indoors))
             {
                 return Err(invalid(
-                    "gi_extent and gi_spacing must be above zero, gi_probes_per_frame 1 to 16 and gi_intensity not negative",
+                    "gi_extent and gi_spacing must be above zero, gi_probes_per_frame 1 to 16, gi_intensity and gi_reach not negative, and gi_sky_indoors 0 to 1",
                 ));
             }
             let color = |c: PonkoColor| -> Color { to_c(c) };
@@ -2833,6 +2844,8 @@ pub(crate) unsafe fn set_lighting(ctx: *mut PonkoCtx, lighting: *const PonkoLigh
                 spacing: l.gi_spacing,
                 probes_per_frame: l.gi_probes_per_frame,
                 intensity: l.gi_intensity,
+                reach: l.gi_reach,
+                sky_indoors: l.gi_sky_indoors,
             };
             Ok(())
         })

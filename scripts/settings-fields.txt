@@ -104,6 +104,8 @@ GlobalIllumination.extent           gi_extent            # same
 GlobalIllumination.spacing          gi_spacing           # same
 GlobalIllumination.probes_per_frame gi_probes_per_frame  # same
 GlobalIllumination.intensity        gi_intensity         # same
+GlobalIllumination.reach            gi_reach             # same
+GlobalIllumination.sky_indoors      gi_sky_indoors       # same
 
 struct Sky Sky crates/ponko_render/src/three/sky.rs PonkoSky,PonkoLighting
 Sky.shader                        rust-only:SkyShader    # sky shaders have no C binding

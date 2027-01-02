@@ -13174,7 +13174,7 @@ public:
     /// shadow_refresh 1 to 8, shadow_filter 1 to 6; shadow_resolution is 256 to 4096, light_shadow_resolution
     /// 128 to 2048, light_shadow_views 0 to 24 and light_shadow_atlas a power of two
     /// from 1024 to 8192. With gi_enabled, gi_extent and gi_spacing must be above
-    /// zero, gi_probes_per_frame 1 to 16 and gi_intensity not negative. What only lighting_ex() has stays as it is.
+    /// zero, gi_probes_per_frame 1 to 16, gi_intensity and gi_reach not negative and gi_sky_indoors 0 to 1. What only lighting_ex() has stays as it is.
     void set_lighting(const ponko::lighting& l) { ponko::lighting_ex x = lighting_ex(); x.lighting = l; set_lighting(x); }
     /// The lighting in its versioned form (lighting_ex): everything lighting() has, plus shadow_sun_size_degrees,
     /// shadow_sun_step and shadow_strength.

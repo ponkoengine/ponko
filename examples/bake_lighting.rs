@@ -52,6 +52,7 @@ fn light(lighting: &mut Lighting, sky: &mut Sky) {
     lighting.sun_direction = vec3(-1.0, -1.4, 0.3);
     lighting.sun_intensity = 5.0;
     lighting.ambient_intensity = 0.5;
+    lighting.gi.enabled = false; // the bake holds the bounced light
     sky.atmosphere = false;
     sky.sky_color = Color::rgb(0.74, 0.8, 0.9);
     sky.ground_color = Color::rgb(0.45, 0.42, 0.38);

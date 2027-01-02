@@ -21,12 +21,22 @@ weak machines.
 
 ## Global illumination
 
-`ctx.scene3d.lighting.gi` turns on bounced light: sunlight, sky light and lamp
+`ctx.scene3d.lighting.gi` is bounced light: sunlight, sky light and lamp
 light that hits a surface and lights others from there. A red wall in the
 sun tints the floor beside it red, a room lit through a window is lit all
 over, and a closed room goes dark instead of taking the sky's ambient
-light, all following the sun through a day and night. It is off by
-default.
+light, all following the sun through a day and night. It is on from the
+High preset up, which is what a game starts with, and off in the lighter
+ones.
+
+Real rooms are dark next to the street outside: with one window, the floor
+deep inside gets about a hundredth of the light in the shade outdoors, which looks
+black at an exposure set for the street. Put lamps in, or let the eye adapt
+with [auto exposure](3d-picture.md#auto-exposure). For a cellar that is
+never black, `gi.sky_indoors` leaves a part of the sky's light in rooms it
+can't reach, the least light there is anywhere: 0 is none, 1 is all of it, as
+in the [ready look](looks.md) for indoors. `gi.enabled = false` turns bounced
+light off, and the sky's light is everywhere, as on the lighter presets.
 
 <div class="lang-pair">
 <div>
@@ -65,8 +75,13 @@ spacing at a time, and keeps the probes that are still inside it), then
 the ones that looked longest ago, nearer ones sooner.
 
 Inside the grid the bounced light replaces the sky and ground ambient
-light (and reflection probes' diffuse light); past its edges it fades back
-to that over one spacing. Where it is darker than the sky's light would
+light (and reflection probes' diffuse light). Past its edges a second,
+coarser grid carries the light on, as far as `reach` from the camera along
+the ground (48 units by default): its probes stand three times as far apart
+(6 units), and take one frame in six, so what you see of a building across
+the street is dark inside too, and the light doesn't change 16 units from the
+camera. Past that grid it fades back to the ambient light over one of its
+spacings. `reach: 0.0` leaves the second grid out. Where it is darker than the sky's light would
 be (indoors), reflections of the sky darken with it.
 
 What to expect:
@@ -75,12 +90,12 @@ What to expect:
   the grid, a 1024² shadow map of that (every fourth frame, and whenever the
   grid moves), `probes_per_frame` times six small
   views, a compute pass, and eight probe lookups in every lit pixel. In a
-  town of 900 buildings at 1920x1080 on an Apple M4 Max the probes took
-  0.5 to 0.9 ms of GPU time a frame and their lookups 0.6 to 1.5 ms
-  ([measured](#what-global-illumination-costs)). The Ultra preset turns it
-  on. Memory: about 2.5 kB per
-  probe (6.5 MB for the default grid) and 2 MB for the views and their
-  shadow map.
+  town of 900 buildings at 1920x1080 on an Apple M4 Max the probes take
+  1.1 to 1.3 ms of GPU time a frame and their lookups 1.4 to 1.8 ms
+  ([measured](#what-global-illumination-costs)). The High and Ultra
+  presets turn it on. Memory: about 2.5 kB per
+  probe (13 MB for the two default grids) and 10 MB for the views and their
+  two shadow maps.
 - **Detailed worlds.** The probes' views leave out models smaller than one of
   their pixels, and of a mesh of more than 4096 triangles, such as a level
   loaded as one file, they draw only the pieces they see. Together a frame's
@@ -91,12 +106,14 @@ What to expect:
 - **Lag.** Probes take turns, so bounced light catches up with a change
   (a door opening, a lamp turned on, the camera arriving somewhere new)
   over a few seconds at the defaults: 17 x 9 x 17 probes at 4 a frame is
-  a full round in about 10 seconds at 60 frames a second, nearest probes
-  first. Probes whose light is still changing get more of the turns (the
+  a full round in about 13 seconds at 60 frames a second, nearest probes
+  first. New probes come four times as fast: after the game starts, or the
+  camera arrives somewhere new, the fine grid is full in about 3 seconds. Probes whose light is still changing get more of the turns (the
   renderer reads back how much each one's light changed the last time it
   looked, a frame or two late), so the light that bounces around a room
   after a change settles sooner: with a lamp switched on in a closed room
-  inside the default grid, at the default 4 probes a frame, the roof is
+  inside the default grid, at the default 4 probes a frame (and without the
+  coarse grid, which takes one frame in six), the roof is
   within 5% of where it settles from 600 frames on, where taking turns by
   age and distance alone took 1200
   (`probes_whose_light_changes_take_more_turns_so_a_lamp_settles_sooner`
@@ -130,24 +147,35 @@ What to expect:
 - **Coarse light.** It is diffuse light at the probes' spacing: it can't
   tell apart spaces much smaller than that. Walls hold it when they are
   at least about a tenth of the spacing thick; for thin walls, use a
-  smaller `spacing`. A probe inside a wall gives no light. Its views show
+  smaller `spacing`. The coarse grid past `extent` needs walls three times
+  as thick; where all its probes around a surface are inside walls, as in a
+  corridor between two of them, the surface counts as dark
+  (`past_the_fine_grid_a_closed_hall_stays_dark_and_open_ground_lit`). Its
+  light never gets into the fine grid's probes. A probe that would lie in the
+  ground or a floor, or just above it, moves up, half the way to the next one at
+  most, so the lowest ones light the room over the floor. A probe inside a
+  wall gives no light. Its views show
   it the backs of the surfaces around it (of one-sided materials), and a
   probe behind a single plane that shows only its front counts as inside
   something too. In a
   closed room of light grey walls 20 cm thick, under the sun and a bright
-  sky, the walls just under the roof are at 13 of 765 (the sum of the 8-bit
-  channels) with probes 1 unit apart and at 129 with them 2 units apart,
-  against 515 with one side open
-  (`a_closed_room_catches_no_sky_light_along_its_edges`). Little light gets
+  sky, the walls just under the roof are at 6 to 7 of 765 (the sum of the
+  8-bit channels) with probes 1 unit apart and at 11 to 68 with them 2 units
+  apart, by the roof's height, against 445 to 533 with one side open
+  (`a_closed_room_catches_no_sky_light_along_its_edges`; a few dots on that
+  line are brighter). Little light gets
   lost in the walls either: a closed grey room lit by a lamp comes within
   17% of a path tracer's light, with probes 2 units apart
-  (`a_light_grey_room_is_as_bright_as_the_path_tracer_has_it`).
+  (`a_light_grey_room_is_as_bright_as_the_path_tracer_has_it`), and a room
+  lit through its window only, at the default settings, comes within 22% of it
+  on the floor and the walls
+  (`a_room_with_a_window_is_lit_from_it_at_the_default_settings`).
   A wall thinner than the views' near plane (a centimeter) the probe
   itself doesn't see. The distances its neighbours saw give it away: when
   the ones on both sides see a surface just before the probe, over at least
   half of the narrow cone of directions around it, it is in a wall. So a
   10 cm wall on a plane of probes 2 units apart keeps the room behind it
-  dark, its floor at 1.4% of the lit one's
+  dark, its floor at 3 of 765 against 429 in the lit one
   (`a_thin_wall_on_a_plane_of_coarse_probes_keeps_the_dark_room_dark`).
   Where two surfaces meet in one pixel of a probe's small views, a floor
   that runs on under a wall is shaded under the wall, or past it. Such a
@@ -394,7 +422,9 @@ first) from the probe volume where it covers them, and from the sky's ambient li
 it. Turn a lamp off or move the sun far, and the bounced light no longer
 matches: bake again, or use [global illumination](#global-illumination).
 Where both run, lightmapped models keep their lightmap and the others take
-global illumination's probes.
+global illumination's probes. It is on at the High preset a game starts
+with: where the bake is all the bounced light you want, turn it off
+(`ctx.scene3d.lighting.gi.enabled = false`) and save its cost.
 
 **Directional lightmaps.** With `directional` (the default) the bake
 keeps, per texel, the direction most of the light came from, so normal
@@ -469,6 +499,20 @@ Measurements, and what was tried and turned down. No game needs them.
 
 ### What global illumination costs
 
+At the High preset, before it was on there and now (release builds, 1920x1080,
+an Apple M4 Max busy with other work, so all of it runs slower than alone;
+2 January 2027):
+
+| Scene | GPU time a frame before | Now | Of that, the probes | The opaque pass |
+|---|---:|---:|---:|---:|
+| Town of 900 buildings (`gi_cost`) | 3.4 ms | 6.4 ms | 1.3 ms | 1.3 to 3.1 ms |
+| The Bistro of the [known scenes](known-content.md) | 14.9 ms | 20.9 ms | 2.4 ms | 4.9 to 8.1 ms |
+
+Most of it is the lookups in every lit pixel, now also past the fine grid, as
+far as `reach`. Where that is too much, `gi.reach = 0.0` or the Medium
+preset gives it back. The measurements below are older, without the coarse
+grid.
+
 In a test scene at 1920x1080 on an Apple M4 Max (900 buildings, 1682 bushes in
 one instance batch, a lamp with shadows; the `gi_cost` benchmark in
 `src/render/gi_render_test.rs`, on a machine busy with other work, so ranges
@@ -484,8 +528,7 @@ averages of 56 to 90 from other builds): the probes' passes took 0.47 to 0.73
 ms at the defaults and the lookups added 0.57 to 1.31 ms to the opaque pass;
 without the bushes the passes took 0.45 to 0.80 ms, and with the lamp's shadow
 left out of the probes' views 0.43 to 0.86 ms, so neither the batches nor the
-light shadows showed a cost past the noise there. The Ultra preset turns it
-on. Finding probes buried in thin walls and the settled light (above) add a
+light shadows showed a cost past the noise there. Finding probes buried in thin walls and the settled light (above) add a
 few reads per probe looking around: over three interleaved runs each, `gi
 update` took 0.01 to 0.29 ms of GPU time with them and without, too noisy a
 pass to tell them apart. Telling how much of each distance cone stops just
