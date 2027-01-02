@@ -9292,9 +9292,9 @@ public:
     const PonkoNavView& raw() const noexcept { return view_; }
 };
 
-/// The sky kit's settings (PonkoSkyKit, Rust `SkyKit`): clouds that drift and cast shadows, a moon with
-/// phases and stars over the built-in atmosphere. ctx::set_sky_kit turns it on (or off, with `enabled`
-/// false).
+/// The sky kit's settings (PonkoSkyKit, Rust `SkyKit`): clouds that drift and cast shadows and stars
+/// over the built-in atmosphere, and the moon (Rust `Sky::moon`), which lights the nights.
+/// ctx::set_sky_kit turns the kit on (or off but for the moon, with `enabled` false).
 using sky_kit = PonkoSkyKit;
 /// The sky kit's defaults, `enabled` true (Rust `SkyKit::default()`).
 inline sky_kit sky_kit_defaults() { return detail::window_desc<sky_kit>(PONKO_SKY_KIT_VERSION, ponko_sky_kit_defaults); }
@@ -14947,7 +14947,7 @@ public:
         detail::check(ponko_ctx_sky_kit(raw_, &k));
         return k;
     }
-    /// Turns the sky kit on with `k`'s settings, or off when `k.enabled` is false. Throws, changing
+    /// Sets the moon and turns the sky kit on with `k`'s settings, or off when `k.enabled` is false. Throws, changing
     /// nothing, on a non-finite number or an unknown quality.
     void set_sky_kit(const ponko::sky_kit& k) { detail::check(ponko_ctx_set_sky_kit(raw_, &k)); }
     /// Sets the sun, the moon's phase (turning the sky kit on if it was off) and the night light to `d`'s

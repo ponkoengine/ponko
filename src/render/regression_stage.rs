@@ -276,7 +276,19 @@ impl Stage {
     /// game's frame does: it collects finished readbacks and begins the
     /// timer's frame itself (callers don't), and submits the timestamps'
     /// resolve with the frame, in one submission.
-    pub fn render_timed(&mut self, mut timer: Option<&mut super::timer::GpuTimer>) {
+    ///
+    /// At night the moon lights the scene, as in a game.
+    pub fn render_timed(&mut self, timer: Option<&mut super::timer::GpuTimer>) {
+        let scene = &self.ctx.scene3d;
+        let own = (scene.lighting, scene.sky);
+        if let Some((lighting, sky)) = crate::three::by_moonlight(&own.0, &own.1) {
+            (self.ctx.scene3d.lighting, self.ctx.scene3d.sky) = (lighting, sky);
+        }
+        self.render_lit(timer);
+        (self.ctx.scene3d.lighting, self.ctx.scene3d.sky) = own;
+    }
+
+    fn render_lit(&mut self, mut timer: Option<&mut super::timer::GpuTimer>) {
         if let Some(t) = &mut timer {
             t.collect(&self.device);
             t.begin_frame();
@@ -314,9 +326,9 @@ impl Stage {
             Vec3::new(r, g, b)
         };
         // The light as a game without an atmosphere gets it; with the sky
-        // kit, as the game works it out (`three/api.rs`).
+        // kit or by moonlight, as the game works it out (`three/api.rs`).
         let sky = &ctx.scene3d.sky;
-        let light = if sky.kit.is_some() && sky.shader.is_none() {
+        let light = if (sky.kit.is_some() || sky.sun.is_some()) && sky.shader.is_none() {
             SkyLight::new(&ctx.scene3d.lighting, sky)
         } else {
             SkyLight {

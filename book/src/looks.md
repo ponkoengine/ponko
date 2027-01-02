@@ -112,7 +112,7 @@ under the resource `LevelLook`. Angles are in degrees, colours are
 | Part | Keys |
 |---|---|
 | `sun` | `height` above the horizon (below 0 it is night) and `turn` (0 is -Z, 90 is +X), `color`, `strength`, `shadows`, `softness_degrees` (of the shadows' edges) |
-| `sky` | `kind`: `"clear"`, `"clouds"` or `"flat"`; `light`, `light_tint`, `indoors` (how much of that light is in closed rooms too), `haze`, `sun_size_degrees`, `stars`, `night_light`, `land`. With clouds: `clouds`, `cloud_height`, `cloud_wind`, `moon`. Flat: `above`, `around`, `below` |
+| `sky` | `kind`: `"clear"`, `"clouds"` or `"flat"`; `light`, `light_tint`, `indoors` (how much of that light is in closed rooms too), `haze`, `sun_size_degrees`, `stars`, `night_light`, `moon` (its phase: 0 new, 0.5 full) and `moonlight` ([its light](3d-sky.md#moonlight)), `land`. With clouds: `clouds`, `cloud_height`, `cloud_wind`. Flat: `above`, `around`, `below` |
 | `fog` | On the ground: `density`, `height`, `falloff`. In the distance: `start`, `end`. `color` (under a flat sky), `sun_glow`, `beams` |
 | `weather` | `kind`: `"dry"`, `"rain"` or `"snow"`; `strength`; `wind` and `gusts`, which bend the [grass](grass.md) in dry weather too |
 | `picture` | `exposure`, `auto_exposure`, `curve`, `glow`, `contrast`, `saturation`, `temperature`, `tint`, `vignette`, `grain`, `colors` (a [LUT](3d-picture.md#post-processing)) |

@@ -449,9 +449,11 @@ impl LightBakeScene {
     /// renderer lights with them: through the air with an atmosphere or a
     /// sky kit (without its clouds), else with the sky, ground and equator
     /// colors of `sky`. A sky shader can't run here: those colors stand in
-    /// for it.
+    /// for it. At night the sun is the moon ([`Sky::moon`]), as it is there.
     #[must_use]
     pub fn new(lighting: &Lighting, sky: &Sky) -> Self {
+        let moonlit = crate::three::by_moonlight(lighting, sky);
+        let (lighting, sky) = moonlit.as_ref().map_or((lighting, sky), |(l, s)| (l, s));
         let rgb = |c: Color| {
             let [r, g, b, _] = linear(c);
             Vec3::new(r, g, b)

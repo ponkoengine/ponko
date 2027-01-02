@@ -249,12 +249,16 @@ fn sky_kit_at_night_matches_reference() {
     stage.ctx.scene3d.sky.kit = Some({
         let mut kit = SkyKit::default().with_coverage(0.35);
         kit.clouds.wind = Vec2::ZERO;
-        kit.moon.size_degrees = 5.0;
         kit
     });
     day.apply(&mut stage.ctx.scene3d);
-    let kit = stage.ctx.scene3d.sky.kit.unwrap();
-    let to_moon = kit.to_moon(-stage.ctx.scene3d.lighting.sun_direction);
+    stage.ctx.scene3d.sky.moon.size_degrees = 5.0;
+    let to_moon = stage
+        .ctx
+        .scene3d
+        .sky
+        .moon
+        .to_moon(-stage.ctx.scene3d.lighting.sun_direction);
     let elevation = to_moon.y.asin().to_degrees();
     look(&mut stage, vec3(0.0, 2.0, 0.0), to_moon, elevation * 0.5);
     let image = stage.settled(SETTLE);
@@ -294,16 +298,15 @@ fn sky_kit_at_night_matches_reference() {
 
 /// The sky top's and the ground's mean luma at one in the morning, the
 /// directional light being moonlight from high in the south-east with
-/// `intensity`, and the kit drawing the sky for the real sun (`kit_sun`) or
+/// `intensity`, and the sky drawn for the real sun (`own_sun`) or
 /// for the directional light.
-fn moonlit(stage: &mut Stage, intensity: f32, kit_sun: bool) -> (f32, f32) {
+fn moonlit(stage: &mut Stage, intensity: f32, own_sun: bool) -> (f32, f32) {
     let night = crate::render::Sky::sun_direction_at(1.0);
     let moonlight = vec3(-0.3, -0.85, 0.4).normalize();
-    let mut kit = SkyKit::default().with_coverage(0.0);
-    kit.moon.direction = Some(moonlight);
-    kit.sun = kit_sun.then(|| crate::render::KitSun::new(night));
     let scene = &mut stage.ctx.scene3d;
-    scene.sky.kit = Some(kit);
+    scene.sky.kit = Some(SkyKit::default().with_coverage(0.0));
+    scene.sky.moon.direction = Some(moonlight);
+    scene.sky.sun = own_sun.then(|| crate::render::SkySun::new(night));
     scene.sky.night_light = Color::rgb(0.0, 0.0, 0.0);
     scene.lighting.sun_direction = moonlight;
     scene.lighting.sun_color = Color::rgb(0.6, 0.7, 1.0);
@@ -315,7 +318,7 @@ fn moonlit(stage: &mut Stage, intensity: f32, kit_sun: bool) -> (f32, f32) {
 }
 
 #[test]
-fn a_kit_sun_keeps_the_night_sky_dark_while_the_moon_lights_the_ground() {
+fn a_sky_sun_keeps_the_night_sky_dark_while_the_moon_lights_the_ground() {
     let Some(mut stage) = stage((96, 64), None) else { return };
     let (sky, ground) = moonlit(&mut stage, 1.0, true);
     let (_, unlit) = moonlit(&mut stage, 0.0, true);
@@ -612,13 +615,13 @@ fn webgl2_class_gpus_get_the_flat_cloud_layer() {
 /// of its left and right halves and the sky beside it.
 fn moon_halves(phase: f32) -> Option<(f32, f32, f32)> {
     let mut stage = stage((64, 64), None)?;
-    let mut kit = SkyKit::default().with_coverage(0.0);
-    kit.moon.size_degrees = 14.0;
-    kit.moon.phase = phase;
+    let sky = &mut stage.ctx.scene3d.sky;
+    sky.kit = Some(SkyKit::default().with_coverage(0.0));
+    sky.moon.size_degrees = 14.0;
+    sky.moon.phase = phase;
     // Midnight, the moon placed high in the south whatever the phase
     // (`direction` is the way its light travels).
-    kit.moon.direction = Some(-vec3(0.0, 0.7, -0.7).normalize());
-    stage.ctx.scene3d.sky.kit = Some(kit);
+    sky.moon.direction = Some(-vec3(0.0, 0.7, -0.7).normalize());
     stage.ctx.scene3d.lighting.sun_direction = crate::render::Sky::sun_direction_at(0.0);
     let to_moon = vec3(0.0, 0.7, -0.7).normalize();
     let camera = &mut stage.ctx.scene3d.camera;

@@ -5246,6 +5246,7 @@ static ponko::day_night cloudy_day(ponko::ctx& ctx) {
     kit.coverage = 0.5f;            // 0 clear to 1 overcast
     kit.wind = {12, 4};             // meters per second across the ground
     kit.quality = PONKO_CLOUDS_MEDIUM;
+    kit.moon_light = 1.5f;          // brighter nights, with shadows
     ctx.set_sky_kit(kit);
     ponko::day_night clock(7.5f);   // half past seven in the morning
     clock.hours_per_second = 0.05f; // a day in eight minutes

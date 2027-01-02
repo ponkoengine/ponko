@@ -227,6 +227,14 @@ part! {
         /// The light at night: moon and stars.
         #[serde(with = "hex")]
         night_light: Color,
+        /// The moon, from new (0) over full (0.5) to new (1). It stands
+        /// opposite the sun when full, and with it when new.
+        #[field(limit = 0.0..=1.0)]
+        moon: f32,
+        /// How much light the moon gives at night, with shadows: 0 none, 1 a
+        /// natural night, more a brighter one.
+        #[field(range = 0.0..=3.0)]
+        moonlight: f32,
         /// The land past the end of the level, up to the horizon: with the
         /// colour of the ground, the level seems to go on.
         #[serde(with = "hex")]
@@ -240,9 +248,6 @@ part! {
         /// `clouds` only: how fast they drift along x and z.
         #[field(range = -50.0..=50.0, unit = "m/s")]
         cloud_wind: Vec2,
-        /// `clouds` only: the moon, from new (0) over full (0.5) to new (1).
-        #[field(limit = 0.0..=1.0)]
-        moon: f32,
         /// `flat` only: the light from above.
         #[serde(with = "hex")]
         above: Color,
@@ -408,7 +413,7 @@ pub enum SkyKind {
     /// night.
     #[default]
     Clear,
-    /// The same with clouds and a moon.
+    /// The same with clouds.
     Clouds,
     /// The level's `background` colour, with light of the colours `above`,
     /// `around` and `below`.

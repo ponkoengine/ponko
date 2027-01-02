@@ -45,7 +45,7 @@ fn the_kit_defaults_match_rust() {
     assert_eq!((k.wind.x, k.wind.y), (6.0, 2.0));
     assert_eq!((k.altitude, k.thickness, k.shadows), (1500.0, 1500.0, 0.8));
     assert!(!k.moon_has_direction);
-    assert_eq!(k.moon_phase, 0.5);
+    assert_eq!((k.moon_phase, k.moon_light), (0.5, 1.0));
     assert!((ponko_moon_illumination(0.5) - 1.0).abs() < 1e-6);
     assert!(ponko_moon_illumination(0.0) < 1e-6);
 }
@@ -72,6 +72,7 @@ fn the_sky_kit_set_from_c_reads_back_field_for_field() {
             };
             k.moon_phase = 0.25;
             k.moon_brightness = 0.5;
+            k.moon_light = 2.0;
             assert_eq!(ponko_ctx_set_sky_kit(ctx, &k), PONKO_OK);
             let mut back = kit();
             assert_eq!(ponko_ctx_sky_kit(ctx, &mut back), PONKO_OK);
@@ -81,6 +82,7 @@ fn the_sky_kit_set_from_c_reads_back_field_for_field() {
             assert_eq!(ponko_ctx_set_sky_kit(ctx, &k), PONKO_OK);
             assert_eq!(ponko_ctx_sky_kit(ctx, &mut back), PONKO_OK);
             assert!(!back.enabled, "enabled false turns it off");
+            assert_eq!((back.moon_phase, back.moon_light), (0.25, 2.0), "the moon stays");
         }
     }
     in_game(setup, null_mut());

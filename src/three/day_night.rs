@@ -8,7 +8,7 @@ use super::{SceneSettings, Sky, SkyKit};
 
 /// A day and night cycle for the sky kit: moves the sun through the day
 /// ([`Sky::sun_direction_at`]), the moon through its phases, and dims the
-/// night light with the moon. Hold one in the game and call
+/// night light with the moon, which lights the nights ([`Sky::moon`]). Hold one in the game and call
 /// [`update`](Self::update) each frame (or [`advance`](Self::advance) and
 /// [`apply`](Self::apply) to drive it yourself).
 ///
@@ -139,9 +139,9 @@ impl DayNight {
         lighting.sun_color = self.sun_color;
         lighting.sun_intensity = self.sun_intensity;
         let sky = &mut scene.sky;
-        let kit = sky.kit.get_or_insert_with(SkyKit::default);
-        kit.moon.phase = self.moon_phase();
-        let moonlight = 0.2 + 0.8 * kit.moon.illumination();
+        sky.kit.get_or_insert_with(SkyKit::default);
+        sky.moon.phase = self.moon_phase();
+        let moonlight = 0.2 + 0.8 * sky.moon.illumination();
         let n = self.night_light;
         sky.night_light = Color::rgba(n.r * moonlight, n.g * moonlight, n.b * moonlight, n.a);
         if self.looks {
@@ -186,8 +186,8 @@ mod tests {
         let mut scene = SceneSettings::default();
         day.apply(&mut scene);
         assert_eq!(scene.lighting.sun_direction, Sky::sun_direction_at(2.0));
-        let kit = scene.sky.kit.expect("apply turns the kit on");
-        assert_eq!(kit.moon.phase, day.moon_phase());
+        assert!(scene.sky.kit.is_some(), "apply turns the kit on");
+        assert_eq!(scene.sky.moon.phase, day.moon_phase());
         // A new moon leaves less night light than a full one.
         let dim = scene.sky.night_light;
         day.first_phase = 0.5 - day.moon_phase();
@@ -202,5 +202,40 @@ mod tests {
         let hour = day.hour;
         day.advance(100.0);
         assert_eq!(day.hour, hour);
+    }
+    /// Through a whole day the light on the ground goes up and down without a
+    /// step, and the shadows turn without a jump while there are any.
+    #[test]
+    fn a_day_and_a_night_have_no_step_in_light_or_shadow() {
+        let mut day = DayNight::new(12.0);
+        day.hours_per_second = 1.0 / 240.0; // 15 seconds of the day at a time
+        let mut last: Option<(crate::prelude::Vec3, crate::prelude::Vec3, f32)> = None;
+        let mut moonlit = 0;
+        for _ in 0..24 * 240 {
+            let mut scene = SceneSettings::default();
+            day.apply(&mut scene);
+            let (lighting, sky) = match crate::three::by_moonlight(&scene.lighting, &scene.sky) {
+                Some(lit) => {
+                    moonlit += 1;
+                    lit
+                }
+                None => (scene.lighting, scene.sky),
+            };
+            let light = crate::three::SkyLight::new(&lighting, &sky);
+            let seen = light.sun * scene.post.exposure;
+            let even = light.sky.length() * lighting.ambient_intensity * scene.post.exposure;
+            if let Some((direct, direction, around)) = last {
+                let hour = day.hour;
+                assert!((seen - direct).length() < 0.06, "at {hour}: {direct} to {seen}");
+                assert!((even - around).abs() < 0.02, "at {hour}: {around} to {even}");
+                if seen.max_element() > 2e-3 && direct.max_element() > 2e-3 {
+                    let turned = direction.angle_between(lighting.sun_direction).to_degrees();
+                    assert!(turned < 0.2, "at {hour}: the shadows turn by {turned} degrees");
+                }
+            }
+            last = Some((seen, lighting.sun_direction, even));
+            day.advance(1.0);
+        }
+        assert!(moonlit > 8 * 240, "the full moon lights most of the night: {moonlit}");
     }
 }

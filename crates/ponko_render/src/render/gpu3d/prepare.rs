@@ -1747,7 +1747,7 @@ impl Renderer3D {
             sky_kit: self.kit_uniform(
                 device,
                 queue,
-                (sun, camera, sky.stars),
+                (sky, sun, camera),
                 size,
                 (view.relative_unjittered, view.origin),
             ),
@@ -1808,12 +1808,15 @@ impl Renderer3D {
         self.environment
             .prepare_map(queue, frame.environment.as_ref(), lighting.ambient_intensity);
         let soft = self.soft_sky(lighting, sky);
+        // The sun the sky is drawn for; what the directional light adds is in
+        // `light.ground`.
+        let (seen, sunlight) = crate::three::sky::seen_sun(lighting, sky);
         self.environment.prepare(
             queue,
             [
-                sun.x,
-                sun.y,
-                sun.z,
+                seen.x,
+                seen.y,
+                seen.z,
                 sky.haze,
                 camera.y,
                 lighting.ambient_intensity,
@@ -1823,9 +1826,9 @@ impl Renderer3D {
                 light.ground.x,
                 light.ground.y,
                 light.ground.z,
-                uniform.sky_light[0],
-                uniform.sky_light[1],
-                uniform.sky_light[2],
+                sunlight.x,
+                sunlight.y,
+                sunlight.z,
                 uniform.night[0],
                 uniform.night[1],
                 uniform.night[2],
@@ -1854,7 +1857,7 @@ impl Renderer3D {
                     let mut key = [0.0; 18];
                     key[0] = -1.0;
                     key[1] = f32::from(sky.authored_ambient);
-                    key[2..].copy_from_slice(&kit.bake_key(self.cloud_drift));
+                    key[2..].copy_from_slice(&kit.bake_key(&sky.moon, self.cloud_drift));
                     Some(key)
                 }),
             self.atmosphere,

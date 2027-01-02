@@ -38,7 +38,8 @@ use super::linear;
 /// the fog's color, reflections and the ambient light, and what reflection
 /// probes capture. The engine brings one ready-made: the sky kit
 /// ([`kit`](Self::kit), [`SkyKit`](crate::render::SkyKit)), the atmosphere
-/// with raymarched clouds, a moon with phases and stars.
+/// with raymarched clouds and turning stars. The moon ([`moon`](Self::moon))
+/// is in the sky either way.
 ///
 /// ```no_run
 /// # use ponko::prelude::*;
@@ -105,6 +106,26 @@ pub struct Sky {
     /// Light at night, when the sun is down: moonlight and starlight.
     /// Default a dim blue.
     pub night_light: Color,
+    /// With an atmosphere or a sky kit: the moon. It stands in the sky, lit
+    /// by its phase, and while the sun is down it lights the scene with
+    /// shadows, as [`Moon::light`](crate::render::Moon::light) says. Default a
+    /// full moon, opposite the sun.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx) {
+    /// ctx.scene3d.lighting.sun_direction = ponko::render::Sky::sun_direction_at(23.0);
+    /// ctx.scene3d.sky.moon.phase = 0.3; // a little over half
+    /// ctx.scene3d.sky.moon.light = 2.0; // a bright night
+    /// # }
+    /// ```
+    pub moon: crate::render::Moon,
+    /// The sun the sky is drawn for, when [`Lighting`]'s directional light
+    /// is not the sun but a light of the game's own: the sky's colors, the
+    /// glow of twilight, the light on the clouds and the stars follow this
+    /// one. The moon needs none of it. `None` (the default): the directional
+    /// light is the sun. See [`SkySun`](crate::render::SkySun).
+    pub sun: Option<crate::render::SkySun>,
     /// How thick the fog is near the ground: the share of light it takes
     /// away per world unit. 0 (the default) is no fog; 0.002 hazes the far
     /// distance; 0.05 is thick.
@@ -218,7 +239,7 @@ pub struct Sky {
     /// the background, the fog and the reflections still show the shader's
     /// sky. Default off: the ambient light is the sky's own light.
     pub authored_ambient: bool,
-    /// The sky kit: a ready-made sky with clouds, a moon and stars, on the
+    /// The sky kit: a ready-made sky with clouds and turning stars, on the
     /// sky shader hook (see [`SkyKit`](crate::render::SkyKit)). It takes the
     /// place of the atmosphere and the flat sky like a [`shader`](Self::shader),
     /// which wins if both are set. `None` (the default) costs nothing.
@@ -382,6 +403,8 @@ impl Default for Sky {
             sun_size_degrees: 1.5,
             stars: 1.0,
             night_light: Color::hex(0x46546E),
+            moon: crate::render::Moon::default(),
+            sun: None,
             fog_density: 0.0,
             fog_height: 0.0,
             fog_falloff: 50.0,
@@ -475,6 +498,23 @@ fn transmittance(origin: Vec3, sun: Vec3, haze: f32) -> Vec3 {
     (-depth).exp()
 }
 
+/// The share of a sun's light that reaches the ground, its disc
+/// `size_degrees` across: less and less while it goes down behind the
+/// horizon, so that nothing jumps.
+fn sunlight_at_ground(to_sun: Vec3, size_degrees: f32, haze: f32) -> Vec3 {
+    let radius = (size_degrees.clamp(0.01, 20.0) * 0.5).to_radians();
+    let height = to_sun.y.clamp(-1.0, 1.0).asin();
+    let t = ((height + radius) / (2.0 * radius)).clamp(0.0, 1.0);
+    if t <= 0.0 {
+        return Vec3::ZERO;
+    }
+    // Through the air just over the horizon, for what still looks over it.
+    let over = Vec3::new(to_sun.x, 0.0, to_sun.z).normalize_or(Vec3::X);
+    let seen = (over + Vec3::Y * to_sun.y.max(1e-4) / (1.0 - to_sun.y * to_sun.y).max(1e-6).sqrt()).normalize();
+    let ground = Vec3::new(0.0, GROUND + 0.002, 0.0);
+    transmittance(ground, seen, haze) * (t * t * (3.0 - 2.0 * t))
+}
+
 /// Sky light from direction `dir` (towards the sky), for a sun of
 /// brightness 1 in direction `sun` (towards the sun): single scattering.
 fn radiance(dir: Vec3, sun: Vec3, haze: f32) -> Vec3 {
@@ -515,10 +555,10 @@ pub(crate) fn soften(light: Vec3, saturation: f32) -> Vec3 {
 }
 
 /// The sun the sky is drawn for, which its light comes from: which way it is
-/// and its light before the air. The sky kit's own while the directional
-/// light is something else (the moon).
-fn seen_sun(lighting: &Lighting, sky: &Sky) -> (Vec3, Vec3) {
-    let (direction, color, intensity) = match sky.kit.and_then(|k| k.sun) {
+/// and its light before the air. [`Sky::sun`] while the directional light is
+/// something else (the moon).
+pub(crate) fn seen_sun(lighting: &Lighting, sky: &Sky) -> (Vec3, Vec3) {
+    let (direction, color, intensity) = match sky.sun {
         Some(own) => (own.direction, own.color, own.intensity.max(0.0)),
         None => (lighting.sun_direction, lighting.sun_color, lighting.sun_intensity),
     };
@@ -575,10 +615,9 @@ impl SkyLight {
         let to_light = (-lighting.sun_direction).try_normalize().unwrap_or(Vec3::Y);
         let [r, g, b, _] = linear(lighting.sun_color);
         let light_out = Vec3::new(r, g, b) * lighting.sun_intensity;
-        let ground = Vec3::new(0.0, GROUND + 0.002, 0.0);
         let haze = sky.haze.max(0.0);
         // The directional light through the air.
-        let direct = light_out * transmittance(ground, to_light, haze);
+        let direct = light_out * sunlight_at_ground(to_light, sky.sun_size_degrees, haze);
         let (to_sun, sun_out) = seen_sun(lighting, sky);
         // Cosine-weighted average of the sky over the upper half: four
         // rings of eight directions.
@@ -720,7 +759,7 @@ mod tests {
     }
 
     #[test]
-    fn a_kit_sun_lights_the_sky_while_the_moon_is_the_direct_light() {
+    fn a_sky_sun_lights_the_sky_while_the_moon_is_the_direct_light() {
         let night = Sky::sun_direction_at(1.0);
         let moonlight = Lighting {
             sun_direction: Vec3::new(0.2, -0.9, 0.3).normalize(),
@@ -728,14 +767,10 @@ mod tests {
             sun_intensity: 0.4,
             ..Default::default()
         };
-        // Without the kit's sun the moon would light the sky as a dim day.
+        // Without the sky's own sun the moon would light the sky as a dim day.
         let dim_day = SkyLight::new(&moonlight, &Sky::default());
-        let kit = crate::render::SkyKit {
-            sun: Some(crate::render::KitSun::new(night)),
-            ..Default::default()
-        };
         let sky = Sky {
-            kit: Some(kit),
+            sun: Some(crate::render::SkySun::new(night)),
             night_light: Color::rgb(0.0, 0.0, 0.0),
             ..Default::default()
         };

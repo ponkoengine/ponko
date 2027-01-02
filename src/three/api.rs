@@ -3551,7 +3551,21 @@ impl Ctx {
         self.scene3d.precipitation.is_some() && self.scene3d.weather.intensity > 0.0
     }
 
+    /// Draws the scene as the settings say, at night by the light of the moon
+    /// ([`Sky::moon`](super::Sky::moon)): the game's own settings are back
+    /// afterwards.
     pub(crate) fn prepare_3d(&mut self) {
+        let scene = &mut self.scene3d;
+        let Some((lighting, sky)) = super::by_moonlight(&scene.lighting, &scene.sky) else {
+            return self.prepare_3d_lit();
+        };
+        let lighting = std::mem::replace(&mut scene.lighting, lighting);
+        let sky = std::mem::replace(&mut scene.sky, sky);
+        self.prepare_3d_lit();
+        (self.scene3d.lighting, self.scene3d.sky) = (lighting, sky);
+    }
+
+    fn prepare_3d_lit(&mut self) {
         // Instances moved since the last frame: their cells follow (in a
         // headless run too), and the renderer writes them where they are.
         // Path batches first: on the CPU path their instances are placed

@@ -321,21 +321,26 @@ impl Renderer3D {
     }
 
     /// What the frame uniform holds of the sky kit (`frame.sky_kit`), and
-    /// its passes' settings for this frame (main view): zero without it.
+    /// its passes' settings for this frame (main view). Without the kit the
+    /// atmosphere's moon and sun.
     pub(super) fn kit_uniform(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        (to_sun, camera, stars): (glam::Vec3, glam::Vec3, f32),
+        (sky, to_sun, camera): (&crate::three::Sky, glam::Vec3, glam::Vec3),
         size: (u32, u32),
         unjittered: (glam::Mat4, glam::Vec3),
     ) -> [[f32; 4]; 8] {
         let Some(kit) = self.kit else {
-            return [[0.0; 4]; 8];
+            let mut params = crate::three::moon_params(sky, to_sun);
+            if !self.atmosphere || self.sky_shader.is_some() {
+                params[3][3] = 0.0; // No moon in a sky of the game's.
+            }
+            return params;
         };
         let extra = self.extra;
         let Some(clouds) = self.clouds.as_deref_mut().filter(|_| !extra) else {
-            return kit.frame_params(to_sun, camera, self.cloud_drift, false, stars);
+            return kit.frame_params(sky, to_sun, camera, self.cloud_drift, false);
         };
         if clouds.volumetric {
             // Measured from the march's coordinates: the render origin's
@@ -344,7 +349,7 @@ impl Renderer3D {
             let billows = self.billow_drift + kit.clouds.offset * 1.3 + glam::Vec2::new(origin.x, origin.z);
             clouds.prepare_volume(device, queue, size, unjittered, billows, kit.quality);
         }
-        let params = kit.frame_params(to_sun, camera, self.cloud_drift, clouds.volumetric, stars);
+        let params = kit.frame_params(sky, to_sun, camera, self.cloud_drift, clouds.volumetric);
         if clouds.shadows {
             clouds.prepare_shadows(queue, params, to_sun);
         }

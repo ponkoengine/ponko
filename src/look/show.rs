@@ -157,6 +157,10 @@ shown! { c, v;
     #[cfg(feature = "3d")]
     stars: f32 { c.scene3d.sky.stars } { c.scene3d.sky.stars = v }
     #[cfg(feature = "3d")]
+    moon: AtOnce<f32> { AtOnce(c.scene3d.sky.moon.phase) } { c.scene3d.sky.moon.phase = v.0 }
+    #[cfg(feature = "3d")]
+    moonlight: f32 { c.scene3d.sky.moon.light } { c.scene3d.sky.moon.light = v }
+    #[cfg(feature = "3d")]
     night_light: Color { c.scene3d.sky.night_light } { c.scene3d.sky.night_light = v }
     #[cfg(feature = "3d")]
     land: Color { c.scene3d.sky.land_color } { c.scene3d.sky.land_color = v }
@@ -306,7 +310,6 @@ struct CloudsShown {
     cover: f32,
     height: f32,
     wind: Vec2,
-    moon: f32,
 }
 
 #[cfg(feature = "3d")]
@@ -316,7 +319,6 @@ impl CloudsShown {
             cover: kit.clouds.coverage,
             height: kit.clouds.kind,
             wind: kit.clouds.wind,
-            moon: kit.moon.phase,
         })
     }
 
@@ -329,7 +331,6 @@ impl CloudsShown {
         kit.clouds.coverage = this.cover;
         kit.clouds.kind = this.height;
         kit.clouds.wind = this.wind;
-        kit.moon.phase = this.moon;
     }
 }
 
@@ -349,7 +350,6 @@ impl Blend for Option<CloudsShown> {
             height: f32::blend(a.height, b.height, t),
             // Clouds drift by the wind and the time: another wind jumps.
             wind: b.wind,
-            moon: b.moon,
         })
     }
 }
@@ -591,13 +591,14 @@ impl Shown {
             haze: Some(self.haze),
             sun_size_degrees: Some(self.sun_size_degrees),
             stars: Some(self.stars),
+            moon: Some(self.moon.0),
+            moonlight: Some(self.moonlight),
             night_light: Some(self.night_light),
             land: Some(self.land),
             // Said for a sky without clouds they aren't in `self`.
             clouds: sky.clouds.or(clouds.map(|c| c.cover)),
             cloud_height: sky.cloud_height.or(clouds.map(|c| c.height)),
             cloud_wind: sky.cloud_wind.or(clouds.map(|c| c.wind)),
-            moon: sky.moon.or(clouds.map(|c| c.moon)),
             above: Some(self.above),
             around: self.around,
             below: Some(self.below),
@@ -691,6 +692,8 @@ impl Shown {
         set(&mut self.haze, sky.haze);
         set(&mut self.sun_size_degrees, sky.sun_size_degrees);
         set(&mut self.stars, sky.stars);
+        set(&mut self.moon.0, sky.moon);
+        set(&mut self.moonlight, sky.moonlight);
         set(&mut self.night_light, sky.night_light);
         set(&mut self.land, sky.land);
         set(&mut self.above, sky.above);
@@ -709,7 +712,6 @@ impl Shown {
             set(&mut clouds.cover, sky.clouds);
             set(&mut clouds.height, sky.cloud_height);
             set(&mut clouds.wind, sky.cloud_wind);
-            set(&mut clouds.moon, sky.moon);
         }
 
         set(&mut self.fog.density, fog.density);
