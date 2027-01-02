@@ -5,6 +5,7 @@ use ponko_ecs::{ArrangementError, World};
 
 use super::JoinState;
 use crate::jobs::Job;
+use crate::level_began::LevelWhy;
 use crate::reflect::{SaveFormat, WorldCapture, WorldHashParts};
 use ponko_net::internal::{Arrival, Engine, HashParts, Payload, Pending, Work, WorldCopy};
 
@@ -73,6 +74,9 @@ pub(crate) fn load(
             // Commands recorded before the arrangement can't spawn after it.
             ctx.commands = ctx.world.commands();
             ctx.later.clear();
+            if arranged.is_ok() {
+                ctx.saved_levels_began("", LevelWhy::Joined);
+            }
             arranged
         }
     }

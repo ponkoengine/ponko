@@ -26,11 +26,7 @@ pub struct Levels;
 
 impl Plugin for Levels {
     fn build(&self, game: Game) -> Game {
-        game.system(welcome)
-    }
-
-    fn setup(&self, ctx: &mut Ctx) {
-        ctx.world.track_changes::<Level>();
+        game.on_level(welcome)
     }
 }
 
@@ -45,10 +41,12 @@ pub fn first_screen(ctx: &mut Ctx) -> Result<(), Error> {
     Ok(())
 }
 
-/// Its name and its music, when a level is there.
-fn welcome(ctx: &mut Ctx) {
-    let new = ctx.world.query::<&Level>().filter::<Added<Level>>().iter().next().cloned();
-    let Some(level) = new else { return };
+/// Shows the name of a level that begins, and plays its music.
+fn welcome(ctx: &mut Ctx, began: &LevelBegan) {
+    if began.why == LevelWhy::Reloaded {
+        return; // It was saved in the editor, and the game goes on.
+    }
+    let Ok(level) = ctx.world.query::<&Level>().single().cloned() else { return };
     if !level.title.is_empty() {
         ctx.ui.toast(level.title);
     }

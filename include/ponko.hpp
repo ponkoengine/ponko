@@ -15641,6 +15641,16 @@ public:
     }
 };
 
+/// A level that began, for the work of game::on_level (Rust `LevelBegan`).
+struct level_began {
+    /// The level's file. Empty for a save of a world that no level was entered in.
+    std::string path;
+    /// The root of a level that was entered.
+    std::optional<entity> root;
+    /// How it came: PONKO_LEVEL_LOADED, _ENTERED, _CAME_BACK, _FROM_SAVE, _JOINED or _RELOADED.
+    PonkoLevelWhy why;
+};
+
 /// The game builder (Rust `Game`). Add systems, then run() or run_headless().
 class game {
     struct shared_state {
@@ -15674,6 +15684,11 @@ class game {
         shared_state* st;
     };
     std::vector<std::unique_ptr<class_holder>> classes_;
+    struct level_holder {
+        std::function<void(ctx&, const level_began&)> fn;
+        shared_state* st;
+    };
+    std::vector<std::unique_ptr<level_holder>> levels_;
     struct control_holder {
         std::function<std::string(ctx&, std::string_view)> fn;
         shared_state* st;
@@ -15744,6 +15759,17 @@ class game {
         auto& h = *static_cast<class_holder*>(user);
         if (h.st->error.set.load()) return;
         try { ctx c(raw, h.st->owner); h.fn(c, e, class_object(object)); }
+        catch (...) { failed(*h.st, raw); }
+    }
+
+    static void level_trampoline(PonkoCtx* raw, const PonkoLevelBegan* level, void* user) noexcept {
+        auto& h = *static_cast<level_holder*>(user);
+        if (h.st->error.set.load()) return;
+        try {
+            const level_began began{level->path, level->has_root ? std::optional<entity>(level->root) : std::nullopt, level->why};
+            ctx c(raw, h.st->owner); h.fn(c, began); c.run_after_system();
+            if (h.st->owner->hook_error.set.load()) std::rethrow_exception(h.st->owner->hook_error.error);
+        }
         catch (...) { failed(*h.st, raw); }
     }
 
@@ -16033,6 +16059,13 @@ public:
     /// work runs at the start of the first tick.
     template<class S> game& state(S initial) {
         return check(ponko_game_state(raw_, static_cast<std::uint32_t>(initial)));
+    }
+    /// Runs `fn(ctx, level)` for every level that begins, whichever way it came (Rust `Game::on_level`): loaded,
+    /// entered, part of a save, or its file changed. It is done once the system that loaded the level returns, before
+    /// any other system sees the level; for a level that a setup loaded, when all setups are done.
+    template<class F> game& on_level(F fn) {
+        levels_.push_back(std::make_unique<level_holder>(level_holder{std::move(fn), state_.get()}));
+        return check(ponko_game_on_level(raw_, level_trampoline, levels_.back().get()));
     }
     /// Runs `fn` each time the game enters `s`, at the start of a tick.
     template<class S, class F> game& on_enter(S s, F fn) {

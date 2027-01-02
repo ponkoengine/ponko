@@ -11,6 +11,7 @@ use super::{Inner, Replicated, Replication, ReplicationRole};
 use crate::ctx::Ctx;
 use crate::error::{Error, ErrorKind};
 use crate::hierarchy::WorldHierarchy;
+use crate::level_began::LevelWhy;
 use crate::net::players::{Owner, Session, who_is_who};
 use crate::net::{PeerId, SpawnPlayer};
 use crate::storage::MULTIPLAYER;
@@ -119,8 +120,15 @@ impl Ctx {
     /// together everybody goes there: to the level it was made in, with its
     /// shared things as they were, each player with the character they had.
     pub(crate) fn go_on_from(&mut self, save: &serde_json::Value) -> Result<(), Error> {
+        let level = self.replace_world_of_all(save)?;
+        self.saved_levels_began(&level.unwrap_or_default(), LevelWhy::FromSave);
+        Ok(())
+    }
+
+    /// Gives the shared level of the save, if it has one.
+    fn replace_world_of_all(&mut self, save: &serde_json::Value) -> Result<Option<String>, Error> {
         if !self.net.replication.is_active() {
-            return self.replace_world(save);
+            return self.replace_world(save).map(|()| None);
         }
         if self.net.messages.as_ref().is_some_and(|m| !m.is_host()) {
             let why =
@@ -133,7 +141,7 @@ impl Ctx {
         };
         if !self.net.is_server() {
             if saved.is_none() {
-                return self.replace_world(save);
+                return self.replace_world(save).map(|()| None);
             }
             let why =
                 "this save is of a game with players: call ctx.net.host or ctx.net.play_offline before loading it";
@@ -143,7 +151,8 @@ impl Ctx {
         self.net
             .replication
             .follow_session(self.net.messages.as_ref(), &mut self.world, false);
-        let level = match &saved.level {
+        let path = saved.level.clone();
+        let level = match &path {
             Some(path) => Some(self.level_file(path)?),
             None => None,
         };
@@ -155,7 +164,7 @@ impl Ctx {
             inner.go_on(saved, level, &mut self.world, &self.net.session);
         }
         self.dress_replicas();
-        Ok(())
+        Ok(path)
     }
 
     fn level_file(&mut self, path: &str) -> Result<LevelFile, Error> {

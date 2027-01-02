@@ -584,6 +584,15 @@ typedef enum PonkoJointMotionKind {
   PONKO_JOINT_LIMITED = 2,
 } PonkoJointMotionKind;
 
+typedef enum PonkoLevelWhy {
+  PONKO_LEVEL_LOADED = 0,
+  PONKO_LEVEL_ENTERED = 1,
+  PONKO_LEVEL_CAME_BACK = 2,
+  PONKO_LEVEL_FROM_SAVE = 3,
+  PONKO_LEVEL_JOINED = 4,
+  PONKO_LEVEL_RELOADED = 5,
+} PonkoLevelWhy;
+
 typedef enum PonkoLobbyEventKind {
   PONKO_LOBBY_CONNECTED = 0,
   PONKO_LOBBY_JOINED = 1,
@@ -2804,6 +2813,15 @@ typedef struct PonkoJoystickHat {
   int32_t x;
   int32_t y;
 } PonkoJoystickHat;
+
+typedef struct PonkoLevelBegan {
+  const char *path;
+  uint64_t root;
+  bool has_root;
+  enum PonkoLevelWhy why;
+} PonkoLevelBegan;
+
+typedef void (*PonkoLevelFn)(struct PonkoCtx *ctx, const struct PonkoLevelBegan *level, void *user);
 
 typedef struct PonkoLevelOptions {
   const char *const *prefab_classes;
@@ -8031,6 +8049,8 @@ enum PonkoStatus ponko_ctx_set_force_feedback(struct PonkoCtx *ctx,
 enum PonkoStatus ponko_action_map_add_joystick_binding(struct PonkoActionMap *map,
                                                        const char *name,
                                                        const struct PonkoJoystickBinding *binding);
+
+enum PonkoStatus ponko_game_on_level(struct PonkoGame *game, PonkoLevelFn work, void *user);
 
 enum PonkoStatus ponko_ctx_spawn_level(struct PonkoCtx *ctx,
                                        const char *path,

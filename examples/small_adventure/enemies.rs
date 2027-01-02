@@ -17,18 +17,14 @@ pub struct Enemies;
 
 impl Plugin for Enemies {
     fn build(&self, game: Game) -> Game {
-        game.add(Phase::BeforePhysics, find_ways)
+        game.on_level(find_ways)
             .add(Phase::BeforePhysics, pulse.run_if(in_state(Screen::Playing)))
             .add(Phase::AfterPhysics, crawl.run_if(in_state(Screen::Playing)))
     }
 }
 
-/// Where they can walk: round everything in the level that is solid. Baked
-/// when a level begins, so when there is a new player.
-fn find_ways(ctx: &mut Ctx) {
-    if ctx.world.query::<Entity>().filter::<Added<Player>>().is_empty() {
-        return;
-    }
+/// Where they can walk: round everything in the level that is solid.
+fn find_ways(ctx: &mut Ctx, _: &LevelBegan) {
     match NavMesh::bake_level(ctx, NavBakeSettings::default().with_agent_radius(0.5)) {
         Ok(mesh) => ctx.world.insert_resource(mesh),
         Err(e) => ponko::error!("the crawlers can't walk here: {e}"),

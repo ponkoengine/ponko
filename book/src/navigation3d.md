@@ -70,19 +70,23 @@ winding. Sources are copied: later mesh edits require another bake.
 A level made of solid things (from a [level file](scenes.md) or spawned in
 code) needs no list of meshes: with the `physics3d` feature, `bake_level` takes
 every collider that stands still, terrain included, so foes walk where the
-player can and around what stops them. Bake again after loading another level
-(or [only the part that changed](#baking-while-the-game-runs)):
+player can and around what stops them. Bake again for every level, which is what
+[`on_level`](scenes.md#when-a-level-begins) is for (or
+[only the part that changed](#baking-while-the-game-runs)):
 
 ```rust
 # use ponko::prelude::*;
 # use ponko::nav::NavBakeSettings;
-fn enter(ctx: &mut Ctx, level: &str) -> Result<(), Error> {
-    ctx.load_scene(level)?;
+fn find_ways(ctx: &mut Ctx, _: &LevelBegan) {
     let settings = NavBakeSettings::default().with_agent_radius(0.5);
-    let mesh = d3::NavMesh::bake_level(ctx, settings).expect("a level with a floor");
-    ctx.world.insert_resource(mesh);
-    Ok(())
+    match d3::NavMesh::bake_level(ctx, settings) {
+        Ok(mesh) => ctx.world.insert_resource(mesh),
+        Err(e) => ponko::error!("nobody can walk here: {e}"),
+    }
 }
+# fn f(game: Game) -> Game {
+game.on_level(find_ways)
+# }
 ```
 
 C and C++ have no `bake_level` yet: they pass their triangles.

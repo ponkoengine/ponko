@@ -164,6 +164,7 @@ pub(crate) fn work_off(ctx: &mut Ctx) {
         let Some(job) = ctx.later.jobs.pop_front() else { return };
         job(ctx);
         ctx.apply_world_commands();
+        ctx.get_levels_ready();
     }
     if !ctx.later.is_empty() {
         ponko_base::say!(

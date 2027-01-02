@@ -42,6 +42,8 @@ use crate::d2::Transform as T2;
 use crate::d3::Transform as T3;
 use crate::error::Error;
 use crate::hierarchy::DrawnPoses;
+use crate::level_began::LevelWhy;
+use crate::look::LevelLook;
 use crate::reflect::{self, JsonMap, NotSaved, WorldReflect};
 use crate::scene::{FileChange, Placement, PrefabParts, SceneRoot, changes, leave_out_placed, placed_by_parent};
 use crate::stand_in::Missing;
@@ -269,6 +271,10 @@ fn added_key(i: usize) -> String {
     format!("+{i}")
 }
 
+fn entered_or_back(before: bool) -> LevelWhy {
+    if before { LevelWhy::CameBack } else { LevelWhy::Entered }
+}
+
 fn members_of(world: &World, e: Entity) -> Vec<Entity> {
     let mut members = vec![e];
     if let Some(parts) = world.get::<PrefabParts>(e) {
@@ -381,8 +387,9 @@ impl Ctx {
             return Ok(open);
         }
         let memory = self.level_memory().levels.get(name).cloned();
-        self.open_level(name, path, at.into(), options, memory.as_ref())
-            .map(|(root, _)| root)
+        let (root, _) = self.open_level(name, path, at.into(), options, memory.as_ref())?;
+        self.level_began(path, Some(root), entered_or_back(memory.is_some()));
+        Ok(root)
     }
 
     /// Takes a level that was [entered](Self::enter_level) out of the world
@@ -434,7 +441,7 @@ impl Ctx {
                 memory.levels.insert(name, level);
             }
         }
-        self.load_scene(path)?;
+        let path = &*self.load_scene_file(path, LevelLook::fade(0.0))?;
         let was = memory.levels.get(path).cloned();
         *self.level_memory() = memory;
         // What its file has; a map's tiles and the like come with those.
@@ -459,6 +466,7 @@ impl Ctx {
         self.watch_objects(root);
         self.recall(root, was.as_ref());
         self.loaded_level_root(root);
+        self.level_began(path, Some(root), entered_or_back(was.is_some()));
         Ok(())
     }
 
@@ -521,6 +529,13 @@ impl Ctx {
         let mut open: Vec<(Entity, String)> = q.iter().map(|(e, level)| (e, level.name.clone())).collect();
         open.sort_unstable_by_key(|(e, _)| e.to_bits());
         open
+    }
+
+    /// The roots of the entered levels, with the files they are from.
+    pub(crate) fn entered_files(&self) -> Vec<(Entity, String)> {
+        let open = self.entered_levels().into_iter();
+        open.filter_map(|(root, _)| Some((root, self.world.get::<Entered>(root)?.path.clone())))
+            .collect()
     }
 
     /// Spawns level `name` as `memory` has it; gives its root and the

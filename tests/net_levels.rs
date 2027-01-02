@@ -10,6 +10,8 @@ use ponko::net::{
     Replication, SpawnPlayer,
 };
 use ponko::prelude::*;
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::mpsc::{self, TryRecvError};
 use std::sync::{Arc, Barrier};
 use std::thread;
@@ -126,7 +128,14 @@ fn host(players: usize, port: mpsc::Sender<u16>, told: mpsc::Receiver<()>) {
 fn guest(to: String, name: &'static str, mut done: impl FnMut(&mut Ctx, &str) -> bool + Send + 'static) {
     let begun = Instant::now();
     let mut now = String::new();
+    // Its own copy is ready before the round begins, and once.
+    let ready = Rc::new(RefCell::new(Vec::new()));
+    let gets_ready = ready.clone();
     game(levels())
+        .on_level(move |_, level| {
+            assert_eq!(level.why, LevelWhy::Loaded);
+            gets_ready.borrow_mut().push(level.path.clone());
+        })
         .setup(move |ctx: &mut Ctx| ctx.net.join(&to, name).unwrap())
         .sim_system(move |ctx: &mut Ctx| {
             assert!(
@@ -136,6 +145,13 @@ fn guest(to: String, name: &'static str, mut done: impl FnMut(&mut Ctx, &str) ->
             );
             for level in ctx.events.read::<LevelStarted>() {
                 now.clone_from(&level.path);
+                let ready = ready.borrow();
+                assert_eq!(ready.last(), Some(&now), "{name}: {ready:?}");
+                assert_eq!(
+                    ready.iter().filter(|path| **path == now).count(),
+                    1,
+                    "{name}: {ready:?}"
+                );
             }
             // Everything of this level, once.
             if ctx.net.level_loading().is_none() && !now.is_empty() {

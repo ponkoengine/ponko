@@ -277,6 +277,52 @@ with `enter_level`: each [remembers what happened in it](tiles.md#levels-that-re
 also in saves. `go_to_level` is `load_scene` with that memory, for a game that
 shows one level at a time.
 
+## When a level begins
+
+A game gets to a level in many ways: a new game, a door, "Continue", "Try
+again", the editor's Play. What the level needs each time belongs in `on_level`:
+where enemies can walk, a camera behind the player, music, its name on the
+screen.
+
+```rust
+# use ponko::prelude::*;
+# use ponko::nav::NavBakeSettings;
+# fn f(game: Game) -> Game {
+game.on_level(find_ways).on_level(welcome)
+# }
+
+fn find_ways(ctx: &mut Ctx, _: &LevelBegan) {
+    match d3::NavMesh::bake_level(ctx, NavBakeSettings::default()) {
+        Ok(mesh) => ctx.world.insert_resource(mesh),
+        Err(e) => ponko::error!("nobody can walk here: {e}"),
+    }
+}
+
+fn welcome(ctx: &mut Ctx, level: &LevelBegan) {
+    if level.why == LevelWhy::Entered {
+        ctx.ui.toast(format!("You found {}", level.path));
+    }
+}
+```
+
+It runs as soon as the system that loaded the level is done, so no system ever
+sees a level that isn't ready. A level from a setup waits until all setups are
+done.
+
+| `why` | The level came with |
+|---|---|
+| `Loaded` | `load_scene`, or as the project's first |
+| `Entered`, `CameBack` | `go_to_level` or `enter_level`: for the first time, or as it was left |
+| `FromSave` | `load_world`, each level that was open. What the game had spawned into it is there again |
+| `Joined` | the world a player gets who joins a [lockstep game](lockstep.md) that goes on. Make only what a save doesn't hold, and the same as the others |
+| `Reloaded` | its file, saved while the game runs: [only what changed in it](#a-level-that-is-saved-while-the-game-runs) is new |
+
+`level.root` is the root of a level that was entered. The same is the event
+`LevelBegan`, for a system that only wants to know. With `spawn_scene`,
+`spawn_level` or a prefab nothing begins: they put a piece into the level.
+
+C: `ponko_game_on_level`. C++: `game::on_level`.
+
 ## A level beside the one that is running
 
 `load_scene` replaces the world. `spawn_scene` adds a level file to it: the

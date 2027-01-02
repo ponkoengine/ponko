@@ -143,7 +143,9 @@ on the ground.
 
 There is no code that makes the player: the level has a `prefabs/player.json`,
 and the systems look for the one with a `Player`. So the player can stand
-somewhere else in each level.
+somewhere else in each level. `on_level` is called when a level begins,
+whichever way the player got there: this one puts the camera behind them, and
+later ones find the ways of the enemies and save the game.
 
 Now `game()` at the end of `src/lib.rs`. This is how it looks when the page is
 done. Begin with the lines up to `.plugin(player::Players)` and with
@@ -280,13 +282,12 @@ somebody they don't know.
 | What you see | Why |
 |---|---|
 | "no reflected component named `Gate`" when a level loads | The level names a part that the code doesn't have: a typing mistake, or its module isn't in `lib.rs` yet |
-| `Added<Player>` finds nobody, or panics | `ctx.world.track_changes::<Player>()` has to be in a setup |
-| Enemies stand still | No `NavMesh` in this level. It isn't in a save, so it is baked whenever there is a new player, which is also so after a load |
+| Enemies stand still | No `NavMesh` in this level. It isn't in a save: bake it in `on_level`, which is called after a load too |
 | Enemies walk through a wall | The wall has no collider. What only a picture shows isn't there for physics or navigation |
 | Something spawned in the level isn't there when the player comes back | What the game spawns goes with the level, unless it has the level's [`BelongsToLevel`](tiles.md#levels-that-remember) |
 | The save loads, but hearts or keys are wrong | The resource isn't in the save: `ctx.world.reflect_resource::<Run>()` in a setup |
 | "Continue" opens the pause menu | The save was made in the pause menu, and the state is a part of it. Save while playing, or set the state after the load |
-| The camera flies across the new level | `camera.snap()` when a level begins |
+| The camera flies across the new level | `camera.snap()` in `on_level` |
 | The player runs on behind a menu | A system without `.run_if(in_state(Screen::Playing))`, or a state without `.pause_in` |
 
 ## Where next

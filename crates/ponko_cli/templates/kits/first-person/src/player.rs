@@ -56,6 +56,7 @@ pub struct Players;
 impl Plugin for Players {
     fn build(&self, game: Game) -> Game {
         game.add(Phase::BeforePhysics, control.run_if(in_state(Screen::Playing)))
+            .on_level(open_eyes)
             .system(look)
             .system(show_hurt)
     }
@@ -63,7 +64,6 @@ impl Plugin for Players {
     fn setup(&self, ctx: &mut Ctx) {
         ctx.assets.load_resource::<Numbers>(&mut ctx.world, "player.json");
         ctx.world.reflect_resource::<Numbers>();
-        ctx.world.track_changes::<Player>();
     }
 }
 
@@ -73,17 +73,21 @@ pub fn find(ctx: &mut Ctx) -> Option<(Entity, Vec3)> {
     player.ok().map(|(e, t)| (e, t.position))
 }
 
+/// A level begins with a look where the player in it looks.
+fn open_eyes(ctx: &mut Ctx, level: &LevelBegan) {
+    if level.why == LevelWhy::Reloaded {
+        return; // It was saved in the editor, and the game goes on.
+    }
+    let Ok(player) = ctx.world.query::<&Transform>().filter::<With<Player>>().single() else { return };
+    let front = player.rotation * Vec3::Z;
+    let yaw = (-front.x).atan2(-front.z);
+    ctx.world.insert_resource(FirstPersonCamera { yaw, ..Default::default() });
+}
+
 /// The view: turned by the mouse, the right stick or a finger.
 fn look(ctx: &mut Ctx) {
     let playing = *ctx.state::<Screen>() == Screen::Playing;
     ctx.input.capture_mouse(playing);
-    let new = ctx.world.query::<&Transform>().filter::<Added<Player>>().iter().next().copied();
-    if let Some(player) = new {
-        // A new level: it looks where the player in the level looks.
-        let front = player.rotation * Vec3::Z;
-        let yaw = (-front.x).atan2(-front.z);
-        ctx.world.insert_resource(FirstPersonCamera { yaw, ..Default::default() });
-    }
     let Ok(body) = ctx.world.query::<&Character>().filter::<With<Player>>().single() else {
         // The title's camera is in its level.
         ctx.world.remove_resource::<FirstPersonCamera>();

@@ -4670,6 +4670,28 @@ static void levels_and_tilemaps() {
     std::filesystem::remove(file);
 }
 
+// Work for every level that begins, whichever way the player got there.
+static void levels_that_begin() {
+    std::vector<std::string> told;
+    ponko::game("c++ levels", 1, 1)
+        .on_level([&told](ponko::ctx& ctx, const ponko::level_began& level) {
+            CHECK(!level.root || ctx.world().alive(*level.root));
+            told.push_back(level.path + (level.why == PONKO_LEVEL_LOADED ? " loaded" :
+                                         level.why == PONKO_LEVEL_CAME_BACK ? " again" : " entered"));
+        })
+        .sim_system([](ponko::ctx& ctx) {
+            switch (ctx.sim_tick()) {
+            case 1: ponko::go_to_level(ctx, "levels/rooms.json"); break;
+            case 2: ponko::go_to_level(ctx, "levels/cave.json"); break;
+            case 3: ponko::go_to_level(ctx, "levels/rooms.json"); break;
+            default: break;
+            }
+        })
+        .run_headless(5, [](ponko::ctx& ctx) { ctx.load_scene("levels/cave.json"); });
+    CHECK((told == std::vector<std::string>{"levels/cave.json loaded", "levels/rooms.json entered",
+                                            "levels/cave.json entered", "levels/rooms.json again"}));
+}
+
 // Bindings that say how a button is pressed, and what a text field of the game's own asks.
 static void presses_and_carets() {
     ponko::game("c++ presses", 1, 1).resizable(false).run_headless(0, [](ponko::ctx& ctx) {
@@ -7353,6 +7375,7 @@ int main() {
     ime_composition();
     touch_input();
     presses_and_carets();
+    levels_that_begin();
     versioned_descriptors_retargeting_and_prediction();
     versioned_render_descriptors();
     camera_rigs();

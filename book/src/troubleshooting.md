@@ -158,7 +158,7 @@ The first two of these are also a warning in the log.
 
 | `status()` | What to do |
 |---|---|
-| `NoNavMesh` | Bake a mesh with `NavMesh::bake_level` and insert it as a resource. A save doesn't hold it: bake again after loading one. |
+| `NoNavMesh` | Bake a mesh with `NavMesh::bake_level` and insert it as a resource, in [`on_level`](scenes.md#when-a-level-begins): a save doesn't hold it, and `on_level` comes after a load too. |
 | `NoRoute` | It isn't above the mesh: it stands beside the level, or the mesh was baked before the level was spawned. `DebugView::NavMesh` draws the mesh. With `stay_if_unreachable`, it can also be that nothing leads to its destination. |
 | `AsNearAsPossible` | Nothing leads any nearer: a door is closed, a step is too high, or a passage is narrower than the `agent_radius` of the bake. |
 | `InvalidSettings` | Its `radius` is larger than the one of the bake, or its `speed` is 0. |

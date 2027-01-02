@@ -9,7 +9,7 @@ use ponko::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::effects::{self, Sounds};
-use crate::{Level, Screen, boss, player, things};
+use crate::{Screen, boss, player, things};
 
 /// What all enemies have.
 #[derive(Component, Clone, Serialize, Deserialize)]
@@ -91,18 +91,14 @@ pub struct Enemies;
 
 impl Plugin for Enemies {
     fn build(&self, game: Game) -> Game {
-        game.add(Phase::BeforePhysics, find_ways)
+        game.on_level(find_ways)
             .add(Phase::AfterPhysics, skeletons.run_if(in_state(Screen::Playing)))
             .add(Phase::AfterPhysics, fall_apart.run_if(in_state(Screen::Playing)))
     }
 }
 
-/// Where the enemies can walk: everything that stands still in a new level.
-fn find_ways(ctx: &mut Ctx) {
-    let new = !ctx.world.query::<&Level>().filter::<Added<Level>>().is_empty();
-    if !new {
-        return;
-    }
+/// Where the enemies can walk: round everything that stands still in a level.
+fn find_ways(ctx: &mut Ctx, _: &LevelBegan) {
     let settings = NavBakeSettings::default().with_agent_radius(0.6);
     match NavMesh::bake_level(ctx, settings) {
         Ok(mesh) => ctx.world.insert_resource(mesh),

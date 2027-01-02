@@ -339,6 +339,7 @@ impl Ctx {
         }
         if what.scene {
             self.reload_gltf(path)?;
+            self.entered_reloaded(path);
             notes.get_or_insert_default();
         }
         #[cfg(feature = "physics3d")]

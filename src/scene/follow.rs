@@ -20,6 +20,7 @@ use crate::d3::Transform as T3;
 use crate::error::Error;
 use crate::hierarchy::{EntityName, PrefabInstance};
 use crate::hot_reload::Asset;
+use crate::level_began::LevelWhy;
 use crate::level_memory::BelongsToLevel;
 use crate::look::LevelLook;
 use crate::look::show::Show;
@@ -353,12 +354,21 @@ impl Ctx {
         let new = self.level_apart(path, &now)?;
         let mut open = std::mem::take(&mut self.open_levels);
         let mut done = Ok(());
+        let mut again = Vec::new();
         for level in open.iter_mut().filter(|open| open.path == path && open.file != now) {
             let old = self.level_apart(path, &level.file);
-            done = done.and(old.and_then(|old| self.bring_level(level, &old, &new)));
+            let brought = old.and_then(|old| self.bring_level(level, &old, &new));
+            let begins = level.whole || level.root.is_some_and(|root| self.level_name(root).is_some());
+            if brought.is_ok() && begins {
+                again.push(level.root);
+            }
+            done = done.and(brought);
             level.file = now.clone();
         }
         self.open_levels = open;
+        for root in again {
+            self.level_began(path, root, LevelWhy::Reloaded);
+        }
         self.report_missing(path, new.missing);
         done.map_err(String::from)
     }
