@@ -22,7 +22,7 @@ struct Post {
     auto_mode: vec4<u32>, // auto exposure: on, jump to the target this frame, proportional speed
     motion: mat4x4<f32>,  // motion blur: this frame's clip space to the last frame's
     blur: vec4<f32>,      // motion blur: share of the motion smeared (0 off), longest smear (share of the height), depth from which on something is held in the hand (0 nothing is)
-    grain: vec4<f32>,     // film grain: intensity (0 off), response, this frame's seed
+    grain: vec4<f32>,     // film grain: intensity (0 off), response, this frame's seed; w: 1 dithers (`deband`)
     background: vec4<f32>, // the clear color the frame was cleared to (linear, as the frame holds it)
     dof_tilt: vec4<f32>,   // depth of field's tilted focus plane: focus at ndc is dof.x / (1 - dot(ndc, xy))
 };
@@ -350,6 +350,25 @@ fn from_srgb(c: vec3<f32>) -> vec3<f32> {
     return select(pow((c + 0.055) / 1.055, vec3<f32>(2.4)), c / 12.92, c <= vec3<f32>(0.04045));
 }
 
+// The color `c` for the pixel `at` of an 8-bit sRGB image, with noise of up to
+// one step either way, mostly less: between two steps it comes out as one or
+// the other, as often as it is near to them, where rounding alone draws bands.
+// Triangular noise, so there is as much of it everywhere (even noise is gone
+// where the color is a step, which shows as bands too), and each channel has
+// its own, which makes it harder to see. It is made from "interleaved gradient
+// noise" (Jimenez, "Next generation post processing in Call of Duty").
+// `share` is how much of the noise each channel gets (1 all).
+fn deband(c: vec3<f32>, at: vec2<f32>, share: vec3<f32>) -> vec3<f32> {
+    if post.grain.w == 0.0 {
+        return c;
+    }
+    let n = fract(52.9829189 * fract(dot(at, vec2<f32>(0.06711056, 0.00583715))));
+    let even = fract(vec3<f32>(n, n + 0.3333, n + 0.6667)) * 2.0 - 1.0;
+    let noise = sign(even) * (1.0 - sqrt(1.0 - abs(even)));
+    let s = to_srgb(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)));
+    return from_srgb(max(s + noise * share / 255.0, vec3<f32>(0.0)));
+}
+
 // Soft light (the W3C formula): a blend of 0.5 changes nothing, above
 // brightens and tints, below darkens.
 fn soft_light(a: vec3<f32>, b: vec3<f32>) -> vec3<f32> {
@@ -449,7 +468,7 @@ fn fs_tonemap(in: Full) -> @location(0) vec4<f32> {
     let a = texel.a;
     var out: vec3<f32>;
     if a >= 1.0 {
-        out = grade(texel.rgb * exposure() + glow, in.uv, in.at.xy);
+        out = deband(grade(texel.rgb * exposure() + glow, in.uv, in.at.xy), in.at.xy, vec3<f32>(1.0));
     } else {
         let clear = post.background.rgb;
         let light = texel.rgb - (1.0 - a) * clear;
@@ -465,6 +484,16 @@ fn fs_tonemap(in: Full) -> @location(0) vec4<f32> {
         out = back * (1.0 - a);
         if a > 0.0 {
             out += a * grade(max(light / a, vec3<f32>(0.0)) * exposure() + glow, in.uv, in.at.xy);
+        }
+        // The clear color alone is the game's own, to the last bit. Light on
+        // it gets noise from half a step on, all of it at one step: bloom
+        // leaves a trace far from any glow, and one that rounds to the clear
+        // color must not show.
+        if a > 0.0 {
+            out = deband(out, in.at.xy, vec3<f32>(1.0));
+        } else if any(loose > vec3<f32>(0.0)) {
+            let steps = abs(to_srgb(clamp(out, vec3<f32>(0.0), vec3<f32>(1.0))) - to_srgb(clear)) * 255.0;
+            out = deband(out, in.at.xy, clamp(steps * 2.0 - 1.0, vec3<f32>(0.0), vec3<f32>(1.0)));
         }
     }
     // An SDR target clips this to white. HDR output's float frame image

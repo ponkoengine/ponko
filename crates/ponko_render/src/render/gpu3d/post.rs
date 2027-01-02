@@ -649,6 +649,7 @@ impl PostChain {
         self.grain_frame = self.grain_frame.wrapping_add(1);
         let mut post_uniform = PostUniform::new(post, lut.map(|(_, n)| n))
             .scaled(post, size, window)
+            .deband(self.output_format.is_srgb())
             .camera(camera.0, camera.1)
             .dof_tilt(post, fov_y, size.0 as f32 / size.1.max(1) as f32)
             .hdr(self.hdr_headroom)
