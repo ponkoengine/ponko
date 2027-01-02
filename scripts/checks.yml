@@ -297,6 +297,8 @@ jobs:
             args: --features profiling
           - name: cross-platform deterministic physics
             args: --features ponko/physics-determinism
+          - name: physics on several threads
+            args: --features ponko/physics,ponko/physics3d,ponko/physics-parallel,ponko_ffi/physics-parallel
           - name: steam
             args: --features ponko/steam,ponko_ffi/steam
           - name: control endpoint switch for release builds
@@ -1030,6 +1032,7 @@ jobs:
         run: |
           cargo test -p ponko --no-fail-fast --features physics-determinism --test physics --test ember_hop
           cargo test -p ponko --no-fail-fast --no-default-features --features physics3d,physics-determinism --test same_everywhere
+          cargo test -p ponko --no-fail-fast --no-default-features --features physics3d,physics-determinism,physics-parallel --test same_everywhere --test physics_threads
       # Steam itself isn't on the runners: this checks that the Steam library
       # links and loads on each OS, the address mapping, and the store
       # services (achievements, cloud saves, ...) against the fake and absent.

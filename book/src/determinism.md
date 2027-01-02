@@ -195,6 +195,7 @@ seconds of physics that bit is another place. Turn on the feature
 | `sin`, `cos`, `atan2`, `powf`, `exp` of an `f32` in your code | **can differ**: they ask the system. `Vec2::from_angle(a)` has the cosine and the sine of `a`, `v.to_angle()` is the `atan2` |
 | Waves from a spectrum, places on a planet, the bodies of a 2D skeleton, roads | **can differ**: don't let a lockstep game decide by them |
 
+The number of threads changes nothing, also with [`physics-parallel`](physics.md#thousands-of-moving-bodies).
 The maths of vectors runs without SIMD then. [Prediction and
 replication](replication.md) don't need the feature: there the server corrects
 whatever differs.

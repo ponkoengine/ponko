@@ -104,9 +104,10 @@ result record names the way it was done (`path`).
   both engines build and run with `abort`, so both get it.
 - **rapier's performance features**: `parallel` and `simd8`, through
   `bevy_rapier2d`'s features of the same names and `ponko_bench`'s
-  `rapier-parallel` and `rapier-simd8` (Ponko has no feature of its own
-  for them; naming `rapier2d` with these features turns them on for the
-  engine's rapier, which is the same crate). rapier 0.36.1 and
+  `rapier-parallel` and `rapier-simd8` (the first is Ponko's
+  `physics-parallel`; for the second Ponko has no feature of its own, and
+  naming `rapier2d` with it turns it on for the engine's rapier, which is
+  the same crate). rapier 0.36.1 and
   bevy_rapier2d 0.37.0 have no `simd-stable` feature (their
   `[features]`); `simd8` (parry's 8-wide SIMD) is the SIMD switch there.
   Measured on Bevy's side: no feature 8.17 / 8.40 ms a tick, `parallel`

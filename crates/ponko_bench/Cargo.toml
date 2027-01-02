@@ -40,10 +40,10 @@ audio = ["ponko/audio", "ponko/3d"]
 # compiled in (its cost must match the build without it).
 text-shaping = ["ponko/text-shaping"]
 # rapier's documented performance features (`compare/physics-10k` in the
-# scoreboard's tuned table, the same on Bevy's side). Ponko has no feature
-# of its own for them: naming rapier2d with these features, as here, turns
-# them on for the engine's rapier too (Cargo unifies a crate's features).
-rapier-parallel = ["rapier2d/parallel"]
+# scoreboard's tuned table, the same on Bevy's side). For the second Ponko has
+# no feature of its own: naming rapier2d with it, as here, turns it on for the
+# engine's rapier too (Cargo unifies a crate's features).
+rapier-parallel = ["ponko/physics-parallel"]
 rapier-simd8 = ["rapier2d/simd8"]
 # The video benchmark (`video/frame`): decoding a clip named by
 # PONKO_BENCH_VIDEO.
@@ -62,6 +62,10 @@ required-features = ["render"]
 [[bin]]
 name = "characters"
 path = "src/bin/characters.rs"
+
+[[bin]]
+name = "bodies"
+path = "src/bin/bodies.rs"
 
 [[bin]]
 name = "saves"

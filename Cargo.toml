@@ -386,6 +386,10 @@ physics-determinism = [
     "glam/libm",
     "glam/scalar-math",
 ]
+# The step of `physics` and `physics3d` runs on several threads, with the same
+# results to the bit. Worth it from some thousand moving bodies; with fewer it
+# costs a few hundredths of a millisecond. In a browser physics stays on one.
+physics-parallel = ["ponko_physics?/parallel"]
 # A client for a lobby server (`ponko::net::lobby`): rooms with codes,
 # matchmaking queues, host migration and a relay, over the message
 # endpoint's UDP or WebSocket transport. The server is the `ponko_lobby`

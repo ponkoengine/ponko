@@ -410,7 +410,8 @@ mod imp {
         user: *mut c_void,
     }
     // SAFETY: physics calls the hook only from inside `Ctx`'s own step, on
-    // the thread that runs it (rapier's `parallel` feature is off), and the
+    // the thread that runs it (`unsync-callbacks` of rapier, which
+    // `ponko_physics` turns on, keeps its workers from calling it), and the
     // `Ctx` that owns the closure never leaves the game's thread. The caller
     // of `ponko_ctx_set_contact_hook3d` promised `user` stays usable by
     // that thread. So the pointer is never used from two threads at once.

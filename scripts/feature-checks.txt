@@ -16,8 +16,10 @@ ponko_input/gamepad-sdl clippy As ponko/gamepad-sdl, which turns it on
 ponko_ui/accessibility clippy As ponko/accessibility, which turns it on: its clippy line builds both crates
 ponko_audio/video clippy As ponko/video, which turns it on
 ponko_bench/video test As ponko_bench/render: the driver needs a clip, clippy builds it
-ponko_bench/rapier-parallel test Only turns on rapier2d's own feature for the scoreboard's tuned physics row; clippy builds it, rapier tests it
-ponko_bench/rapier-simd8 test As ponko_bench/rapier-parallel
+ponko_bench/rapier-parallel test Only turns on ponko/physics-parallel for the scoreboard's tuned physics row; tests/physics_threads.rs compares the results
+ponko_bench/rapier-simd8 test Only turns on rapier2d's own feature for the scoreboard's tuned physics row; clippy builds it, rapier tests it
+ponko_ffi/physics-parallel test As ponko/physics-parallel, which it turns on: tests/physics_threads.rs compares the results
+ponko_physics/parallel test As ponko/physics-parallel, which turns it on: tests/physics_threads.rs compares the results
 ponko_physics/determinism test As ponko/physics-determinism, which turns it on: tests/same_everywhere.rs compares the results
 ponko_render/compressed-textures clippy As ponko/compressed-textures, which turns it on: its clippy line builds both crates
 ponko_render/compressed-textures test As ponko/compressed-textures: the files it reads are loaded by the engine's tests

@@ -78,6 +78,8 @@
 //!   raycast-wheel vehicles. Turns on `3d`.
 //! - `physics-determinism`: physics with bit-identical results on every
 //!   platform (for lockstep and replays), a little slower. Turns on `physics`.
+//! - `physics-parallel`: the step of `physics` and `physics3d` on several
+//!   threads, for thousands of moving bodies. The results are the same.
 //! - `control-env`: a release build honors `PONKO_CONTROL=1` and opens the
 //!   control endpoint for tools (debug builds always do). Off, a release build
 //!   opens it only when the game calls `Game::control_endpoint(true)`.
