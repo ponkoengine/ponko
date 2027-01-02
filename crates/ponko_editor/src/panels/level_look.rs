@@ -115,9 +115,12 @@ impl Page {
     fn counts(&self, part: &str, name: &str) -> bool {
         let sky = self.get("sky", "kind").as_str().unwrap_or("");
         match (part, name) {
-            ("sky", "clouds" | "cloud_height" | "cloud_wind" | "moon") => sky == "clouds",
+            ("sky", "clouds" | "cloud_height" | "cloud_wind") => sky == "clouds",
+            ("sky", "moonlight") => sky != "flat" && self.number("sun", "height") < 0.0,
             ("sky", "above" | "around" | "below") => sky == "flat",
-            ("sky", "haze" | "sun_size_degrees" | "stars" | "night_light" | "land" | "light_tint") => sky != "flat",
+            ("sky", "haze" | "sun_size_degrees" | "stars" | "night_light" | "moon" | "land" | "light_tint") => {
+                sky != "flat"
+            }
             ("fog", "color") => sky == "flat",
             ("weather", "strength") => self.get("weather", "kind") != "dry",
             ("style", "rim") => self.number("style", "light_steps") > 1.0,
@@ -169,6 +172,7 @@ fn label(part: &str, name: &str) -> Option<&'static str> {
         ("sky", "light_tint") => "Blue in the shade",
         ("sky", "indoors") => "Also indoors",
         ("sky", "sun_size_degrees") => "Sun size",
+        ("sky", "moon") => "Moon phase",
         ("sky", "clouds") => "Cloud cover",
         ("sky", "above") => "Light from above",
         ("sky", "around") => "From the sides",

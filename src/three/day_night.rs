@@ -203,4 +203,39 @@ mod tests {
         day.advance(100.0);
         assert_eq!(day.hour, hour);
     }
+    /// Through a whole day the light on the ground goes up and down without a
+    /// step, and the shadows turn without a jump while there are any.
+    #[test]
+    fn a_day_and_a_night_have_no_step_in_light_or_shadow() {
+        let mut day = DayNight::new(12.0);
+        day.hours_per_second = 1.0 / 240.0; // 15 seconds of the day at a time
+        let mut last: Option<(crate::prelude::Vec3, crate::prelude::Vec3, f32)> = None;
+        let mut moonlit = 0;
+        for _ in 0..24 * 240 {
+            let mut scene = SceneSettings::default();
+            day.apply(&mut scene);
+            let (lighting, sky) = match crate::three::by_moonlight(&scene.lighting, &scene.sky) {
+                Some(lit) => {
+                    moonlit += 1;
+                    lit
+                }
+                None => (scene.lighting, scene.sky),
+            };
+            let light = crate::three::SkyLight::new(&lighting, &sky);
+            let seen = light.sun * scene.post.exposure;
+            let even = light.sky.length() * lighting.ambient_intensity * scene.post.exposure;
+            if let Some((direct, direction, around)) = last {
+                let hour = day.hour;
+                assert!((seen - direct).length() < 0.06, "at {hour}: {direct} to {seen}");
+                assert!((even - around).abs() < 0.02, "at {hour}: {around} to {even}");
+                if seen.max_element() > 2e-3 && direct.max_element() > 2e-3 {
+                    let turned = direction.angle_between(lighting.sun_direction).to_degrees();
+                    assert!(turned < 0.2, "at {hour}: the shadows turn by {turned} degrees");
+                }
+            }
+            last = Some((seen, lighting.sun_direction, even));
+            day.advance(1.0);
+        }
+        assert!(moonlit > 8 * 240, "the full moon lights most of the night: {moonlit}");
+    }
 }
