@@ -723,7 +723,7 @@ fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "list_resources",
-            description: "Every reflected resource (game-wide state such as scores, settings, the current round) with its value as JSON; null when it's not in the world right now. Resources must be reflected in the game (world.reflect_resource::<T>()).",
+            description: "Every reflected resource (game-wide state such as scores, settings, the current round) with its value as JSON; null when it's not in the world right now. Resources must be reflected in the game (#[derive(Resource, Serialize, Deserialize)]).",
             writes: false,
             params: no_params,
             required: &[],
@@ -1081,7 +1081,7 @@ fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "rewind",
-            description: "Take a running game back in time: the whole world with its physics, over ticks the game keeps. First call it with keep_seconds (e.g. 10) so that the game starts to keep them, unless it does itself; then with ticks (how far back) or tick (the state before that tick; while the game is paused also a later one, to go forward again). Pause first to look around in the past; without a pause the game runs on from there, with the same input to the same world. To find when something went wrong: pause, rewind, look, go nearer. Returns tick (where the game stands now), oldest and newest (the ticks to go to), problem (why nothing is kept, such as components that aren't `Clone`) and left_out (resources of the game that keep their present values: the game names those that should go back with `World::snapshot_resource`).",
+            description: "Take a running game back in time: the whole world with its physics, over ticks the game keeps. First call it with keep_seconds (e.g. 10) so that the game starts to keep them, unless it does itself; then with ticks (how far back) or tick (the state before that tick; while the game is paused also a later one, to go forward again). Pause first to look around in the past; without a pause the game runs on from there, with the same input to the same world. To find when something went wrong: pause, rewind, look, go nearer. Returns tick (where the game stands now), oldest and newest (the ticks to go to), problem (why nothing is kept, such as components that aren't `Clone`) and left_out (resources of the game that keep their present values: those that derive `Resource` and `Clone` go back).",
             writes: true,
             params: || {
                 json!({

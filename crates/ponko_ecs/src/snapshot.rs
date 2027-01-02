@@ -316,6 +316,8 @@ pub(crate) struct SnapshotResource {
     pub(crate) key: ResourceKey,
     save: Arc<SaveResource>,
     load: Arc<LoadResource>,
+    /// From `#[derive(Resource)]`: a call that says how goes before it.
+    derived: bool,
 }
 
 fn save_resource<R: Clone + Send + Sync + 'static>(world: &World, into: &mut Option<Box<dyn Any + Send + Sync>>) {
@@ -650,12 +652,27 @@ impl World {
             key: ResourceKey::Type(TypeId::of::<R>()),
             save: Arc::new(save_resource::<R>),
             load: Arc::new(load_resource::<R>),
+            derived: false,
+        });
+    }
+
+    /// [`snapshot_resource`](Self::snapshot_resource) for
+    /// `#[derive(Resource)]`. Not part of the API.
+    #[doc(hidden)]
+    pub fn __snapshot_derived_resource<R: Clone + Send + Sync + 'static>(&mut self) {
+        self.add_snapshot_resource(SnapshotResource {
+            key: ResourceKey::Type(TypeId::of::<R>()),
+            save: Arc::new(save_resource::<R>),
+            load: Arc::new(load_resource::<R>),
+            derived: true,
         });
     }
 
     fn add_snapshot_resource(&mut self, resource: SnapshotResource) {
-        if self.snapshot_resources.iter().all(|r| r.key != resource.key) {
-            self.snapshot_resources.push(resource);
+        match self.snapshot_resources.iter_mut().find(|r| r.key == resource.key) {
+            None => self.snapshot_resources.push(resource),
+            Some(known) if known.derived && !resource.derived => *known = resource,
+            Some(_) => {}
         }
     }
 
@@ -693,6 +710,7 @@ impl World {
                 let saved = from.as_ref().and_then(|b| b.downcast_ref());
                 world.put_dynamic_resource(&at_load, saved);
             }),
+            derived: false,
         });
     }
 
@@ -761,6 +779,16 @@ impl World {
         names.into_iter()
     }
 
+    /// The type name of every resource there is now, the C and C++ ones' names
+    /// among them, in no order. Not part of the API.
+    #[doc(hidden)]
+    pub fn __resource_types(&self) -> impl Iterator<Item = &str> {
+        let rust = self.resource_names.iter();
+        rust.filter(|(id, _)| self.resources.contains_key(id))
+            .map(|(_, name)| *name)
+            .chain(self.dynamic_resources.keys().map(String::as_str))
+    }
+
     /// Includes a part of resource `R` in this world's snapshots from now on:
     /// what `save` returns is kept, and `load` puts it back. For a resource
     /// that is large but for the little that changes (a level's map and what
@@ -805,6 +833,7 @@ impl World {
                     load(value, saved);
                 }
             }),
+            derived: false,
         });
     }
 

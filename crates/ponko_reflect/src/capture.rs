@@ -18,7 +18,7 @@ use serde_json::Value;
 use super::hash::{Parts, part_sums};
 use super::parts::{self, Part};
 use super::{
-    JsonValue, NotSaved, ReflectError, Registry, SaveOn, WorldHashParts, migrate, registry, resources_json, save_of,
+    JsonValue, NotSaved, ReflectError, Registry, SaveOn, WorldHashParts, migrate, registry, resources_to_save, save_of,
 };
 
 /// A world's saved state at one moment, taken on the game thread in a
@@ -150,7 +150,7 @@ impl WorldCapture {
             Err(e) => unreachable!("invariant: a copy only fails on a component it can't copy ({e})"),
         }
         copy_context(world, &mut self.copy);
-        self.resources = resources_json(world);
+        self.resources = resources_to_save(world);
         self.resource_sums.clear();
         part_sums(world, Parts::Resources, &mut self.resource_sums);
         self.game_version = migrate::game_version(world);

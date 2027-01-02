@@ -76,7 +76,7 @@ pub use crate::path::{Path, PathCurve, PathDone, PathEnd, PathFollower, PathSpot
 pub use crate::pointer::{Clickable, Draggable};
 pub use crate::profile_scope;
 pub use crate::random::{Random, Rng};
-pub use crate::reflect::{Describe, WorldReflect};
+pub use crate::reflect::{Describe, Resource, WorldReflect};
 pub use crate::scene::{Placement, PrefabParts, SceneRoot};
 pub use crate::sequence::{Sequence, SequenceDone, SequenceSignal};
 pub use crate::sheet::{SpriteAnimator, SpriteClips, SpriteEvent, SpriteSheet};

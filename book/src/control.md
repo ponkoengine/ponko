@@ -264,8 +264,8 @@ when the game gets to it. `logs.get` is answered at once, also then.
 | `game.quit` | | |
 
 Component values use [reflection](reflection.md): a component that derives
-serde's traits is readable and writable; call `world.reflect_resource::<R>()`
-to make a resource so.
+serde's traits is readable and writable, and so is a resource that derives
+`Resource` and serde's traits.
 Entity ids are the numbers from `Entity::to_bits`.
 
 ## Looking into a running game

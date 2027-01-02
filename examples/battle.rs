@@ -120,7 +120,7 @@ struct Battle {
 
 /// Who's winning, reflected so tools can read it (`ponko-mcp`'s
 /// `get_resource`, `watch`) and change it. Pairs are `[red, blue]`.
-#[derive(Serialize, Deserialize, Default)]
+#[derive(Resource, Serialize, Deserialize, Default)]
 struct Score {
     alive: [usize; 2],
     rounds_won: [u32; 2],
@@ -457,7 +457,6 @@ fn setup(ctx: &mut Ctx, units: usize, seed: u64, sprite: Option<Texture>) {
     battle.set_rally(Team::Red, bases[1]);
     battle.set_rally(Team::Blue, bases[0]);
     ctx.world.insert_resource(battle);
-    ctx.world.reflect_resource::<Score>();
     ctx.events.reflect::<Fallen>();
     ctx.world.insert_resource(Score::default());
     ctx.world.insert_resource(Look(sprite));

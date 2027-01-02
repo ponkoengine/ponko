@@ -25,7 +25,8 @@ pub struct Talks {
 }
 
 /// What is said now: the lines that are left.
-#[derive(Clone, Default)]
+#[derive(Resource, Clone, Default)]
+#[resource(no_reflect)]
 struct Talk {
     name: String,
     lines: Vec<String>,
@@ -45,7 +46,6 @@ impl Plugin for Talking {
 
     fn setup(&self, ctx: &mut Ctx) {
         ctx.world.insert_resource(Talk::default());
-        ctx.world.snapshot_resource::<Talk>();
     }
 }
 

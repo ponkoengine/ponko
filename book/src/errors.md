@@ -207,8 +207,8 @@ ponko: levels/one.json: no reflected component named `Helth`: fix the name in th
 ```
 
 Correct the name, or derive `Serialize` and `Deserialize` for the component
-(call `ctx.world.reflect_resource::<T>()` in setup for a resource; see
-[Reflection](reflection.md) for the few components that need a call). When no registered name is close,
+(for a resource `Resource` too; see [Reflection](reflection.md) for the few
+types that need a call). When no registered name is close,
 the message points to `world.reflected_components()`. A value that doesn't fit
 its type names the entity too:
 

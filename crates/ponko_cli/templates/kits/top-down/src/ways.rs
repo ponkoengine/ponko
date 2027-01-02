@@ -11,7 +11,8 @@ const CELL: f32 = 16.0;
 /// Room for somebody this wide each way.
 const RADIUS: f32 = 6.0;
 
-#[derive(Default)]
+#[derive(Resource, Default)]
+#[resource(no_reflect)]
 struct Ways {
     grid: Option<NavGrid>,
     to_player: FlowField,

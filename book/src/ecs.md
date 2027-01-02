@@ -75,9 +75,10 @@ compile, and the error says to add the derive:
 
 A generic type derives it too: `#[derive(Component)] struct Tagged<T>(T);`
 is a component for every `T` that is `Send + Sync + 'static`.
-`#[component(requires(..))]` is the derive's one option: see
+`#[component(requires(..))]` names what else an entity needs: see
 [Required components](#required-components).
-Resources (`insert_resource`) and events need no derive. C++ components need
+Resources (`insert_resource`) and events need no derive, though a resource with
+[`#[derive(Resource)]`](#resources) is part of the game's state. C++ components need
 nothing either: the C API registers them by name and size, not as Rust types.
 
 ## Required components
@@ -1002,6 +1003,23 @@ ctx.world.resource_mut::<Score>().0 += 1;
 
 </div>
 </div>
+
+Any type can be one. What a save must hold, or what goes back when the game
+does, says so with a derive, and that is all there is to do:
+
+```rust
+# use serde::{Deserialize, Serialize};
+#[derive(Resource, Clone, Default, Serialize, Deserialize)]
+struct Purse { coins: u32 }
+
+ctx.world.insert_resource(Purse::default());
+```
+
+With serde's traits it is in [saves](storage.md), the editor and the
+[tools for agents](agents.md); with `Clone` it goes back in a
+[rewind](rewind.md) and a [rollback](rollback.md). What a save leaves out is
+named once in the game's messages. [Reflection](reflection.md#resources) has the
+options.
 
 C++ resources are plain structs, copied in and out. `ctx.edit<T>(fn)` changes
 one: `fn` gets a `T&`, and what it leaves there replaces the resource.

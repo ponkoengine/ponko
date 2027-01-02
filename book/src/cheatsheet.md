@@ -34,8 +34,10 @@ Game::new("My game", 1280, 720) // or Game::from_project(ponko::project!())
 
 ```rust
 # use ponko::d2::*;
+# use serde::{Deserialize, Serialize};
 #[derive(Component)]
 struct Enemy { health: i32 }
+#[derive(Resource, Clone, Serialize, Deserialize)] // in saves, and goes back in time
 struct Score(u32);                          // one for the whole game: a resource
 
 let crab = ctx.world.spawn((Transform::at(vec2(80.0, 40.0)), Enemy { health: 3 }));

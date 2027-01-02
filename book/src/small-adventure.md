@@ -285,7 +285,6 @@ somebody they don't know.
 | Enemies stand still | No `NavMesh` in this level. It isn't in a save: bake it in `on_level`, which is called after a load too |
 | Enemies walk through a wall | The wall has no collider. What only a picture shows isn't there for physics or navigation |
 | Something spawned in the level isn't there when the player comes back | What the game spawns goes with the level, unless it has the level's [`BelongsToLevel`](tiles.md#levels-that-remember) |
-| The save loads, but hearts or keys are wrong | The resource isn't in the save: `ctx.world.reflect_resource::<Run>()` in a setup |
 | "Continue" opens the pause menu | The save was made in the pause menu, and the state is a part of it. Save while playing, or set the state after the load |
 | The camera flies across the new level | `camera.snap()` in `on_level` |
 | The player runs on behind a menu | A system without `.run_if(in_state(Screen::Playing))`, or a state without `.pause_in` |

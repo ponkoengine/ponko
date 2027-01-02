@@ -38,7 +38,7 @@ beside the slider turns that off.
 
 ```rust
 # use ponko::prelude::*;
-#[derive(Clone)]
+#[derive(Resource, Clone)] // goes back too
 struct Score(u32);
 
 fn time_power(ctx: &mut Ctx) {
@@ -52,7 +52,6 @@ Game::new("Undo that", 800, 600)
     .setup(|ctx| {
         ctx.rewind.keep_seconds(10.0);
         ctx.world.insert_resource(Score(0));
-        ctx.world.snapshot_resource::<Score>(); // goes back too
     })
     .sim_system(time_power)
 #   ;
@@ -96,8 +95,10 @@ left out. For effects of your own (a controller that rumbles) ask
 - **Events** that simulation systems hadn't read yet.
 - **[Sequences](sequences.md)**, at the step they were at. A voice line that
   hadn't begun then is cut off.
-- **Resources that you name** with `World::snapshot_resource`, as for
+- **Resources that derive `Resource` and `Clone`**, and those that you name
+  with `World::snapshot_resource`, as for
   [rollback](rollback.md#rolling-back-a-whole-game).
+  `#[resource(no_snapshot)]` says that one stays as it is.
 
 With the same input the game then runs on to exactly the same world: that is
 what `tests/rewind.rs` compares, tick by tick.

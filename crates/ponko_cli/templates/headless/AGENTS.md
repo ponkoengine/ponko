@@ -35,8 +35,8 @@ before using it: <https://ponko.dev/guide/agents.html>. In short:
 - `launch` (in this folder) builds and starts the game headless and paused;
   `run_ticks`, `get_entity`, `get_resource` and `set_component` inspect and
   change it; `quit_instance` stops it.
-- Only reflected types are visible. A component that derives `Component`,
-  `Serialize` and `Deserialize` is, by itself; a resource is after
-  `ctx.world.reflect_resource::<T>()` (see `setup` in `src/lib.rs`).
+- Only reflected types are visible: components that derive `Component`,
+  `Serialize` and `Deserialize`, and resources that derive `Resource`,
+  `Serialize` and `Deserialize`.
 - The control endpoint the server talks to opens only in debug builds run
   with `PONKO_CONTROL=1` (`launch` sets it): <https://ponko.dev/guide/control.html>.

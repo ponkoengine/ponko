@@ -10,7 +10,8 @@ use crate::effects::{self, Sounds};
 use crate::{HEARTS, Run, Screen, enemies};
 
 /// `assets/player.json`: metres, metres a second and seconds.
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Resource, Clone, Serialize, Deserialize)]
+#[resource(no_save, no_snapshot)]
 pub struct Numbers {
     pub run_speed: f32,
     pub acceleration: f32,
@@ -74,7 +75,6 @@ impl Plugin for Players {
 
     fn setup(&self, ctx: &mut Ctx) {
         ctx.assets.load_resource::<Numbers>(&mut ctx.world, "player.json");
-        ctx.world.reflect_resource::<Numbers>();
         ctx.world.insert_resource(ThirdPersonCamera {
             pitch: -0.32,
             // Keeps out of the leaves of trees. Smaller than the player, who

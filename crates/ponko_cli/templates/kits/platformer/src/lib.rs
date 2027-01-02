@@ -39,8 +39,8 @@ pub enum Screen {
 }
 
 /// What the player has done so far. It goes along from level to level and
-/// into the save.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+/// into the save, and back in time with the slider beside Pause.
+#[derive(Resource, Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Run {
     pub hearts: u32,
@@ -105,9 +105,6 @@ fn setup(ctx: &mut Ctx) -> Result<(), Error> {
             .corner_button("pause", "II"),
     );
     ctx.world.insert_resource(Run::default());
-    ctx.world.reflect_resource::<Run>();
-    // Goes back with the game when time does: the slider beside Pause.
-    ctx.world.snapshot_resource::<Run>();
     ctx.world.insert_resource(
         d2::FollowCamera::default()
             .with_look_ahead(vec2(26.0, 0.0))

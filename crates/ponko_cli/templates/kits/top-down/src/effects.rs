@@ -7,7 +7,8 @@ use ponko::prelude::*;
 use ponko::ui::UiTween;
 
 /// Every sound, loaded once.
-#[derive(Clone, Copy)]
+#[derive(Resource, Clone, Copy)]
+#[resource(no_reflect)]
 pub struct Sounds {
     pub shoot: Sound,
     pub hit: Sound,

@@ -181,7 +181,7 @@ pub struct SpawnPoint;
 // ---- resources -------------------------------------------------------------------
 
 /// The run so far. Reflected, so it is in the save slot with the world.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Resource, Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Run {
     /// Index into [`LEVELS`].
@@ -215,7 +215,8 @@ pub enum Screen {
 }
 
 /// The level being played.
-#[derive(Debug, Clone, Default)]
+#[derive(Resource, Debug, Clone, Default)]
+#[resource(no_reflect)]
 pub struct CurrentLevel {
     pub root: Option<Entity>,
     /// Width and height in pixels.
@@ -224,7 +225,8 @@ pub struct CurrentLevel {
 }
 
 /// Counts of what happened, for tests and the smoke report. Not saved.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Resource, Debug, Clone, Default, PartialEq)]
+#[resource(no_reflect, no_snapshot)]
 pub struct Tally {
     pub jumps: u32,
     pub flares: u32,
@@ -237,7 +239,8 @@ pub struct Tally {
 }
 
 /// The pictures and their frames, loaded once.
-#[derive(Clone, Copy)]
+#[derive(Resource, Clone, Copy)]
+#[resource(no_reflect)]
 pub struct Art {
     pub spark: SpriteSheet,
     pub drip: SpriteSheet,
@@ -248,7 +251,8 @@ pub struct Art {
 }
 
 /// The sound files, loaded once; the music is streamed.
-#[derive(Clone, Copy)]
+#[derive(Resource, Clone, Copy)]
+#[resource(no_reflect)]
 pub struct Sounds {
     pub jump: Sound,
     pub spark: Sound,
@@ -359,7 +363,8 @@ impl Plugin for Controls {
 
 /// Which hints the screens show: taps and the on-screen buttons while the
 /// on-screen controls are up, else keys. Kept by `show_touch_controls`.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Resource, Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[resource(no_reflect)]
 pub struct Hints {
     pub touch: bool,
     /// The player holds a controller.
@@ -413,7 +418,6 @@ impl Plugin for Rules {
             .sim_system(rules)
     }
     fn setup(&self, ctx: &mut Ctx) {
-        ctx.world.reflect_resource::<Run>();
         let art = load_art(ctx);
         ctx.world.insert_resource(art);
         let sounds = load_sounds(ctx);
@@ -1272,7 +1276,8 @@ const MENU_RISE: f32 = 14.0;
 
 /// The text of which screen is shown, since when on the UI clock
 /// ([`Ui::clock`](ponko::ui::Ui::clock)), and how far it has come in.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Resource, Debug, Clone, Copy, Default)]
+#[resource(no_reflect)]
 pub struct MenuFade {
     pub screen: Option<Screen>,
     pub since: f64,
@@ -1397,7 +1402,8 @@ impl Plugin for Music {
 // ---- progress --------------------------------------------------------------------------
 
 /// The best results, kept in [`PROGRESS_FILE`].
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Resource, Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[resource(no_reflect, no_snapshot)]
 #[serde(default)]
 pub struct Progress {
     pub version: u32,
@@ -1411,7 +1417,8 @@ pub struct Progress {
 }
 
 /// How the progress file was found at startup.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Resource, Debug, Clone, PartialEq)]
+#[resource(no_reflect)]
 pub enum LoadStatus {
     /// No file yet (or no storage).
     Fresh,

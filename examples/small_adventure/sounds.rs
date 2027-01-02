@@ -9,7 +9,8 @@ use ponko::prelude::*;
 use super::Happened;
 
 /// Every sound, loaded once.
-#[derive(Clone, Copy)]
+#[derive(Resource, Clone, Copy)]
+#[resource(no_reflect)] // no save needs it
 struct Loaded {
     pulse: Sound,
     took: Sound,

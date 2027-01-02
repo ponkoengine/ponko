@@ -582,7 +582,7 @@ fn through_time(ui: &mut Ui, editor: &mut Editor) {
             let mut hint = "Drag to take the game back in time. It runs on from where you let go".to_string();
             if !past.left_out.is_empty() {
                 hint += "\n\nThese resources keep their present values \
-                         (`ctx.world.snapshot_resource` takes one along):\n";
+                         (derive Resource and Clone to take one along):\n";
                 hint += &past.left_out.join("\n");
             }
             hint

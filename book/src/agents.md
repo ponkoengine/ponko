@@ -399,9 +399,9 @@ deliveries in that time from 328 to 1,747.
 
 ## Making your game agent-friendly
 
-- Derive serde for the components that matter for gameplay, and reflect the resources that
-  hold game-wide state (`world.reflect_resource::<Score>()`), so an agent
-  can ask "who's winning?" without counting entities, and the events
+- Derive serde for the components that matter for gameplay, and for the resources that
+  hold game-wide state (`#[derive(Resource, Serialize, Deserialize)]`), so an agent
+  can ask "who's winning?" without counting entities. Reflect the events
   (`ctx.events.reflect::<Died>()`), so it can see what happened, not only
   the state afterwards.
 - Write doc comments on components and their fields, and give numbers a range
