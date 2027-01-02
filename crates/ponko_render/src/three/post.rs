@@ -1455,6 +1455,7 @@ pub struct PostUniform {
     /// on something is held in the hand and stays sharp (0 nothing is).
     pub blur: [f32; 4],
     /// Film grain: x intensity (0 off), y response, z this frame's seed.
+    /// w: 1 dithers the picture (see [`deband`](Self::deband)).
     pub grain: [f32; 4],
     /// The clear color the 3D frame was cleared to (linear rgb), as the
     /// frame's float image holds it: the tone mapping pass keeps it as it
@@ -1659,6 +1660,16 @@ impl PostUniform {
             self.mode[3] = u32::from(h > 1.0);
             self.camera[2] = h.max(1.0);
         }
+        self
+    }
+
+    /// The same, for a picture that ends in an 8-bit sRGB image, or not
+    /// (`coarse`). Such an image has too few steps for a dark sky, fog or a dim
+    /// wall, and shows them as bands: the tone mapping pass dithers it. A
+    /// [`Retro`](super::Retro) picture has steps of its own, and HDR output's
+    /// float image has enough. After [`scaled`](Self::scaled).
+    pub fn deband(mut self, coarse: bool) -> Self {
+        self.grain[3] = f32::from(u8::from(coarse && self.retro[0] == 0.0));
         self
     }
 

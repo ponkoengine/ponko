@@ -231,6 +231,17 @@ fn tonemap_row(gpu: &TestGpu, input: &[[f32; 3]], post: &crate::d3::Post, headro
 /// The tone mapping pass run on one row of lit-frame `texels` (light and
 /// coverage, as the 3D frame holds them) with `uniform`; the row out.
 pub(super) fn tonemap_texels(gpu: &TestGpu, input: &[[f32; 4]], uniform: PostUniform) -> Vec<[f32; 4]> {
+    let f16 = wgpu::TextureFormat::Rgba16Float;
+    decode(f16, &tonemap_into(gpu, input, uniform, f16))
+}
+
+/// The same into an image of `format`: its bytes.
+pub(super) fn tonemap_into(
+    gpu: &TestGpu,
+    input: &[[f32; 4]],
+    uniform: PostUniform,
+    format: wgpu::TextureFormat,
+) -> Vec<u8> {
     let device = &gpu.device;
     let width = input.len() as u32;
     let f16 = wgpu::TextureFormat::Rgba16Float;
@@ -250,7 +261,7 @@ pub(super) fn tonemap_texels(gpu: &TestGpu, input: &[[f32; 4]], uniform: PostUni
         fragment: Some(wgpu::FragmentState {
             module: &module,
             entry_point: Some("fs_tonemap"),
-            targets: &[Some(f16.into())],
+            targets: &[Some(format.into())],
             compilation_options: Default::default(),
         }),
         primitive: Default::default(),
@@ -350,7 +361,7 @@ pub(super) fn tonemap_texels(gpu: &TestGpu, input: &[[f32; 4]], uniform: PostUni
             resource: wgpu::BindingResource::TextureView(&exposure_view),
         }],
     });
-    let out = target(device, (width, 1), f16);
+    let out = target(device, (width, 1), format);
     let out_view = view(&out);
     let mut encoder = device.create_command_encoder(&Default::default());
     {
@@ -371,7 +382,7 @@ pub(super) fn tonemap_texels(gpu: &TestGpu, input: &[[f32; 4]], uniform: PostUni
         pass.draw(0..3, 0..1);
     }
     gpu.queue.submit([encoder.finish()]);
-    decode(f16, &read_texture(device, &gpu.queue, &out))
+    read_texture(device, &gpu.queue, &out)
 }
 
 #[test]
@@ -1074,4 +1085,77 @@ fn hdr10_metadata_follows_the_peak_while_hdr_is_active() {
         return;
     };
     assert_eq!(mac.gfx.renderer.as_ref().unwrap().hdr_metadata_wanted(), None);
+}
+
+/// The row `input` as an 8-bit picture, dithered or not.
+fn picture_row(gpu: &TestGpu, input: &[[f32; 4]], clear: [f64; 3], deband: bool) -> Vec<[u8; 3]> {
+    let post = literal!(crate::d3::Post {
+        tonemap: Tonemap::None,
+        bloom: 0.0,
+        ..Default::default()
+    });
+    let size = (input.len() as u32, 1);
+    let uniform = PostUniform::new(&post, None)
+        .scaled(&post, size, size)
+        .deband(deband)
+        .background(clear);
+    let bytes = tonemap_into(gpu, input, uniform, wgpu::TextureFormat::Rgba8UnormSrgb);
+    bytes.as_chunks::<4>().0.iter().map(|p| [p[0], p[1], p[2]]).collect()
+}
+
+/// sRGB (0 to 1) to linear light.
+fn linear_of(s: f32) -> f32 {
+    crate::three::linear(crate::color::Color::rgb(s, s, s))[0]
+}
+
+#[test]
+fn a_dark_gradient_has_no_bands() {
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    // A night sky: twenty of the 255 steps over a thousand pixels.
+    let step = |x: usize| 15.0 + 20.0 * x as f32 / 1000.0;
+    let sky: Vec<[f32; 4]> = (0..1000)
+        .map(|x| {
+            let v = linear_of(step(x) / 255.0);
+            [v, v, v, 1.0]
+        })
+        .collect();
+    let longest = |row: &[[u8; 3]]| row.chunk_by(|a, b| a == b).map(<[_]>::len).max().unwrap();
+    // How far the mean of sixteen pixels is from the color they should have.
+    let off = |row: &[[u8; 3]]| {
+        let chunks = row.as_chunks::<16>().0.iter().enumerate();
+        let errors = chunks.map(|(i, chunk)| {
+            let mean = chunk.iter().map(|p| f32::from(p[1])).sum::<f32>() / 16.0;
+            (mean - step(i * 16 + 8)).abs()
+        });
+        errors.fold(0.0, f32::max)
+    };
+    let bands = picture_row(&gpu, &sky, [0.0; 3], false);
+    assert!(longest(&bands) >= 45, "the control has bands: {}", longest(&bands));
+    assert!(off(&bands) > 0.4, "{}", off(&bands));
+    let smooth = picture_row(&gpu, &sky, [0.0; 3], true);
+    assert!(longest(&smooth) <= 8, "the longest band: {}", longest(&smooth));
+    assert!(off(&smooth) < 0.3, "{}", off(&smooth));
+    for (x, p) in smooth.iter().enumerate() {
+        let most = p.iter().map(|&c| (f32::from(c) - step(x)).abs()).fold(0.0, f32::max);
+        assert!(
+            most < 1.55,
+            "never more than a step past the nearest: {p:?} for {}",
+            step(x)
+        );
+    }
+}
+
+#[test]
+fn the_clear_color_stays_exact() {
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    // The clear color, also one between two steps.
+    let clear = [0.0123, 0.2, 0.0456];
+    let empty = vec![[clear[0] as f32, clear[1] as f32, clear[2] as f32, 0.0]; 500];
+    let plain = picture_row(&gpu, &empty, clear, false);
+    assert_eq!(picture_row(&gpu, &empty, clear, true), plain);
+    assert!(plain.iter().all(|p| *p == plain[0]));
 }
