@@ -60,6 +60,7 @@ pub(super) const FEATURES: &[(&str, bool)] = &[
     ("image-exr", cfg!(feature = "image-exr")),
     ("image-formats", cfg!(feature = "image-formats")),
     ("text-shaping", cfg!(feature = "text-shaping")),
+    ("symbol-font", cfg!(feature = "symbol-font")),
     ("system-fonts", cfg!(feature = "system-fonts")),
     ("video", cfg!(feature = "video")),
     ("mods-wasm", cfg!(feature = "mods-wasm")),

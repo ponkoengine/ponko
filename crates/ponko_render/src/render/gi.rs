@@ -118,6 +118,10 @@ pub struct Gi {
     /// as the pass's target.
     pub shadow_array: wgpu::TextureView,
     pub shadow: wgpu::TextureView,
+    /// Which drawing of the shadow map it holds (`GiFrame::sun_drawing`),
+    /// and whether this frame draws it again.
+    shadow_drawing: Option<u32>,
+    pub draw_shadow: bool,
     /// This frame's updates: (slot, tile column, tile row).
     updates: Vec<(u32, u32, u32)>,
     readback: ChangeReadback,
@@ -336,6 +340,8 @@ impl Gi {
             lights: LightTextures::new(device),
             shadow_array,
             shadow: shadow_map.create_view(&Default::default()),
+            shadow_drawing: None,
+            draw_shadow: false,
             updates: Vec::new(),
             readback,
         }
@@ -467,6 +473,8 @@ impl Gi {
                 &self.history,
             );
         }
+        self.draw_shadow = self.shadow_drawing != Some(frame.sun_drawing);
+        self.shadow_drawing = Some(frame.sun_drawing);
         self.read_changes(frame.changes());
         self.updates.clear();
         let mut updates = Updates {

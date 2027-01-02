@@ -1310,7 +1310,9 @@ impl Renderer3D {
         if let Some(g) = gi_frame {
             let moved = |&(mesh, start, count): &Run| (mesh, start + offset, count);
             self.lists.gi_runs.extend(g.capture.runs.iter().map(moved));
-            self.lists.gi_face_runs.extend(g.face_runs.iter().map(moved));
+            self.lists
+                .gi_face_runs
+                .extend(g.face_runs.iter().map(|(run, drawn)| (moved(run), *drawn)));
             self.lists.gi_faces.extend_from_slice(&g.faces);
         }
         // The view model's held items after them (see `view_model.rs`).

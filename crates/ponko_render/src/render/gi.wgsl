@@ -71,6 +71,13 @@ fn gi_light(world: vec3<f32>, n: vec3<f32>, view: vec3<f32>) -> vec4<f32> {
     let local = (p + rest) / spacing - lowest;
     let base = clamp(floor(local), vec3<f32>(0.0), counts - 2.0);
     let t = clamp(local - base, vec3<f32>(0.0), vec3<f32>(1.0));
+    // Past the outermost probes, it fades out over one spacing: farther off
+    // there is nothing to look up.
+    let inside = min(local, counts - 1.0 - local);
+    let edge = clamp(1.0 + min(inside.x, min(inside.y, inside.z)), 0.0, 1.0);
+    if edge <= 0.0 && frame.gi[0].x <= 0.5 {
+        return vec4<f32>(0.0);
+    }
     // The settled tiles (64 tiles of 8 texels to the right), except in the
     // probes' own views.
     let settled = vec2<f32>(select(512.0, 0.0, frame.gi[0].x > 0.5 || frame.gi[0].y > 0.5), 0.0);
@@ -130,8 +137,5 @@ fn gi_light(world: vec3<f32>, n: vec3<f32>, view: vec3<f32>) -> vec4<f32> {
     if total <= 0.0 {
         return vec4<f32>(0.0);
     }
-    // Past the outermost probes, fade out over one spacing.
-    let inside = min(local, counts - 1.0 - local);
-    let edge = clamp(1.0 + min(inside.x, min(inside.y, inside.z)), 0.0, 1.0);
     return vec4<f32>(sum / total * intensity, edge * clamp(covered, 0.0, 1.0));
 }

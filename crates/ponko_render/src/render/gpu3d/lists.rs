@@ -73,7 +73,7 @@ pub struct FrameLists {
     /// Global illumination: what the probes' views draw, and each view's
     /// slice of `gi_face_runs`.
     pub(super) gi_runs: Vec<Run>,
-    pub(super) gi_face_runs: Vec<Run>,
+    pub(super) gi_face_runs: Vec<(Run, crate::three::chunks::Drawn)>,
     pub(super) gi_faces: Vec<(u32, u32)>,
     /// The instance batches' first visibility slot for the probes: their
     /// sun shadow map's, then one per face direction, then one per view in

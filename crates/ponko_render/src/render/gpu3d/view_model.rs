@@ -463,7 +463,10 @@ impl Renderer3D {
             if vm.parts.is_empty() {
                 self.draw_model_runs(pass, &vm.runs, kind, &self.instances);
             } else {
-                let parts = vm.parts.iter().map(|&(run, part)| (run, Some(part)));
+                let parts = vm
+                    .parts
+                    .iter()
+                    .map(|&(run, part)| (run, crate::three::chunks::Drawn::Part(part)));
                 self.record_model_parts(pass, parts, kind, &self.instances);
             }
         };

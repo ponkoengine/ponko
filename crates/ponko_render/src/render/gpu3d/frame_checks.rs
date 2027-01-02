@@ -292,6 +292,7 @@ impl Renderer3D {
                 .only_if(has(|p| matches!(p, Part::Views)) && !self.render_targets.mips_due.is_empty()),
             Features::PROBES.only_if(probes),
             Features::GI.only_if(gi),
+            Features::GI_SHADOWS.only_if(gi && self.gi.as_ref().is_some_and(|g| g.draw_shadow)),
             Features::GI_UPDATE.only_if(gi && self.gi.as_ref().is_some_and(|g| g.updates_probes())),
             Features::AO_TEMPORAL.only_if(self.screen.ao_enabled && targets.ao.as_ref().is_some_and(|a| a.temporal)),
             Features::AO_AVERAGE

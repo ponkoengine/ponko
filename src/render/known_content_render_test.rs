@@ -1169,8 +1169,9 @@ fn known_scenes_benchmark() {
                     .map(|(n, ms)| (*n, ms / f64::from(timed.max(1))))
                     .collect();
                 let gpu_total: f64 = passes.iter().map(|p| p.1).sum();
+                let probes = ctx.gfx.frame3d.gi.as_ref().map_or(0, |gi| gi.updates.len());
                 eprintln!(
-                    "{name} {}x{} {quality:?}: frame median {:.2} ms, p95 {:.2} ms, GPU {gpu_total:.2} ms; \
+                    "{name} {}x{} {quality:?}: frame median {:.2} ms, p95 {:.2} ms, GPU {gpu_total:.2} ms; {probes} probes a frame; \
                      GPU memory {:.0} MB (textures {:.0}, meshes {:.0}, targets {:.0}, shadows {:.0})",
                     size.0,
                     size.1,

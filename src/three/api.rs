@@ -1137,7 +1137,7 @@ impl Graphics {
             return unsupported("a resident mesh loads from its file again after eviction");
         }
         let parts = [(0..data.indices.len() as u32, material)];
-        self.assets3d.set_bounds(slot, data);
+        self.assets3d.set_bounds(slot, data, &parts);
         self.assets3d.mesh_bytes[slot] = super::mesh_gpu_bytes(data);
         if let Some(sources) = self.files3d.bake_sources.as_mut() {
             sources.mesh_made(mesh.id, data, &parts);
@@ -2841,7 +2841,7 @@ impl Graphics {
         };
         let slot = id & super::SLOT_MASK;
         self.assets3d.gpu_mesh_bounds.remove(&slot);
-        self.assets3d.set_bounds(slot as usize, data);
+        self.assets3d.set_bounds(slot as usize, data, parts);
         self.asset_ledger.made(crate::inventory::AssetClass::Mesh, id);
         let mesh = Mesh { id };
         let posed = self.fill_mesh(mesh, data, parts, skin, morph_defaults);
@@ -2867,7 +2867,7 @@ impl Graphics {
         let Some(slot) = self.assets3d.live_bounds(mesh.id).and(self.assets3d.mesh_slot(mesh.id)) else {
             return;
         };
-        self.assets3d.set_bounds(slot, data);
+        self.assets3d.set_bounds(slot, data, parts);
         let posed = self.fill_mesh(mesh, data, parts, skin, morph_defaults);
         if let Some(renderer) = self.renderer.as_mut()
             && !self.headless

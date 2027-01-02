@@ -20,6 +20,9 @@ enum Build {
     Batch(BatchPath),
     /// One empty instance batch per mesh, and a cell of it per box.
     Cells(BatchPath),
+    /// One big mesh per mesh, all its boxes joined, each of many cubes, as
+    /// a level loaded from a file.
+    Joined,
 }
 
 /// An offscreen renderer with a 1x1 white texture, and a `Ctx` to fill.
@@ -447,6 +450,7 @@ impl Rig {
                 }
                 return;
             }
+            Build::Joined => return self.joined(blocks),
             Build::Batch(path) => (path, false),
             Build::Cells(path) => (path, true),
         };
@@ -481,6 +485,35 @@ impl Rig {
                 let batch = batches[meshes.iter().position(|&m| m == mesh).unwrap()];
                 self.add_cell(batch, transform(lo, hi));
             }
+        }
+    }
+
+    /// `blocks` as [`Build::Joined`] says: 12 x 12 x 12 cubes to a box.
+    fn joined(&mut self, blocks: &[(Mesh, Vec3, Vec3)]) {
+        let mut meshes: Vec<Mesh> = Vec::new();
+        for b in blocks {
+            if !meshes.contains(&b.0) {
+                meshes.push(b.0);
+            }
+        }
+        for mesh in meshes {
+            let mut data = MeshData::default();
+            for &(_, lo, hi) in blocks.iter().filter(|b| b.0 == mesh) {
+                let size = (hi - lo) / 12.0;
+                for i in 0..12 * 12 * 12 {
+                    let corner = lo + size * vec3((i % 12) as f32, (i / 12 % 12) as f32, (i / 144) as f32);
+                    let mut cube = MeshData::cube(1.0);
+                    for p in &mut cube.positions {
+                        *p = corner + size * (*p + 0.5);
+                    }
+                    data.append(&cube).unwrap();
+                }
+            }
+            let material = self.ctx.gfx.mesh_material(mesh).expect("made with one material");
+            let big = self.ctx.gfx.create_mesh(&data, material);
+            self.renderer
+                .create_mesh(&self.device, &data, &[(0..data.indices.len() as u32, material)], true);
+            self.ctx.world.spawn((Transform3D::default(), Model::new(big)));
         }
     }
 
@@ -2666,4 +2699,40 @@ fn emissive_copies_light_the_room_as_an_emissive_material_does() {
             );
         }
     }
+}
+
+/// A level loaded as one big mesh: the probes' views draw only the pieces
+/// of it they see (`three::chunks`), a part of its triangles, and the light
+/// is the same as from drawing it whole.
+#[test]
+fn a_room_of_one_big_mesh_bounces_the_same_light_drawn_in_pieces() {
+    let drawn = |rig: &Rig| -> usize {
+        let gi = rig.ctx.gfx.frame3d.gi.as_ref().expect("bounced light is on");
+        let pieces = gi.face_runs.iter().map(|(_, drawn)| match drawn {
+            crate::three::chunks::Drawn::Piece { first, end, .. } => (end - first) as usize / 3,
+            _ => 0,
+        });
+        pieces.sum()
+    };
+    let Some(mut pieces) = Rig::red_wall_room_of(true, true, Build::Joined) else {
+        return;
+    };
+    let mut whole = Rig::red_wall_room_of(true, true, Build::Joined).unwrap();
+    for chunks in &mut whole.ctx.gfx.assets3d.chunks {
+        *chunks = std::sync::Arc::new([]);
+    }
+    for rig in [&mut pieces, &mut whole] {
+        // One probe a frame either way, so both update the same ones.
+        rig.ctx.scene3d.lighting.gi.probes_per_frame = 1;
+    }
+    let (a, b) = (pieces.draw(600), whole.draw(600));
+    let triangles: u32 = pieces.ctx.gfx.assets3d.triangles.iter().sum();
+    let seen = drawn(&pieces);
+    eprintln!("a probe drew {seen} triangles of a room of {triangles}, six times over");
+    assert_eq!(drawn(&whole), 0, "the control draws it whole");
+    assert!(seen > 0 && seen < 3 * triangles as usize, "half at most: {seen}");
+    let red = pieces.at(&a, vec3(-3.0, -0.5, -0.8));
+    assert!(red[0] > red[1] + 15, "the wall bounces onto the floor: {red:?}");
+    let most = a.iter().zip(&b).map(|(x, y)| x.abs_diff(*y)).max().unwrap();
+    assert!(most <= 6, "the same light: {most} of 255 apart");
 }
