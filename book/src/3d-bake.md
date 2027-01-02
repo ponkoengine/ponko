@@ -72,7 +72,8 @@ be (indoors), reflections of the sky darken with it.
 What to expect:
 
 - **Cost.** Per frame: one more pass over the world to find what is near
-  the grid, a 1024² shadow map of that, `probes_per_frame` times six small
+  the grid, a 1024² shadow map of that (every fourth frame, and whenever the
+  grid moves), `probes_per_frame` times six small
   views, a compute pass, and eight probe lookups in every lit pixel. In a
   town of 900 buildings at 1920x1080 on an Apple M4 Max the probes took
   0.5 to 0.9 ms of GPU time a frame and their lookups 0.6 to 1.5 ms
@@ -80,6 +81,13 @@ What to expect:
   on. Memory: about 2.5 kB per
   probe (6.5 MB for the default grid) and 2 MB for the views and their
   shadow map.
+- **Detailed worlds.** The probes' views leave out models smaller than one of
+  their pixels, and of a mesh of more than 4096 triangles, such as a level
+  loaded as one file, they draw only the pieces they see. Together a frame's
+  views draw about a million triangles of models at most: where a probe sees
+  more than its share, fewer probes look around each frame (at least one), and
+  the light catches up later. In the Bistro, 4.2 million triangles in one
+  mesh, that took the views from 24 ms of GPU time a frame to 2 ms.
 - **Lag.** Probes take turns, so bounced light catches up with a change
   (a door opening, a lamp turned on, the camera arriving somewhere new)
   over a few seconds at the defaults: 17 x 9 x 17 probes at 4 a frame is
@@ -486,6 +494,12 @@ before the next probe (it finds probes buried just under a wall's top, see
 tile: over two interleaved runs of each of the benchmark's four scenes at the
 defaults, `gi update` took 0.40 to 0.47 ms with it and 0.35 to 0.48 ms
 without, on a machine busy with other work, so no difference past the noise.
+Drawing the sun's shadow map for the probes every fourth frame took `gi
+shadows` in the Bistro from 1.3 ms a frame to 0.4 ms. Looking the probes up once
+per 2 x 2 pixels, in a pass of its own, instead of in every pixel was tried
+and dropped: the town's frame took 2.56 to 2.66 ms with it and 2.53 to 2.69 ms
+without, a room filling the screen 3.39 and 3.37 ms of lookups and opaque pass
+at 3840x2160, so on this GPU the extra pass cost what it saved.
 Reading the four distance texels around each way instead of one (see "Coarse
 light"): over two interleaved runs of each of the four scenes, `gi update`
 took 0.17 to 0.31 ms with it and 0.22 to 0.29 ms without, on a machine very

@@ -15,6 +15,7 @@
 
 use glam::{IVec3, Mat3, Mat4, Quat, UVec3, Vec2, Vec3, Vec4};
 
+use super::chunks::Drawn;
 use super::collect::RUN_FLAGS;
 use super::{Assets3D, Camera3D, Frame3D, Lighting, SkinFrame};
 use ponko_ecs::World;
@@ -51,7 +52,10 @@ pub const MAX_GI_PROBES_PER_FRAME: u32 = 16;
 /// Cost: the probes' views are drawn on the GPU each frame (six per probe,
 /// 16x16 pixels each, of the models and instance batches near the grid),
 /// and a shadow map of the grid's surroundings. Point and spot light
-/// shadows come from the camera's own shadow maps. Fewer probes per frame are cheaper but slower to
+/// shadows come from the camera's own shadow maps. Of a mesh of more than
+/// 4096 triangles (a level loaded as one file) a view draws only the pieces
+/// it sees, and where a probe still sees more than some hundred thousand
+/// triangles, fewer probes look around each frame, at least one. Fewer probes per frame are cheaper but slower to
 /// catch up when the light changes or the camera moves. The probes'
 /// memory is 8 bytes times 320 texels per probe (about 6.5 MB for the
 /// default 17x9x17 grid).
@@ -185,10 +189,19 @@ pub(crate) const GI_FACES: [(Vec3, Vec3); 6] = [
 /// the sun shadow map's and the six face directions'.
 #[doc(hidden)]
 pub const GI_BATCH_FACES: usize = 7;
-/// Instance batches leave out of a probe's view the instances narrower
+/// A probe's view leaves out the models and the batches' instances narrower
 /// than one of its pixels: a bounding radius under this fraction of the
 /// distance to the probe (a view is 16 pixels across 90 degrees).
 pub(crate) const GI_SMALLEST: f32 = 1.0 / 16.0;
+/// About how many triangles of models the probes' views draw in a frame:
+/// where a probe sees many, fewer probes look around each frame (at least
+/// one), so a detailed world's bounced light catches up later instead of
+/// costing more.
+pub(crate) const GI_TRIANGLES: u64 = 1_000_000;
+/// How many frames the probes' sun shadow map is used for before it is
+/// drawn again (sooner when the grid moves): it costs as much as the
+/// probes' views, and light that bounces changes slowly.
+const GI_SUN_FRAMES: u32 = 4;
 /// A run split into more pieces than this for one view is drawn whole
 /// (from its first instance the view sees to its last).
 const MAX_PIECES: usize = 8;
@@ -389,7 +402,7 @@ pub struct GiFrame {
     /// Each update's six views, in [`GI_FACES`] order: what each draws
     /// (`face_runs[start..end]`, into `capture`'s instances) and its camera.
     pub faces: Vec<(u32, u32)>,
-    pub face_runs: Vec<(u32, u32, u32)>,
+    pub face_runs: Vec<((u32, u32, u32), Drawn)>,
     pub face_view_proj: Vec<Mat4>,
     /// The views' near and far planes.
     pub near: f32,
@@ -398,6 +411,12 @@ pub struct GiFrame {
     /// texel's size in world units.
     pub sun_view_proj: Mat4,
     pub sun_texel: f32,
+    /// Counts the times that shadow map is to be drawn: while it stays the
+    /// same, the renderer uses the one it has.
+    pub sun_drawing: u32,
+    /// How many frames it was used for, and the grid it was drawn around.
+    sun_age: u32,
+    sun_grid: GiGrid,
     /// What the instance batches are culled for, for the probes: the sun
     /// shadow map's view; one view per face direction ([`GI_FACES`] order)
     /// holding that face of every probe updated this frame (for batches
@@ -409,6 +428,11 @@ pub struct GiFrame {
     probes: GiProbes,
     /// Each captured instance's bounding sphere in the world.
     spheres: Vec<Vec4>,
+    /// Scratch: the runs of one big mesh a view sees, before their pieces.
+    whole: Vec<((u32, u32, u32), Drawn)>,
+    /// How many triangles of models the last frame's views drew for each
+    /// probe (0: none yet).
+    triangles_per_probe: u64,
 }
 
 impl Frame3D {
@@ -430,6 +454,7 @@ impl Frame3D {
         }
         let mut gi = self.gi.take().unwrap_or_default();
         let budget = settings.probes_per_frame.clamp(1, MAX_GI_PROBES_PER_FRAME) as usize;
+        let budget = affordable(budget, gi.triangles_per_probe);
         let grid = gi.probes.plan(
             settings.probe_counts(),
             settings.spacing,
@@ -482,21 +507,12 @@ impl Frame3D {
         gi.capture.collect(world, assets, skins, &eye, &inner);
         gi.capture_view_proj = eye.view_proj();
 
-        // The sun's shadow map: a box around the views' box, reaching back
-        // towards the sun.
-        let light = lighting.sun_direction.try_normalize().unwrap_or(Vec3::NEG_Y);
-        let up = if light.y.abs() > 0.99 { Vec3::Z } else { Vec3::Y };
-        let radius = half.length();
-        let texel = 2.0 * radius / GI_SHADOW_SIZE as f32;
-        let rotation = glam::camera::rh::view::look_to_mat4(Vec3::ZERO, light, up);
-        let snapped = (rotation.transform_point3(center) / texel).round() * texel;
-        let center = rotation.inverse().transform_point3(snapped);
-        let back = radius * 3.0;
-        let view = glam::camera::rh::view::look_to_mat4(center - light * back, light, up);
-        let projection =
-            glam::camera::rh::proj::directx::orthographic(-radius, radius, -radius, radius, 0.0, back + radius);
-        gi.sun_view_proj = projection * view;
-        gi.sun_texel = texel;
+        if gi.sun_age == 0 || gi.sun_age >= GI_SUN_FRAMES || gi.sun_grid != grid {
+            gi.place_sun(lighting.sun_direction, center, half.length());
+            (gi.sun_age, gi.sun_grid) = (0, grid);
+            gi.sun_drawing = gi.sun_drawing.wrapping_add(1);
+        }
+        gi.sun_age += 1;
 
         gi.cull_faces(assets);
         gi.plan_batch_views(lo, hi);
@@ -508,12 +524,61 @@ impl Frame3D {
     }
 }
 
+/// How many of `wanted` probes to update when each draws about `triangles`
+/// (see [`GI_TRIANGLES`]).
+fn affordable(wanted: usize, triangles: u64) -> usize {
+    let most = GI_TRIANGLES.checked_div(triangles).unwrap_or(u64::MAX);
+    wanted.min(usize::try_from(most).unwrap_or(usize::MAX)).max(1)
+}
+
+/// Where an instance stands, from its record, and how much it grows its
+/// mesh at most.
+fn placed(model: &[[f32; 4]; 4]) -> (Mat4, f32) {
+    let column = |c: usize| Vec3::new(model[c][0], model[c][1], model[c][2]);
+    let matrix = Mat4::from_cols(
+        column(0).extend(0.0),
+        column(1).extend(0.0),
+        column(2).extend(0.0),
+        column(3).extend(1.0),
+    );
+    let scale = column(0).length().max(column(1).length()).max(column(2).length());
+    (matrix, scale)
+}
+
+impl Frame3D {
+    /// The mesh the run `mesh` of this frame's draws: itself, or the one
+    /// its material override is for.
+    fn run_mesh(&self, mesh: u32) -> u32 {
+        let mesh = mesh & !RUN_FLAGS;
+        mesh.checked_sub(self.override_base)
+            .and_then(|k| self.material_overrides.list.get(k as usize))
+            .map_or(mesh, |o| o.mesh)
+    }
+}
+
 impl GiFrame {
     /// Where the renderer leaves how much each slot's light changed (see
     /// [`GiChanges`]).
     #[doc(hidden)]
     pub fn changes(&self) -> &GiChanges {
         &self.probes.changes
+    }
+
+    /// The sun's shadow map: a box around the views' box (at `center`,
+    /// `radius` to its corners), reaching back towards the sun.
+    fn place_sun(&mut self, sun_direction: Vec3, center: Vec3, radius: f32) {
+        let light = sun_direction.try_normalize().unwrap_or(Vec3::NEG_Y);
+        let up = if light.y.abs() > 0.99 { Vec3::Z } else { Vec3::Y };
+        let texel = 2.0 * radius / GI_SHADOW_SIZE as f32;
+        let rotation = glam::camera::rh::view::look_to_mat4(Vec3::ZERO, light, up);
+        let snapped = (rotation.transform_point3(center) / texel).round() * texel;
+        let center = rotation.inverse().transform_point3(snapped);
+        let back = radius * 3.0;
+        let view = glam::camera::rh::view::look_to_mat4(center - light * back, light, up);
+        let projection =
+            glam::camera::rh::proj::directx::orthographic(-radius, radius, -radius, radius, 0.0, back + radius);
+        self.sun_view_proj = projection * view;
+        self.sun_texel = texel;
     }
 
     /// View `face` of [`face_view_proj`](Self::face_view_proj) measured
@@ -586,24 +651,12 @@ impl GiFrame {
         for &(mesh, start, count) in &capture.runs {
             // Material overrides are culled as their mesh; skinned models
             // (past the real meshes) are always drawn.
-            let mesh = mesh & !RUN_FLAGS;
-            let mesh = mesh
-                .checked_sub(capture.override_base)
-                .and_then(|k| capture.material_overrides.list.get(k as usize))
-                .map_or(mesh, |o| o.mesh);
+            let mesh = capture.run_mesh(mesh);
             let Some((center, radius)) = assets.live_bounds(mesh).filter(|_| mesh < real) else {
                 continue;
             };
             for i in start..start + count {
-                let m = capture.instances[i as usize].model;
-                let column = |c: usize| Vec3::new(m[c][0], m[c][1], m[c][2]);
-                let matrix = Mat4::from_cols(
-                    column(0).extend(0.0),
-                    column(1).extend(0.0),
-                    column(2).extend(0.0),
-                    column(3).extend(1.0),
-                );
-                let scale = column(0).length().max(column(1).length()).max(column(2).length());
+                let (matrix, scale) = placed(&capture.instances[i as usize].model);
                 self.spheres[i as usize] = matrix.transform_point3(center).extend(radius * scale);
             }
         }
@@ -613,6 +666,7 @@ impl GiFrame {
         // Reverse-Z, as every view drawn into the scene depth's format.
         let projection = super::reverse_z_perspective(std::f32::consts::FRAC_PI_2, 1.0, self.near, self.far);
         let far = self.far;
+        let mut triangles = 0;
         for update in &self.updates {
             let probe = update.position;
             for (forward, up) in GI_FACES {
@@ -627,7 +681,12 @@ impl GiFrame {
                     }
                     let z = d.dot(forward);
                     let edge = z + r * std::f32::consts::SQRT_2;
-                    z > -r && d.dot(right).abs() <= edge && d.dot(up).abs() <= edge && d.length() <= far + r
+                    let away = d.length();
+                    z > -r
+                        && d.dot(right).abs() <= edge
+                        && d.dot(up).abs() <= edge
+                        && away <= far + r
+                        && r >= GI_SMALLEST * away
                 };
                 let first = self.face_runs.len() as u32;
                 for &(mesh, start, count) in &capture.runs {
@@ -639,20 +698,64 @@ impl GiFrame {
                             highest = i + 1;
                             open.get_or_insert(i);
                         } else if let Some(o) = open.take() {
-                            self.face_runs.push((mesh, o, i - o));
+                            self.face_runs.push(((mesh, o, i - o), Drawn::Whole));
                         }
                     }
                     if let Some(o) = open {
-                        self.face_runs.push((mesh, o, start + count - o));
+                        self.face_runs.push(((mesh, o, start + count - o), Drawn::Whole));
                     }
                     if self.face_runs.len() - at > MAX_PIECES {
                         self.face_runs.truncate(at);
-                        self.face_runs.push((mesh, lowest, highest - lowest));
+                        self.face_runs.push(((mesh, lowest, highest - lowest), Drawn::Whole));
+                    }
+                    if self.face_runs.len() == at {
+                        continue;
+                    }
+                    let drawn = capture.run_mesh(mesh);
+                    let pieces = if drawn < real { assets.mesh_chunks(drawn) } else { &[] };
+                    if pieces.is_empty() {
+                        let each = assets.mesh_slot(drawn).and_then(|slot| assets.triangles.get(slot));
+                        let instances: u64 = self.face_runs[at..].iter().map(|r| u64::from(r.0.2)).sum();
+                        triangles += instances * u64::from(each.copied().unwrap_or(0));
+                        continue;
+                    }
+                    // A big mesh: only its pieces inside the view.
+                    self.whole.clear();
+                    self.whole.extend(self.face_runs.drain(at..));
+                    for &((_, first, count), _) in &self.whole {
+                        for i in first..first + count {
+                            let (matrix, scale) = placed(&capture.instances[i as usize].model);
+                            let mut open: Option<(u32, u32, u32)> = None;
+                            let mut draw = |(part, first, end): (u32, u32, u32)| {
+                                triangles += u64::from((end - first) / 3);
+                                self.face_runs.push(((mesh, i, 1), Drawn::Piece { part, first, end }));
+                            };
+                            for p in pieces {
+                                if !sees(matrix.transform_point3(p.center).extend(p.radius * scale)) {
+                                    continue;
+                                }
+                                open = Some(match open {
+                                    Some((part, first, end)) if part == p.part && end == p.first => {
+                                        (part, first, p.end)
+                                    }
+                                    last => {
+                                        if let Some(last) = last {
+                                            draw(last);
+                                        }
+                                        (p.part, p.first, p.end)
+                                    }
+                                });
+                            }
+                            if let Some(last) = open {
+                                draw(last);
+                            }
+                        }
                     }
                 }
                 self.faces.push((first, self.face_runs.len() as u32));
             }
         }
+        self.triangles_per_probe = triangles / self.updates.len().max(1) as u64;
     }
 }
 

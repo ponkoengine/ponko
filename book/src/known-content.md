@@ -412,8 +412,11 @@ buffers of the effects a preset turns on) and the shadow maps, not the
 scene. Low and Medium draw both scenes in under 10 ms at 1440p; High adds
 screen-space reflections and ambient occlusion, the largest passes after
 the opaque one. On Ultra the Bistro's global illumination views cost about
-24 ms of the GPU's 40–48 ms: the street, its many lights and its depth make
-them the pass to look at first.
+24 ms of the GPU's 40–48 ms in that table: each probe's six views drew the
+whole street. Since they draw only the pieces of it they see
+([Global illumination](3d-bake.md#global-illumination)), they cost 1.6 to
+1.9 ms, and the GPU takes 23 to 24 ms for the frame at 1920×1080 (two
+release runs, the same busy machine).
 
 ## Updating after a fix
 

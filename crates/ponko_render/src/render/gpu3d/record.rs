@@ -12,6 +12,7 @@
 //! passes are recorded by the post chain (`post.rs`).
 
 use super::*;
+use crate::three::chunks::Drawn;
 use crate::three::{InFront, MIRRORED};
 
 // Native command recording uses rayon; browser GPU handles stay on one thread.
@@ -1350,7 +1351,7 @@ impl Renderer3D {
         let runs = &self.lists.shadow_parts[cascade][first as usize..end as usize];
         self.record_model_parts(
             pass,
-            runs.iter().map(|p| (p.run, Some(p.part))),
+            runs.iter().map(|p| (p.run, Drawn::Part(p.part))),
             Kind::Shadow(cascade),
             &self.instances,
         );
@@ -1390,8 +1391,8 @@ impl Renderer3D {
         let Some(gi) = &self.gi else {
             return;
         };
-        passes::mark("shadows");
-        {
+        if gi.draw_shadow {
+            passes::mark("shadows");
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("3d gi shadows"),
                 color_attachments: &[],
@@ -1425,12 +1426,8 @@ impl Renderer3D {
                 pass.set_viewport(x as f32, y as f32, size as f32, size as f32, 0.0, 1.0);
                 pass.set_scissor_rect(x, y, size, size);
                 pass.set_bind_group(0, &gi.face_groups[i], &[]);
-                self.draw_model_runs(
-                    pass,
-                    &self.lists.gi_face_runs[start as usize..end as usize],
-                    kind,
-                    &self.instances,
-                );
+                let runs = &self.lists.gi_face_runs[start as usize..end as usize];
+                self.record_model_parts(pass, runs.iter().copied(), kind, &self.instances);
                 // The batches this view sees: those culled on the GPU in
                 // its face direction's slot, the others in its own.
                 if let Some(slot) = self.lists.gi_batch_slot {
@@ -1827,7 +1824,7 @@ impl Renderer3D {
         if runs.as_ptr() == self.lists.solid_runs.as_ptr() && runs.len() == self.lists.solid_runs.len() {
             self.record_model_parts(
                 pass,
-                self.lists.solid_parts.iter().map(|d| (d.run, Some(d.part))),
+                self.lists.solid_parts.iter().map(|d| (d.run, Drawn::Part(d.part))),
                 kind,
                 instances,
             );
@@ -1839,7 +1836,7 @@ impl Renderer3D {
         {
             self.record_model_parts(
                 pass,
-                self.lists.view_parts[i].iter().map(|p| (p.run, Some(p.part))),
+                self.lists.view_parts[i].iter().map(|p| (p.run, Drawn::Part(p.part))),
                 kind,
                 instances,
             );
@@ -1859,13 +1856,13 @@ impl Renderer3D {
         kind: Kind,
         instances: &wgpu::Buffer,
     ) {
-        self.record_model_parts(pass, runs.iter().copied().map(|r| (r, None)), kind, instances);
+        self.record_model_parts(pass, runs.iter().copied().map(|r| (r, Drawn::Whole)), kind, instances);
     }
 
     fn draw_solid(&self, pass: &mut wgpu::RenderPass<'_>, kind: Kind) {
         self.record_model_parts(
             pass,
-            self.lists.solid_parts.iter().map(|d| (d.run, Some(d.part))),
+            self.lists.solid_parts.iter().map(|d| (d.run, Drawn::Part(d.part))),
             kind,
             &self.instances,
         );
@@ -1876,7 +1873,7 @@ impl Renderer3D {
     pub(super) fn record_model_parts(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
-        runs: impl Iterator<Item = (Run, Option<usize>)>,
+        runs: impl Iterator<Item = (Run, Drawn)>,
         kind: Kind,
         instances: &wgpu::Buffer,
     ) {
@@ -1891,7 +1888,7 @@ impl Renderer3D {
     pub(super) fn record_model_parts_bound<'a>(
         &'a self,
         pass: &mut wgpu::RenderPass<'_>,
-        runs: impl Iterator<Item = (Run, Option<usize>)>,
+        runs: impl Iterator<Item = (Run, Drawn)>,
         kind: Kind,
         instances: &'a wgpu::Buffer,
         binds: &mut ModelBinds<'a>,
@@ -1918,7 +1915,7 @@ impl Renderer3D {
             reference: bound_reference,
             ..
         } = binds;
-        for ((mesh, start, models), only_part) in runs {
+        for ((mesh, start, models), drawn) in runs {
             let fading = mesh & FADED != 0;
             let mirrored = mesh & MIRRORED != 0;
             let mesh = mesh & !RUN_FLAGS;
@@ -1955,12 +1952,17 @@ impl Renderer3D {
                 _ => vertices,
             };
             let mut buffers_set = false;
-            let (first_part, parts) = match only_part {
-                Some(part) => (part, &mesh.parts[part..part + 1]),
-                None => (0, mesh.parts.as_slice()),
+            let (first_part, parts) = match drawn {
+                Drawn::Whole => (0, mesh.parts.as_slice()),
+                Drawn::Part(part) => (part, &mesh.parts[part..part + 1]),
+                Drawn::Piece { part, .. } => (part as usize, &mesh.parts[part as usize..part as usize + 1]),
             };
             for (index, (range, material)) in parts.iter().enumerate() {
                 let part = first_part + index;
+                let range = match drawn {
+                    Drawn::Piece { first, end, .. } => range.start + first..range.end.min(range.start + end),
+                    _ => range.clone(),
+                };
                 let material = &self.part_material(run_mesh, part, *material);
                 let m = self.resources.material(*material);
                 // The role for the material's blend in this pass (see
@@ -2124,7 +2126,7 @@ impl Renderer3D {
             match entry {
                 SeeThrough::Models(first, end) => {
                     rebind_frame(pass, &mut n, &mut frame);
-                    let drawn = runs[first as usize..end as usize].iter().map(|&r| (r, None));
+                    let drawn = runs[first as usize..end as usize].iter().map(|&r| (r, Drawn::Whole));
                     n += self.record_model_parts_bound(pass, drawn, Kind::Transparent, &self.instances, &mut models);
                     bound = Default::default();
                     batches.after_models();
@@ -2226,7 +2228,7 @@ impl Renderer3D {
                         }
                         let mut models = ModelBinds::new();
                         for kind in [Kind::Covered, Kind::InFront] {
-                            let run = std::iter::once((run, None));
+                            let run = std::iter::once((run, Drawn::Whole));
                             n += self.record_model_parts_bound(pass, run, kind, &self.instances, &mut models);
                         }
                     }

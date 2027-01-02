@@ -386,7 +386,7 @@ impl Resource {
             Resource::TargetImage => desc("target camera image", Persistent, F::Hdr, One),
             Resource::TargetEffectScratch => desc("target camera effect scratch", Frame, F::Hdr, One),
             Resource::TargetMips => desc("render target mip levels", Persistent, F::Hdr, One),
-            Resource::GiShadowMap => desc("gi shadow map", Frame, F::Depth, One),
+            Resource::GiShadowMap => desc("gi shadow map", Persistent, F::Depth, One),
             Resource::GiViewDepth => desc("gi view depth", Frame, F::Depth, Scene),
             Resource::GiViewColor => desc("gi view color", Frame, F::Hdr, Scene),
             Resource::GiViewImage => desc("gi view image", Frame, F::Hdr, One),
@@ -606,6 +606,7 @@ features! {
     /// Half-resolution ambient occlusion without accumulation: a pass at
     /// that size evens out the traced pattern.
     AO_AVERAGE = 60, "averaged ambient occlusion";
+    GI_SHADOWS = 61, "the probes' sun shadow map drawn again";
 }
 
 impl Features {
@@ -1224,7 +1225,8 @@ pub(crate) const FRAME_PASSES: [Pass; 8] = [
         after: &["3d prelude", "3d shadows", "3d target cameras"],
         when: on(F::GI),
         steps: &[
-            step("shadows", When::ALWAYS, models![u(GiShadowMap, A::Depth)]),
+            // Every few frames: the light it holds changes slowly.
+            step("shadows", on(F::GI_SHADOWS), models![u(GiShadowMap, A::Depth)]),
             step(
                 "cut-out views",
                 When::ALWAYS,

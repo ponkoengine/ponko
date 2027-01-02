@@ -50,6 +50,8 @@ pub use bake::{
     Lightmapped, MAX_LIGHTMAP_PAGES, Unbaked, WorldBake, bake_lighting,
 };
 #[doc(hidden)]
+pub mod chunks;
+#[doc(hidden)]
 pub mod clip;
 #[doc(hidden)]
 pub mod collect;
@@ -2090,6 +2092,10 @@ pub struct Assets3D {
     /// Half the size of the box around each mesh; its middle is the
     /// bounding sphere's.
     pub half_sizes: Vec<Vec3>,
+    /// How many triangles each mesh has, by slot.
+    pub triangles: Vec<u32>,
+    /// The pieces of each big mesh, by slot; empty for the others.
+    pub chunks: Vec<std::sync::Arc<[chunks::MeshChunk]>>,
     /// The id each mesh slot was last given out as, and the freed ones
     /// the next meshes take (under a new generation).
     pub mesh_ids: ponko_base::slots::SlotIds,
@@ -2268,9 +2274,18 @@ impl Assets3D {
         Some((middle - half, middle + half))
     }
 
-    /// Keeps the bounds of the mesh in `slot`.
+    /// The pieces of mesh `id`; none when it's drawn whole: a small one,
+    /// or one whose corners a compute pass moves.
+    pub(crate) fn mesh_chunks(&self, id: u32) -> &[chunks::MeshChunk] {
+        self.mesh_slot(id)
+            .filter(|&slot| !self.gpu_mesh_bounds.contains_key(&(slot as u32)))
+            .and_then(|slot| self.chunks.get(slot))
+            .map_or(&[], |chunks| chunks)
+    }
+
+    /// Keeps the bounds, size and pieces of the mesh in `slot`.
     #[doc(hidden)]
-    pub fn set_bounds(&mut self, slot: usize, data: &MeshData) {
+    pub fn set_bounds(&mut self, slot: usize, data: &MeshData, parts: &[(std::ops::Range<u32>, Material)]) {
         if self.bounds.len() <= slot {
             self.bounds.resize(slot + 1, (Vec3::ZERO, -1.0));
         }
@@ -2279,6 +2294,12 @@ impl Assets3D {
         }
         self.bounds[slot] = data.bounds();
         self.half_sizes[slot] = data.half_size();
+        if self.triangles.len() <= slot {
+            self.triangles.resize(slot + 1, 0);
+            self.chunks.resize_with(slot + 1, || std::sync::Arc::new([]));
+        }
+        self.chunks[slot] = chunks::chunks(data, parts).into();
+        self.triangles[slot] = (data.indices.len() / 3) as u32;
     }
 
     /// The slot of mesh `id`, unless the id is stale (its slot was given
