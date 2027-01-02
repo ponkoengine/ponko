@@ -760,5 +760,40 @@ calling rapier directly, Ponko's syncing adds about 3–8%
 | 1,000 | 35.1 ms | 32.6 ms |
 | 10,000 | ~1.9 s | ~1.8 s |
 
+### Thousands of moving bodies
+
+The feature `physics-parallel` runs the step of 2D and 3D physics on several
+threads:
+
+```toml
+ponko = { version = "0.2", features = ["physics", "physics-parallel"] }
+```
+
+The results are the same to the bit, on any number of threads and without the
+feature, with [`physics-determinism`](determinism.md#between-a-mac-and-a-pc)
+too (`tests/physics_threads.rs`). Collision events come in the same order, and
+a [contact hook](physics3d.md#contact-modification) is
+still called on the thread that steps.
+
+It is off unless you ask for it, because handing out the work costs time of
+its own, and only many bodies that move at once make up for it. Milliseconds
+for a tick of boxes falling into a pile (M4 Max, 2027-01-02, while other
+programs kept all 14 cores busy, so the threads had little to run on):
+
+| Bodies | 2D | 2D, parallel | 3D | 3D, parallel |
+|---|---|---|---|---|
+| 100 | 0.015 | 0.027 | 0.018 | 0.024 |
+| 1,000 | 0.20 | 0.22 | 0.15 | 0.12 |
+| 10,000 | 7.1 | 6.5 | 2.5 | 1.8 |
+
+On an idle machine the gain is larger: 10,000 boxes in 2D went from 6.39 to
+3.25 ms ([performance](performance.md)). 3D hasn't been measured on an idle
+machine yet.
+
+Sleeping bodies cost next to nothing either way, so count the ones that move.
+Measure your own game: `cargo run --release -p ponko_bench --bin bodies`, and
+again with `--features rapier-parallel`, prints the table for your machine.
+In web builds the step stays on the page's thread.
+
 Try it: `cargo run --release --example physics --features physics`. Left
 click drops crates, right click balls, Space blasts things away.

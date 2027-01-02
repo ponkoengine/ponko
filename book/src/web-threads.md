@@ -301,6 +301,7 @@ the ones under half a millisecond are not.
 | 3D character moves (`physics3d/shared_characters`) | 600 characters walking | the frame pool, from 512 characters (16 natively) | 6.98 | 2.59 |
 | [Light baking](3d-bake.md#baked-lighting) (`three/shared_bake`): gathering, smoothing, probes | a floor, a ball and a wall, 16 samples | the frame pool | 21.9 | 52.3 |
 | Entities' JSON of a world save (`World::save`) | 40,000 entities, 4 MB of JSON | **the page's thread**: on the workers it took 17 times as long ([below](#one-heap-per-thread)) | 67.6 | 68.5 |
+| The step of 2D and 3D physics (feature `physics-parallel`) | | **the page's thread**: rapier shares out its work itself and not through the engine's runner | | |
 | 3D command recording | | **the page's thread**, one encoder after another: WebGPU objects can't be sent to a worker | | |
 | Jobs (asset reads and decodes, streaming) | | the job workers | | |
 | Video frames (YUV to RGB) | | not in web builds: the `video` feature decodes on the desktop only | | |

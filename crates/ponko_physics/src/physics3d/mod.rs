@@ -1053,7 +1053,8 @@ impl Physics3D {
     /// [`ContactModifier3D`] has `hook` set, each step, before the solver
     /// uses them: it can drop contacts or points, change friction and
     /// bounciness, or make a surface carry things along. It runs inside the
-    /// physics step, so it sees only the [`ContactPair3D`]: capture what
+    /// physics step, on the thread that steps (also with the feature
+    /// `physics-parallel`), so it sees only the [`ContactPair3D`]: capture what
     /// else it needs. Replaces an earlier hook.
     /// ```
     /// use ponko::prelude::*;

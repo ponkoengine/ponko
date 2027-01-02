@@ -46,6 +46,9 @@ physics = ["ponko/physics"]
 # character controller, ray and shape queries). Off: those calls fail with an
 # error.
 physics3d = ["ponko/physics3d"]
+# The physics step on several threads, for thousands of moving bodies. Off: on
+# the game's thread. The results are the same.
+physics-parallel = ["ponko/physics-parallel"]
 # KTX2 and DDS block-compressed textures through ponko_ctx_load_texture and
 # the other texture loaders (the guide's "Compressed textures"). Off: such
 # files fail with an unsupported error naming the feature.

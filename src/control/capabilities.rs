@@ -30,6 +30,7 @@ pub(super) const FEATURES: &[(&str, bool)] = &[
     ("physics", cfg!(feature = "physics")),
     ("physics3d", cfg!(feature = "physics3d")),
     ("physics-determinism", cfg!(feature = "physics-determinism")),
+    ("physics-parallel", cfg!(feature = "physics-parallel")),
     ("lobby", cfg!(feature = "lobby")),
     ("webrtc", cfg!(feature = "webrtc")),
     ("steam", cfg!(feature = "steam")),

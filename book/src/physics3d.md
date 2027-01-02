@@ -911,6 +911,10 @@ directly, the engine's syncing adds 13–25%
 | 1,000 | 30.4 ms | 24.5 ms |
 | 10,000 | 440 ms | 389 ms |
 
+With thousands of bodies that move at once, the feature `physics-parallel`
+runs the step on several threads, with the same results: [when it
+pays](physics.md#thousands-of-moving-bodies).
+
 Sleeping bodies are skipped when positions are written back, and the pass that hands
 velocity from heavier to lighter bodies (`dominance`) only runs when some
 body has a non-zero dominance group.
@@ -1126,7 +1130,8 @@ put it on an entity that has a collider.
   gets a `d3::ContactPair`: the two entities (`a` and `b`), the contact
   `normal()` and its points, and it can `ignore()` the whole pair, drop one
   `remove_point(i)`, change `set_friction` and `set_restitution`, or
-  `set_surface_velocity` in world space.
+  `set_surface_velocity` in world space. It is called on the thread that
+  steps, also with `physics-parallel`.
 
 <div class="lang-pair">
 <div>
