@@ -2064,6 +2064,7 @@ impl Graphics {
         self.assets3d.material_ids.release(id);
         self.asset_ledger.freed(crate::inventory::AssetClass::Material, id);
         if let Some(old) = self.assets3d.material_descs.remove(&id) {
+            self.declared.effect_materials.retain(|(_, material)| material.id != id);
             self.assets3d.in_front -= usize::from(old.in_front != super::InFront::No);
         }
         self.files3d.animated_materials.remove(&id);

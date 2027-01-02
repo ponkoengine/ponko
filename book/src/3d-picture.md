@@ -964,7 +964,8 @@ haze, a dream blur, sun shafts, outlines. It defines one function:
 It can read other pixels with `scene_color(screen)` and
 `scene_position(screen)`, and everything a material shader reads:
 `frame`, the noise helpers, and `material.custom` and the textures of the
-material it's given. That includes the sun's shadow maps:
+material it's given ([values with names](3d-shaders.md#values-with-names) are
+easier to read than `custom`). That includes the sun's shadow maps:
 `sunlight(world, normal)` says how much sun reaches a point (0 in shadow,
 1 lit), so an effect can march along the view ray and add light only where
 the sun gets through, for sun shafts in fog or dust. Compute passes can

@@ -968,6 +968,43 @@ fn dive(ctx: &mut Ctx) {
 }
 // ANCHOR_END: effect
 
+// ANCHOR: effect_values
+/// The whole picture turns sepia, as far as `amount` says.
+const SEPIA: &str = "
+/// How old it looks.
+var<private> amount: f32 = 1.0; // value 0 to 1
+fn effect(p: Pixel) -> vec3<f32> {
+    let light = dot(p.color, vec3f(0.2126, 0.7152, 0.0722));
+    return mix(p.color, light * vec3f(1.2, 1.0, 0.7), amount);
+}";
+
+/// Turns it on and gives what its values are set with.
+fn sepia(ctx: &mut Ctx) -> ScreenEffect {
+    let shader = ctx.gfx.create_effect("sepia", SEPIA);
+    let material = ctx.gfx.create_material(MaterialDesc::default());
+    let effect = ScreenEffect::new(shader).with_material(material);
+    ctx.scene3d.passes.effects.push(effect);
+    effect
+}
+
+/// Every frame of a memory that fades in, `t` from 0 to 1.
+fn remember(ctx: &mut Ctx, sepia: ScreenEffect, t: f32) {
+    ctx.gfx.set_shader_value(sepia, "amount", t);
+}
+// ANCHOR_END: effect_values
+
+#[test]
+fn the_guides_sepia_effect_fades_in_by_name() {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+        let effect = sepia(ctx);
+        assert_eq!(ctx.gfx.shader_value(effect, "amount"), Some(1.0.into()));
+        for t in [0.0, 0.5] {
+            remember(ctx, effect, t);
+            assert_eq!(ctx.gfx.shader_value(effect, "amount"), Some(t.into()));
+        }
+    });
+}
+
 // ANCHOR: mirror
 /// A still pond: its color is the world mirrored in it, which a target
 /// camera below the surface draws into `custom_texture0`, upside down.

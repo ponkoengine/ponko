@@ -204,6 +204,21 @@ fn a_screen_effect_draws_without_models_or_compute_passes() {
 }
 
 #[test]
+fn a_value_set_by_name_changes_the_picture_of_a_screen_effect() {
+    const SHINE: &str = "var<private> shine: f32 = 1.0; // value 0 to 1
+        fn effect(p: Pixel) -> vec3<f32> { return vec3<f32>(shine, 0.0, 0.0); }";
+    let Some(gpu) = gpu() else { return };
+    let mut ctx = game_on(gpu);
+    let effect = ctx.gfx.create_effect("shine", SHINE);
+    let material = ctx.gfx.create_material(MaterialDesc::default());
+    let effect = ScreenEffect::new(effect).with_material(material);
+    ctx.scene3d.passes.effects.push(effect);
+    assert!(window_red(&mut ctx) > 100.0, "the shader's own value");
+    ctx.gfx.set_shader_value(effect, "shine", 0.0);
+    assert!(window_red(&mut ctx) < 10.0, "the value that was set");
+}
+
+#[test]
 fn a_target_effect_writes_without_other_3d_content() {
     let Some(gpu) = gpu() else { return };
     let mut ctx = game_on(gpu);
