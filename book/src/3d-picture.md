@@ -56,6 +56,12 @@ to the screen, `ctx.scene3d.post` decides how it looks:
   reported with `ctx.gfx.reset_temporal_history()` draws without it. One
   full-screen pass of 12 color reads per pixel while it is on.
 
+A screen has only 256 steps per color, too few for a night sky, fog or a dim
+wall: they would show as bands. So the picture is dithered, with noise of one
+step at most, which also hides the steps. It is always on and needs no setting;
+a flat clear color stays exactly as set. The [`Post::retro`](styles.md) look, which has steps of its
+own, and HDR output go without it.
+
 On an HDR display, the tone mapped highlights can go above white instead
 of rolling off to it: see [HDR displays](hdr.md) (`Game::hdr_output`).
 
