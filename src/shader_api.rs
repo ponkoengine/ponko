@@ -2,6 +2,8 @@
 //! sets them with, and how the engine keeps them.
 
 use std::collections::HashMap;
+#[cfg(feature = "3d")]
+use std::collections::HashSet;
 
 use glam::Vec4;
 
@@ -33,11 +35,22 @@ pub trait DeclaresValues: Copy {
     fn key(self) -> ShaderKey;
 }
 
-/// A material whose shader can declare values.
+/// Why something has no values to set.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug)]
+pub enum NoInputs {
+    /// It was freed: nothing to say, as with other calls on a freed handle.
+    Freed,
+    /// Something is missing that the game can give it.
+    Missing(&'static str),
+}
+
+/// What keeps values for a shader that can declare them: a material or sprite
+/// material with a shader of its own, or a screen effect with its material.
 pub trait HasShaderValues: Copy {
-    /// What it is made with now, if it is live and has a shader.
+    /// What it is made with now.
     #[doc(hidden)]
-    fn inputs(self, gfx: &Graphics) -> Option<(ShaderKey, Inputs)>;
+    fn inputs(self, gfx: &Graphics) -> Result<(ShaderKey, Inputs), NoInputs>;
     #[doc(hidden)]
     fn set_inputs(self, gfx: &mut Graphics, inputs: Inputs);
 }
@@ -55,13 +68,16 @@ impl DeclaresValues for crate::post2d::Effect2D {
 }
 
 impl HasShaderValues for SpriteMaterial {
-    fn inputs(self, gfx: &Graphics) -> Option<(ShaderKey, Inputs)> {
-        let desc = gfx.sprite_material_desc(self)?;
+    fn inputs(self, gfx: &Graphics) -> Result<(ShaderKey, Inputs), NoInputs> {
+        let desc = gfx.sprite_material_desc(self).ok_or(NoInputs::Freed)?;
+        let shader = desc
+            .shader
+            .ok_or(NoInputs::Missing("the sprite material has no shader"))?;
         let inputs = Inputs {
             numbers: desc.params,
             images: desc.textures,
         };
-        Some((desc.shader?.key(), inputs))
+        Ok((shader.key(), inputs))
     }
 
     fn set_inputs(self, gfx: &mut Graphics, inputs: Inputs) {
@@ -89,13 +105,14 @@ impl DeclaresValues for crate::three::Effect {
 
 #[cfg(feature = "3d")]
 impl HasShaderValues for crate::three::Material {
-    fn inputs(self, gfx: &Graphics) -> Option<(ShaderKey, Inputs)> {
-        let desc = gfx.material_desc(self)?;
-        let inputs = Inputs {
-            numbers: desc.custom,
-            images: desc.custom_textures,
-        };
-        Some((desc.shader?.key(), inputs))
+    fn inputs(self, gfx: &Graphics) -> Result<(ShaderKey, Inputs), NoInputs> {
+        let inputs = kept_by(self, gfx)?;
+        let shader = gfx.material_desc(self).and_then(|desc| desc.shader);
+        let shader = shader.ok_or(NoInputs::Missing(
+            "the material has no shader (for a screen effect, pass the effect with its material: \
+             `ScreenEffect::new(effect).with_material(material)`)",
+        ))?;
+        Ok((shader.key(), inputs))
     }
 
     fn set_inputs(self, gfx: &mut Graphics, inputs: Inputs) {
@@ -107,11 +124,71 @@ impl HasShaderValues for crate::three::Material {
     }
 }
 
+/// What `material` keeps, whichever shader reads it.
+#[cfg(feature = "3d")]
+fn kept_by(material: crate::three::Material, gfx: &Graphics) -> Result<Inputs, NoInputs> {
+    let desc = gfx.material_desc(material).ok_or(NoInputs::Freed)?;
+    Ok(Inputs {
+        numbers: desc.custom,
+        images: desc.custom_textures,
+    })
+}
+
+/// What the material of a screen effect keeps for it.
+#[cfg(feature = "3d")]
+fn effect_inputs(
+    effect: crate::three::Effect,
+    material: Option<crate::three::Material>,
+    gfx: &Graphics,
+) -> Result<(ShaderKey, Inputs), NoInputs> {
+    let material = material.ok_or(NoInputs::Missing(
+        "the screen effect has no material to keep it in (give it one with `with_material`)",
+    ))?;
+    Ok((effect.key(), kept_by(material, gfx)?))
+}
+
+#[cfg(feature = "3d")]
+fn set_effect_inputs(
+    effect: crate::three::Effect,
+    material: Option<crate::three::Material>,
+    gfx: &mut Graphics,
+    inputs: Inputs,
+) {
+    if let Some(material) = material {
+        gfx.declared.effect_materials.insert((effect.id, material));
+        material.set_inputs(gfx, inputs);
+    }
+}
+
+/// The values are in the effect's material.
+#[cfg(feature = "3d")]
+impl HasShaderValues for crate::three::ScreenEffect {
+    fn inputs(self, gfx: &Graphics) -> Result<(ShaderKey, Inputs), NoInputs> {
+        effect_inputs(self.effect, self.material, gfx)
+    }
+
+    fn set_inputs(self, gfx: &mut Graphics, inputs: Inputs) {
+        set_effect_inputs(self.effect, self.material, gfx, inputs);
+    }
+}
+
+/// The values are in the effect's material.
+#[cfg(feature = "3d")]
+impl HasShaderValues for crate::three::TargetEffect {
+    fn inputs(self, gfx: &Graphics) -> Result<(ShaderKey, Inputs), NoInputs> {
+        effect_inputs(self.effect, self.material, gfx)
+    }
+
+    fn set_inputs(self, gfx: &mut Graphics, inputs: Inputs) {
+        set_effect_inputs(self.effect, self.material, gfx, inputs);
+    }
+}
+
 /// The material that a [`d3::ModelMaterial`](crate::render::ModelMaterial) names,
 /// for all that have it.
 #[cfg(feature = "3d")]
 impl HasShaderValues for crate::three::ModelMaterial {
-    fn inputs(self, gfx: &Graphics) -> Option<(ShaderKey, Inputs)> {
+    fn inputs(self, gfx: &Graphics) -> Result<(ShaderKey, Inputs), NoInputs> {
         self.0.inputs(gfx)
     }
 
@@ -124,7 +201,11 @@ impl HasShaderValues for crate::three::ModelMaterial {
 #[derive(Default)]
 pub(crate) struct Declared {
     of: HashMap<ShaderKey, ShaderValues>,
-    /// Names that were told about.
+    /// Screen effects by number, with the materials that values were set in
+    /// for them: a material doesn't know its effect.
+    #[cfg(feature = "3d")]
+    pub(crate) effect_materials: HashSet<(u32, crate::three::Material)>,
+    /// What was told.
     told: Vec<String>,
     /// Loops of all shaders end (for an editor, where one that doesn't would
     /// take the unsaved work with it).
@@ -172,7 +253,13 @@ impl Graphics {
     /// `false`, a vector or a [`Color`](crate::color::Color). Cheap enough to do every frame.
     ///
     /// A name the shader doesn't have is told once in the console and
-    /// changes nothing, so a renamed value never stops a game.
+    /// changes nothing, so a renamed value never stops a game. So is a
+    /// material without a shader.
+    ///
+    /// The values of a 3D screen effect are in its material, which doesn't
+    /// know the effect: pass the
+    /// [`ScreenEffect`](crate::d3::ScreenEffect) or
+    /// [`TargetEffect`](crate::render::TargetEffect) itself.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -187,8 +274,9 @@ impl Graphics {
     /// # });
     /// ```
     pub fn set_shader_value(&mut self, material: impl HasShaderValues, name: &str, value: impl Into<ParamValue>) {
-        let Some((key, mut inputs)) = material.inputs(self) else {
-            return;
+        let (key, mut inputs) = match material.inputs(self) {
+            Ok(found) => found,
+            Err(why) => return self.tell_missing(name, why),
         };
         let set = match self.declared.of.get(&key) {
             Some(values) => values.put(&mut inputs.numbers, name, &value.into()),
@@ -196,15 +284,15 @@ impl Graphics {
         };
         match set {
             Ok(()) => material.set_inputs(self, inputs),
-            Err(e) => self.tell_once(name, &e),
+            Err(e) => self.tell_once(e),
         }
     }
 
     /// What a value that `material`'s shader declares is now; `None` if it
-    /// has none of that name.
+    /// has none of that name, or the material has no shader.
     #[must_use]
     pub fn shader_value(&self, material: impl HasShaderValues, name: &str) -> Option<ParamValue> {
-        let (key, inputs) = material.inputs(self)?;
+        let (key, inputs) = material.inputs(self).ok()?;
         let value = self.declared.of.get(&key)?.value(name)?;
         Some(value.value_of(value.written(value.get(&inputs.numbers))))
     }
@@ -220,8 +308,9 @@ impl Graphics {
     /// # }
     /// ```
     pub fn set_shader_image(&mut self, material: impl HasShaderValues, name: &str, image: Option<Texture>) {
-        let Some((key, mut inputs)) = material.inputs(self) else {
-            return;
+        let (key, mut inputs) = match material.inputs(self) {
+            Ok(found) => found,
+            Err(why) => return self.tell_missing(name, why),
         };
         let images = self.declared.of.get(&key).map_or(&[][..], |v| &v.images);
         match images.iter().position(|i| i.name == name) {
@@ -232,7 +321,7 @@ impl Graphics {
             None => {
                 let known: Vec<&str> = images.iter().map(|i| i.name.as_str()).collect();
                 let e = unknown("image", name, &known);
-                self.tell_once(name, &e);
+                self.tell_once(e);
             }
         }
     }
@@ -241,11 +330,17 @@ impl Graphics {
         self.declared.of.get(&key).cloned().unwrap_or_default()
     }
 
-    fn tell_once(&mut self, name: &str, text: &str) {
+    fn tell_missing(&mut self, name: &str, why: NoInputs) {
+        if let NoInputs::Missing(what) = why {
+            self.tell_once(format!("the shader value `{name}` can't be set: {what}"));
+        }
+    }
+
+    fn tell_once(&mut self, text: String) {
         const MOST: usize = 64;
-        if self.declared.told.len() < MOST && !self.declared.told.iter().any(|t| t == name) {
-            self.declared.told.push(name.to_string());
+        if self.declared.told.len() < MOST && !self.declared.told.contains(&text) {
             ponko_base::say!(Warn, "{text}");
+            self.declared.told.push(text);
         }
     }
 
@@ -293,7 +388,7 @@ impl Graphics {
         if key.0 == ShaderKind::Sprite {
             for material in self.sprites.all_materials() {
                 match material.inputs(self) {
-                    Some((of, inputs)) if of == key => match self.sprite_material_names.name(material.id) {
+                    Ok((of, inputs)) if of == key => match self.sprite_material_names.name(material.id) {
                         Some(path) => files.push(path),
                         None if !plain => material.set_inputs(self, taken(inputs)),
                         None => {}
@@ -318,7 +413,7 @@ impl Graphics {
                 match self.path_of_material(material) {
                     Some(path) => files.push(path),
                     None if !plain => {
-                        if let Some((_, inputs)) = material.inputs(self) {
+                        if let Ok((_, inputs)) = material.inputs(self) {
                             material.set_inputs(self, taken(inputs));
                         }
                     }
@@ -328,10 +423,24 @@ impl Graphics {
             let files: Vec<_> = files.into_iter().map(|path| (Default::default(), path)).collect();
             self.reload_materials(&files);
         }
+        #[cfg(feature = "3d")]
+        if key.0 == ShaderKind::Effect && !plain {
+            let all = self.declared.effect_materials.iter();
+            let of_it: Vec<_> = all.filter(|(id, _)| *id == key.1).map(|(_, m)| *m).collect();
+            for material in of_it {
+                if let Ok(inputs) = kept_by(material, self) {
+                    material.set_inputs(self, taken(inputs));
+                }
+            }
+        }
     }
 
     pub(crate) fn undeclare(&mut self, key: ShaderKey) {
         self.declared.of.remove(&key);
+        #[cfg(feature = "3d")]
+        if key.0 == ShaderKind::Effect {
+            self.declared.effect_materials.retain(|(id, _)| *id != key.1);
+        }
     }
 
     /// Every error in shader `source` at once, and what it draws `at` a word
@@ -438,5 +547,88 @@ impl crate::ctx::Ctx {
         let all: Result<(), String> = done.into_iter().collect();
         all.map_err(|e| crate::error::Error::new(crate::error::ErrorKind::Shader, e).with_path(path))?;
         Ok(any)
+    }
+}
+
+#[cfg(all(test, feature = "3d"))]
+mod tests {
+    use crate::d3::ScreenEffect;
+    use crate::prelude::*;
+    use crate::render::{MaterialDesc, SpriteMaterialDesc, TargetEffect};
+
+    const TINT: &str = "
+var<private> strength: f32 = 1.0; // value 0 to 1
+var<private> tint: vec3f = vec3f(1.0, 0.0, 0.0); // value color
+var noise: texture_2d<f32>; // value
+fn effect(p: Pixel) -> vec3<f32> { return tint * strength * sample(noise, p.uv).r; }";
+
+    fn run(test: impl FnOnce(&mut Ctx)) {
+        Game::new("t", 1, 1).run_headless_with(0, test);
+    }
+
+    #[test]
+    fn a_screen_effect_has_its_values_in_its_material() {
+        run(|ctx| {
+            let effect = ctx.gfx.create_effect("tint", TINT);
+            let material = ctx.gfx.create_material(MaterialDesc::default());
+            let screen = ScreenEffect::new(effect).with_material(material);
+            assert_eq!(ctx.gfx.shader_value(screen, "strength"), Some(1.0.into()));
+            ctx.gfx.set_shader_value(screen, "strength", 0.0);
+            assert_eq!(ctx.gfx.shader_value(screen, "strength"), Some(0.0.into()));
+            let noise = ctx.gfx.create_texture(1, 1, &[255; 4]);
+            ctx.gfx.set_shader_image(screen, "noise", Some(noise));
+            let kept = ctx.gfx.material_desc(material).unwrap();
+            assert_eq!(kept.custom_textures[0], Some(noise));
+
+            let target = ctx.gfx.create_render_target(4, 4);
+            let other = ctx.gfx.create_material(MaterialDesc::default());
+            let into = TargetEffect::new(effect, target).with_material(other);
+            ctx.gfx.set_shader_value(into, "strength", 0.5);
+            assert_eq!(ctx.gfx.shader_value(into, "strength"), Some(0.5.into()));
+            assert_eq!(ctx.gfx.shader_value(screen, "strength"), Some(0.0.into()));
+            assert!(ctx.gfx.declared.told.is_empty(), "{:?}", ctx.gfx.declared.told);
+        });
+    }
+
+    #[test]
+    fn an_effect_read_again_keeps_its_values_by_name() {
+        run(|ctx| {
+            let effect = ctx.gfx.create_effect("tint", TINT);
+            let material = ctx.gfx.create_material(MaterialDesc::default());
+            let screen = ScreenEffect::new(effect).with_material(material);
+            ctx.gfx.set_shader_value(screen, "strength", 0.25);
+            let more = format!("var<private> first: vec4f = vec4f(0.0); // value\n{TINT}");
+            let values = crate::render::ShaderValues::read(&more).unwrap();
+            ctx.gfx.declare(super::DeclaresValues::key(effect), values);
+            assert_eq!(ctx.gfx.shader_value(screen, "strength"), Some(0.25.into()));
+            assert_eq!(ctx.gfx.shader_value(screen, "first"), Some(Vec4::ZERO.into()));
+            ctx.gfx.free(material);
+            assert!(ctx.gfx.declared.effect_materials.is_empty());
+        });
+    }
+
+    #[test]
+    fn what_has_no_shader_or_no_material_is_told_once() {
+        run(|ctx| {
+            let gfx = &mut ctx.gfx;
+            let effect = gfx.create_effect("tint", TINT);
+            let material = gfx.create_material(MaterialDesc::default());
+            for _ in 0..3 {
+                gfx.set_shader_value(material, "strength", 0.5);
+            }
+            assert_eq!(gfx.declared.told.len(), 1);
+            assert!(gfx.declared.told[0].contains("`strength`") && gfx.declared.told[0].contains("with_material"));
+            for _ in 0..3 {
+                gfx.set_shader_image(ScreenEffect::new(effect), "noise", None);
+            }
+            assert_eq!(gfx.declared.told.len(), 2);
+            let sprite = gfx.create_sprite_material(SpriteMaterialDesc::default());
+            gfx.set_shader_value(sprite, "strength", 0.5);
+            assert_eq!(gfx.declared.told.len(), 3);
+            // Freed is gone, as everywhere.
+            gfx.free(material);
+            gfx.set_shader_value(material, "other", 0.5);
+            assert_eq!(gfx.declared.told.len(), 3);
+        });
     }
 }

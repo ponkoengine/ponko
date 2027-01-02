@@ -275,8 +275,20 @@ ctx.gfx.set_shader_image(sea, "ripples", Some(waves));
 `ctx.load_material("materials/crate.json")` gives the material of a file, for what
 has it in a level: `ctx.gfx.set_shader_value(burning, "gone", 0.5)`.
 
+A material doesn't know which screen effect reads it, so for one of
+`passes.effects` or `passes.target_effects` pass the effect itself, which has
+both its shader and its material:
+
+```rust
+{{#include ../../tests/three.rs:effect_values}}
+```
+
+A screen effect of the 2D picture has its values in itself: `wave.params =
+ctx.gfx.shader_values(shock).numbers(&[...])` ([effects of your own](drawing.md#effects-of-your-own)).
+
 A name the shader doesn't have, because it was renamed, say, changes nothing
-and is told once in the console. `ctx.gfx.shader_values(shader)` lists what a
+and is told once in the console. So is a value for a material without a
+shader. `ctx.gfx.shader_values(shader)` lists what a
 shader declares. A change of the default reaches every material that doesn't
 set the value itself.
 
