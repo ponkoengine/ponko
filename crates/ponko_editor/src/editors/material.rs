@@ -101,7 +101,7 @@ const SECTIONS: [Section; 8] = [
         "light",
         icons::CLOUD_RAIN,
         "Weather and Light",
-        &["weathering", "unlit", "outlined"],
+        &["weathering", "sway", "light_through", "unlit", "outlined"],
         false,
     ),
     (
@@ -143,6 +143,8 @@ fn label(key: &str) -> Option<&'static str> {
         "sheen" => "Soft edge",
         "sheen_roughness" => "How wide",
         "weathering" => "Gets wet",
+        "sway" => "Moves in wind",
+        "light_through" => "Light through it",
         "unlit" => "Ignores light",
         "outlined" => "Outlines",
         "params" => "Values",

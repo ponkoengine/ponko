@@ -156,6 +156,61 @@ fn a_model_is_the_size_its_settings_say_with_its_clips_and_its_collider() {
     });
 }
 
+/// A triangle for each of these materials, its corners in `corners.bin`.
+fn plant(materials: Value) -> Vec<u8> {
+    let count = materials.as_array().map_or(0, Vec::len);
+    let face = |i: usize| json!({ "attributes": { "POSITION": 0 }, "material": i });
+    let faces: Vec<Value> = (0..count).map(face).collect();
+    let json = json!({
+        "asset": { "version": "2.0" },
+        "scene": 0,
+        "scenes": [{ "nodes": [0] }],
+        "nodes": [{ "mesh": 0 }],
+        "meshes": [{ "primitives": faces }],
+        "materials": materials,
+        "buffers": [{ "byteLength": 36, "uri": "corners.bin" }],
+        "bufferViews": [{ "buffer": 0, "byteLength": 36 }],
+        "accessors": [{ "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+            "min": [0.0, 0.0, 0.0], "max": [1.0, 1.0, 0.0] }],
+    });
+    json.to_string().into_bytes()
+}
+
+#[test]
+fn a_tree_moves_in_the_wind_and_its_leaves_let_light_through() {
+    let bark = json!([{ "name": "bark" }]);
+    let leaves = json!([{ "name": "leaves", "alphaMode": "MASK" }]);
+    let settings = import(json!({
+        "trees/*.gltf": { "sway": 1.0 },
+        "trees/shrub.gltf": { "sway": 2.0, "light_through": 0.2 },
+        "trees/wrong.gltf": { "light_through": 2.0 }
+    }));
+    let corners = [0.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0].map(f32::to_le_bytes);
+    let source = MemorySource::new("plants")
+        .with("corners.bin", corners.as_flattened().to_vec())
+        .with("trees/corners.bin", corners.as_flattened().to_vec())
+        .with("trees/bark.gltf", plant(bark.clone()))
+        .with("trees/leaves.gltf", plant(leaves.clone()))
+        .with("trees/shrub.gltf", plant(leaves.clone()))
+        .with("trees/wrong.gltf", plant(leaves.clone()))
+        .with("paper.gltf", plant(leaves))
+        .with("import.json", settings);
+    Game::new("t", 1, 1).run_headless_with(0, move |ctx| {
+        ctx.assets.add_source(source);
+        let mut of = |name: &str| {
+            let mesh = ctx.gfx.load_mesh(name);
+            let desc = ctx.gfx.mesh_material(mesh).and_then(|m| ctx.gfx.material_desc(m));
+            desc.map(|d| (d.sway, d.light_through)).expect("it has a material")
+        };
+        assert_eq!(of("trees/bark.gltf"), (1.0, 0.0), "bark is thick");
+        assert_eq!(of("trees/leaves.gltf"), (1.0, 0.5));
+        assert_eq!(of("trees/shrub.gltf"), (2.0, 0.2));
+        assert_eq!(of("paper.gltf"), (0.0, 0.0), "nothing is said of it");
+        let wrong = ctx.gfx.try_load_mesh("trees/wrong.gltf").unwrap_err().to_string();
+        assert!(wrong.contains("light_through") && wrong.contains("0 to 1"), "{wrong}");
+    });
+}
+
 #[test]
 fn a_sound_has_the_ends_the_volume_and_the_loop_its_settings_say() {
     let mut wav = b"RIFF".to_vec();

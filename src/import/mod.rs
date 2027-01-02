@@ -169,6 +169,11 @@ pub(crate) struct ModelSettings {
     pub up: Option<Up>,
     /// What bodies touch of it.
     pub collider: Option<Shape>,
+    /// How far the wind moves it (`MaterialDesc::sway` of its materials).
+    pub sway: Option<f32>,
+    /// How much light comes through its leaves (`MaterialDesc::light_through`
+    /// of the materials that are cut out or seen from both sides).
+    pub light_through: Option<f32>,
     #[serde(default)]
     pub clips: BTreeMap<String, ModelClip>,
 }
@@ -447,6 +452,11 @@ impl Settings for SoundSettings {
 impl Settings for ModelSettings {
     fn check(&self) -> Result<(), String> {
         is_size("scale", self.scale)?;
+        for (what, value, most) in [("sway", self.sway, 4.0), ("light_through", self.light_through, 1.0)] {
+            if let Some(v) = value.filter(|v| !(0.0..=most).contains(v)) {
+                return Err(format!("\"{what}\" is {v}: it must be from 0 to {most}"));
+            }
+        }
         for (name, clip) in &self.clips {
             let start = clip.start.unwrap_or(0.0);
             if !start.is_finite() || start < 0.0 || clip.end.is_some_and(|end| !(end > start && end.is_finite())) {

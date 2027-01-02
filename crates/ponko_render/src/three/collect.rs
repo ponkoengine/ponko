@@ -424,6 +424,8 @@ pub struct Frame3D {
     pub skins: SkinFrame,
     /// The global LOD settings to select with (set by the engine each frame).
     pub lod: LodSettings,
+    /// The wind this frame (set by the engine each frame).
+    pub wind: super::WindNow,
     /// Which models moved since last frame (when temporal antialiasing is on).
     pub motion: super::motion::Motion,
     /// Global illumination's probes and what they draw, when it's on (only

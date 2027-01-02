@@ -257,6 +257,16 @@ impl Sort {
         }
     }
 
+    /// How far the wind moves a model of it, as its settings say it.
+    fn sway(self) -> Option<f32> {
+        match self {
+            Self::Trees => Some(1.0),
+            Self::Rocks => None,
+            // They are low, and the wind bends what is high.
+            Self::Plants => Some(2.0),
+        }
+    }
+
     fn stem(self) -> &'static str {
         match self {
             Self::Trees => "forest",
@@ -282,9 +292,7 @@ pub fn begin(editor: &mut Editor, sort: Sort, rules: ScatterRules, pieces: &[Str
         let grown = sort.grown(tall);
         map.rules.scale = map.rules.scale.map(|scale| scale * grown);
     }
-    if let Some(solid) = sort.solid() {
-        make_solid(editor, pieces, solid);
-    }
+    settle(editor, pieces, sort);
     let project = editor.project.as_mut().ok_or("There is no project open")?;
     let name = project.free_name("scatter", sort.stem(), ".json");
     for (file, bytes) in map.files(&name) {
@@ -305,20 +313,34 @@ pub fn begin(editor: &mut Editor, sort: Sort, rules: ScatterRules, pieces: &[Str
     made.unwrap_or(Ok(()))
 }
 
-/// Has the models among `pieces` be solid, but for those of which something is
-/// said already.
-fn make_solid(editor: &mut Editor, pieces: &[String], solid: &str) {
+/// Has the models among `pieces` be solid and move in the wind as what `sort`
+/// says they are, but for those of which that is said already.
+fn settle(editor: &mut Editor, pieces: &[String], sort: Sort) {
     use crate::asset_settings::{self, In};
+    let solid = sort.solid().map(|solid| (["collider"], solid.into()));
+    let sway = sort.sway().map(|sway| (["sway"], sway.into()));
+    let wanted: Vec<([&str; 1], serde_json::Value)> = solid.into_iter().chain(sway).collect();
     let Some(project) = &editor.project else { return };
-    let path: &[&str] = &["collider"];
-    let is_open = |name: &&String| {
-        let said = asset_settings::said(project, &editor.asset_settings, In::Use, name);
-        !name.ends_with(".json") && said.is_ok_and(|said| asset_settings::at(&said.all, path).is_none())
+    let open = |name: &str| -> Vec<usize> {
+        let said = match asset_settings::said(project, &editor.asset_settings, In::Use, name) {
+            Ok(said) if !name.ends_with(".json") => said,
+            _ => return Vec::new(),
+        };
+        let unsaid = |i: &usize| asset_settings::at(&said.all, &wanted[*i].0).is_none();
+        (0..wanted.len()).filter(unsaid).collect()
     };
-    let models: Vec<String> = pieces.iter().filter(is_open).cloned().collect();
-    if !models.is_empty() {
-        let label = "Make the Models Solid".to_string();
-        asset_settings::change(editor, In::Use, &models, label, &|_| vec![(path, Some(solid.into()))]);
+    let open: std::collections::BTreeMap<String, Vec<usize>> = pieces
+        .iter()
+        .map(|name| (name.clone(), open(name)))
+        .filter(|(_, open)| !open.is_empty())
+        .collect();
+    if !open.is_empty() {
+        let models: Vec<String> = open.keys().cloned().collect();
+        let sets = |name: &str| {
+            let open = open.get(name).into_iter().flatten();
+            open.map(|i| (&wanted[*i].0[..], Some(wanted[*i].1.clone()))).collect()
+        };
+        asset_settings::change(editor, In::Use, &models, "Set up the Models".to_string(), &sets);
     }
 }
 

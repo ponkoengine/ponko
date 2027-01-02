@@ -229,7 +229,7 @@ fn start_form(editor: &mut Editor) -> impl FnOnce(&mut Ui) {
         ui.add_space(space::S);
         sections::hint(
             ui,
-            "For a whole meadow that sways, add the component Grass to the terrain.",
+            "For a whole meadow of grass, add the component Grass to the terrain.",
         );
     }
 }

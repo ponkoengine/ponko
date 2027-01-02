@@ -226,6 +226,8 @@ impl Graphics {
             double_sided: file.double_sided.unwrap_or_default(),
             unlit: file.unlit.unwrap_or_default(),
             weathering: unit("weathering", file.weathering, look),
+            sway: file.sway.unwrap_or_default().clamp(0.0, 4.0),
+            light_through: unit("light_through", file.light_through, look),
             outlined: file.outlined.unwrap_or(true),
             layers: layers(file, look),
             texture_transform: literal!(TextureTransform {

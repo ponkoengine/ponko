@@ -70,6 +70,10 @@ struct Frame {
     land: vec4<f32>,       // rgb: the land past the end of the level (`Sky::land_color`), linear; w: 0
     toon: vec4<f32>,       // light in steps (see ponko_toon): steps (0: smooth), softness, rim; w: 1 when corners snap to pixels
     outline: array<vec4<f32>, 2>, // see outline.wgsl: [0] rgb, width in pixels; [1] fold in radians, distance, large pixels (1), 0
+    // The wind (see ponko_gust): [0] velocity along x and z, gusts, 0; [1] how
+    // far its gusts have gone, now and last frame; [2] added to the game's x
+    // and z for coordinates that last when the world's origin moves, 0, 0.
+    wind: array<vec4<f32>, 3>,
 };
 
 struct MaterialData {
@@ -414,6 +418,51 @@ fn motion_frame_time() -> vec4<f32> {
 fn ponko_elapsed_time_wrapped(period_seconds: u32) -> f32 {
     let i = select(0u, 1u, drawing_last_frame());
     return f32(frame.time_seconds[i] % max(period_seconds, 1u)) + frame.time_fraction[i];
+}
+
+// How hard the wind (`Scene3D::wind`) blows at `at` (x and z of a position
+// as `vertex` has it), about 0 to 1.5: 0.55 where it blows steadily. Grass and
+// trees move by it, so a gust runs through all of them.
+fn ponko_gust(at: vec2<f32>) -> f32 {
+    let lasting = at + frame.render_origin.xz + frame.wind[2].xy;
+    let gone = select(frame.wind[1].xy, frame.wind[1].zw, drawing_last_frame());
+    let gust = noise2((lasting - gone) * 0.11);
+    let ripple = noise2((lasting - gone * 1.3) * 0.7 + 31.0);
+    return mix(0.55, gust * gust * 1.5 + ripple * 0.25, frame.wind[0].z);
+}
+
+// Called in `vertex`: the vertex of a tree, a bush or a flower as the wind
+// has moved it (`MaterialDesc::sway` does this on its own). `much` is how
+// far: 1 as a tree. Vertices at one place stay at one place, whatever their
+// normals are.
+fn ponko_sway(rest: Vertex, much: f32) -> Vertex {
+    var v = rest;
+    let speed = length(frame.wind[0].xy);
+    if much <= 0.0 || speed <= 0.0 { return v; }
+    let along = frame.wind[0].xy / speed;
+    let strength = (1.0 - exp(-speed * 0.15)) * much;
+    // All of it is in one gust, and no two next to each other are in step.
+    let gust = ponko_gust(v.origin.xz);
+    let lasting = v.origin.xz + frame.render_origin.xz + frame.wind[2].xy;
+    let own = noise2(lasting * 0.9) * 12.0;
+    let time = motion_frame_time().x;
+    let from_foot = v.position - v.origin;
+    let high = max(from_foot.y, 0.0);
+    let wide = length(from_foot.xz);
+    // The trunk: it leans with the wind and swings back.
+    let lean = 0.07 * strength * pow(high, 1.25) * (gust + 0.3 * sin(time * 1.3 + own));
+    v.position.x += along.x * lean;
+    v.position.z += along.y * lean;
+    v.position.y -= lean * lean / max(2.0 * high, 0.01);
+    // The branches: up and down, each side of the crown in its own time.
+    let limb = 0.06 * strength * min(wide, 4.0) * (0.4 + 0.6 * gust) * smoothstep(0.0, 0.5, high);
+    let swing = sin(time * 2.1 + own + dot(from_foot, vec3<f32>(0.9, 0.7, 1.1)));
+    v.position += vec3<f32>(along.x * 0.5, 1.0, along.y * 0.5) * (limb * swing);
+    // The leaves: a quick shiver across the wind.
+    let shiver = 0.02 * strength * (0.3 + gust) * smoothstep(0.05, 0.6, wide) * smoothstep(0.0, 0.5, high);
+    let flutter = sin(time * 7.3 + own + dot(from_foot, vec3<f32>(7.1, 5.3, 6.7)));
+    v.position += vec3<f32>(-along.y, 0.4, along.x) * (shiver * flutter);
+    return v;
 }
 
 // The normal (X along +u, Y up the image, Z out of the surface) in a texel
@@ -845,6 +894,7 @@ fn punctual_light(s: Surface) -> vec3<f32> {
     let offset = cluster_word(cell * 2u);
     let count = cluster_word(cell * 2u + 1u);
     let toon = ponko_toon();
+    let thin = any(ponko_translucency_value > vec3<f32>(0.0));
     var sum = vec3<f32>(0.0);
     for (var i = 0u; i < count; i++) {
         let id = i32(cluster_word(offset + i));
@@ -869,7 +919,7 @@ fn punctual_light(s: Surface) -> vec3<f32> {
         attenuation *= select(window * window / max(d2, 1.0), window / max(d2, 1e-4), physical);
         let color = textureLoad(punctual_records, vec2<i32>(1, id), 0);
         if shadow_info.y >= 0.0 && attenuation > 0.0 {
-            let backlight = MATERIAL_LAYERS && (transmission.diffuse > 0.0 || transmission.scatter > 0.0)
+            let backlight = (thin || (MATERIAL_LAYERS && (transmission.diffuse > 0.0 || transmission.scatter > 0.0)))
                 && dot(s.normal, l) < 0.0;
             let bias_normal = select(s.normal, -s.normal, backlight);
             let lit = punctual_shadow(i32(shadow_info.y), shadow_info.z, pr.xyz, s.world, bias_normal, cone.w <= -1.0);
@@ -879,6 +929,7 @@ fn punctual_light(s: Surface) -> vec3<f32> {
             attenuation = select(attenuation, ponko_toon_rings(attenuation, toon), toon.x > 0.0) * through;
         }
         sum += direct_light(s, l, color.rgb * attenuation);
+        if thin { sum += ponko_translucency_value * color.rgb * (attenuation * ponko_light_through(s, l)); }
     }
     return sum;
 }
@@ -1097,17 +1148,29 @@ fn environment_light(s: Surface, f0: vec3<f32>) -> vec3<f32> {
     return (diffuse * s.albedo * (1.0 - s.metallic) + specular * (f0 * brdf.x + brdf.y) * ponko_specular_occlusion_value) * s.occlusion;
 }
 
+// How much of a light from direction `l` a thin surface sends on through: as
+// it falls on its back, and more toward an eye that looks into the light.
+fn ponko_light_through(s: Surface, l: vec3<f32>) -> f32 {
+    let back = max(dot(-s.normal, l), 0.0);
+    // Diffuse through a thin layer, and a forward lobe around the light.
+    let forward = pow(clamp(dot(s.view, -l), 0.0, 1.0), 8.0);
+    return (back + forward * 0.6 * (0.3 + 0.7 * back)) / PI;
+}
+
 // The light a translucent surface (`ponko_set_translucency`) lets through
 // from behind: the sun at `sun` (its shadows and clouds applied) on its
 // back side, part of it scattered forward toward the viewer looking into
 // the light, and the sky's light from behind it.
 fn ponko_translucent_light(s: Surface, sun: f32) -> vec3<f32> {
-    let l = frame.sun_dir.xyz;
-    let back = max(dot(-s.normal, l), 0.0);
-    // Diffuse through a thin layer, and a forward lobe around the light.
-    let forward = pow(clamp(dot(s.view, -l), 0.0, 1.0), 8.0);
-    let sun_through = frame.sun_color.rgb * sun * (back + forward * 0.6 * (0.3 + 0.7 * back)) / PI;
-    let sky_through = environment_sample(0.0, -s.normal, 0.0, true) * s.occlusion;
+    let sun_through = frame.sun_color.rgb * sun * ponko_light_through(s, frame.sun_dir.xyz);
+    var sky_through = environment_sample(0.0, -s.normal, 0.0, true) * s.occlusion;
+    // Where bounced light says that the sky isn't (indoors), none comes
+    // through. The underside of a leaf outdoors gets a third of the sky's.
+    if bounced_light.a > 0.0 {
+        let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
+        let there = clamp(3.0 * dot(bounced_light.rgb, luma) / max(dot(sky_through, luma), 1e-4), 0.0, 1.0);
+        sky_through *= mix(1.0, max(there, frame.gi[0].y % 2.0), bounced_light.a);
+    }
     return ponko_translucency_value * (sun_through + sky_through);
 }
 

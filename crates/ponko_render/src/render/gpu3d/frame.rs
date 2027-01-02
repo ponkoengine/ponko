@@ -122,6 +122,8 @@ pub(super) struct FrameUniform {
     pub(super) toon: [f32; 4],
     /// The outlines (`Outline::uniform`).
     pub(super) outline: [[f32; 4]; 2],
+    /// The wind (`WindNow::uniform`).
+    pub(super) wind: [[f32; 4]; 3],
 }
 
 /// `m` (world to clip) as seen from `origin` instead of zero: `m` times the
@@ -332,6 +334,7 @@ mod tests {
             land,
             toon,
             outline,
+            wind,
         );
         let names: Vec<&str> = rust.iter().map(|(name, _)| *name).collect();
         assert_eq!(names, declared_fields(), "every field of FrameUniform is listed here");

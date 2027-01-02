@@ -242,7 +242,9 @@ pub(super) fn vertex_past(user: &str, source: &str) -> VertexPast {
         || !(user.contains("motion_frame_time")
             || user.contains("motion_item")
             || user.contains("drawing_last_frame")
-            || user.contains("ponko_elapsed_time_wrapped"))
+            || user.contains("ponko_elapsed_time_wrapped")
+            || user.contains("ponko_gust")
+            || user.contains("ponko_sway"))
     {
         return VertexPast::default();
     }

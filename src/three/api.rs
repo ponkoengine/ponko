@@ -7,7 +7,7 @@ use std::ops::Range;
 
 use glam::Vec3;
 
-use super::gpu_material::{GpuMaterialDesc, LAYERED_MULTI_UV_SHADER, MULTI_UV_SHADER};
+use super::gpu_material::{GpuMaterialDesc, LAYERED_MULTI_UV_SHADER, MULTI_UV_SHADER, SWAYING_SHADER};
 use super::{
     AnimationClip, Material, MaterialDesc, Mesh, MeshData, MeshMorph, MeshSkin, Shader, SharedImage, Skeleton, gltf,
 };
@@ -1995,6 +1995,8 @@ impl Graphics {
             self.assets3d.multi_uv_shaders[usize::from(gpu.layered)]
         } else if gpu.layered {
             self.assets3d.layered_shader
+        } else if gpu.sways {
+            self.assets3d.swaying_shader
         } else {
             None
         };
@@ -2217,6 +2219,11 @@ impl Graphics {
     /// Makes a specialized built-in shader when a material first needs it.
     fn prepare_material_shader(&mut self, gpu: &mut GpuMaterialDesc) {
         let (cached, name, source) = match (gpu.layered, gpu.uv.is_some()) {
+            (false, false) if gpu.sways => (
+                &mut self.assets3d.swaying_shader,
+                "built-in shader that sways in the wind",
+                SWAYING_SHADER,
+            ),
             (false, false) => return,
             (true, false) => (
                 &mut self.assets3d.layered_shader,
@@ -2789,6 +2796,8 @@ impl Graphics {
                 if old.is_none() {
                     desc.weathering = m.weathering;
                 }
+                desc.sway = m.sway;
+                desc.light_through = m.light_through;
                 desc.layers = m.layers.with_maps(m.layer_maps.map(texture));
                 desc.texture_transform = m.texture_transform;
                 desc.texture_transform_overrides = m.texture_transform_overrides;
@@ -3627,12 +3636,15 @@ impl Ctx {
             crate::profile_scope!("render/collect/target_views");
             self.collect_views_of(&skins, fallback, &captures);
         }
+        let lasting = super::grass::lasting(self.gfx.world_origin().position());
         let Some(renderer) = self.gfx.renderer.as_mut() else {
             return;
         };
         self.gfx.frame3d.size_limit = renderer.max_texture_size();
         self.gfx.frame3d.environment.clone_from(&self.scene3d.environment);
         self.gfx.frame3d.lod = self.scene3d.lod;
+        let (frame, dt) = (self.time.frame(), self.time.frame_dt());
+        self.gfx.frame3d.wind.step(self.scene3d.wind, lasting, frame, dt);
         self.gfx.frame3d.lod_dt = Some(self.time.frame_dt());
         self.gfx.frame3d.motion.enabled = motion;
         // What shows through walls must be drawn behind them.

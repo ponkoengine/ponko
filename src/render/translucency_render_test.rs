@@ -113,6 +113,54 @@ fn the_sky_lights_a_translucent_cards_shaded_side() {
     );
 }
 
+/// The same two cards without a shader, by `MaterialDesc::light_through`,
+/// with a lamp over each that casts shadows and, if `between`, a board
+/// between the left card and its lamp.
+fn lamps(between: bool) -> Option<(f32, f32)> {
+    let mut stage = Stage::new()?;
+    let card = |through: f32| {
+        MaterialDesc::color(Color::rgb(0.3, 0.6, 0.15))
+            .with_roughness(0.9)
+            .with_double_sided(true)
+            .with_light_through(through)
+    };
+    let leaf = stage.mesh(&MeshData::plane(1.0), card(0.5));
+    let opaque = stage.mesh(&MeshData::plane(1.0), card(0.0));
+    let (left, right) = (vec3(-0.7, 1.0, 0.0), vec3(0.7, 1.0, 0.0));
+    for (mesh, at) in [(leaf, left), (opaque, right)] {
+        stage.ctx.world.spawn((Transform3D::at(at), Model::new(mesh)));
+        let lamp = crate::d3::PointLight {
+            intensity: 8.0,
+            shadows: true,
+            ..Default::default()
+        };
+        stage.ctx.world.spawn((Transform3D::at(at + vec3(0.0, 1.5, 0.0)), lamp));
+    }
+    if between {
+        let board = stage.cube(Color::rgb(0.5, 0.5, 0.5));
+        stage.block(board, vec3(-1.6, 1.7, -0.9), vec3(0.9, 1.8, 0.9));
+    }
+    let scene = &mut stage.ctx.scene3d;
+    scene.lighting.sun_intensity = 0.0;
+    scene.lighting.ambient_intensity = 0.0;
+    scene.lighting.shadows = true;
+    scene.camera.position = vec3(0.0, -1.2, 0.01);
+    scene.camera.look_at(vec3(0.0, 1.0, 0.0));
+    let image = stage.settled(4);
+    let light = [left, right].map(|at| luma(stage.color_at(&image, at)));
+    stage.finish();
+    Some((light[0], light[1]))
+}
+
+#[test]
+fn a_lamp_shines_through_a_leaf_unless_something_is_between() {
+    let Some((leaf, opaque)) = lamps(false) else { return };
+    assert!(leaf > opaque + 20.0, "the leaf glows: {leaf} vs {opaque}");
+    assert!(opaque < 8.0, "what is thick does not: {opaque}");
+    let (leaf, _) = lamps(true).expect("it ran above");
+    assert!(leaf < 8.0, "a board between them stops the light: {leaf}");
+}
+
 /// A glossy floor tile whose `surface` keeps `custom[0].x` of the reflected
 /// sky; the camera looks at it at a grazing angle.
 const GLOSS: &str = "

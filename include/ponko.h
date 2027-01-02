@@ -374,7 +374,7 @@
 
 #define PONKO_QUERY_FILTER_EX_VERSION 1
 
-#define PONKO_MATERIAL_DESC_EX_VERSION 8
+#define PONKO_MATERIAL_DESC_EX_VERSION 9
 
 #define PONKO_TEXTURE_MAP_COUNT 21
 
@@ -4947,6 +4947,8 @@ typedef struct PonkoMaterialDescEx {
   float weathering;
   float fog_limit;
   float in_front;
+  float sway;
+  float light_through;
 } PonkoMaterialDescEx;
 
 typedef struct PonkoNavBakeSettingsEx {

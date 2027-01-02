@@ -3114,6 +3114,15 @@ static void descriptors_setup(PonkoCtx* ctx, void* user) {
     d.version = 4;
     d.struct_size = offsetof(PonkoMaterialDescEx, texture_transform);
     CHECK(ponko_ctx_update_material_ex(ctx, m, &d) == PONKO_OK);
+    /* Version 9: what the wind moves and light comes through. */
+    d.version = PONKO_MATERIAL_DESC_EX_VERSION;
+    d.struct_size = sizeof d;
+    CHECK(ponko_material_desc_ex_defaults(&d) == PONKO_OK && d.sway == 0 && d.light_through == 0);
+    d.sway = 1.0f;
+    d.light_through = .5f;
+    CHECK(ponko_ctx_update_material_ex(ctx, m, &d) == PONKO_OK);
+    d.light_through = 1.5f;
+    CHECK(ponko_ctx_update_material_ex(ctx, m, &d) == PONKO_INVALID_ARGUMENT);
     /* Version 6: the material and frame input blocks. */
     d.version = PONKO_MATERIAL_DESC_EX_VERSION;
     d.struct_size = sizeof d;
