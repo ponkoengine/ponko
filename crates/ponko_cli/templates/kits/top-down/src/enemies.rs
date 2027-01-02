@@ -104,7 +104,6 @@ impl Plugin for Enemies {
 
 fn slimes(ctx: &mut Ctx) {
     let dt = ctx.time.dt();
-    let mut hopped = Vec::new();
     for (e, enemy, velocity, slime) in ctx
         .world
         .query::<(Entity, &Enemy, &mut d2::Velocity, &mut Slime)>()
@@ -113,15 +112,12 @@ fn slimes(ctx: &mut Ctx) {
         slime.clock -= dt;
         if slime.clock <= 0.0 && slime.clock + dt > 0.0 {
             velocity.linear = enemy.way * slime.speed;
-            hopped.push(e);
+            ctx.later.run(move |ctx| effects::squash(ctx, e, vec2(0.7, 1.4)));
         } else if slime.clock < -0.4 {
             slime.clock = slime.rest;
         } else if slime.clock > 0.0 {
             velocity.linear = velocity.linear.move_towards(Vec2::ZERO, 500.0 * dt);
         }
-    }
-    for e in hopped {
-        effects::squash(ctx, e, vec2(0.7, 1.4));
     }
 }
 
@@ -138,7 +134,7 @@ fn wasps(ctx: &mut Ctx) {
 fn mushrooms(ctx: &mut Ctx) {
     let Some((_, target)) = player::find(ctx) else { return };
     let dt = ctx.time.dt();
-    let mut spits = Vec::new();
+    let sound = ctx.world.resource::<Sounds>().spit;
     for (e, t, velocity, mushroom) in ctx
         .world
         .query::<(Entity, &d2::Transform, &mut d2::Velocity, &mut Mushroom)>()
@@ -149,14 +145,13 @@ fn mushrooms(ctx: &mut Ctx) {
         if mushroom.clock <= 0.0 {
             mushroom.clock = mushroom.every;
             let way = (target - t.position).normalize_or_zero();
-            spits.push((e, t.position + way * 8.0, way * mushroom.spore_speed));
+            let (at, speed) = (t.position + way * 8.0, way * mushroom.spore_speed);
+            ctx.audio.play(sound);
+            ctx.later.run(move |ctx| {
+                effects::squash(ctx, e, vec2(1.3, 0.7));
+                shots::shoot(ctx, "prefabs/spore.json", at, speed, 1);
+            });
         }
-    }
-    for (e, at, speed) in spits {
-        effects::squash(ctx, e, vec2(1.3, 0.7));
-        shots::shoot(ctx, "prefabs/spore.json", at, speed, 1);
-        let sound = ctx.world.resource::<Sounds>().spit;
-        ctx.audio.play(sound);
     }
 }
 

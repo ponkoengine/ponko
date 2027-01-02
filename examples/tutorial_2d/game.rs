@@ -341,8 +341,7 @@ fn menu(ctx: &mut Ctx) {
     if quit {
         ctx.quit();
     }
-    let done: Vec<LevelDone> = ctx.events.read::<LevelDone>().to_vec();
-    if let Some(last) = done.last() {
+    if let Some(last) = ctx.events.read::<LevelDone>().last() {
         let text = format!("You found {} of {} coins!", last.coins, last.total);
         ctx.ui.set_text(title.message, text);
         open(ctx, title);
@@ -400,7 +399,7 @@ impl Plugin for Saves {
 
 /// Frame system: a finished level updates the progress and saves it.
 fn save_progress(ctx: &mut Ctx) {
-    let done: Vec<LevelDone> = ctx.events.read::<LevelDone>().to_vec();
+    let done = ctx.events.read::<LevelDone>();
     if done.is_empty() {
         return;
     }

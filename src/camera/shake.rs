@@ -216,8 +216,10 @@ impl crate::ctx::Ctx {
     /// [`Phase::Late`](crate::game::Phase::Late) and is gone again when the
     /// next frame starts. With reduced motion
     /// ([`Ui::set_reduced_motion`](crate::ui::Ui::set_reduced_motion)) nothing
-    /// shakes. How far and how long is up to the [`CameraShake`] resource,
-    /// which the first call makes if the game didn't.
+    /// shakes, nor in a tick that a rollback runs again. How far and how long
+    /// is up to the [`CameraShake`] resource, which the first call makes if
+    /// the game didn't. In a loop over entities or events:
+    /// [`ctx.later.shake_camera`](crate::later::Later::shake_camera).
     ///
     /// ```
     /// use ponko::prelude::*;
@@ -232,6 +234,10 @@ impl crate::ctx::Ctx {
     /// # Game::new("t", 1, 1).system(feel_hits).run_headless(0);
     /// ```
     pub fn shake_camera(&mut self, trauma: f32) {
+        // It shook the first time.
+        if self.net.is_resimulating() {
+            return;
+        }
         if self.world.get_resource::<CameraShake>().is_none() {
             self.world.insert_resource(CameraShake::default());
         }

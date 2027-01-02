@@ -83,7 +83,7 @@ pub fn sparkle(ctx: &mut Ctx, at: Vec2, color: Color, count: usize) {
 
 /// A number that rises from who was hit.
 pub fn number(ctx: &mut Ctx, over: Entity, number: u32) {
-    let label = ctx.ui.label(ctx.ui.world_layer(), &number.to_string()).style("number");
+    let label = ctx.ui.label(ctx.ui.world_layer(), number.to_string()).style("number");
     let label = label.pin_to(over, vec2(0.0, -10.0)).for_seconds(0.6).id();
     ctx.ui.animate(label, UiTween::offset(vec2(0.0, -36.0)).seconds(0.6));
 }

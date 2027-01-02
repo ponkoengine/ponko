@@ -1031,8 +1031,9 @@ fn run_one(s: &mut System, ctx: &mut Ctx, timing_index: usize) {
     if let Some(access) = check {
         crate::access::end_check(ctx, s.name, access);
     }
-    ctx.events.enter(0);
+    // As the system: what it left for later reads events where it stopped.
     ctx.apply_commands();
+    ctx.events.enter(0);
     // The system's own changes (and its commands, just applied) belong to
     // the tick that ends here, so it won't be shown them next time; every
     // other system will. Code outside systems sees everything.

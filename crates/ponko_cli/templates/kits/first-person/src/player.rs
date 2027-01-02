@@ -81,9 +81,8 @@ fn look(ctx: &mut Ctx) {
     if let Some(player) = new {
         // A new level: it looks where the player in the level looks.
         let front = player.rotation * Vec3::Z;
-        let mut eyes = FirstPersonCamera::default();
-        eyes.yaw = (-front.x).atan2(-front.z);
-        ctx.world.insert_resource(eyes);
+        let yaw = (-front.x).atan2(-front.z);
+        ctx.world.insert_resource(FirstPersonCamera { yaw, ..Default::default() });
     }
     let Ok(body) = ctx.world.query::<&Character>().filter::<With<Player>>().single() else {
         // The title's camera is in its level.

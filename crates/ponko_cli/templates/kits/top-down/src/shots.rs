@@ -43,7 +43,6 @@ pub fn shoot(ctx: &mut Ctx, prefab: &str, at: Vec2, speed: Vec2, damage: u32) {
 /// A shot looks along the way of this tick, so a fast one jumps over nothing.
 fn fly(ctx: &mut Ctx) {
     let dt = ctx.time.dt();
-    let mut hits = Vec::new();
     for (e, t, shot) in ctx.world.query::<(Entity, &mut d2::Transform, &mut Shot)>().iter() {
         let target = if shot.hits_player { "player" } else { "enemy" };
         let mut filter = d2::QueryFilter::default().layers(["default", target]);
@@ -58,20 +57,23 @@ fn fly(ctx: &mut Ctx) {
         }
         if let Some(hit) = hit {
             shot.through.push(hit.entity);
-            hits.push((e, hit.entity, hit.point, shot.clone()));
+            let shot = shot.clone();
+            ctx.later.run(move |ctx| strike(ctx, e, &shot, hit.entity, hit.point));
         }
     }
-    for (e, thing, at, shot) in hits {
-        // Walls stop them all.
-        if !(shot.goes_through && ctx.world.has::<Enemy>(thing)) {
-            ctx.world.despawn(e);
-        }
-        let color = if shot.hits_player { 0xe4572e } else { 0x8fd3e8 };
-        effects::sparkle(ctx, at, Color::hex(color), 5);
-        if ctx.world.has::<Enemy>(thing) {
-            enemies::hit(ctx, thing, shot.damage, shot.speed);
-        } else if ctx.world.has::<Player>(thing) {
-            player::hurt(ctx, at - shot.speed);
-        }
+}
+
+/// The shot `e` has reached `thing` at `at`.
+fn strike(ctx: &mut Ctx, e: Entity, shot: &Shot, thing: Entity, at: Vec2) {
+    // Walls stop them all.
+    if !(shot.goes_through && ctx.world.has::<Enemy>(thing)) {
+        ctx.world.despawn(e);
+    }
+    let color = if shot.hits_player { 0xe4572e } else { 0x8fd3e8 };
+    effects::sparkle(ctx, at, Color::hex(color), 5);
+    if ctx.world.has::<Enemy>(thing) {
+        enemies::hit(ctx, thing, shot.damage, shot.speed);
+    } else if ctx.world.has::<Player>(thing) {
+        player::hurt(ctx, at - shot.speed);
     }
 }

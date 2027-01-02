@@ -119,32 +119,26 @@ pub fn arrive(ctx: &mut Ctx, prefab: &str, place: Vec2, beside: Vec2) {
 
 fn arrive_now(ctx: &mut Ctx) {
     let dt = ctx.time.dt();
-    let mut now = Vec::new();
     for (e, t, ring) in ctx.world.query::<(Entity, &d2::Transform, &mut Arriving)>().iter() {
         ring.left -= dt;
         if ring.left <= 0.0 {
-            now.push((e, t.position, ring.prefab.clone()));
-        }
-    }
-    for (ring, at, prefab) in now {
-        ctx.world.despawn(ring);
-        effects::dust(ctx, at, 8);
-        if let Err(e) = ctx.spawn_prefab(&prefab, at) {
-            ponko::error!("{e}");
+            let at = t.position;
+            ctx.commands.despawn(e);
+            ctx.later.spawn_prefab(&ring.prefab, at);
+            ctx.later.run(move |ctx| effects::dust(ctx, at, 8));
         }
     }
 }
 
 fn finished(ctx: &mut Ctx) {
-    let gates: Vec<Entity> = ctx.world.query::<(Entity, &Gate)>().iter().map(|(e, _)| e).collect();
     let sounds = *ctx.world.resource::<Sounds>();
-    if gates.is_empty() {
+    if ctx.world.query::<&Gate>().is_empty() {
         ctx.audio.play(sounds.win);
         level::win(ctx);
         return;
     }
-    for gate in gates {
-        crate::things::open(ctx, gate);
+    for (gate, _) in ctx.world.query::<(Entity, &Gate)>().iter() {
+        ctx.later.run(move |ctx| crate::things::open(ctx, gate));
     }
     ctx.audio.play(sounds.gate);
     ctx.ui.toast("The gate is open");

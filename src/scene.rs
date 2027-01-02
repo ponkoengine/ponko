@@ -375,6 +375,7 @@ impl Ctx {
             return Err(e);
         }
         self.commands = self.world.commands();
+        self.later.clear();
         self.scene_loads += 1;
         self.open_levels.clear();
         self.ui.forget_pins();

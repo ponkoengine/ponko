@@ -124,7 +124,7 @@ pub fn slash(ctx: &mut Ctx, at: Vec3, front: Vec3) {
 
 /// A number that rises from who was hit.
 pub fn number(ctx: &mut Ctx, over: Entity, number: u32) {
-    let label = ctx.ui.label(ctx.ui.world_layer(), &number.to_string()).style("number");
+    let label = ctx.ui.label(ctx.ui.world_layer(), number.to_string()).style("number");
     let label = label.pin_to(over, Vec3::Y * 2.2).for_seconds(0.7).id();
     ctx.ui.animate(label, ponko::ui::UiTween::offset(vec2(0.0, -46.0)).seconds(0.7));
 }
@@ -137,8 +137,8 @@ pub fn flash(ctx: &mut Ctx, model: Entity) {
 
 /// Every new `Fire` gets its flames.
 fn light_fires(ctx: &mut Ctx) {
-    let new: Vec<Entity> = ctx.world.query::<Entity>().filter::<Added<Fire>>().iter().collect();
-    for fire in new {
+    let glow = ctx.gfx.load_texture("shape:glow");
+    for fire in ctx.world.query::<Entity>().filter::<Added<Fire>>().iter() {
         let colors = ParticleGradient::new(vec![
             (0.0, Color::rgba(1.0, 0.75, 0.3, 1.0)),
             (0.4, Color::rgba(1.0, 0.35, 0.06, 0.9)),
@@ -154,9 +154,9 @@ fn light_fires(ctx: &mut Ctx) {
             .with_size(0.28, 0.5)
             .with_size_over_life(ParticleCurve::new(vec![(0.0, 1.0), (1.0, 0.1)]))
             .with_color_over_life(colors)
-            .with_texture(Some(ctx.gfx.load_texture("shape:glow")))
+            .with_texture(Some(glow))
             .with_blend(ParticleBlend::Additive);
-        ctx.world.insert(fire, ParticleEmitter::new(flames));
+        ctx.commands.insert(fire, ParticleEmitter::new(flames));
     }
 }
 

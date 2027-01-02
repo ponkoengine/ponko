@@ -326,7 +326,12 @@ impl Ctx {
     /// - It is output, not part of the simulation: its entity has an id of
     ///   its own kind ([`World::spawn_derived`](ponko_ecs::World::spawn_derived))
     ///   and isn't in the world hash. So a player may see an effect that
-    ///   others don't, in a lockstep or rollback session too.
+    ///   others don't, in a lockstep or rollback session too. A
+    ///   rollback takes back the effects of the ticks it runs again; those that
+    ///   play again go on where they were.
+    ///
+    /// In a loop over entities or events, which has a part of `ctx`:
+    /// [`ctx.later.play_effect`](crate::later::Later::play_effect).
     ///
     /// # Panics
     /// For settings `ParticleEmitter::new` refuses.

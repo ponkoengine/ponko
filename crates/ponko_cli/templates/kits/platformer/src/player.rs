@@ -106,17 +106,16 @@ fn control(ctx: &mut Ctx) {
     let dash = ctx.input.action_pressed("dash");
     let steer = if stick.x.abs() > 0.3 { stick.x.signum() } else { 0.0 };
 
-    let players: Vec<Entity> = ctx.world.query::<(Entity, &Player)>().iter().map(|(e, _)| e).collect();
-    for e in players {
+    let sounds = *ctx.world.resource::<Sounds>();
+    let time = &ctx.time;
+    let dt = time.dt();
+    let mut players = ctx.world.query::<(Entity, &mut Player, &mut d2::Character, &d2::Transform)>();
+    for (e, player, body, t) in players.iter() {
         // Down and jump: through a plank.
         if stick.y > 0.6 && jump && ctx.physics.drop_through(e) {
             continue;
         }
-        let mut found = ctx.world.query::<(&mut Player, &mut d2::Character, &d2::Transform)>();
-        let Some((player, body, at)) = found.get(e) else {
-            continue;
-        };
-        let (time, dt, at) = (&ctx.time, ctx.time.dt(), at.position);
+        let at = t.position;
         player.home.get_or_insert(at);
         if body.grounded {
             player.dash_ready = true;
@@ -125,20 +124,15 @@ fn control(ctx: &mut Ctx) {
 
         // The dash goes straight on, without falling.
         player.dash.set_seconds(numbers.dash_again_seconds);
-        let mut puff = None;
         if dash && player.dash_ready && player.dash.try_use(time) {
             player.dash_ready = false;
             player.dashed.mark(time);
-            puff = Some((at, "dash"));
+            ctx.audio.play(sounds.dash);
+            ctx.later.run(move |ctx| effects::dust(ctx, at, 6));
         }
         if player.dashed.within(time, numbers.dash_seconds) {
             body.velocity = vec2(player.facing * numbers.dash_speed, 0.0);
             body.gravity_scale = 0.0;
-            if let Some((at, _)) = puff {
-                effects::dust(ctx, at, 6);
-                let sound = ctx.world.resource::<Sounds>().dash;
-                ctx.audio.play(sound);
-            }
             continue;
         }
 
@@ -157,18 +151,19 @@ fn control(ctx: &mut Ctx) {
             player.on_wall.mark(time);
             body.velocity.y = body.velocity.y.min(numbers.wall_slide_speed);
         }
+        let mut puff = None;
         if jump && player.on_wall.within(time, 0.12) && !body.grounded {
             body.velocity = vec2(-player.wall * numbers.wall_jump_push, -numbers.jump_speed);
             player.facing = -player.wall;
             player.pushed_off.mark(time);
             player.on_wall.clear();
             player.rising = true;
-            puff = Some((at + vec2(player.wall * 5.0, 4.0), "jump"));
+            puff = Some(at + vec2(player.wall * 5.0, 4.0));
         } else if jump && !body.grounded && body.coyote_left <= 0.0 && player.air_jumps > 0 {
             player.air_jumps -= 1;
             body.velocity.y = -numbers.jump_speed;
             player.rising = true;
-            puff = Some((at + vec2(0.0, 7.0), "jump"));
+            puff = Some(at + vec2(0.0, 7.0));
         } else if jump {
             // Also just before it lands, and just after it left the ground.
             body.jump(numbers.jump_speed);
@@ -181,10 +176,9 @@ fn control(ctx: &mut Ctx) {
         }
         body.gravity_scale = if body.velocity.y > 0.0 { numbers.fall_gravity } else { 1.0 };
         player.falling = body.velocity.y;
-        if let Some((at, _)) = puff {
-            effects::dust(ctx, at, 5);
-            let sound = ctx.world.resource::<Sounds>().jump;
-            ctx.audio.play(sound);
+        if let Some(at) = puff {
+            ctx.audio.play(sounds.jump);
+            ctx.later.run(move |ctx| effects::dust(ctx, at, 5));
         }
     }
 }
@@ -195,43 +189,43 @@ fn land(ctx: &mut Ctx) {
     ctx.world.resource_mut::<Run>().seconds += ctx.time.dt();
     let level = ctx.world.get_resource::<LevelLook>().and_then(|look| look.camera_2d.bounds);
     let bottom = level.map_or(f32::MAX, |b| b.max.y);
-    let mut jumped = Vec::new();
-    let mut landed = Vec::new();
-    let mut fell = Vec::new();
+    let sounds = *ctx.world.resource::<Sounds>();
     ctx.world
         .query::<(Entity, &d2::Transform, &d2::Character, &Player)>()
         .for_each(|(e, t, body, player)| {
+            // Dust under the feet needs all of `ctx`, which the query has.
+            let feet = t.position + vec2(0.0, 7.0);
             if body.jumped {
-                jumped.push((e, t.position));
+                ctx.audio.play(sounds.jump);
+                ctx.later.run(move |ctx| {
+                    effects::squash(ctx, e, vec2(0.75, 1.25));
+                    effects::dust(ctx, feet, 4);
+                });
             }
             if body.landed && player.falling > 80.0 {
-                landed.push((e, t.position));
+                ctx.later.run(move |ctx| {
+                    effects::squash(ctx, e, vec2(1.3, 0.7));
+                    effects::dust(ctx, feet, 7);
+                });
             }
             if t.position.y > bottom + 24.0 {
-                fell.push((e, player.home.unwrap_or(t.position)));
+                let home = player.home.unwrap_or(t.position);
+                ctx.later.run(move |ctx| fall_out(ctx, e, home));
             }
         });
-    for (e, at) in jumped {
-        effects::squash(ctx, e, vec2(0.75, 1.25));
-        effects::dust(ctx, at + vec2(0.0, 7.0), 4);
-        let sound = ctx.world.resource::<Sounds>().jump;
-        ctx.audio.play(sound);
+}
+
+/// Hurt and back where it was safe.
+fn fall_out(ctx: &mut Ctx, e: Entity, home: Vec2) {
+    if let Some(player) = ctx.world.get_mut::<Player>(e) {
+        player.safe.reset();
     }
-    for (e, at) in landed {
-        effects::squash(ctx, e, vec2(1.3, 0.7));
-        effects::dust(ctx, at + vec2(0.0, 7.0), 7);
+    hurt(ctx, e, home);
+    if let Some(t) = ctx.world.get_mut::<d2::Transform>(e) {
+        t.position = home;
     }
-    for (e, home) in fell {
-        if let Some(player) = ctx.world.get_mut::<Player>(e) {
-            player.safe.reset();
-        }
-        hurt(ctx, e, home);
-        if let Some(t) = ctx.world.get_mut::<d2::Transform>(e) {
-            t.position = home;
-        }
-        if let Some(body) = ctx.world.get_mut::<d2::Character>(e) {
-            body.velocity = Vec2::ZERO;
-        }
+    if let Some(body) = ctx.world.get_mut::<d2::Character>(e) {
+        body.velocity = Vec2::ZERO;
     }
 }
 

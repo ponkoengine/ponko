@@ -69,6 +69,7 @@ impl Plugin for Bosses {
 fn think(ctx: &mut Ctx) {
     let Some((_, target)) = player::find(ctx) else { return };
     let dt = ctx.time.dt();
+    let sounds = *ctx.world.resource::<Sounds>();
     let captains = ctx
         .world
         .query::<(&mut Transform, &mut NavAgent, &mut CharacterAnimator, &mut Captain, &Enemy)>();
@@ -85,8 +86,6 @@ fn think(ctx: &mut Ctx) {
     let at = t.position;
     captain.clock += dt;
     let clock = captain.clock;
-    let mut hits = false;
-    let mut slams = false;
     let next = match captain.mood {
         Mood::Waiting => (far < captain.notice).then_some(Mood::Roaring),
         Mood::Roaring => {
@@ -100,14 +99,22 @@ fn think(ctx: &mut Ctx) {
             if clock < CHOP_AT * 0.7 {
                 t.turn_towards(to, 6.0 * dt);
             }
-            slams = clock >= CHOP_AT && clock - dt < CHOP_AT;
-            let ahead = to.normalize_or_zero().dot(t.rotation * Vec3::Z) > 0.2;
-            hits = slams && far < 3.3 && ahead;
+            if clock >= CHOP_AT && clock - dt < CHOP_AT {
+                let way = to.normalize_or_zero();
+                ctx.audio.play(sounds.slam);
+                ctx.later.shake_camera(0.45);
+                ctx.later.run(move |ctx| effects::dust(ctx, at + way * 1.8, 24));
+                if far < 3.3 && way.dot(t.rotation * Vec3::Z) > 0.2 {
+                    ctx.later.run(move |ctx| player::hurt(ctx, at, 1));
+                }
+            }
             let tired = captain.strikes % 3 == 0;
             (clock > CHOP_SECONDS).then_some(if tired { Mood::Spinning } else { Mood::Hunting })
         }
         Mood::Spinning => {
-            hits = clock > 0.5 && far < 2.2;
+            if clock > 0.5 && far < 2.2 {
+                ctx.later.run(move |ctx| player::hurt(ctx, at, 1));
+            }
             (clock > SPIN_SECONDS).then_some(Mood::Tired)
         }
         Mood::Tired => (clock > 2.0).then_some(Mood::Hunting),
@@ -115,12 +122,12 @@ fn think(ctx: &mut Ctx) {
     if let Some(next) = next {
         (captain.mood, captain.clock) = (next, 0.0);
         match next {
-            Mood::Roaring => drop(anim.play_once("taunt")),
+            Mood::Roaring => _ = anim.play_once("taunt"),
             Mood::Chopping => {
                 captain.strikes += 1;
-                drop(anim.play_once("attack"));
+                anim.play_once("attack");
             }
-            Mood::Spinning => drop(anim.play_once("spin")),
+            Mood::Spinning => _ = anim.play_once("spin"),
             _ => {}
         }
     }
@@ -138,15 +145,6 @@ fn think(ctx: &mut Ctx) {
     agent.destination = walks.then_some(target);
     enemies::walk(t, agent, anim, dt);
 
-    let sounds = *ctx.world.resource::<Sounds>();
-    if slams {
-        effects::dust(ctx, at + to.normalize_or_zero() * 1.8, 24);
-        ctx.shake_camera(0.45);
-        ctx.audio.play(sounds.slam);
-    }
-    if hits {
-        player::hurt(ctx, at, 1);
-    }
     if next == Some(Mood::Roaring) || calls {
         ctx.shake_camera(0.3);
         ctx.audio.play(sounds.roar);

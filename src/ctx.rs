@@ -13,6 +13,7 @@ use crate::ecs::{Sprite, Transform2D};
 use crate::events::Events;
 use crate::hot_reload::Asset;
 use crate::input::Input;
+use crate::later::Later;
 use crate::render::batch::SpriteInstance;
 use crate::render::batch::{FULL_UV, uv_region};
 use crate::render::{FrameStatus, Renderer, Screenshot};
@@ -34,7 +35,7 @@ use std::path::Path;
 ///
 /// | Field | What it is |
 /// |---|---|
-/// | [`world`](Self::world), [`commands`](Self::commands), [`events`](Self::events) | Entities, components and resources; deferred changes; messages between systems. |
+/// | [`world`](Self::world), [`commands`](Self::commands), [`later`](Self::later), [`events`](Self::events) | Entities, components and resources; changes to the world, and work for the whole game, once the system is done; messages between systems. |
 /// | [`time`](Self::time) | [`Time`]: frame and simulation clocks, pause, speed. |
 /// | [`input`](Self::input) | [`Input`]: keyboard, mouse, gamepads, named actions, typed text. |
 /// | [`camera`](Self::camera), `scene3d` | Where the 2D world is looked at from; the 3D camera, light, sky and effects (feature `3d`). |
@@ -170,6 +171,25 @@ pub struct Ctx {
     /// }
     /// ```
     pub commands: Commands,
+    /// Work for all of `Ctx`, done once the current system finishes: play an
+    /// effect, shake the camera or spawn a prefab from within a loop over
+    /// entities or events. Right after the system's
+    /// [`commands`](Self::commands), in the order asked for; see [`Later`].
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # use ponko::d2::Transform;
+    /// # #[derive(Component)]
+    /// # struct Foe { health: f32 }
+    /// # fn burn(ctx: &mut Ctx) {
+    /// for (t, foe) in ctx.world.query::<(&Transform, &mut Foe)>().iter() {
+    ///     foe.health -= 1.0;
+    ///     ctx.later.shake_camera(0.3);
+    /// }
+    /// # }
+    /// # Game::new("t", 1, 1).run_headless_with(0, burn);
+    /// ```
+    pub later: Later,
     /// Neighbor queries over every entity's [`d2::Transform`](crate::d2::Transform) position; filled
     /// at the start of each simulation tick once enabled with
     /// [`Game::spatial_grid`](crate::game::Game::spatial_grid) (empty otherwise).
@@ -688,6 +708,7 @@ impl Ctx {
                 ..Default::default()
             },
             commands: world.commands(),
+            later: Later::default(),
             world,
             spatial: SpatialGrid::default(),
             #[cfg(feature = "physics")]
@@ -1454,8 +1475,17 @@ impl Ctx {
         self.in_setup
     }
 
-    /// Engine side: apply commands recorded by the system that just ran.
+    /// Engine side: what the system that just ran left to be done after it.
     pub(crate) fn apply_commands(&mut self) {
+        self.apply_world_commands();
+        if !self.later.is_empty() {
+            crate::later::work_off(self);
+            self.perf.entities = self.world.len();
+        }
+    }
+
+    /// Applies the recorded commands.
+    pub(crate) fn apply_world_commands(&mut self) {
         if self.commands.is_empty() {
             // A system may have replaced the world: spawn into the new one.
             self.commands.bind(&self.world);

@@ -52,7 +52,7 @@ task links to.
 | System parameters (`Query`, `Res`, `ResMut`, `Commands`, `Local`) | `&mut Ctx`: `ctx.world`, `ctx.commands`, ...; state in a closure | [Systems with state](systems.md#systems-with-state) replace `Local`. Declared access, for tools and the opt-in scheduler: [Declared system access](system-access.md). |
 | `Query<(&A, &mut B), With<C>>` | `ctx.world.query::<(&A, &mut B)>().filter::<With<C>>()` | `for_each`, `iter`, `par_for_each`. [Queries](ecs.md#queries). |
 | `Single<D>` | `query(...).iter().next()` | No single-entity parameter. |
-| `Commands` | `ctx.commands` | Applied after every system. [Commands](ecs.md#commands-changing-the-world-while-you-iterate). |
+| `Commands` | `ctx.commands`, `ctx.later` | Applied after every system; `ctx.later` has all of `Ctx`. [Commands](ecs.md#commands-changing-the-world-while-you-iterate). |
 | `Resource`, `Res<T>`, `ResMut<T>` | `ctx.world.insert_resource`, `resource::<T>()`, `resource_mut::<T>()` | Any `'static` type; no derive. [Resources](ecs.md#resources). |
 | `Message`, `MessageWriter`, `MessageReader`, `add_message` | `ctx.events.send(x)`, `ctx.events.read::<T>()` | Any type, nothing to register; each system sees each event once. [Events](events.md). |
 | Observers (`On<Add, T>`, `On<E>`), component hooks | [Component hooks](ecs.md#component-hooks) | No observers or entity events; see [what is missing](#what-is-missing-or-slower). |

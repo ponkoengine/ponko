@@ -43,7 +43,8 @@ fields, one per area of the engine:
 | Field | What it is |
 |---|---|
 | `ctx.world` | Entities, components and resources |
-| `ctx.commands` | Changes applied after the current system returns |
+| `ctx.commands` | Changes to the world, applied after the current system returns |
+| `ctx.later` | Work for the whole game, done after the current system returns |
 | `ctx.events` | Messages between systems |
 | `ctx.time` | The frame and simulation clocks, pause and speed |
 | `ctx.input` | Keyboard, mouse, gamepads, named actions |
@@ -98,6 +99,26 @@ ctx.world.query::<(Entity, &Health)>().for_each(|(e, h)| {
         ctx.commands.despawn(e);
     }
 });
+```
+
+What needs the whole `ctx`, such as an effect, a shake of the camera or a
+prefab, can't be had in the loop either, because the query has a part of it.
+Ask `ctx.later` for it; it is done right after the commands:
+
+```rust
+# #[derive(Component)]
+# struct Foe { health: f32 }
+# fn burn(ctx: &mut Ctx) {
+for (t, foe) in ctx.world.query::<(&ponko::d2::Transform, &mut Foe)>().iter() {
+    foe.health -= 1.0;
+    if foe.health <= 0.0 {
+        let at = t.position;
+        ctx.later.shake_camera(0.3);
+        ctx.later.run(move |ctx| explode(ctx, at));
+    }
+}
+# }
+# fn explode(_: &mut Ctx, _: Vec2) {}
 ```
 
 [Entities, components, queries](ecs.md) covers queries, filters and change

@@ -72,6 +72,7 @@ pub(crate) fn load(
                 .map_err(|e| format!("the loaded world can't take the host's arrangement: {e}"));
             // Commands recorded before the arrangement can't spawn after it.
             ctx.commands = ctx.world.commands();
+            ctx.later.clear();
             arranged
         }
     }

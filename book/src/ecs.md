@@ -524,6 +524,29 @@ fn die(ctx: &mut Ctx) {
 
 The engine applies commands after every system, so the next system sees them.
 
+Commands change the world. For what needs the rest of the game too, ask
+`ctx.later`, which runs right after them with the whole `ctx`:
+
+```rust
+# #[derive(Component)]
+# struct Bomb { fuse: f32 }
+fn tick_bombs(ctx: &mut Ctx) {
+    let dt = ctx.time.dt();
+    for (e, t, bomb) in ctx.world.query::<(Entity, &ponko::d2::Transform, &mut Bomb)>().iter() {
+        bomb.fuse -= dt;
+        if bomb.fuse <= 0.0 {
+            ctx.commands.despawn(e);
+            ctx.later.shake_camera(0.5);
+            ctx.later.play_effect("effects/boom.json", t.position);
+            ctx.later.spawn_prefab("prefabs/crater.json", t.position);
+        }
+    }
+}
+```
+
+`ctx.later.run(move |ctx| ..)` runs anything of your own. What is asked for is
+done in the order asked for, before the next system.
+
 ### A deferred spawn gives you the entity
 
 `commands.spawn` returns the new entity right away, so the commands after it
@@ -1113,6 +1136,7 @@ if let Some([a, b]) = ctx.world.get_many_mut::<Health, 2>([a, b]) {
 | another entity in a query loop | `query.with_lookup::<&mut T>()` |
 | the same component of a few entities | `world.get_many_mut::<T, N>([a, b])` |
 | to spawn, despawn, add or remove in a loop | `ctx.commands` (above) |
+| all of `ctx` in a loop | `ctx.later` (above) |
 
 From C++, `world.resource_scope<T>(fn)` lends `fn` the world and a `T&`
 that it may change, and returns what `fn` returns. The resource is back,

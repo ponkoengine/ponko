@@ -16,6 +16,7 @@ use std::time::Duration;
 
 #[cfg(feature = "physics")]
 use ponko::d2::{Collider, RigidBody, Transform};
+use ponko::d2::{ParticleEmitter, ParticleSettings};
 use ponko::net::GameRollback;
 use ponko::prelude::*;
 use ponko::reflect::world_hash;
@@ -229,6 +230,13 @@ fn hits(ctx: &mut Ctx) {
             vel.0 += (pos.0 - from).normalize_or(Vec2::Y) * 30.0;
         }
         ctx.audio.play(beep);
+        // They burn longer than the game runs, so the end counts them.
+        let sparks = ParticleSettings::default()
+            .with_burst(1)
+            .with_looping(false)
+            .with_lifetime(99.0, 99.0)
+            .with_duration(99.0);
+        ctx.later.play_effect(&sparks, from);
         plays += 1;
     }
     ctx.world
@@ -376,6 +384,10 @@ struct Peer {
     resimulated: u64,
     stalls: u64,
     tally: Tally,
+    /// Effects that play at the end.
+    effects: u64,
+    /// Hits of the ticks that counted.
+    hits: u64,
     desync: bool,
     /// How far the players got from where they started.
     travelled: f32,
@@ -482,6 +494,8 @@ fn peer(me: usize, wire: Arc<Wire>, physics: bool) -> Peer {
             .sum(),
         played,
         desync,
+        effects: world.query::<&ParticleEmitter>().count() as u64,
+        hits: world.query::<&Player>().iter().map(|p| u64::from(p.score)).sum(),
     }
 }
 
@@ -549,6 +563,8 @@ fn check(peers: &[Peer; 2], physics: bool) {
         // Each tick that ran again ran every sim system once more, and its
         // sounds weren't heard again.
         assert_eq!(peer.tally.again, peer.resimulated, "peer {i}: ticks run again");
+        assert!(peer.hits < peer.tally.plays, "peer {i}: hits ran again");
+        assert_eq!(peer.effects, peer.hits, "peer {i}: each hit's effect plays once");
         assert!(
             peer.tally.heard < peer.tally.plays,
             "peer {i}: sounds of ticks run again are dropped"

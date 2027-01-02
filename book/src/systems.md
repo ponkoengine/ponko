@@ -454,9 +454,10 @@ see the last rows.)
 |---|---|
 | A change through `ctx.world` | immediately |
 | A command in `ctx.commands` | when the recording system returns, before the next system; never to the recording system itself |
+| Work asked of `ctx.later` | right after those commands, before the next system, with the whole `ctx` |
 | Commands recorded in `setup` | before the first tick |
 | Commands recorded in a `Game::setup` callback | when that callback returns, before the next callback: every setup callback is a barrier too |
-| Commands recorded before a [`load_scene`](scenes.md#what-a-load-replaces-and-what-it-keeps) in the same system | never: the load drops them, they were meant for the old entities. Commands recorded after it apply as usual |
+| Commands recorded before a [`load_scene`](scenes.md#what-a-load-replaces-and-what-it-keeps) in the same system | never: the load drops them, and what waits in `ctx.later`: they were meant for the old entities. Commands recorded after it apply as usual |
 | Events sent before a `load_scene` | as before the load, for their usual lifetime; entity ids in them name the old world's entities |
 | A sent event | immediately, to every later `read` (also the sender's own) |
 | An event, to a system earlier in the order | on that system's next run (the next tick for simulation systems) |

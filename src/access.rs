@@ -883,7 +883,10 @@ pub(crate) fn begin_check(ctx: &mut Ctx) {
 pub(crate) fn end_check(ctx: &mut Ctx, system: &str, access: &SystemAccess) {
     let used = ctx.world.take_access_log().unwrap_or_default();
     let events = ctx.events.used.get_mut().take().unwrap_or_default();
-    let problems = access.undeclared(&ctx.world, &used, &events, !ctx.commands.is_empty());
+    let mut problems = access.undeclared(&ctx.world, &used, &events, !ctx.commands.is_empty());
+    if !ctx.later.is_empty() && !access.exclusive {
+        problems.push("asks for work with the whole game (`ctx.later`)".into());
+    }
     if !problems.is_empty() {
         panic!(
             "system `{system}` went beyond its declared access: it {}. Declare it in its SystemAccess, \

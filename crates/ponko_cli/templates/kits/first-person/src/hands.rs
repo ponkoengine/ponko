@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::effects::{self, Fire, Sounds};
 use crate::player::Numbers;
-use crate::{Player, Screen, guards};
+use crate::{Player, Screen, guards, player};
 
 /// The torch, which sways as the player walks.
 #[derive(Component, Clone, Default, Serialize, Deserialize)]
@@ -41,32 +41,33 @@ impl Plugin for Hands {
 
 /// The bottle in the hand.
 fn held(ctx: &mut Ctx) -> Option<Entity> {
-    let bottles = ctx.world.query::<Entity>().filter::<(With<Bottle>, With<HeldItem>)>().iter().next();
-    bottles
+    ctx.world.query::<Entity>().filter::<(With<Bottle>, With<HeldItem>)>().iter().next()
 }
 
 fn take(ctx: &mut Ctx) {
-    let used: Vec<Entity> = ctx.events.read::<Used>().iter().map(|used| used.thing).collect();
-    for thing in used {
-        if !ctx.world.has::<Bottle>(thing) {
-            continue;
+    for &Used { thing, .. } in ctx.events.read::<Used>() {
+        if ctx.world.has::<Bottle>(thing) {
+            ctx.later.run(move |ctx| pick_up(ctx, thing));
         }
-        if held(ctx).is_some() {
-            ctx.ui.toast("One bottle is enough");
-            continue;
-        }
-        // In the hand it is no body, and there is nothing to use.
-        ctx.world.remove::<RigidBody>(thing);
-        ctx.world.remove::<Collider>(thing);
-        let mut item = HeldItem::at(RIGHT);
-        item.offset.scale = Vec3::splat(0.4);
-        ctx.world.insert(thing, item);
-        if let Some(usable) = ctx.world.get_mut::<Usable>(thing) {
-            usable.enabled = false;
-        }
-        let sound = ctx.world.resource::<Sounds>().take;
-        ctx.audio.play(sound);
     }
+}
+
+fn pick_up(ctx: &mut Ctx, bottle: Entity) {
+    if held(ctx).is_some() {
+        ctx.ui.toast("One bottle is enough");
+        return;
+    }
+    // In the hand it is no body, and there is nothing to use.
+    ctx.world.remove::<RigidBody>(bottle);
+    ctx.world.remove::<Collider>(bottle);
+    let mut item = HeldItem::at(RIGHT);
+    item.offset.scale = Vec3::splat(0.4);
+    ctx.world.insert(bottle, item);
+    if let Some(usable) = ctx.world.get_mut::<Usable>(bottle) {
+        usable.enabled = false;
+    }
+    let sound = ctx.world.resource::<Sounds>().take;
+    ctx.audio.play(sound);
 }
 
 fn throw(ctx: &mut Ctx) {
@@ -93,26 +94,28 @@ fn throw(ctx: &mut Ctx) {
 
 /// A bottle that touches something breaks; a guard it hits falls down.
 fn fly(ctx: &mut Ctx) {
-    let touches: Vec<CollisionStarted> = ctx.events.read::<CollisionStarted>().to_vec();
-    let mut flying = Vec::new();
+    let player = player::find(ctx).map(|(e, _)| e);
+    let touches = ctx.events.read::<CollisionStarted>();
     for (e, t, bottle) in ctx.world.query::<(Entity, &Transform, &Bottle)>().iter() {
         if bottle.flies {
-            let lands = touches.iter().filter_map(|touch| touch.other(e));
-            flying.push((e, t.position, lands.collect::<Vec<_>>()));
+            let at = t.position;
+            let lands = touches.iter().any(|touch| touch.other(e).is_some_and(|on| Some(on) != player));
+            ctx.later.run(move |ctx| {
+                if guards::knock_down(ctx, at) || lands {
+                    shatter(ctx, e, at);
+                }
+            });
         }
     }
-    for (e, at, lands) in flying {
-        let lands = lands.into_iter().any(|on| !ctx.world.has::<Player>(on));
-        if !guards::knock_down(ctx, at) && !lands {
-            continue;
-        }
-        ctx.despawn_prefab(e);
-        effects::sparkle(ctx, at, Color::hex(0x9ff0b8), 22);
-        let sound = ctx.world.resource::<Sounds>().shatter;
-        ctx.audio.play_at(sound, at, AudioSettings::default());
-        let heard = ctx.world.resource::<Numbers>().throw_heard;
-        guards::hear(ctx, at, heard);
-    }
+}
+
+fn shatter(ctx: &mut Ctx, bottle: Entity, at: Vec3) {
+    ctx.despawn_prefab(bottle);
+    effects::sparkle(ctx, at, Color::hex(0x9ff0b8), 22);
+    let sound = ctx.world.resource::<Sounds>().shatter;
+    ctx.audio.play_at(sound, at, AudioSettings::default());
+    let heard = ctx.world.resource::<Numbers>().throw_heard;
+    guards::hear(ctx, at, heard);
 }
 
 /// Its light goes out with it.

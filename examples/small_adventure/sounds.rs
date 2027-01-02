@@ -44,8 +44,9 @@ impl Plugin for Sounds {
 
 fn play(ctx: &mut Ctx) {
     let sounds = *ctx.world.resource::<Loaded>();
-    for happened in ctx.events.read::<Happened>().to_vec() {
-        let (sound, at, color) = match happened {
+    let glow = ctx.gfx.load_texture("shape:glow");
+    for happened in ctx.events.read::<Happened>() {
+        let (sound, at, color) = match *happened {
             Happened::Pulse(at) => (sounds.pulse, at, 0x8fe8ff),
             Happened::Took(at) => (sounds.took, at, 0xffd35a),
             Happened::Opened(at) => (sounds.gate, at, 0xffffff),
@@ -54,8 +55,8 @@ fn play(ctx: &mut Ctx) {
             Happened::Hurt(at) => (sounds.hurt, at, 0xff5a4a),
         };
         ctx.audio.play_at(sound, at, AudioSettings::default());
-        let glow = ctx.gfx.load_texture("shape:glow");
-        ctx.play_effect(&sparks(Color::hex(color)).with_texture(Some(glow)), at + Vec3::Y);
+        let sparks = sparks(Color::hex(color)).with_texture(Some(glow));
+        ctx.later.play_effect(&sparks, at + Vec3::Y);
     }
 }
 
