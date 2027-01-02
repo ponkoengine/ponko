@@ -68,7 +68,7 @@ struct Frame {
     // the main camera's reprojection of the depth sliver they are drawn in.
     reprojection: mat4x4<f32>,
     jitter: vec4<f32>,     // xy: this frame's jitter in pixels (0 without TAA); z: the mip bias (see texture_mip_bias)
-    gi: array<vec4<f32>, 3>, // global illumination's probe grid (see gi.wgsl)
+    gi: array<vec4<f32>, 5>, // global illumination's probe grids (see gi.wgsl)
     sky_params: array<vec4<f32>, 4>, // a sky shader's values (`Sky::shader_params`)
     sky_kit: array<vec4<f32>, 8>, // the sky kit's clouds, moon, cloud shadows and sky sun (zero without it)
     fog_tint: array<vec4<f32>, 2>, // the height fog's tint toward the sun and away from it (rgb); [0].w: 1 when either isn't white
@@ -1093,9 +1093,11 @@ fn environment_light(s: Surface, f0: vec3<f32>) -> vec3<f32> {
     // point. Where it's darker (indoors), reflections of the sky darken too.
     if bounced_light.a > 0.0 {
         let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
-        let dimmer = clamp(dot(bounced_light.rgb, luma) / max(dot(diffuse, luma), 1e-4), 0.0, 1.0);
-        specular *= mix(1.0, dimmer, bounced_light.a);
-        diffuse = mix(diffuse, bounced_light.rgb, bounced_light.a);
+        var dimmer = clamp(dot(bounced_light.rgb, luma) / max(dot(diffuse, luma), 1e-4), 0.0, 1.0);
+        // What the game leaves of the ambient light where the sky isn't.
+        let left = (1.0 - dimmer) * (frame.gi[0].y % 2.0);
+        specular *= mix(1.0, dimmer + left, bounced_light.a);
+        diffuse = mix(diffuse, bounced_light.rgb + diffuse * left, bounced_light.a);
     }
     // What's on screen replaces the environment where the reflected ray hit
     // it, with filtered reflections on glossy surfaces.

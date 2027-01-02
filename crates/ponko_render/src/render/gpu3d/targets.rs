@@ -315,14 +315,13 @@ impl Renderer3D {
     pub(super) fn rebind_gi(&mut self, device: &wgpu::Device) {
         if let Some(gi) = &mut self.gi {
             gi.set_sky(device, &self.frame_sources.sky_view, &self.frame_sources.sky_sampler);
-            gi.face_groups = gi
-                .face_buffers
-                .iter()
-                .map(|b| {
-                    self.frame_sources
-                        .bind_group_shadowed(device, b, &gi.lights, &gi.shadow_array)
-                })
-                .collect();
+            let (buffers, lights, sources) = (&gi.face_buffers, &gi.lights, &self.frame_sources);
+            for shadow in &mut gi.shadows {
+                shadow.face_groups = buffers
+                    .iter()
+                    .map(|b| sources.bind_group_shadowed(device, b, lights, &shadow.array))
+                    .collect();
+            }
         }
     }
 

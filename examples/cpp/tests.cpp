@@ -770,13 +770,17 @@ static void three_d() {
         CHECK(!ctx.lighting().has_equator);
         {
             auto bounced = light;
-            CHECK(!bounced.gi_enabled && bounced.gi_extent.x == 32);
-            bounced.gi_enabled = true;
+            CHECK(bounced.gi_enabled && bounced.gi_extent.x == 32 && bounced.gi_reach == 48);
             bounced.gi_spacing = 0;
             throws([&] { ctx.set_lighting(bounced); });
             bounced.gi_spacing = 1.5f;
+            bounced.gi_reach = 60;
+            bounced.gi_sky_indoors = 2;
+            throws([&] { ctx.set_lighting(bounced); });
+            bounced.gi_sky_indoors = 0.5f;
             ctx.set_lighting(bounced);
-            CHECK(ctx.lighting().gi_enabled && ctx.lighting().gi_spacing == 1.5f);
+            CHECK(ctx.lighting().gi_enabled && ctx.lighting().gi_spacing == 1.5f && ctx.lighting().gi_reach == 60 &&
+                  ctx.lighting().gi_sky_indoors == 0.5f);
             ctx.set_lighting(light);
         }
         light.shadow_cascades = 0;
@@ -891,7 +895,7 @@ static void three_d() {
         throws([&] { ponko::gpu_tier_has(ponko::gpu_tier(7), ponko::gpu_feature::compute); });
         ctx.set_graphics_quality(ponko::graphics_quality_preset(ponko::quality_level::high));
         CHECK(ctx.graphics_quality().ssr == 1 && ctx.post().ssr == 1);
-        CHECK(!ctx.graphics_quality().gi && ponko::graphics_quality_preset(ponko::quality_level::ultra).gi);
+        CHECK(ctx.graphics_quality().gi && !ponko::graphics_quality_preset(ponko::quality_level::medium).gi);
         auto light_q = ctx.lighting();
         light_q.shadow_resolution = 100;
         throws([&] { ctx.set_lighting(light_q); });

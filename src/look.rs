@@ -209,6 +209,12 @@ part! {
         /// blue as real shade is, which looks navy in a picture.
         #[field(limit = 0.0..=1.0)]
         light_tint: f32,
+        /// How much of that light is in rooms the sky doesn't shine into: 0
+        /// leaves them as dark as they are, 1 lights them as it does the
+        /// shade outdoors. Counts where bounced light is on (from the high
+        /// graphics quality up); without it, all of the light is everywhere.
+        #[field(limit = 0.0..=1.0)]
+        indoors: f32,
         /// Dust and water in the air: more is paler, with redder sunsets.
         #[field(range = 0.0..=5.0)]
         haze: f32,

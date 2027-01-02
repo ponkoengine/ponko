@@ -452,7 +452,7 @@ impl Renderer3D {
         ];
         let gi = self.gi.iter().flat_map(move |gi| {
             [
-                view(Resource::GiShadowMap, &gi.shadow),
+                view(Resource::GiShadowMap, &gi.shadow().target),
                 view(Resource::GiViewDepth, &gi.depth),
                 view(Resource::GiViewColor, &gi.views),
                 view(Resource::GiViewImage, &gi.resolve),

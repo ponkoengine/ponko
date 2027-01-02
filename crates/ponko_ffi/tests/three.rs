@@ -281,9 +281,9 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
             ..light
         };
         ids.errors.push(set_lighting(ctx, &many));
-        // Global illumination: off by default; its settings are checked
+        // Global illumination: on by default; its settings are checked
         // only when it's on.
-        assert!(!light.gi_enabled);
+        assert!(light.gi_enabled);
         assert_eq!(
             (
                 light.gi_extent.y,
@@ -297,11 +297,14 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
             gi_enabled: true,
             gi_spacing: 1.5,
             gi_probes_per_frame: 8,
+            gi_reach: 60.0,
+            gi_sky_indoors: 0.5,
             ..light
         };
         assert_eq!(set_lighting(ctx, &bounced), PONKO_OK);
         assert_eq!(get_lighting(ctx, &mut back), PONKO_OK);
-        assert!(back.gi_enabled && back.gi_spacing == 1.5 && back.gi_probes_per_frame == 8);
+        assert!(back.gi_enabled && back.gi_spacing == 1.5 && back.gi_probes_per_frame == 8 && back.gi_reach == 60.0);
+        assert_eq!(back.gi_sky_indoors, 0.5);
         for bad in [
             PonkoLighting {
                 gi_spacing: 0.0,
@@ -313,6 +316,14 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
             },
             PonkoLighting {
                 gi_intensity: f32::NAN,
+                ..bounced
+            },
+            PonkoLighting {
+                gi_reach: -1.0,
+                ..bounced
+            },
+            PonkoLighting {
+                gi_sky_indoors: 1.5,
                 ..bounced
             },
             PonkoLighting {

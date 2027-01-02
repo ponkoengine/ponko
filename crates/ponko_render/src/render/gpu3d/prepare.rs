@@ -813,7 +813,7 @@ impl Renderer3D {
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(gi.resolve.clone());
             }
-            let mut remade = gi.prepare(device, queue, g, soft) || gi.face_groups.is_empty();
+            let mut remade = gi.prepare(device, queue, g, soft) || gi.unbound();
             remade |= gi
                 .lights
                 .upload(device, queue, (&g.capture.lights, &g.capture.decals, shelter), origin);
@@ -1737,7 +1737,7 @@ impl Renderer3D {
                 sky.fog_sun_glow.max(0.0),
                 sky.fog_sun_focus.clamp(0.0, 0.99),
             ],
-            gi: [[0.0; 4]; 3],
+            gi: [[0.0; 4]; 5],
             sky_params: match self.sky_shader {
                 Some(_) => sky.shader_params.map(|p| p.to_array()),
                 None => [[0.0; 4]; 4],
@@ -1774,14 +1774,17 @@ impl Renderer3D {
         }
         if let (Some(g), Some(gi)) = (gi_frame, &self.gi) {
             let (n, origin) = (g.grid.counts.as_vec3(), g.grid.origin.as_vec3());
+            let (far, far_origin) = (g.outer.counts.as_vec3(), g.outer.origin.as_vec3());
             uniform.gi = [
-                [0.0, 0.0, 0.0, g.grid.spacing],
+                [0.0, g.sky_indoors, 0.0, g.grid.spacing],
                 [n.x, n.y, n.z, g.intensity],
                 [origin.x, origin.y, origin.z, gi.rows() as f32],
+                far_origin.extend(g.outer.spacing).to_array(),
+                far.extend(g.grid.total() as f32).to_array(),
             ];
             #[cfg(any(test, feature = "test-support"))]
             if self.gi_unsettled {
-                uniform.gi[0][1] = 1.0;
+                uniform.gi[0][1] += 2.0;
             }
         }
         // A three-color ambient, from the authored colors.
@@ -1987,11 +1990,12 @@ impl Renderer3D {
             // Contact-hardening edges reach a share of the shadow distance,
             // endless here: plain ones, which 16 pixels can't tell apart.
             theirs.sun_dir[3] = 0.0;
-            theirs.sun_view_proj[0] = g.sun_view_proj.to_cols_array_2d();
-            theirs.cascade_texel[0] = g.sun_texel;
+            theirs.sun_view_proj[0] = g.sun().view_proj.to_cols_array_2d();
+            theirs.cascade_texel[0] = g.sun().texel;
             theirs.sky_kit[5][0] = 0.0;
             // Tells `gi_light` it draws a probe view (see gi.wgsl).
-            theirs.gi[0][0] = 1.0;
+            theirs.gi[0][0] = if g.outer_turn { 2.0 } else { 1.0 };
+            theirs.gi[0][1] = 0.0;
             if origin != Vec3::ZERO && !g.face_view_proj.is_empty() {
                 let face = g.face_view_proj_from(0, origin);
                 let relative = super::frame::Relative {
@@ -2058,7 +2062,7 @@ impl Renderer3D {
         if let Some(g) = gi_frame {
             // Drawn from the render origin the probes' views read it from.
             let mut gi_casters = if origin == Vec3::ZERO { uniform } else { casters };
-            gi_casters.caster_view_proj = super::frame::from_origin(g.sun_view_proj.to_cols_array_2d(), origin);
+            gi_casters.caster_view_proj = super::frame::from_origin(g.sun().view_proj.to_cols_array_2d(), origin);
             let mirror = &mut self.shadows.mirrors[MAX_SHADOW_VIEWS];
             sync_frame(
                 queue,

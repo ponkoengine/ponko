@@ -99,7 +99,7 @@ measures again. The presets are `GraphicsQuality::Minimal`, `Low`, `Medium`,
 | `ssr` (screen-space reflections) | 0 | 0 | 0 | 1 | 1 |
 | `ssr_thin_objects` | off | off | off | off | on |
 | `cloud_quality` (the sky kit's) | `Flat` | `Low` | `Medium` | `Medium` | `High` |
-| `gi` (global illumination) | off | off | off | off | on |
+| `gi` (global illumination) | off | off | off | on | on |
 
 A preset holds nothing of its own. Applying it writes the matching fields
 of `ctx.scene3d.post` and `ctx.scene3d.lighting` (so everything else there,

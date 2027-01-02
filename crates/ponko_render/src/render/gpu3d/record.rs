@@ -1397,7 +1397,7 @@ impl Renderer3D {
                 label: Some("3d gi shadows"),
                 color_attachments: &[],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &gi.shadow,
+                    view: &gi.shadow().target,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.0),
                         store: wgpu::StoreOp::Store,
@@ -1425,7 +1425,7 @@ impl Renderer3D {
                 let (x, y) = ((i % 6) as u32 * size, (i / 6) as u32 * size);
                 pass.set_viewport(x as f32, y as f32, size as f32, size as f32, 0.0, 1.0);
                 pass.set_scissor_rect(x, y, size, size);
-                pass.set_bind_group(0, &gi.face_groups[i], &[]);
+                pass.set_bind_group(0, &gi.shadow().face_groups[i], &[]);
                 let runs = &self.lists.gi_face_runs[start as usize..end as usize];
                 self.record_model_parts(pass, runs.iter().copied(), kind, &self.instances);
                 // The batches this view sees: those culled on the GPU in

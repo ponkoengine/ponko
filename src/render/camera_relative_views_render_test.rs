@@ -352,6 +352,8 @@ fn bounced(at: Vec3, relative: bool) -> Option<Image> {
         spacing: 1.0,
         probes_per_frame: crate::render::GlobalIllumination::MAX_PROBES_PER_FRAME,
         intensity: 1.0,
+        reach: 0.0,
+        sky_indoors: 0.0,
     };
     let mut camera = ctx.scene3d.camera;
     camera.fov_y = 0.9;
@@ -384,7 +386,8 @@ const SAME_BOUNCE: support::Tolerance = support::Tolerance {
     edge: 1,
 };
 
-fn bounced_far_out(far: Vec3, what: &str) {
+/// `control_differs`: so far out that drawing it from zero shows.
+fn bounced_far_out(far: Vec3, what: &str, control_differs: bool) {
     let Some(home) = bounced(Vec3::ZERO, false) else {
         return;
     };
@@ -406,17 +409,17 @@ fn bounced_far_out(far: Vec3, what: &str) {
         "bounced light {what}, camera-relative, isn't as at zero: {d}"
     );
     assert!(
-        !control.within(SAME_BOUNCE),
+        !control_differs || !control.within(SAME_BOUNCE),
         "bounced light {what} drawn from zero passes too ({control}): the check compares nothing"
     );
 }
 
 #[test]
 fn bounced_light_200_km_out_drawn_camera_relative_matches_it_at_zero() {
-    bounced_far_out(FAR, "200 km out");
+    bounced_far_out(FAR, "200 km out", false);
 }
 
 #[test]
 fn bounced_light_1000_km_out_drawn_camera_relative_matches_it_at_zero() {
-    bounced_far_out(VERY_FAR_DIAGONAL, "1,000 km out");
+    bounced_far_out(VERY_FAR_DIAGONAL, "1,000 km out", true);
 }

@@ -144,6 +144,8 @@ shown! { c, v;
     #[cfg(feature = "3d")]
     sky_light: f32 { c.scene3d.lighting.ambient_intensity } { c.scene3d.lighting.ambient_intensity = v }
     #[cfg(feature = "3d")]
+    sky_indoors: f32 { c.scene3d.lighting.gi.sky_indoors } { c.scene3d.lighting.gi.sky_indoors = v }
+    #[cfg(feature = "3d")]
     atmosphere: bool { c.scene3d.sky.atmosphere } { c.scene3d.sky.atmosphere = v }
     #[cfg(feature = "3d")]
     clouds: Option<CloudsShown> { CloudsShown::of(c.scene3d.sky.kit.as_ref()) }
@@ -585,6 +587,7 @@ impl Shown {
             }),
             light: Some(self.sky_light),
             light_tint: Some(self.sky_tint),
+            indoors: Some(self.sky_indoors),
             haze: Some(self.haze),
             sun_size_degrees: Some(self.sun_size_degrees),
             stars: Some(self.stars),
@@ -684,6 +687,7 @@ impl Shown {
 
         set(&mut self.sky_light, sky.light);
         set(&mut self.sky_tint, sky.light_tint);
+        set(&mut self.sky_indoors, sky.indoors);
         set(&mut self.haze, sky.haze);
         set(&mut self.sun_size_degrees, sky.sun_size_degrees);
         set(&mut self.stars, sky.stars);

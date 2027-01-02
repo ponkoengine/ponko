@@ -1003,7 +1003,7 @@ impl Frame3D {
                 size: self.light_shadow_size,
                 atlas: self.light_atlas,
                 dt: self.lod_dt,
-                probes: (assets.gi_supported && lighting.gi.active()).then(|| lighting.gi.reach(camera.position)),
+                probes: (assets.gi_supported && lighting.gi.active()).then(|| lighting.gi.seen_box(camera.position)),
             };
             self.lights.collect_for(world, camera, &self.shadow_views, shadows);
         }

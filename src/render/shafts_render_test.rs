@@ -295,6 +295,8 @@ fn shaft_game_at(side: u32, msaa: u32) -> Option<crate::ctx::Ctx> {
     let mut ctx = crate::ctx::Ctx::new(1.0 / 60.0, glam::Vec2::new(side as f32, side as f32));
     ctx.audio.headless = true;
     ctx.gfx.renderer = Some(super::gpu::Renderer::offscreen(gpu, (side, side)));
+    // Its light comes in over seconds: the pictures are of the shafts.
+    ctx.scene3d.lighting.gi.enabled = false;
     // Multisampling is set before anything 3D is made.
     ctx.scene3d.post.msaa = msaa;
     ctx.follow_msaa();

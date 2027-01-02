@@ -3122,7 +3122,7 @@ impl Ctx {
             viewers.add_camera(&target.eye());
         }
         if lighting.gi.active() && self.gfx.assets3d.gi_supported {
-            viewers.add_box(lighting.gi.reach(scene.camera.position));
+            viewers.add_box(lighting.gi.seen_box(scene.camera.position));
         }
         if shadows {
             viewers.add_lamps(&self.world);

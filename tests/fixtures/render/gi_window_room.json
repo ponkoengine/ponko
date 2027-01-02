@@ -1,0 +1,17 @@
+{
+  "name": "gi_window_room",
+  "scene": "A closed plaster room 8 x 6 x 3 units with a window of 2.4 x 1.4 in its west wall, away from the sun, on open ground, with the lighting and sky colors a game starts with; 900 frames of probe updates, camera in the south-east corner at (3.7, 2.4, 2.7), 86 degree field of view; 128x128, 4x multisampling, no tonemapping.",
+  "width": 128,
+  "height": 128,
+  "format": "rgba8-srgb",
+  "tolerance": {
+    "channel": 16,
+    "outliers": 0.015,
+    "edge": 1
+  },
+  "adapter": "Apple M4 Max",
+  "backend": "Metal",
+  "driver": "unknown",
+  "checksum": "46d82facb3d69cc6",
+  "reason": "new: a room with a window at the default settings"
+}

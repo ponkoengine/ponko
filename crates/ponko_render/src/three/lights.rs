@@ -1098,7 +1098,7 @@ pub mod tests {
         let mut g = LightGrid::default();
         let gi = super::super::GlobalIllumination::default();
         let mut allowed = allow(6, None);
-        allowed.probes = Some(gi.reach(Vec3::ZERO));
+        allowed.probes = Some(gi.seen_box(Vec3::ZERO));
         g.collect_for(&mut w, &camera(), &[], allowed);
         assert_eq!(g.first_view, [-1, -1, 0], "the one on screen first");
         allowed.budget = MAX_LIGHT_SHADOW_VIEWS;

@@ -82,7 +82,7 @@ pub(super) struct FrameUniform {
     /// upscaler runs, else 0).
     pub(super) jitter: [f32; 4],
     /// Global illumination's probe grid (see `gi.wgsl`); all zero without.
-    pub(super) gi: [[f32; 4]; 3],
+    pub(super) gi: [[f32; 4]; 5],
     /// A sky shader's values (`Sky::shader_params`); zero without one.
     pub(super) sky_params: [[f32; 4]; 4],
     /// The sky kit's settings (see `SkyKit::frame_params`); zero without it.

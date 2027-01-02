@@ -167,6 +167,7 @@ fn label(part: &str, name: &str) -> Option<&'static str> {
         ("sky", "kind") => "Sky",
         ("sky", "light") => "Brightness",
         ("sky", "light_tint") => "Blue in the shade",
+        ("sky", "indoors") => "Also indoors",
         ("sky", "sun_size_degrees") => "Sun size",
         ("sky", "clouds") => "Cloud cover",
         ("sky", "above") => "Light from above",
