@@ -7,7 +7,8 @@ use ponko::prelude::*;
 use serde::{Deserialize, Serialize};
 
 /// Every sound, loaded once.
-#[derive(Clone, Copy)]
+#[derive(Resource, Clone, Copy)]
+#[resource(no_reflect)]
 pub struct Sounds {
     pub swing: Sound,
     pub hit: Sound,

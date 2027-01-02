@@ -18,7 +18,8 @@ use serde_json::json;
 const _: Option<&str> = option_env!("PONKO_PROJECT");
 
 /// Numbers to tune without recompiling, loaded from `assets/settings.json`.
-#[derive(Serialize, Deserialize)]
+#[derive(Resource, Serialize, Deserialize)]
+#[resource(no_save)]
 pub struct Settings {
     /// The side of the square world.
     pub size: f32,
@@ -60,7 +61,7 @@ pub struct Player {
 
 /// How many clients joined and left so far, and whether the goodbyes went
 /// out.
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Resource, Default, Serialize, Deserialize)]
 pub struct Lobby {
     pub joined: u64,
     pub left: u64,
@@ -90,10 +91,6 @@ pub fn server(endpoint: NetMessages) -> Game {
 fn setup(ctx: &mut Ctx) {
     ctx.assets.load_resource::<Settings>(&mut ctx.world, "settings.json");
     ctx.world.insert_resource(Lobby::default());
-    // What agents can read and change through ponko-mcp: components that
-    // derive serde by themselves, resources when they are reflected here.
-    ctx.world.reflect_resource::<Settings>();
-    ctx.world.reflect_resource::<Lobby>();
 }
 
 /// Sim system: joins, moves and leaves, from the message endpoint's events.
@@ -177,7 +174,7 @@ pub fn simulate(ctx: &mut Ctx) {
 pub fn broadcast(ctx: &mut Ctx) {
     let tick = ctx.world.resource::<ServerStatus>().tick;
     let every = u64::from((TICK_HZ / ctx.world.resource::<Settings>().state_hz.max(1)).max(1));
-    if tick % every != 0 {
+    if !tick.is_multiple_of(every) {
         return;
     }
     let mut players = Vec::new();

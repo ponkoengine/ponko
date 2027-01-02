@@ -40,6 +40,8 @@ pub struct Report {
 }
 
 /// The walk-through's progress. A resource.
+#[derive(Resource)]
+#[resource(no_reflect)]
 pub struct Smoke {
     report_path: Option<PathBuf>,
     report: Report,
@@ -269,6 +271,8 @@ pub fn autopilot(ctx: &mut Ctx) {
 // ANCHOR_END: autopilot
 
 /// Ticks left for the autopilot to hold the jump button.
+#[derive(Resource)]
+#[resource(no_reflect)]
 pub struct AutopilotHold(pub u32);
 
 /// Frame system: counts the frames drawn, for the report.

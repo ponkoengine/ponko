@@ -40,6 +40,8 @@ pub use capture::scratch;
 #[doc(hidden)]
 pub use derived::__derive_reflect;
 #[doc(hidden)]
+pub use derived::resources::{resource_from_file, stays_in_time};
+#[doc(hidden)]
 pub use derived::{default_name, name_of, reflect_derived, report_clashes};
 pub use hash::{WorldHashParts, world_hash};
 #[doc(hidden)]
@@ -144,6 +146,14 @@ pub enum ReflectError {
         /// The Rust types that want it, with their paths.
         types: Vec<String>,
     },
+    /// More than one resource type wants this name, so those that reflect
+    /// themselves (`#[derive(Resource)]`) aren't reflected: no save has them.
+    ResourceNameClash {
+        /// The name.
+        name: String,
+        /// The Rust types that want it, with their paths.
+        types: Vec<String>,
+    },
     /// No reflected resource has this name.
     UnknownResource(String),
     /// The resource is reflected but not in the world right now.
@@ -196,6 +206,15 @@ impl fmt::Display for ReflectError {
                     types.last().map_or("", |t| t.trim_matches('`')),
                 )
             }
+            Self::ResourceNameClash { name, types } => {
+                let types: Vec<String> = types.iter().map(|t| format!("`{t}`")).collect();
+                write!(
+                    f,
+                    "the resources {} would all be named `{name}` in saves and tools: give yours another name with \
+                     `#[resource(name = \"..\")]`, or keep one out with `#[resource(no_reflect)]`",
+                    types.join(" and "),
+                )
+            }
             Self::NoSuchEntity(e) => write!(
                 f,
                 "entity {} does not exist; use a live entity from this world",
@@ -228,8 +247,8 @@ impl fmt::Display for ReflectError {
             }
             Self::UnknownResource(name) => write!(
                 f,
-                "no reflected resource named `{name}`: register the type with `world.reflect_resource::<{name}>()` \
-                 in setup, or fix the name in the file (names are case-sensitive)"
+                "no reflected resource named `{name}`: fix the name in the file (names are case-sensitive), or derive \
+                 Resource, Serialize and Deserialize for the type"
             ),
             Self::MissingResource(name) => write!(
                 f,
@@ -254,7 +273,7 @@ impl From<ReflectError> for crate::error::Error {
     fn from(e: ReflectError) -> Self {
         use ReflectError as R;
         let kind = match &e {
-            R::NameClash { .. } => crate::error::ErrorKind::Invalid,
+            R::NameClash { .. } | R::ResourceNameClash { .. } => crate::error::ErrorKind::Invalid,
             R::UnknownComponent(_) | R::MissingComponent { .. } | R::UnknownResource(_) | R::MissingResource(_) => {
                 crate::error::ErrorKind::NotFound
             }
@@ -414,8 +433,14 @@ pub struct Registry {
     derived: std::collections::HashSet<String>,
     /// Names given with `reflect_as`, by type name.
     renamed: HashMap<String, String>,
-    /// Components a save's log line already named.
+    /// Components and resources a save's log line already named.
     told: derived::Told,
+    /// The types in `resources` that came from their derive, by type name.
+    derived_resources: std::collections::HashSet<String>,
+    /// Names that a resource that reflects itself couldn't have.
+    resource_clashes: derived::resources::ResourceClashes,
+    /// The types in `resources` that saves don't have, by type name.
+    not_saved: std::collections::HashSet<String>,
     resources: Vec<ReflectedResource>,
     resource_by_name: HashMap<String, usize>,
     /// Field layouts of components described with `reflect_fields`, by id:
@@ -533,6 +558,44 @@ fn add<T: Component + Serialize + DeserializeOwned>(world: &mut World, name: Opt
     });
     if reg.by_name.contains_key(&name) {
         reg.hashers.insert(name, hash::of::<T>());
+    }
+}
+
+/// Reflects resource `R`, as `name` if given, else as its type's.
+#[track_caller]
+fn add_resource<R: Send + Sync + 'static + Serialize + DeserializeOwned>(
+    world: &mut World,
+    name: Option<&str>,
+    source: Source,
+) {
+    let type_name = std::any::type_name::<R>();
+    let reg = registry_mut(world);
+    if reg.resources.iter().any(|r| r.type_name == type_name) {
+        return;
+    }
+    let name = name.map_or_else(|| short_name(type_name), str::to_string);
+    if source == Source::Call
+        && let Some(&i) = reg.resource_by_name.get(&name)
+        && !reg.derived_resources.contains(&reg.resources[i].type_name)
+    {
+        panic!(
+            "World::reflect_resource: `{type_name}` and `{}` would both be named `{name}`",
+            reg.resources[i].type_name
+        );
+    }
+    let listed = reg.add_resource(
+        ReflectedResource {
+            name: name.clone(),
+            type_name: type_name.to_string(),
+            get: Arc::new(get_resource::<R>),
+            set: Arc::new(set_resource::<R>),
+            check: Arc::new(check::<R>),
+            form: Some(Form::of::<R>()),
+        },
+        source,
+    );
+    if listed {
+        reg.resource_hashers.insert(name, hash::of_resource::<R>());
     }
 }
 
@@ -1438,6 +1501,9 @@ pub trait WorldReflect {
 
     /// Makes resource `R` visible to reflection under its type name without
     /// the module path, like [`reflect`](Self::reflect) does for components.
+    /// A resource of yours that derives `Resource`, `Serialize` and
+    /// `Deserialize` is by itself in a game; this is for a generic type and
+    /// for one from another crate.
     /// Tools (agents through `ponko-mcp`, the control endpoint) can then
     /// read and change it, and world saves include it.
     /// Registering the same type again does nothing.
@@ -1889,7 +1955,10 @@ fn find_resource(world: &World, name: &str) -> Result<ReflectedResource, Reflect
             let &i = r.resource_by_name.get(name).or_else(by_old_name)?;
             Some(r.resources[i].clone())
         })
-        .ok_or_else(|| ReflectError::UnknownResource(name.to_string()))
+        .ok_or_else(|| {
+            let clash = registry(world).and_then(|r| r.resource_clashes.get(name));
+            clash.unwrap_or_else(|| ReflectError::UnknownResource(name.to_string()))
+        })
 }
 
 #[doc(hidden)]
@@ -2151,7 +2220,7 @@ pub fn report_not_saved(world: &World, left: HashMap<ComponentId, usize>) {
 }
 
 /// [`WorldReflect::save`] of `world`'s entities, with its reflected
-/// resources (`resources`, from [`resources_json`]) and game version given:
+/// resources (`resources`, from [`resources_to_save`]) and game version given:
 /// a [`WorldCapture`] makes those at the capture, from the world it copied,
 /// and the entities later, from its copy.
 ///
@@ -2289,7 +2358,28 @@ fn on_own_threads(entities: &[Entity], one: impl Fn(&Entity) -> Option<Value> + 
     })
 }
 
-/// `world`'s reflected resources as JSON, by name, as a save holds them.
+/// The resources a save of `world` holds, and a word on those of the game
+/// that it doesn't.
+pub(crate) fn resources_to_save(world: &World) -> Result<serde_json::Map<String, Value>, ReflectError> {
+    derived::resources::report_not_saved(world);
+    let mut resources = resources_json(world)?;
+    resources.retain(|name, _| is_saved_resource(world, name));
+    Ok(resources)
+}
+
+/// Whether saves have reflected resource `name`: `#[resource(no_save)]` says
+/// that they don't.
+#[doc(hidden)]
+#[must_use]
+pub fn is_saved_resource(world: &World, name: &str) -> bool {
+    registry(world).is_none_or(|reg| {
+        let resource = reg.resource_by_name.get(name).map(|&i| &reg.resources[i]);
+        resource.is_none_or(|r| !reg.not_saved.contains(&r.type_name))
+    })
+}
+
+/// `world`'s reflected resources as JSON, by name, also those that saves
+/// don't have.
 ///
 /// # Errors
 ///
@@ -2491,30 +2581,7 @@ impl WorldReflect for World {
 
     #[track_caller]
     fn reflect_resource<R: Send + Sync + 'static + Serialize + DeserializeOwned>(&mut self) {
-        let type_name = std::any::type_name::<R>();
-        let name = short_name(type_name);
-        if self.get_resource::<Registry>().is_none() {
-            self.insert_resource(Registry::default());
-        }
-        let reg = self.resource_mut::<Registry>();
-        if let Some(&i) = reg.resource_by_name.get(&name) {
-            let existing = &reg.resources[i].type_name;
-            assert_eq!(
-                existing, type_name,
-                "World::reflect_resource: `{type_name}` and `{existing}` would both be named `{name}`"
-            );
-            return;
-        }
-        reg.resource_by_name.insert(name.clone(), reg.resources.len());
-        reg.resource_hashers.insert(name.clone(), hash::of_resource::<R>());
-        reg.resources.push(ReflectedResource {
-            name,
-            type_name: type_name.to_string(),
-            get: Arc::new(get_resource::<R>),
-            set: Arc::new(set_resource::<R>),
-            check: Arc::new(check::<R>),
-            form: Some(Form::of::<R>()),
-        });
+        add_resource::<R>(self, None, Source::Call);
     }
 
     fn reflected_resources(&self) -> Vec<&str> {
@@ -2629,7 +2696,7 @@ impl WorldReflect for World {
     fn save(&self) -> Result<JsonValue, ReflectError> {
         save_of(
             self,
-            resources_json(self)?,
+            resources_to_save(self)?,
             migrate::game_version(self),
             SaveOn::FramePool,
         )

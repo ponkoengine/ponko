@@ -85,6 +85,8 @@ fn houses() -> Vec<(Vec2, f32)> {
 
 /// The map as roads see it: they cross the water on bridges and go around
 /// the houses.
+#[derive(Resource)]
+#[resource(no_reflect)]
 struct Valley(Vec<(Vec2, f32)>);
 
 impl RoadGround for Valley {
@@ -105,7 +107,7 @@ impl RoadGround for Valley {
 // ANCHOR: state
 /// What the player has. Everything a save must keep is a resource like this
 /// one or a component like the two below.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Resource, Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Company {
     money: i64,
     carried: u32,
@@ -323,6 +325,8 @@ fn month_end(ctx: &mut Ctx) {
 // ------------------------------------------------------- the tool in hand
 
 /// What the player is doing. It isn't saved.
+#[derive(Resource)]
+#[resource(no_reflect)]
 struct Tool {
     from: Option<RoadSnap>,
     straight: bool,
@@ -411,6 +415,8 @@ fn undo(ctx: &mut Ctx) {
 
 /// What draws the map. It isn't saved either: it follows from the rules'
 /// world, so after a load there is nothing to do.
+#[derive(Resource)]
+#[resource(no_reflect)]
 struct Look {
     terrain: std::sync::Mutex<LargeTerrain>,
     earth: RoadEarth,
@@ -641,6 +647,8 @@ fn follow(ctx: &mut Ctx) {
 
 // ------------------------------------------------------------- the screens
 
+#[derive(Resource)]
+#[resource(no_reflect)]
 struct Screens {
     money: UiId,
     speeds: [(UiId, f32); 4],
@@ -836,7 +844,6 @@ fn take_tool(ctx: &mut Ctx, preview: Mesh) {
 
 /// What the rules need in the world, and what a save keeps of it.
 fn prepare(ctx: &mut Ctx) {
-    ctx.world.reflect_resource::<Company>();
     found(&mut ctx.world);
 }
 

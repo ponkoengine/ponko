@@ -146,9 +146,9 @@ ctx.storage.set_save_format(ponko::reflect::SaveFormat::Binary);
 ```
 
 The ground isn't in the save: it follows from the function and the roads. A
-resource of your own is, once the world knows it:
-`ctx.world.reflect_resource::<Company>()`. Mark what only the picture needs with
-`NotSaved`.
+resource of your own is, with `#[derive(Resource, Serialize, Deserialize)]`.
+Mark what only the picture needs: an entity with `NotSaved`, a resource with
+`#[resource(no_reflect)]`.
 
 ## Data files and mods
 

@@ -21,7 +21,7 @@ game makes:
 |---|---|---|
 | Systems, in phases | `build` | `game.add(Phase::..., f)`; `add_system` returns an id for `Game::order` and `Game::remove` |
 | Components and resources | `setup` | `ctx.world.register::<T>()`, `ctx.world.insert_resource(r)` |
-| Their reflection (tools, saves, the inspector) | the derive; `setup` | components: `#[derive(Component, Serialize, Deserialize)]`; resources: `ctx.world.reflect_resource::<R>()` |
+| Their reflection (tools, saves, the inspector) | the derive | `#[derive(Component, Serialize, Deserialize)]`; `#[derive(Resource, Serialize, Deserialize)]` |
 | Asset sources and decoders | `setup` | `ctx.assets.add_source(...)` ([asset sources](asset-sources.md)); a public loader function over `ctx.assets.load_with` that returns your type |
 | UI widgets | `setup` and a system | build them with `ctx.ui` ([retained UI](ui.md)); a system reads their `ctx.ui.events()` |
 | Debug toggles | `build` | `game.debug_toggle(name, on)`, checked with `ctx.debug.toggled(name)` |

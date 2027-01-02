@@ -11,7 +11,8 @@ const _: Option<&str> = option_env!("PONKO_PROJECT");
 
 /// Numbers to tune without recompiling, loaded from `assets/settings.json`.
 /// In debug builds, saving the file changes them in the running game.
-#[derive(Serialize, Deserialize)]
+#[derive(Resource, Serialize, Deserialize)]
+#[resource(no_save)]
 pub struct Settings {
     /// How many walkers to start with.
     pub walkers: u32,
@@ -30,8 +31,9 @@ pub struct Walker {
     pub heading: Vec2,
 }
 
-/// How many times walkers bounced off an edge so far.
-#[derive(Clone, Default, Serialize, Deserialize)]
+/// How many times walkers bounced off an edge so far. Agents see it, saves
+/// hold it, and it goes back with the simulation when time does (`sim.rewind`).
+#[derive(Resource, Clone, Default, Serialize, Deserialize)]
 pub struct Bounces(pub u64);
 
 /// The whole simulation, ready to `run_headless(ticks)`.
@@ -45,12 +47,6 @@ fn setup(ctx: &mut Ctx) {
     ctx.assets
         .load_resource::<Settings>(&mut ctx.world, "settings.json");
     ctx.world.insert_resource(Bounces::default());
-    // What agents can read and change through ponko-mcp: components that
-    // derive serde by themselves, resources when they are reflected here.
-    ctx.world.reflect_resource::<Settings>();
-    ctx.world.reflect_resource::<Bounces>();
-    // Goes back with the game when time does (`sim.rewind`).
-    ctx.world.snapshot_resource::<Bounces>();
 
     let settings = ctx.world.resource::<Settings>();
     let (count, size) = (settings.walkers, settings.size);

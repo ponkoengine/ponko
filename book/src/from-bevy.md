@@ -53,7 +53,7 @@ task links to.
 | `Query<(&A, &mut B), With<C>>` | `ctx.world.query::<(&A, &mut B)>().filter::<With<C>>()` | `for_each`, `iter`, `par_for_each`. [Queries](ecs.md#queries). |
 | `Single<D>` | `query(...).iter().next()` | No single-entity parameter. |
 | `Commands` | `ctx.commands`, `ctx.later` | Applied after every system; `ctx.later` has all of `Ctx`. [Commands](ecs.md#commands-changing-the-world-while-you-iterate). |
-| `Resource`, `Res<T>`, `ResMut<T>` | `ctx.world.insert_resource`, `resource::<T>()`, `resource_mut::<T>()` | Any `'static` type; no derive. [Resources](ecs.md#resources). |
+| `Resource`, `Res<T>`, `ResMut<T>` | `ctx.world.insert_resource`, `resource::<T>()`, `resource_mut::<T>()` | Any `'static` type. `#[derive(Resource)]` is for those in saves and rewinds. [Resources](ecs.md#resources). |
 | `Message`, `MessageWriter`, `MessageReader`, `add_message` | `ctx.events.send(x)`, `ctx.events.read::<T>()` | Any type, nothing to register; each system sees each event once. [Events](events.md). |
 | Observers (`On<Add, T>`, `On<E>`), component hooks | [Component hooks](ecs.md#component-hooks) | No observers or entity events; see [what is missing](#what-is-missing-or-slower). |
 | `Changed<T>`, `Added<T>`, `RemovedComponents` | `Changed<T>`, `Added<T>`, `world.removed::<T>()` | Opt in per type with `track_changes::<T>()`. [Change detection](ecs.md#change-detection). |
@@ -638,8 +638,8 @@ Features Bevy 0.20.1 has and Ponko does not:
    `Query` with `ctx.world.query`, `Res`/`ResMut` with
    `ctx.world.resource`/`resource_mut`, `Commands` with `ctx.commands`,
    messages with `ctx.events`, `Local` with a closure's captured state.
-6. **Components and resources**: keep `#[derive(Component)]`; drop
-   `#[derive(Resource)]` and `#[derive(Message)]`.
+6. **Components and resources**: keep `#[derive(Component)]` and
+   `#[derive(Resource)]`; drop `#[derive(Message)]`.
 7. **Coordinates**: flip y (`translation.y` up becomes `position.y`
    down), or call `ctx.camera.look_at(Vec2::ZERO)` and negate y where it
    matters. Drop the z of 2D transforms; put draw order in `Sprite::z`.

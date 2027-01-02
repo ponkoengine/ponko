@@ -1017,6 +1017,7 @@ fn level_resources(
 ) -> Result<Components, Error> {
     let mut out = reflect::with_short_floats(|| Entity::with_names(names, || reflect::resources_json(world)))?;
     let typed = base.and_then(|base| base.level.get("resources").and_then(Value::as_object));
+    out.retain(|name, _| reflect::is_saved_resource(world, name) || typed.is_some_and(|t| t.contains_key(name)));
     #[cfg(feature = "3d")]
     out.retain(|name, _| !crate::camera::rigs3d::is_rig(name) || typed.is_some_and(|t| t.contains_key(name)));
     let Some(base) = base else { return Ok(out) };

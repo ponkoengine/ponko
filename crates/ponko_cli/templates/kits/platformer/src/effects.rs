@@ -6,7 +6,8 @@ use ponko::particles::{ParticleCurve, ParticleGradient};
 use ponko::prelude::*;
 
 /// Every sound, loaded once.
-#[derive(Clone, Copy)]
+#[derive(Resource, Clone, Copy)]
+#[resource(no_reflect)]
 pub struct Sounds {
     pub jump: Sound,
     pub dash: Sound,

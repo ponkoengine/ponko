@@ -427,7 +427,7 @@ impl Rewind {
     pub(crate) fn note_left_out<'a>(&mut self, names: impl Iterator<Item = &'a str>) {
         self.left_out.clear();
         // The engine names its own that matter.
-        let theirs = names.filter(|name| !ponko_base::parts::has(name));
+        let theirs = names.filter(|name| !ponko_base::parts::has(name) && !crate::reflect::stays_in_time(name));
         self.left_out.extend(theirs.map(str::to_string));
     }
 
@@ -439,7 +439,8 @@ impl Rewind {
         self.told.clone_from(&self.left_out);
         ponko_base::say!(
             Info,
-            "the game went back in time; these resources didn't: {} (`ctx.world.snapshot_resource::<T>()` takes one along)",
+            "the game went back in time; these resources didn't: {} (derive Resource and Clone to take one along, and \
+             mark one that should stay with `#[resource(no_snapshot)]`)",
             self.left_out.join(", ")
         );
     }

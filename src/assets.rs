@@ -2537,6 +2537,7 @@ impl Assets {
         path: &str,
     ) -> Result<(), crate::error::Error> {
         let _loading = crate::slow_frames::loading("load_resource", path);
+        crate::reflect::resource_from_file(world, std::any::type_name::<R>());
         self.load_data(
             world,
             path,

@@ -199,7 +199,8 @@ impl Past {
             ctx.rewind.note_left_out(ctx.world.resources_without_snapshots());
             let mut hint = "Drag to go back in time; let go and the game runs on from there".to_string();
             if !ctx.rewind.left_out().is_empty() {
-                hint += "\n\nThese resources keep their present values (`snapshot_resource` takes one along):\n";
+                hint +=
+                    "\n\nThese resources keep their present values (derive Resource and Clone to take one along):\n";
                 hint += &ctx.rewind.left_out().join("\n");
             }
             slider = slider.on_hover_text(hint);

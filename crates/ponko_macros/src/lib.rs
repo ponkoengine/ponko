@@ -29,6 +29,7 @@ use manifest::{Found, crate_name};
 mod manifest;
 mod notes;
 mod replicate;
+mod resource;
 
 /// Makes a type a component: `#[derive(Component)]` writes
 /// `impl Component for Type {}`.
@@ -86,8 +87,42 @@ pub fn derive_component(input: TokenStream) -> TokenStream {
     }
 }
 
-/// Tells the editor and agents about a type that isn't a component: a
-/// resource, an event, or a type inside a component. `#[derive(Describe)]`
+/// Makes a resource part of the game's state: `#[derive(Resource)]` puts it
+/// where a game's own components are by themselves, with no call in setup.
+/// Use it through `ponko::prelude::*`.
+///
+/// - With serde's `Serialize` and `Deserialize` too, it is in saves, the
+///   inspector and the agent tools.
+/// - With `Clone`, it goes back when the game does: in a rewind, a rollback
+///   and every other snapshot of the world.
+///
+/// `World::insert_resource` takes any type, with this derive or without.
+/// Options change what it does:
+///
+/// - `#[resource(name = "Purse")]`: its name in saves and tools, instead of
+///   the type's. Two types with the same name need it;
+/// - `#[resource(no_save)]`: tools see it, but saves don't have it: numbers
+///   to tune, which come from a file;
+/// - `#[resource(no_reflect)]`: neither tools nor saves have it: what the
+///   game makes again, or what only the picture needs;
+/// - `#[resource(no_snapshot)]`: it stays as it is when the game goes back.
+///
+/// The doc comments and the `#[field(..)]` options of the fields are for
+/// tools, as with `#[derive(Component)]`. A generic type is a resource of its
+/// own for each argument, which a derive can't list: call
+/// `ctx.world.reflect_resource::<Type<Argument>>()` and
+/// `ctx.world.snapshot_resource::<Type<Argument>>()` in setup for those.
+#[proc_macro_derive(Resource, attributes(resource, field))]
+pub fn derive_resource(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    match resource::resource(&input) {
+        Ok(tokens) => tokens.into(),
+        Err(e) => e.to_compile_error().into(),
+    }
+}
+
+/// Tells the editor and agents about a type that is neither a component nor a
+/// resource: an event, or a type inside a component. `#[derive(Describe)]`
 /// writes down its doc comments and the `#[field(..)]` options of its fields,
 /// as `#[derive(Component)]` does. Without it they know its shape alone. Use
 /// it through `ponko::prelude::*`.

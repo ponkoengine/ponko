@@ -25,8 +25,9 @@
 pub use ponko_input::actions::*;
 
 /// Declares a set of actions once: a `Copy` struct with one [`ActionId`] per
-/// field, resolved in one call, and the names as a constant. No proc macro,
-/// and a mistyped field is a compile error instead of a silent `false`.
+/// field, resolved in one call, and the names as a constant. A mistyped field
+/// is a compile error instead of a silent `false`. Put it in the world as a
+/// resource: saves leave it out.
 /// ```
 /// # use ponko::prelude::*;
 /// actions! {
@@ -51,7 +52,8 @@ macro_rules! actions {
         $vis:vis struct $name:ident { $($field:ident = $text:literal),+ $(,)? }
     ) => {
         $(#[$meta])*
-        #[derive(Debug, Clone, Copy)]
+        #[derive(Debug, Clone, Copy, $crate::reflect::Resource)]
+        #[resource(no_reflect, no_snapshot)]
         $vis struct $name {
             $(
                 #[doc = concat!("The action `", $text, "`.")]

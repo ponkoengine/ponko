@@ -15,7 +15,8 @@ const _: Option<&str> = option_env!("PONKO_PROJECT");
 
 /// Numbers to tune without recompiling, loaded from `assets/settings.json`.
 /// In debug builds, saving the file changes them in the running game.
-#[derive(Serialize, Deserialize)]
+#[derive(Resource, Serialize, Deserialize)]
+#[resource(no_save)]
 pub struct Settings {
     /// How fast the cube turns, in radians per second.
     pub spin_speed: f32,
@@ -51,9 +52,6 @@ pub fn game() -> Game {
 fn setup(ctx: &mut Ctx) {
     ctx.assets
         .load_resource::<Settings>(&mut ctx.world, "settings.json");
-    // What agents can read and change through ponko-mcp: components that
-    // derive serde by themselves, resources when they are reflected here.
-    ctx.world.reflect_resource::<Settings>();
 }
 
 /// Sim system: turns every `Spin` entity.

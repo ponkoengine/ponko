@@ -1,5 +1,6 @@
-//! Components that reflect themselves: the list `#[derive(Component)]`
-//! makes at link time, and what happens when two types want one name.
+//! Components and resources that reflect themselves: the lists
+//! `#[derive(Component)]` and `#[derive(Resource)]` make at link time, and
+//! what happens when two types want one name.
 
 use std::collections::BTreeSet;
 
@@ -10,9 +11,16 @@ use serde::de::DeserializeOwned;
 
 use super::{ReflectError, Registry, Source, registry, short_name};
 
-/// What `#[derive(Component)]` uses. Not part of the API.
+pub(crate) mod resources;
+
+/// What `#[derive(Component)]` and `#[derive(Resource)]` use. Not part of the
+/// API.
 #[doc(hidden)]
 pub mod __derive_reflect {
+    pub use super::resources::{
+        DerivedResource, NotCloneResource, NotSerdeResource, ResourceProbe, ResourceWish, ViaCloneResource,
+        ViaSerdeResource,
+    };
     pub use super::{DerivedComponent, NotSerde, Probe, ViaSerde};
     pub use ponko_base::notes::{DefaultOf, FieldNote, HasDefault, NoDefault, TypeNotes, VariantNote, submit};
 }
@@ -77,7 +85,8 @@ impl<T> NotSerde for Probe<T> {
 }
 
 /// Reflects every component of the program that derives `Component`,
-/// `Serialize` and `Deserialize`.
+/// `Serialize` and `Deserialize`, and sees to the resources that derive
+/// `Resource`.
 #[doc(hidden)]
 pub fn reflect_derived(world: &mut World) {
     let mut types: Vec<_> = ::inventory::iter::<DerivedComponent>
@@ -92,6 +101,7 @@ pub fn reflect_derived(world: &mut World) {
     for (_, add) in types {
         add(world);
     }
+    resources::take_in(world);
 }
 
 /// What registers the derived component with Rust type name `type_name`.
@@ -131,8 +141,8 @@ pub fn clash(reg: &Registry, name: &str) -> Option<ReflectError> {
     })
 }
 
-/// Tells the developer about names that more than one component still has
-/// after setup: nothing that needs such a name works.
+/// Tells the developer about names that more than one component or resource
+/// still has after setup: nothing that needs such a name works.
 #[doc(hidden)]
 pub fn report_clashes(world: &World) {
     let Some(reg) = registry(world) else { return };
@@ -141,6 +151,7 @@ pub fn report_clashes(world: &World) {
     for error in names.into_iter().filter_map(|name| clash(reg, name)) {
         ponko_base::log::error(&format!("ponko: {error}"));
     }
+    resources::report_clashes(reg);
 }
 
 /// Says once per world and component that a save leaves it out, and why.
@@ -193,6 +204,6 @@ fn why_not_saved(info: &ComponentInfo) -> String {
     }
 }
 
-/// Components already named by [`report_not_saved`], by type name. Shared
+/// Components and resources already named as missing in a save, by type name. Shared
 /// with the captures of a world, which save on other threads.
 pub(super) type Told = std::sync::Arc<std::sync::Mutex<BTreeSet<String>>>;

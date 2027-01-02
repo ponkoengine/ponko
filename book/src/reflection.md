@@ -141,8 +141,8 @@ enum Mood { #[default] Sleepy, Angry }
 - A misspelled option is a compile error that names it.
 - The first paragraph of a doc comment is used. Comments and file names stay
   out of release builds.
-- For a resource, an event or a type inside a component, `#[derive(Describe)]`
-  takes the same comments and options. (Without it, only the shape is known,
+- `#[derive(Resource)]` takes the same comments and options, and for an event
+  or a type inside a component `#[derive(Describe)]` does. (Without it, only the shape is known,
   as for `Mood` above.) Reflect an event with `ctx.events.reflect::<Died>()`.
 - A field that reads any JSON and sees what fits (`#[serde(untagged)]`,
   `serde_json::Value`) is opaque to tools. For a whole type like that, say
@@ -204,7 +204,8 @@ file and ends. To write it from your own code, a build step or a test, call
 ## Resources
 
 Game-wide state (a score, the current round, rules an agent might want to
-tweak) lives in resources. Reflect them the same way:
+tweak) lives in resources. Derive `Resource` and serde's traits, and the
+resource is reflected by itself too:
 
 <div class="lang-pair">
 <div>
@@ -212,10 +213,10 @@ tweak) lives in resources. Reflect them the same way:
 ```rust
 # use serde::{Deserialize, Serialize};
 # use ponko::reflect::json::json;
-#[derive(Serialize, Deserialize)]
+#[derive(Resource, Clone, Serialize, Deserialize)]
 struct Score { red: u32, blue: u32 }
 
-world.reflect_resource::<Score>();
+# world.reflect_resource::<Score>(); // no game's world
 world.insert_resource(Score { red: 0, blue: 0 });
 
 world.resource_json("Score")?;                          // {"red": 0, "blue": 0}
@@ -234,8 +235,36 @@ world.set_resource_json("Score", json!({ "blue": 3 }))?; // only blue changes
 
 Reflected resources show up in `ponko-mcp` (`list_resources`,
 `get_resource`, `set_resource`) and are part of [world saves](determinism.md#saving-and-loading-the-world).
-Resources hold whatever Rust type you like, so the ones that can't be JSON
-(a nav grid, a GPU handle) just stay unreflected. A C++ resource is saved
+With `Clone` derived too, it also goes [back in time](rewind.md#what-goes-back)
+with the game.
+
+`insert_resource` takes any Rust type, so the ones that can't be JSON (a nav
+grid, a GPU handle) just stay unreflected. While you make the game, the first
+save that leaves out a resource of yours names it, with what puts it in. Say of
+one that it needn't be there, or what else is special about it:
+
+| `#[resource(..)]` | The resource is |
+|---|---|
+| `no_save` | for tools, but not in saves: numbers to tune, which come from a file |
+| `no_reflect` | neither for tools nor in saves: sounds, what is worked out again |
+| `no_snapshot` | as it is now when the game goes back in time: what only frames change |
+| `name = "Purse"` | called that in saves and tools; two types of one name need it |
+
+```rust
+# use serde::{Deserialize, Serialize};
+#[derive(Resource, Clone, Serialize, Deserialize)]
+#[resource(no_save, no_snapshot)] // settings.json has them
+struct Settings { speed: f32 }
+
+#[derive(Resource)]
+#[resource(no_reflect)]
+struct Sounds { jump: ponko::audio::Sound }
+```
+
+For a generic type, one without the derive and in a world you make with
+`World::new()`, call `world.reflect_resource::<T>()` and
+`world.snapshot_resource::<T>()`. A type that derives neither and was loaded with
+[`load_resource`](data-files.md) isn't named: its file has it. A C++ resource is saved
 under its type name with namespaces (`game::Score`); C names it in
 `ponko_resource_reflect`.
 
@@ -278,7 +307,7 @@ All of them come from `WorldReflect`, which `use ponko::prelude::*;` brings in.
 | `remove_json(e, name)` | removes it; `Ok(true)` if it was there |
 | `entity_json(e)` | all reflected components of `e`, keyed by name |
 | `spawn_json(value)` | spawns from the `entity_json` format; on error spawns nothing |
-| `reflect_resource::<R>()` | makes resource `R` visible to reflection |
+| `reflect_resource::<R>()` | makes resource `R` visible to reflection, where the derive can't |
 | `reflected_resources()` | names of all reflected resources |
 | `resource_json(name)` | one resource as JSON |
 | `describe_field(name, field, notes)` | says about a type of another crate what `#[field(..)]` says about yours |

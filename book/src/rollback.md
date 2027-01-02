@@ -168,10 +168,12 @@ The session's settings, packets, stalls and stats are `Rollback`'s
   hand-written `impl Component` (or a generic one) is registered with
   `World::register_clone`. A tick panics with the component's name
   otherwise. C and C++ components are copied as bytes unless they have a
-  destructor. **Resources** are saved only if registered with
-  `World::snapshot_resource`, or with `World::snapshot_resource_part` when
-  only a little of a large one changes; others (a score shown in the UI, a
-  sound handle) keep their values through a rollback. The engine registers
+  destructor. **Resources** are saved if they derive `Resource` and
+  `Clone`, or if registered with `World::snapshot_resource`, or with
+  `World::snapshot_resource_part` when only a little of a large one changes;
+  others (a menu that is open, a sound handle) keep their values through a
+  rollback, and so does one with `#[resource(no_snapshot)]`. Give that to what
+  only frames change. The engine registers
   its own: the state machines of `Game::state`, the clock of the timers and
   what changes on a [navmesh](#navmeshes).
   [Rewind](rewind.md) follows the same rules, for one player and while

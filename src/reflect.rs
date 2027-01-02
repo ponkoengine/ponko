@@ -77,7 +77,7 @@ pub(crate) use water::reflect_water;
 
 #[doc(hidden)]
 pub use crate::scene::file_text;
-pub use ponko_macros::Describe;
+pub use ponko_macros::{Describe, Resource};
 pub(crate) use ponko_reflect::*;
 #[doc(hidden)]
 pub use ponko_reflect::{__derive_reflect, read_entry};

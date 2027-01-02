@@ -31,7 +31,7 @@ pub enum Screen {
 
 /// What the player has done so far. It goes along from level to level and
 /// into the save.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Resource, Clone, Debug, Serialize, Deserialize)]
 pub struct Run {
     pub hearts: u32,
     pub key: bool,
@@ -72,10 +72,7 @@ pub fn game() -> Game {
         .plugin(menus::Menus)
         .plugin(sounds::Sounds)
         .plugin(saves::Saves)
-        .setup(|ctx: &mut Ctx| {
-            ctx.world.insert_resource(Run::default());
-            ctx.world.reflect_resource::<Run>(); // so that saves hold it
-        })
+        .setup(|ctx: &mut Ctx| ctx.world.insert_resource(Run::default()))
 }
 // ANCHOR_END: game
 

@@ -10,7 +10,8 @@ use crate::effects::{self, Sounds};
 use crate::{Run, Screen};
 
 /// `assets/player.json`: pixels, pixels a second and seconds.
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Resource, Clone, Serialize, Deserialize)]
+#[resource(no_save, no_snapshot)]
 pub struct Numbers {
     pub run_speed: f32,
     pub ground_acceleration: f32,
@@ -90,7 +91,6 @@ impl Plugin for Players {
 
     fn setup(&self, ctx: &mut Ctx) {
         ctx.assets.load_resource::<Numbers>(&mut ctx.world, "player.json");
-        ctx.world.reflect_resource::<Numbers>();
     }
 }
 

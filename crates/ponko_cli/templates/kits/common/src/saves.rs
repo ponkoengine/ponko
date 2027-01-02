@@ -11,11 +11,13 @@ use ponko::ui::{ScreenMode, UiId};
 use crate::{Level, level};
 
 /// The name of the save of the run that is being played.
-#[derive(Default)]
+#[derive(Resource, Default)]
+#[resource(no_reflect)]
 struct Slot(String);
 
 /// The list while it is open.
-#[derive(Default)]
+#[derive(Resource, Default)]
+#[resource(no_reflect)]
 struct List {
     screen: Option<UiId>,
     rows: Vec<Row>,

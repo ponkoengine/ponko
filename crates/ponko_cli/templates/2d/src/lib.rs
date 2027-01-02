@@ -21,7 +21,8 @@ pub const PLAYER_SIZE: f32 = 40.0;
 
 /// Numbers to tune without recompiling, loaded from `assets/settings.json`.
 /// In debug builds, saving the file changes them in the running game.
-#[derive(Serialize, Deserialize)]
+#[derive(Resource, Serialize, Deserialize)]
+#[resource(no_save)]
 pub struct Settings {
     /// How fast the player moves, in world units per second.
     pub speed: f32,
@@ -45,8 +46,9 @@ impl Default for Coin {
     }
 }
 
-/// The coins collected so far.
-#[derive(Clone, Default, Serialize, Deserialize)]
+/// The coins collected so far. Agents see it, saves hold it, and it goes back
+/// with the game when time does (the editor's slider).
+#[derive(Resource, Clone, Default, Serialize, Deserialize)]
 pub struct Score(pub u32);
 
 /// The whole game, ready to `run()` in a window or `run_headless(ticks)`.
@@ -78,12 +80,6 @@ fn setup(ctx: &mut Ctx) {
     ctx.assets
         .load_resource::<Settings>(&mut ctx.world, "settings.json");
     ctx.world.insert_resource(Score::default());
-    // What agents can read and change through ponko-mcp: components that
-    // derive serde by themselves, resources when they are reflected here.
-    ctx.world.reflect_resource::<Settings>();
-    ctx.world.reflect_resource::<Score>();
-    // Goes back with the game when time does (the editor's slider).
-    ctx.world.snapshot_resource::<Score>();
 }
 
 /// Sim system: the `move` action moves the player, inside the arena.
