@@ -8,7 +8,7 @@ use super::{SceneSettings, Sky, SkyKit};
 
 /// A day and night cycle for the sky kit: moves the sun through the day
 /// ([`Sky::sun_direction_at`]), the moon through its phases, and dims the
-/// night light with the moon. Hold one in the game and call
+/// night light with the moon, which lights the nights ([`Sky::moon`]). Hold one in the game and call
 /// [`update`](Self::update) each frame (or [`advance`](Self::advance) and
 /// [`apply`](Self::apply) to drive it yourself).
 ///
@@ -139,9 +139,9 @@ impl DayNight {
         lighting.sun_color = self.sun_color;
         lighting.sun_intensity = self.sun_intensity;
         let sky = &mut scene.sky;
-        let kit = sky.kit.get_or_insert_with(SkyKit::default);
-        kit.moon.phase = self.moon_phase();
-        let moonlight = 0.2 + 0.8 * kit.moon.illumination();
+        sky.kit.get_or_insert_with(SkyKit::default);
+        sky.moon.phase = self.moon_phase();
+        let moonlight = 0.2 + 0.8 * sky.moon.illumination();
         let n = self.night_light;
         sky.night_light = Color::rgba(n.r * moonlight, n.g * moonlight, n.b * moonlight, n.a);
         if self.looks {
@@ -186,8 +186,8 @@ mod tests {
         let mut scene = SceneSettings::default();
         day.apply(&mut scene);
         assert_eq!(scene.lighting.sun_direction, Sky::sun_direction_at(2.0));
-        let kit = scene.sky.kit.expect("apply turns the kit on");
-        assert_eq!(kit.moon.phase, day.moon_phase());
+        assert!(scene.sky.kit.is_some(), "apply turns the kit on");
+        assert_eq!(scene.sky.moon.phase, day.moon_phase());
         // A new moon leaves less night light than a full one.
         let dim = scene.sky.night_light;
         day.first_phase = 0.5 - day.moon_phase();

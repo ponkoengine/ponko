@@ -112,6 +112,8 @@ Sky.shader                        rust-only:SkyShader    # sky shaders have no C
 Sky.shader_params                 rust-only:SkyShader    # same
 Sky.authored_ambient              rust-only:SkyShader    # same
 Sky.kit                           ponko_ctx_set_sky_kit  # PonkoSkyKit, a versioned descriptor of its own
+Sky.moon                          ponko_ctx_set_sky_kit  # with the kit, in PonkoSkyKit
+Sky.sun                           rust-only:SkySun       # a light of the game's own in the sun's place
 Sky.light_shaft_mode              ponko_ctx_set_light_shaft_mode  # PonkoSky has a fixed layout: calls of their own
 
 struct Material MaterialDesc crates/ponko_render/src/three/mod.rs PonkoMaterialDesc,PonkoMaterialDescEx

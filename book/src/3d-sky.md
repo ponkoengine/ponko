@@ -17,7 +17,8 @@ rain and snow. A level can say most of it in its file, without code:
 |---|---|
 | change the sky and the fog | [Sky and fog](#sky-and-fog) |
 | draw a sky of your own | [A sky of your own](#a-sky-of-your-own) |
-| clouds, stars, a moon, day and night | [The sky kit](#the-sky-kit) |
+| light the night with a moon | [Moonlight](#moonlight) |
+| clouds, stars, day and night | [The sky kit](#the-sky-kit) |
 | let it rain or snow | [Rain and snow](#rain-and-snow) |
 
 ## Sky and fog
@@ -38,6 +39,7 @@ level says the same in [its look](looks.md).
   glow around the sun and redder sunsets.
 - `sun_size_degrees` (degrees across), `stars` and `night_light` (moonlight and
   starlight, when the sun is down).
+- `moon`: the moon, and its light at night: see [Moonlight](#moonlight).
 - `land_color`: the land past the end of your level, which fades into the
   haze at the horizon. Give it the color of your floor and a small level
   seems to go on; the sun and the sky light it as they light the floor.
@@ -182,6 +184,49 @@ In the `light_shafts` example the shafts took 5.7 ms a frame in the material,
 2.4 ms at half and 2.0 ms at a quarter of the size, at 1920 x 1080 on an Apple
 M4 Max ([measured](#what-the-sky-costs)).
 
+### Moonlight
+
+At night the moon lights the scene. While the sun goes from four to ten
+degrees below the horizon, the directional light goes over to the moon, with
+all that it has by day: shadows, highlights, light shafts. Less of
+`night_light`, which comes from everywhere, is left then: the shade gets darker,
+and what the moon shines on brighter.
+
+`ctx.scene3d.sky.moon` says how:
+
+- `phase`: 0 new, 0.25 half and growing, 0.5 full (the default), 0.75 half
+  again. The moon stands as far behind the sun as its phase says: a full one
+  is opposite the sun and up all night, a new one is with the sun. A half moon
+  gives half the light; a new moon, or one below the horizon, gives none, and
+  the night is as even as `night_light` alone makes it.
+- `light`: 1 by default, where a full moon makes the open ground about half as
+  bright again. 2 is a bright night with strong shadows, 0 a night without
+  them.
+- `direction`: which way its light travels, for a moon that stands where you
+  want it.
+- `size_degrees` across, and `brightness` to look at (0 draws none).
+
+```rust
+# use ponko::prelude::*;
+# fn f(ctx: &mut Ctx) {
+let scene = &mut ctx.scene3d;
+scene.lighting.sun_direction = ponko::render::Sky::sun_direction_at(22.0);
+scene.sky.moon.phase = 0.4; // nearly full
+scene.sky.moon.light = 1.5; // and bright
+# }
+```
+
+Nothing of it needs the sky kit, only the atmosphere. A level says it in its
+[look](looks.md) with `moon` and `moonlight`. From C and C++ the moon is in
+the [sky kit's settings](#the-sky-kit) (`moon_phase`, `moon_light`), and counts
+with the kit off too.
+
+`lighting` keeps the sun as you set it: the moon's light is only in the
+picture. If your game has a light of its own in the sun's place (another
+planet, say), point `lighting.sun_direction` along that and set `sky.sun`
+(a `SkySun`, Rust only for now) to the real sun: the colors of the sky, the
+clouds and the stars follow that one, and the moon keeps out of it.
+
 ### A sky of your own
 
 A game with its own sky (a stylized gradient, painted clouds, a night
@@ -236,8 +281,8 @@ and F turns fog on and off.
 
 The engine brings one sky shader of its own, ready to use: the sky kit.
 Set `ctx.scene3d.sky.kit` to a `SkyKit` and the sky gets the physical
-atmosphere with clouds drifting in the wind, a moon with phases and a
-star field that turns through the night. `DayNight` moves the sun and the
+atmosphere with clouds drifting in the wind and a star field that turns
+through the night. `DayNight` moves the sun and the
 moon through the day; call its `update` once a frame. The picture goes with
 the hour as in the [ready-made looks](looks.md#ready-made-looks-and-your-own):
 exposure, haze, glow and the light from the sky. With `looks` off those stay
@@ -272,17 +317,10 @@ the game's.
   the sky's light falling off toward their bases. It shapes only what the
   volumetric presets march; the flat layer, the sky texture and the cloud
   shadows keep the coarse shapes.
-- `moon`: its `phase` (0 new, 0.5 full), `size`, `brightness` and,
-  if set, its own `direction`; otherwise it follows the sun round the sky
-  as far behind as its phase says. `DayNight` moves the phase on each day.
+- The [moon](#moonlight) is the sky's (`sky.moon`), and its light falls on the
+  clouds too. `DayNight` moves its phase on each day.
 - The stars use `sky.stars`, and the sun keeps `lighting.sun_direction`:
   as with the atmosphere, it reddens and sets near the horizon.
-- `sun` (a `KitSun`, Rust only for now): the sun the sky is drawn for while
-  the directional light is something else. On a moonlit night a game can
-  point `lighting.sun_direction` along the moonlight, so the moon lights
-  the scene and casts the shadows, and set `kit.sun` to the sun below the
-  horizon: the sky, its twilight glow, the clouds' lighting, the stars and
-  the ambient light stay those of the night, not of a dim day.
 - The clouds cast shadows on everything lit by the sun, from a small
   map of the cloud layer drawn every frame, and they reach the fog: its
   glow toward the sun dims when clouds cover the sun, and an overcast sky
@@ -322,7 +360,7 @@ or shaders are made until it is on, and turning it off stops its passes.
 
 From C, `PonkoSkyKit` is a versioned descriptor: fill it with
 `ponko_sky_kit_defaults`, set it with `ponko_ctx_set_sky_kit` (`enabled`
-false turns the kit off) and read it back with `ponko_ctx_sky_kit`.
+false turns the kit off, but for the moon, which is in there too) and read it back with `ponko_ctx_sky_kit`.
 `PonkoDayNight` is the clock: `ponko_day_night_new(hour, &clock)`, then
 `ponko_ctx_update_day_night` once a frame (or `ponko_day_night_advance`
 and `ponko_ctx_apply_day_night` to drive it yourself), and

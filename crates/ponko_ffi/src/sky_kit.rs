@@ -6,7 +6,7 @@
 //! `ponko_day_night_new`.
 use std::mem::{offset_of, size_of};
 
-use ponko::render::{CloudQuality, DayNight, SkyKit};
+use ponko::render::{CloudQuality, DayNight, Moon, Sky, SkyKit};
 
 use crate::ctx::{ctx_access, out};
 use crate::descriptors::{Versioned, read_desc, write_desc};
@@ -43,13 +43,14 @@ pub enum PonkoCloudQuality {
 }
 
 /// The version of `PonkoSkyKit` this header describes.
-pub const PONKO_SKY_KIT_VERSION: u32 = 1;
+pub const PONKO_SKY_KIT_VERSION: u32 = 2;
 
-/// The sky kit (Rust `SkyKit`): `ponko_ctx_set_sky_kit` turns it on with
+/// The sky kit (Rust `SkyKit`) and the moon (Rust `Sky::moon`): `ponko_ctx_set_sky_kit` turns it on with
 /// these settings (or off, with `enabled` false), `ponko_ctx_sky_kit` reads
-/// them. Distances are world units, taken to be meters.
+/// them. The moon is in the built-in atmosphere too, so its fields count
+/// either way. Distances are world units, taken to be meters.
 ///
-/// Version 1: every field below.
+/// Version 1: every field up to `moon_brightness`. Version 2: `moon_light`.
 /// ```
 /// use ponko_ffi::*;
 /// let mut k: PonkoSkyKit = unsafe { std::mem::zeroed() };
@@ -65,7 +66,7 @@ pub struct PonkoSkyKit {
     /// `PONKO_SKY_KIT_VERSION` as the caller compiled it.
     pub version: u32,
     /// Whether the kit is on (`ponko_ctx_sky_kit`), or should be
-    /// (`ponko_ctx_set_sky_kit`: false turns it off and keeps nothing).
+    /// (`ponko_ctx_set_sky_kit`: false turns it off and keeps only the moon).
     pub enabled: bool,
     /// A `PonkoCloudQuality`. Default `PONKO_CLOUDS_AUTO`.
     pub quality: u32,
@@ -102,8 +103,11 @@ pub struct PonkoSkyKit {
     pub moon_phase: f32,
     /// Its size in the sky, degrees across. Default 2.
     pub moon_size_degrees: f32,
-    /// How bright it is, 0 for none. Default 1.
+    /// How bright it is to look at, 0 for no moon. Default 1.
     pub moon_brightness: f32,
+    /// How much it lights the scene, with shadows, while the sun is down: 0
+    /// not, 1 (the default) as a natural night, more a brighter one. Version 2.
+    pub moon_light: f32,
 }
 
 impl Versioned for PonkoSkyKit {
@@ -112,6 +116,7 @@ impl Versioned for PonkoSkyKit {
     fn len_of(version: u32) -> Option<usize> {
         match version {
             1 => Some(end_of!(Self, moon_brightness: f32)),
+            2 => Some(end_of!(Self, moon_light: f32)),
             _ => None,
         }
     }
@@ -139,11 +144,10 @@ fn glam_neg_y() -> ponko::prelude::Vec3 {
     ponko::prelude::Vec3::new(0.0, -1.0, 0.0)
 }
 
-fn kit_to_c(kit: Option<SkyKit>) -> PonkoSkyKit {
+fn kit_to_c(kit: Option<SkyKit>, m: &Moon) -> PonkoSkyKit {
     let enabled = kit.is_some();
     let k = kit.unwrap_or_default();
     let c = &k.clouds;
-    let m = &k.moon;
     PonkoSkyKit {
         struct_size: size_of::<PonkoSkyKit>() as u32,
         version: PONKO_SKY_KIT_VERSION,
@@ -164,7 +168,28 @@ fn kit_to_c(kit: Option<SkyKit>) -> PonkoSkyKit {
         moon_phase: m.phase,
         moon_size_degrees: m.size_degrees,
         moon_brightness: m.brightness,
+        moon_light: m.light,
     }
+}
+
+fn sky_to_c(sky: &Sky) -> PonkoSkyKit {
+    kit_to_c(sky.kit, &sky.moon)
+}
+
+fn moon_from_c(k: &PonkoSkyKit) -> Result<Moon, crate::Failure> {
+    let numbers = [k.moon_phase, k.moon_size_degrees, k.moon_brightness, k.moon_light];
+    if numbers.iter().any(|v| !v.is_finite()) {
+        return Err(invalid("PonkoSkyKit: every number must be finite"));
+    }
+    Ok(Moon {
+        direction: k
+            .moon_has_direction
+            .then(|| to_c::<_, ponko::prelude::Vec3>(k.moon_direction)),
+        phase: k.moon_phase,
+        size_degrees: k.moon_size_degrees,
+        brightness: k.moon_brightness,
+        light: k.moon_light,
+    })
 }
 
 fn kit_from_c(k: &PonkoSkyKit) -> Result<Option<SkyKit>, crate::Failure> {
@@ -185,9 +210,6 @@ fn kit_from_c(k: &PonkoSkyKit) -> Result<Option<SkyKit>, crate::Failure> {
         k.self_shadow,
         k.silver_lining,
         k.shadows,
-        k.moon_phase,
-        k.moon_size_degrees,
-        k.moon_brightness,
     ];
     if finite.iter().any(|v| !v.is_finite()) {
         return Err(invalid("PonkoSkyKit: every number must be finite"));
@@ -204,13 +226,6 @@ fn kit_from_c(k: &PonkoSkyKit) -> Result<Option<SkyKit>, crate::Failure> {
     c.self_shadow = k.self_shadow;
     c.silver_lining = k.silver_lining;
     c.shadows = k.shadows;
-    let m = &mut kit.moon;
-    m.direction = k
-        .moon_has_direction
-        .then(|| to_c::<_, ponko::prelude::Vec3>(k.moon_direction));
-    m.phase = k.moon_phase;
-    m.size_degrees = k.moon_size_degrees;
-    m.brightness = k.moon_brightness;
     Ok(Some(kit))
 }
 
@@ -226,7 +241,7 @@ fn kit_from_c(k: &PonkoSkyKit) -> Result<Option<SkyKit>, crate::Failure> {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_sky_kit_defaults(kit: *mut PonkoSkyKit) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
-    boundary(|| unsafe { write_desc(kit, &kit_to_c(Some(SkyKit::default()))) })
+    boundary(|| unsafe { write_desc(kit, &kit_to_c(Some(SkyKit::default()), &Moon::default())) })
 }
 
 /// Reads the sky kit into the fields of `out_kit`'s version: `enabled`
@@ -241,12 +256,12 @@ pub unsafe extern "C" fn ponko_sky_kit_defaults(kit: *mut PonkoSkyKit) -> PonkoS
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_sky_kit(ctx: *mut PonkoCtx, out_kit: *mut PonkoSkyKit) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
-    boundary(|| unsafe { ctx_access(ctx, |c| write_desc(out_kit, &kit_to_c(c.scene3d.sky.kit))) })
+    boundary(|| unsafe { ctx_access(ctx, |c| write_desc(out_kit, &sky_to_c(&c.scene3d.sky))) })
 }
 
-/// Turns the sky kit on with `kit`'s settings (Rust `sky.kit = Some(kit)`),
-/// or off when `kit->enabled` is false: clouds drifting in the wind,
-/// casting shadows and tinting the fog, a moon with phases, stars turning
+/// Sets the moon (Rust `sky.moon`) and turns the sky kit on with `kit`'s
+/// settings (Rust `sky.kit = Some(kit)`), or off when `kit->enabled` is false: clouds drifting in the wind,
+/// casting shadows and tinting the fog, stars turning
 /// through the night. Fields newer than the caller's version keep their
 /// defaults. A game that never turns it on pays nothing for it. Non-finite
 /// numbers or an unknown quality are `PONKO_INVALID_ARGUMENT` and change
@@ -263,8 +278,9 @@ pub unsafe extern "C" fn ponko_ctx_set_sky_kit(ctx: *mut PonkoCtx, kit: *const P
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe {
         ctx_access(ctx, |c| {
-            let k = read_desc(kit, kit_to_c(Some(SkyKit::default())))?;
-            c.scene3d.sky.kit = kit_from_c(&k)?;
+            let k = read_desc(kit, kit_to_c(Some(SkyKit::default()), &Moon::default()))?;
+            let (kit, moon) = (kit_from_c(&k)?, moon_from_c(&k)?);
+            (c.scene3d.sky.kit, c.scene3d.sky.moon) = (kit, moon);
             Ok(())
         })
     })

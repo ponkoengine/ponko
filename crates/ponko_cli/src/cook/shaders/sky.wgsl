@@ -134,17 +134,100 @@ fn ponko_air_and_land(dir: vec3<f32>, sun: vec3<f32>, sunlight: vec3<f32>, clear
     return mix(air + lit * ponko_air_left, haze, hazy);
 }
 
+const ponko_moon_tint: vec3<f32> = vec3<f32>(1.0, 0.95, 0.86);
+
+// Toward the sun the sky is drawn for: the directional light's, or
+// `Sky::sun`'s while the directional light is something else (the moon).
+fn ponko_sky_sun_dir() -> vec3<f32> {
+    return select(frame.sun_dir.xyz, frame.sky_kit[6].xyz, frame.sky_kit[6].w > 0.5);
+}
+
+// That sun's light (color times intensity) before the air.
+fn ponko_sky_sun_light() -> vec3<f32> {
+    return select(frame.sky_light.rgb, frame.sky_kit[7].rgb, frame.sky_kit[6].w > 0.5);
+}
+
+// The sun's disk, with a soft edge; bright enough for bloom to catch. A
+// reflection probe's views leave it out, as the sky's own light does: what
+// the sun adds to a surface, its highlight included, its light gives already.
+fn ponko_sun_disk(dir: vec3<f32>) -> vec3<f32> {
+    let sun = dot(dir, ponko_sky_sun_dir());
+    let edge = 1.0 - frame.atmosphere.z;
+    let disk = smoothstep(frame.atmosphere.z - edge * 0.2, frame.atmosphere.z + edge * 0.2, sun);
+    if disk <= 0.0 || frame.gi[0].z > 0.5 {
+        return vec3<f32>(0.0);
+    }
+    // The directional light's color at the ground, or for a sun of the sky's
+    // own its light through the air.
+    var color = frame.sun_color.rgb;
+    if frame.sky_kit[6].w > 0.5 {
+        color = transmittance(vec3<f32>(0.0, GROUND + 0.002, 0.0), ponko_sky_sun_dir()) * ponko_sky_sun_light();
+    }
+    return color * disk * 40.0 * smoothstep(-0.012, 0.0, dir.y);
+}
+
+// The share of the moon's face lit at its phase.
+fn ponko_moon_lit(phase: f32) -> f32 {
+    return 0.5 - 0.5 * cos(phase * 2.0 * PI);
+}
+
+// The moon (`Sky::moon`) in direction `dir`: its glow, and its `face` where
+// that is wanted (rgb), and how much of what lies behind it (the stars) it
+// hides (a).
+fn ponko_moon(dir: vec3<f32>, face: bool) -> vec4<f32> {
+    let k = frame.sky_kit;
+    let to_moon = k[0].xyz;
+    let brightness = k[3].w;
+    if brightness <= 0.0 {
+        return vec4<f32>(0.0);
+    }
+    let lit = ponko_moon_lit(k[0].w);
+    let c = dot(dir, to_moon);
+    let above = smoothstep(-0.03, 0.02, dir.y);
+    let glow = ponko_moon_tint * brightness * lit * (0.02 * exp((c - 1.0) * 400.0) + 0.004 * exp((c - 1.0) * 40.0));
+    let cos_r = k[3].z;
+    if !face || c < cos_r - 0.001 {
+        return vec4<f32>(glow * above, 0.0);
+    }
+    // Where on its face: right and up across the disk, from -1 to 1.
+    var right = cross(to_moon, vec3<f32>(0.0, 1.0, 0.0));
+    if dot(right, right) < 1e-6 {
+        right = vec3<f32>(1.0, 0.0, 0.0);
+    }
+    right = normalize(right);
+    let up = cross(right, to_moon);
+    let sin_r = sqrt(max(1.0 - cos_r * cos_r, 1e-8));
+    let uv = vec2<f32>(dot(dir, right), dot(dir, up)) / sin_r;
+    let r2 = dot(uv, uv);
+    if r2 >= 1.0 {
+        return vec4<f32>(glow * above, 0.0);
+    }
+    // The sphere's surface facing the camera, lit from the side its phase
+    // says (from behind when new, from the front when full).
+    let toward_camera = -to_moon;
+    let n = uv.x * right + uv.y * up + sqrt(1.0 - r2) * toward_camera;
+    let angle = k[0].w * 2.0 * PI;
+    let light = sin(angle) * right - cos(angle) * toward_camera;
+    // Dark seas and bright highlands.
+    let seas = noise2(uv * 2.2 + 5.0) * 0.6 + noise2(uv * 5.1 + 1.0) * 0.4;
+    let albedo = mix(0.55, 1.0, smoothstep(0.35, 0.65, seas));
+    // Earthshine: the dark side shows faintly.
+    let shade = max(dot(n, light), 0.0) + 0.004;
+    let edge = smoothstep(1.0, 0.92, r2);
+    return vec4<f32>((ponko_moon_tint * brightness * 2.5 * albedo * shade * edge + glow) * above, edge * above);
+}
+
 // The sky texture: every direction's light.
 @fragment
 fn fs_lut(in: FullScreen) -> @location(0) vec4<f32> {
     let dir = sky_dir(in.uv);
-    return vec4<f32>(ponko_air_and_land(dir, frame.sun_dir.xyz, frame.sky_light.rgb, 1.0), 1.0);
+    return vec4<f32>(ponko_air_and_land(dir, ponko_sky_sun_dir(), ponko_sky_sun_light(), 1.0), 1.0);
 }
 
 // Stars: a few bright points on a grid of directions, fading in as the sun
 // goes down.
 fn stars(dir: vec3<f32>) -> vec3<f32> {
-    let dark = smoothstep(0.05, -0.15, frame.sun_dir.y) * frame.atmosphere.w;
+    let dark = smoothstep(0.05, -0.15, ponko_sky_sun_dir().y) * frame.atmosphere.w;
     if dark <= 0.0 || dir.y < 0.0 {
         return vec3<f32>(0.0);
     }
@@ -188,20 +271,14 @@ fn fs_sky(in: FullScreen) -> @location(0) vec4<f32> {
 }
 
 // The background in direction `dir`, where the sky gives `sky_light`: with the
-// stars, the sun's disk and the height fog. A reflection probe's views leave
-// the disk out, as the sky's own light does: what the sun adds to a surface,
-// its highlight included, the sun's light gives it already.
+// stars, the moon, the sun's disk and the height fog.
 fn background(dir: vec3<f32>, sky_light: vec3<f32>) -> vec4<f32> {
     var light = sky_light;
     let in_probe = frame.gi[0].z > 0.5;
-    // The sky kit draws its own sun and stars, behind its clouds.
+    // The sky kit draws its own sun, moon and stars, behind its clouds.
     if frame.sky_kit[5].y == 0.0 {
-        light += stars(dir);
-        // The sun's disk, with a soft edge; bright enough for bloom to catch.
-        let sun = dot(dir, frame.sun_dir.xyz);
-        let edge = 1.0 - frame.atmosphere.z;
-        let disk = smoothstep(frame.atmosphere.z - edge * 0.2, frame.atmosphere.z + edge * 0.2, sun);
-        light += frame.sun_color.rgb * disk * 40.0 * smoothstep(-0.012, 0.0, dir.y) * select(1.0, 0.0, in_probe);
+        let moon = ponko_moon(dir, !in_probe);
+        light += stars(dir) * (1.0 - moon.a) + moon.rgb + ponko_sun_disk(dir);
     }
     // Height fog reaches the sky too, all the way to the horizon. Distance
     // fog doesn't: the sky has no distance. Below the horizon the land has

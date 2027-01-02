@@ -226,6 +226,7 @@ pub use gpu_material::GpuMaterialInputs;
 #[cfg(feature = "window")]
 #[doc(hidden)]
 pub use gpu_material::{MaterialTextures, MaterialUniform};
+mod moon;
 #[doc(hidden)]
 pub mod motion;
 #[doc(hidden)]
@@ -246,6 +247,9 @@ pub use environment_map::EnvironmentMap;
 pub mod model_light;
 pub use mesh::{MeshData, MorphFrame, MorphTarget};
 pub use model_light::{ModelLight, ModelLightKind};
+#[cfg(feature = "window")]
+pub(crate) use moon::moon_params;
+pub use moon::{Moon, SkySun, by_moonlight};
 pub use ponko_base::joint::AttachToJoint;
 pub use post::Upscaler;
 pub use post::{
@@ -281,7 +285,7 @@ pub use sky::SkyLight;
 pub use sky::{LightShaftMode, Sky, SkyShader};
 #[cfg(feature = "window")]
 pub(crate) use sky_kit::CLOUD_SHADOW_TEXELS;
-pub use sky_kit::{CloudQuality, Clouds, KitSun, Moon, SkyKit};
+pub use sky_kit::{CloudQuality, Clouds, SkyKit};
 pub use sweep::{SweepFrame, SweepOptions};
 pub use target::{RenderTarget, TargetCamera};
 pub use terrain::{Heightfield, TERRAIN_LODS, TerrainMaterialDesc, TerrainTile, TerrainTileData};

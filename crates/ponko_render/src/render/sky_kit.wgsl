@@ -1,6 +1,6 @@
 // The sky kit's sky shader (see `SkyKit`): the physical atmosphere, the
-// sun's disk, the moon with its phase, the stars and the flat cloud layer,
-// as the `sky` function of a sky shader. Composed after the sky helpers
+// sun's disk, the moon, the stars and the flat cloud layer, as the `sky`
+// function of a sky shader. Composed after the sky helpers
 // (sky.wgsl) and the cloud model (sky_kit_common.wgsl); it reads
 // `frame.sky_kit` (see `SkyKit::frame_params`).
 //
@@ -9,47 +9,29 @@
 // parts: the sun's and moon's disks and the stars; its clouds are the flat
 // layer, or come from the cloud passes drawn over it (`frame.sky_kit[5].x`).
 
-const KIT_MOON_TINT: vec3<f32> = vec3<f32>(1.0, 0.95, 0.86);
-
-// Toward the sun the sky is drawn for: the directional light's, or
-// `SkyKit::sun`'s while the directional light is something else (the moon).
-fn kit_sun_dir() -> vec3<f32> {
-    return select(frame.sun_dir.xyz, frame.sky_kit[6].xyz, frame.sky_kit[6].w > 0.5);
-}
-
-// That sun's light (color times intensity) before the air.
-fn kit_sun_light() -> vec3<f32> {
-    return select(frame.sky_light.rgb, frame.sky_kit[7].rgb, frame.sky_kit[6].w > 0.5);
-}
-
-// The share of the moon's face lit at its phase.
-fn kit_moon_lit(phase: f32) -> f32 {
-    return 0.5 - 0.5 * cos(phase * 2.0 * PI);
-}
-
 // The moon's light reaching the clouds and the ground when it is up.
 fn kit_moonlight() -> vec3<f32> {
     let k = frame.sky_kit;
     let up = smoothstep(-0.02, 0.1, k[0].y);
-    return KIT_MOON_TINT * 0.04 * kit_moon_lit(k[0].w) * k[3].w * up;
+    return ponko_moon_tint * 0.04 * ponko_moon_lit(k[0].w) * k[3].w * up;
 }
 
 // The light the clouds are lit by and where it comes from: the sun while it
 // is near or above the horizon, the moon at night.
 fn kit_key_light(at_height: f32) -> vec4<f32> {
     let k = frame.sky_kit;
-    let sun = kit_sun_dir();
+    let sun = ponko_sky_sun_dir();
     let night = smoothstep(-0.04, -0.12, sun.y);
     // The sun's light at the clouds, through the air above them.
     let origin = vec3<f32>(0.0, GROUND + max(at_height, 0.0) / 1000.0, 0.0);
-    let sunlight = transmittance(origin, sun) * kit_sun_light() * (1.0 - night);
+    let sunlight = transmittance(origin, sun) * ponko_sky_sun_light() * (1.0 - night);
     let light = sunlight + kit_moonlight() * night;
     // The direction goes in w's sign: positive the sun, negative the moon.
     return vec4<f32>(light, select(1.0, -1.0, night > 0.5));
 }
 
 fn kit_key_dir(key: vec4<f32>) -> vec3<f32> {
-    return select(frame.sky_kit[0].xyz, kit_sun_dir(), key.w > 0.0);
+    return select(frame.sky_kit[0].xyz, ponko_sky_sun_dir(), key.w > 0.0);
 }
 
 // Light from the sky around the clouds (the ambient light).
@@ -58,57 +40,11 @@ fn kit_cloud_ambient() -> vec3<f32> {
     return max(frame.sky.rgb / max(frame.sky.w, 1e-3), frame.night.rgb) + kit_moonlight() * 0.5;
 }
 
-// The moon in direction `dir`: its glow everywhere, its face in the
-// background (rgb), and how much of what lies behind it (the stars) it
-// hides (a).
-fn kit_moon(dir: vec3<f32>) -> vec4<f32> {
-    let k = frame.sky_kit;
-    let to_moon = k[0].xyz;
-    let brightness = k[3].w;
-    if brightness <= 0.0 {
-        return vec4<f32>(0.0);
-    }
-    let lit = kit_moon_lit(k[0].w);
-    let c = dot(dir, to_moon);
-    let above = smoothstep(-0.03, 0.02, dir.y);
-    let glow = KIT_MOON_TINT * brightness * lit * (0.02 * exp((c - 1.0) * 400.0) + 0.004 * exp((c - 1.0) * 40.0));
-    let cos_r = k[3].z;
-    if !drawing_background() || c < cos_r - 0.001 {
-        return vec4<f32>(glow * above, 0.0);
-    }
-    // Where on its face: right and up across the disk, from -1 to 1.
-    var right = cross(to_moon, vec3<f32>(0.0, 1.0, 0.0));
-    if dot(right, right) < 1e-6 {
-        right = vec3<f32>(1.0, 0.0, 0.0);
-    }
-    right = normalize(right);
-    let up = cross(right, to_moon);
-    let sin_r = sqrt(max(1.0 - cos_r * cos_r, 1e-8));
-    let uv = vec2<f32>(dot(dir, right), dot(dir, up)) / sin_r;
-    let r2 = dot(uv, uv);
-    if r2 >= 1.0 {
-        return vec4<f32>(glow * above, 0.0);
-    }
-    // The sphere's surface facing the camera, lit from the side its phase
-    // says (from behind when new, from the front when full).
-    let toward_camera = -to_moon;
-    let n = uv.x * right + uv.y * up + sqrt(1.0 - r2) * toward_camera;
-    let angle = k[0].w * 2.0 * PI;
-    let light = sin(angle) * right - cos(angle) * toward_camera;
-    // Dark seas and bright highlands.
-    let seas = kit_noise2(uv * 2.2 + 5.0) * 0.6 + kit_noise2(uv * 5.1 + 1.0) * 0.4;
-    let albedo = mix(0.55, 1.0, smoothstep(0.35, 0.65, seas));
-    // Earthshine: the dark side shows faintly.
-    let shade = max(dot(n, light), 0.0) + 0.004;
-    let edge = smoothstep(1.0, 0.92, r2);
-    return vec4<f32>((KIT_MOON_TINT * brightness * 2.5 * albedo * shade * edge + glow) * above, edge * above);
-}
-
 // The stars, turning around the sky's pole with the time of day, with a
 // faint band of the galaxy, in the background only.
 fn kit_stars(dir: vec3<f32>) -> vec3<f32> {
     let k = frame.sky_kit;
-    let dark = smoothstep(0.02, -0.12, kit_sun_dir().y) * k[5].z;
+    let dark = smoothstep(0.02, -0.12, ponko_sky_sun_dir().y) * k[5].z;
     if dark <= 0.0 || dir.y < -0.05 || !drawing_background() {
         return vec3<f32>(0.0);
     }
@@ -144,22 +80,9 @@ fn kit_stars(dir: vec3<f32>) -> vec3<f32> {
 }
 
 // The sun's disk (the background only: the engine leaves it to the kit so
-// the clouds can cover it; not in a reflection probe's views, see
-// `background` in sky.wgsl).
+// the clouds can cover it).
 fn kit_sun(dir: vec3<f32>) -> vec3<f32> {
-    if !drawing_background() || frame.gi[0].z > 0.5 {
-        return vec3<f32>(0.0);
-    }
-    let sun = dot(dir, kit_sun_dir());
-    let edge = 1.0 - frame.atmosphere.z;
-    let disk = smoothstep(frame.atmosphere.z - edge * 0.2, frame.atmosphere.z + edge * 0.2, sun);
-    // The disk's color: the directional light's at the ground, or for a sun
-    // of the kit's own its light through the air.
-    var color = frame.sun_color.rgb;
-    if frame.sky_kit[6].w > 0.5 {
-        color = transmittance(vec3<f32>(0.0, GROUND + 0.002, 0.0), kit_sun_dir()) * kit_sun_light();
-    }
-    return color * disk * 40.0 * smoothstep(-0.012, 0.0, dir.y);
+    return select(vec3<f32>(0.0), ponko_sun_disk(dir), drawing_background());
 }
 
 // How much an overcast layer shades the air under it from the sun, 0
@@ -174,7 +97,7 @@ fn kit_overcast() -> f32 {
 // light it: a strip of blue under them would look like a hole.
 fn kit_air(dir: vec3<f32>) -> vec3<f32> {
     let grey = kit_overcast();
-    let light = ponko_air_and_land(dir, kit_sun_dir(), kit_sun_light(), 1.0 - grey * 0.7);
+    let light = ponko_air_and_land(dir, ponko_sky_sun_dir(), ponko_sky_sun_light(), 1.0 - grey * 0.7);
     if dir.y < -0.02 { return light; }
     return mix(light, vec3<f32>(dot(light, vec3<f32>(0.2126, 0.7152, 0.0722))), grey);
 }
@@ -189,7 +112,7 @@ fn sky(dir: vec3<f32>) -> vec3<f32> {
     } else {
         light = kit_air(dir);
     }
-    let moon = kit_moon(dir);
+    let moon = ponko_moon(dir, drawing_background());
     light += kit_stars(dir) * (1.0 - moon.a) + moon.rgb + kit_sun(dir);
     // The flat clouds: in the sky texture always, in the background unless
     // the cloud passes draw them there.

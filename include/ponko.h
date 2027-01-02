@@ -440,7 +440,7 @@
 
 #define PONKO_MODEL_NAME_SIZE 64
 
-#define PONKO_SKY_KIT_VERSION 1
+#define PONKO_SKY_KIT_VERSION 2
 
 #define PONKO_DAY_NIGHT_VERSION 1
 
@@ -5631,6 +5631,7 @@ typedef struct PonkoSkyKit {
   float moon_phase;
   float moon_size_degrees;
   float moon_brightness;
+  float moon_light;
 } PonkoSkyKit;
 
 typedef struct PonkoDayNight {

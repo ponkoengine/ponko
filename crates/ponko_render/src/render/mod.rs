@@ -624,7 +624,7 @@ pub use crate::three::{
     Lightmapped, MAX_LIGHTMAP_PAGES, Unbaked, WorldBake, bake_lighting,
 };
 #[cfg(feature = "3d")]
-pub use crate::three::{CloudQuality, Clouds, KitSun, Moon, SkyKit};
+pub use crate::three::{CloudQuality, Clouds, Moon, SkyKit, SkySun};
 #[cfg(feature = "3d")]
 pub use crate::three::{
     MAX_PRECIPITATION_COUNT, Precipitation, PrecipitationCover, PrecipitationKind, PrecipitationMap, Weather,

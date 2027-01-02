@@ -315,14 +315,14 @@ fn the_sky_kit_is_off_by_default_and_the_day_moves_the_sun_and_moon() {
         assert_eq!(kit.clouds.coverage, 0.45, "the day keeps the game's clouds");
         assert!(ctx.scene3d.lighting.sun_direction.y < 0.0, "at seven the sun is up");
         // Half a day later the sun is down and the moon has moved on.
-        let phase = kit.moon.phase;
+        let phase = ctx.scene3d.sky.moon.phase;
         day.advance(12.0 / day.hours_per_second);
         day.apply(&mut ctx.scene3d);
         assert!(
             ctx.scene3d.lighting.sun_direction.y > 0.0,
             "at seven in the evening the sun is down"
         );
-        assert!(ctx.scene3d.sky.kit.unwrap().moon.phase > phase);
+        assert!(ctx.scene3d.sky.moon.phase > phase);
     });
 }
 
