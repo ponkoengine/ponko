@@ -856,6 +856,29 @@ fn model(ui: &mut Ui, rows: &mut Rows) {
             rows.choice(ui, &options, "Nothing", Use, path, "Collider");
         },
     );
+    let path: &[&str] = &["sway"];
+    rows.row(
+        ui,
+        "Moves in wind",
+        "For trees, bushes and flowers: how far the level's wind bends it. 100 % is a tree",
+        &[(Use, path)],
+        |rows, ui| {
+            rows.number(ui, 74.0, &Num::percent(0.0, 400.0), Use, path, "Wind");
+            if rows.one(Use, path) == One::Unset && widgets::small_button(ui, "Like a tree").clicked() {
+                rows.set(Use, path, Some(json!(1.0)), "Wind");
+            }
+        },
+    );
+    let path: &[&str] = &["light_through"];
+    rows.row(
+        ui,
+        "Light in leaves",
+        "How much of the light behind its leaves comes through: 50 % for what moves in the wind, if nothing is said",
+        &[(Use, path)],
+        |rows, ui| {
+            rows.number(ui, 74.0, &Num::percent(0.0, 100.0), Use, path, "Light through leaves");
+        },
+    );
 }
 
 /// How the files are packed for the finished game, and how large they are

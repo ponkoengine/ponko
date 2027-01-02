@@ -65,6 +65,11 @@ struct MultiUvMaterialUniform {
     uv: MaterialUvUniform,
 }
 
+/// The built-in shader that sways in the wind ([`MaterialDesc::sway`]).
+#[doc(hidden)]
+pub const SWAYING_SHADER: &str = "// ponko: the built-in shader, swaying in the wind\n\
+    fn vertex(v: Vertex) -> Vertex { return ponko_sway(v, material.layers[1].w); }\n";
+
 #[doc(hidden)]
 pub const MULTI_UV_SHADER: &str = "// ponko: the built-in shader with per-map UVs\n";
 
@@ -100,6 +105,9 @@ pub struct GpuMaterialDesc {
     /// Whether it has layers on, to draw with the layered build of the
     /// built-in shader (`shader` stays 0 here: the caller picks that build).
     pub layered: bool,
+    /// Whether the wind moves it: drawn with [`SWAYING_SHADER`] (the caller
+    /// picks it, as for `layered`).
+    pub sways: bool,
 }
 
 #[cfg(feature = "window")]
@@ -220,6 +228,14 @@ impl GpuMaterialDesc {
         } else {
             0.0
         };
+        // `mesh.wgsl`'s `ponko_sway` and `mesh_main.wgsl`'s `surface_at`, in
+        // what the layers have no use for.
+        let share = |v: f32, most: f32| if v.is_finite() { v.clamp(0.0, most) } else { 0.0 };
+        if bits == 0 {
+            gpu.uniform.layers[1][3] = share(desc.sway, 4.0);
+            gpu.uniform.layers[2][3] = share(desc.light_through, 1.0);
+            gpu.sways = desc.sway > 0.0 && desc.shader.is_none() && gpu.uv.is_none();
+        }
         gpu
     }
 
@@ -342,6 +358,7 @@ impl GpuMaterialDesc {
             stencil: desc.stencil,
             linear_custom: [false; 2],
             layered: false,
+            sways: false,
         }
     }
 }

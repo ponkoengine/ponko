@@ -222,9 +222,22 @@ pub(crate) struct LoadedMaterial {
     /// How much rain and snow show on it, 0 or 1: all, but on what moves with
     /// a skeleton, what is seen through and what has a look of its own.
     pub weathering: f32,
+    /// How far the wind moves it, as the model's settings say.
+    pub sway: f32,
+    /// How much light comes through it: as the model's settings say, for what
+    /// may be a leaf.
+    pub light_through: f32,
 }
 
 impl LoadedMaterial {
+    /// What a mesh without a material is drawn with.
+    fn bare(settings: &ModelSettings) -> Self {
+        Self {
+            sway: settings.sway.unwrap_or(0.0),
+            ..Self::plain()
+        }
+    }
+
     fn plain() -> Self {
         Self {
             name: String::new(),
@@ -249,6 +262,8 @@ impl LoadedMaterial {
             orm_maps: OrmMaps::Both,
             alpha_cutoff: 0.5,
             weathering: 1.0,
+            sway: 0.0,
+            light_through: 0.0,
         }
     }
 }
@@ -504,6 +519,7 @@ impl Walk {
             &prepared.json,
             &prepared.preferred_image,
             name,
+            &prepared.settings,
             (have, gpu),
             read,
             &mut prepared.warnings,
@@ -798,7 +814,7 @@ impl Walk {
             return Err(format!("{name}: has no triangles"));
         }
         if by_material.iter().any(|(m, _)| *m == default_material) {
-            materials.push(LoadedMaterial::plain());
+            materials.push(LoadedMaterial::bare(&settings));
         }
         // Volume thickness from the material's mesh units to the merged
         // mesh's (the average node scale where nodes of different sizes
@@ -1111,6 +1127,7 @@ pub(crate) fn load_nodes(
         &json,
         &preferred_image,
         name,
+        settings,
         (have, gpu),
         read,
         &mut warnings,
@@ -1245,7 +1262,7 @@ pub(crate) fn load_nodes(
         stack.extend(children.into_iter().rev().map(|c| (c, Some(at), hidden)));
     }
     if uses_default {
-        materials.push(LoadedMaterial::plain());
+        materials.push(LoadedMaterial::bare(settings));
     }
     let pointers = Pointers {
         json: &json,
@@ -1440,11 +1457,15 @@ fn read_materials(
     json: &serde_json::Value,
     preferred_image: &[Option<usize>],
     name: &str,
+    settings: &ModelSettings,
     (have, gpu): (&dyn Fn(&str) -> bool, GpuFormats),
     read: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>,
     warnings: &mut Vec<String>,
 ) -> Result<FileMaterials, String> {
     let folder = folder_of(name);
+    let sway = settings.sway.unwrap_or(0.0);
+    // What moves in the wind is a plant, and its leaves are thin.
+    let light_through = settings.light_through.unwrap_or(if sway > 0.0 { 0.5 } else { 0.0 });
 
     // Materials, with each image decoded once.
     let mut images = Images {
@@ -1557,6 +1578,7 @@ fn read_materials(
         };
         let weathers = blend != Blend::Transparent && !unlit && shader.is_none() && gltf.skins().len() == 0;
         let weathering = f32::from(u8::from(weathers));
+        let leaf = blend == Blend::Cutout || material.double_sided();
         materials.push(LoadedMaterial {
             name: material.name().unwrap_or("").to_string(),
             color: Color::rgba(to_srgb(r), to_srgb(g), to_srgb(b), a),
@@ -1580,6 +1602,8 @@ fn read_materials(
             orm_maps,
             alpha_cutoff: material.alpha_cutoff().unwrap_or(0.5),
             weathering,
+            sway,
+            light_through: if leaf { light_through } else { 0.0 },
         });
     }
     Ok(FileMaterials {

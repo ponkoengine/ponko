@@ -2123,7 +2123,9 @@ inline bool report_crash(const char* message) {
 /// from version 7, `tile_size` (one repeat of the images in metres, 0 is off) and `tile_follows_model`;
 /// from version 8, `alpha_cutoff` (0.5: what a cut-out material's texture must reach to be drawn), `weathering`
 /// (how much rain and snow show on it), `fog_limit` (the most the fog may hide of it) and `in_front` (how strongly
-/// it shows through what stands before it: 0 not at all, 1 whole, such as the preview of a wall behind trees).
+/// it shows through what stands before it: 0 not at all, 1 whole, such as the preview of a wall behind trees);
+/// from version 9, `sway` (how far the wind moves it: 1 as a tree) and `light_through` (how much of the light
+/// behind it comes through: half for a leaf).
 using material_desc_ex = PonkoMaterialDescEx;
 /// Additional input vectors and images for a custom material shader.
 using material_inputs = PonkoMaterialInputs;

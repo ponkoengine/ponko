@@ -82,6 +82,10 @@ A shader can read:
   whole-second period, calculated from the split `frame.time_seconds` and
   `frame.time_fraction` clock. Use it for smooth periodic motion in long
   sessions. See [Very long sessions](sim-clock.md#very-long-sessions).
+- the wind, in `vertex`: `ponko_sway(v, 1.0)` is the vertex of a tree as the
+  built-in shader [moves it](grass.md#trees-and-bushes) (2 is twice as far), and
+  `ponko_gust(v.position.xz)` how hard it blows there, about 0 to 1.5, in the
+  gusts that run over the grass; `frame.wind[0].xy` is its velocity;
 - the [values](#values-with-names) and images you declare;
 - without declared ones, `material.custom[0]` to `[3]`: four `vec4`s from
   `MaterialDesc::custom`, and `custom_texture0` and `custom_texture1` from
@@ -497,8 +501,10 @@ of computing its own and returning it as `emissive`:
   shaded side glows (and more toward the viewer looking into the sun), and
   it takes the sky's light from behind it; a shadow on it stops the sun
   through it. Typically the albedo times a share,
-  `ponko_set_translucency(out.albedo * 0.6)`. Point and spot lights don't
-  shine through.
+  `ponko_set_translucency(out.albedo * 0.6)`. Point and spot lights shine
+  through too. The built-in shader does this with
+  `MaterialDesc::light_through`, which also holds here until `surface` sets
+  its own.
 - `ponko_set_specular_occlusion(visible: f32)`: how much of the reflected
   sky and environment reaches the eye, 0 to 1, apart from `occlusion`,
   which darkens the ambient light and the reflection alike. The inside of

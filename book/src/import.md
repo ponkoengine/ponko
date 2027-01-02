@@ -78,6 +78,8 @@ start of the trimmed part.
 | `scale` | How large one unit of the file is: `0.01` for a file in centimeters |
 | `up` | The axis that is up in the file: `"y"`, `"z"`, `"x"`, `"-y"`, `"-z"` or `"-x"` |
 | `collider` | `"box"`, `"capsule"`, `"cylinder"`, `"trunk"`, `"hull"` or `"mesh"`: every entity that shows the model and has no collider gets this one. `"trunk"` is a capsule as wide as the model is at the ground, for a tree. `"mesh"` is for what stands still |
+| `sway` | How far the wind moves it, for [trees and bushes](grass.md#trees-and-bushes): `1` as a tree, up to `4` |
+| `light_through` | How much light comes through its leaves, `0` to `1`; `0.5` for what sways if nothing is said |
 | `clips` | What is said of its clips, below |
 
 One long clip can be cut into several, a clip can stop at its end, and things

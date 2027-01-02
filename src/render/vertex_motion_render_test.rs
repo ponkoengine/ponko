@@ -85,7 +85,17 @@ impl Rig {
     /// A box 0.4 wide and 2 tall standing on the origin, glowing white,
     /// drawn with `shader` (`None`: the default one).
     fn mesh(&mut self, shader: Option<&str>) -> Mesh {
+        self.mesh_that_sways(shader, 0.0)
+    }
+
+    /// The same box as the built-in shader sways it.
+    fn swaying_mesh(&mut self) -> Mesh {
+        self.mesh_that_sways(Some(crate::three::gpu_material::SWAYING_SHADER), 1.0)
+    }
+
+    fn mesh_that_sways(&mut self, shader: Option<&str>, sway: f32) -> Mesh {
         let glow = literal!(MaterialDesc {
+            sway,
             color: Color::BLACK,
             roughness: 1.0,
             emissive: Color::WHITE,
@@ -438,6 +448,30 @@ fn the_first_frame_a_reset_and_taa_turned_on_have_no_vertex_motion() {
     assert_eq!(rig.motion_at(front(1.25, 1.0)), None, "TAA turned back on");
     rig.draw(0.0);
     rig.moved(front(1.25, 1.0), front(0.25, 1.0)).unwrap();
+}
+
+/// A tree (`MaterialDesc::sway`) moves by the wind and the time: its top
+/// writes that motion, its foot and a tree in still air don't.
+#[test]
+fn what_sways_in_the_wind_writes_its_motion() {
+    for speed in [12.0, 0.0] {
+        let Some(mut rig) = Rig::new(false) else { return };
+        let mesh = rig.swaying_mesh();
+        rig.ctx.world.spawn((Transform3D::default(), Model::new(mesh)));
+        for frame in 0..6 {
+            let wind = crate::render::Wind::new(vec2(speed, 0.0));
+            rig.frame.wind.step(wind, Vec2::ZERO, frame, 1.0 / 20.0);
+            rig.draw(1.0 / 20.0);
+        }
+        let top = rig.motion_at(front(0.1, 1.8)).map_or(0.0, Vec2::length);
+        let foot = rig.motion_at(front(0.0, 0.05)).map_or(0.0, Vec2::length);
+        if speed > 0.0 {
+            assert!(top > 1e-4 && top < 0.02, "its top moves a little each frame: {top}");
+            assert!(foot < top * 0.2, "its foot stands: {foot} under {top}");
+        } else {
+            assert_eq!((top, foot), (0.0, 0.0), "still air");
+        }
+    }
 }
 
 #[test]

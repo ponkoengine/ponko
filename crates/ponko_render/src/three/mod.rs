@@ -287,7 +287,7 @@ pub use target::{RenderTarget, TargetCamera};
 pub use terrain::{Heightfield, TERRAIN_LODS, TerrainMaterialDesc, TerrainTile, TerrainTileData};
 pub use terrain_height::TerrainHeightMapDesc;
 pub use texture_array::{TextureArray, TextureKind};
-pub use wind::Wind;
+pub use wind::{Wind, WindNow};
 
 use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
 
@@ -696,6 +696,22 @@ pub struct MaterialDesc {
     /// own [`PrecipitationCover`]. Costs a few instructions per pixel while
     /// the weather has wetness or snow, nothing otherwise.
     pub weathering: f32,
+    /// How far the wind ([`Scene3D::wind`](https://ponko.dev/guide/grass.html#trees-and-bushes))
+    /// moves it, for trees, bushes and flowers: the higher a point is above
+    /// the model's origin the more it bends, what is far from the trunk goes
+    /// up and down, and the leaves shiver; shadows too. 0 stands still (the
+    /// default), 1 moves as a tree does, 2 twice as far. Give it to every
+    /// material of the plant, the bark's too, or its parts come apart. A
+    /// custom [`shader`](Self::shader) can call `ponko_sway` itself; a
+    /// material with [`layers`](Self::layers) or
+    /// [transforms per map](Self::texture_transform_overrides) stands still.
+    pub sway: f32,
+    /// How much of the light on its back comes through to its front, 0 to 1,
+    /// in its own colour: leaves with the sun or a lamp behind them glow.
+    /// Default 0. For what is thin and [`double_sided`](Self::double_sided);
+    /// half is a leaf. A material with [`layers`](Self::layers) has their
+    /// diffuse transmission instead.
+    pub light_through: f32,
     /// Light in steps on this material alone ([`Toon`]), or smooth light
     /// with [`Toon::OFF`] in a world of steps. Default none: as
     /// [`Lighting::toon`] says.
@@ -819,6 +835,8 @@ impl Default for MaterialDesc {
             orm_maps: OrmMaps::Both,
             alpha_cutoff: 0.5,
             weathering: 0.0,
+            sway: 0.0,
+            light_through: 0.0,
             toon: None,
             outlined: true,
         }
@@ -916,6 +934,11 @@ impl MaterialDesc {
         /// Sets [`weathering`](Self::weathering): how much wetness and
         /// settled snow show on it, 0 to 1.
         weathering: f32 => with_weathering;
+        /// Sets [`sway`](Self::sway): how far the wind moves it.
+        sway: f32 => with_sway;
+        /// Sets [`light_through`](Self::light_through): how much of the
+        /// light behind it shows, 0 to 1.
+        light_through: f32 => with_light_through;
         /// Sets [`toon`](Self::toon): light in steps on this material.
         toon: Option<Toon> => with_toon;
         /// Sets [`outlined`](Self::outlined): whether outlines are drawn round it.
@@ -2126,6 +2149,8 @@ pub struct Assets3D {
     /// (`MaterialLayers`), once a material had layers.
     pub layered_shader: Option<u32>,
     pub multi_uv_shaders: [Option<u32>; 2],
+    /// The build of the built-in shader that sways ([`MaterialDesc::sway`]).
+    pub swaying_shader: Option<u32>,
     pub material_ids: ponko_base::slots::SlotCounter,
     /// What each material was last made or updated with: what clips that
     /// animate a material start from.
@@ -2591,6 +2616,9 @@ mod c_api_mirror {
             // C: version 8.
             alpha_cutoff: _,
             weathering: _,
+            // C: version 9.
+            sway: _,
+            light_through: _,
             // Not bound in C yet.
             toon: _,
             outlined: _,

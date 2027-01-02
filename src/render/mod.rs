@@ -115,6 +115,8 @@ mod first_frame_render_test;
 #[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod fog_limit_render_test;
 #[cfg(all(test, feature = "window", feature = "gpu-tests"))]
+mod foliage_render_test;
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod frame_alloc_render_test;
 #[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod frame_bench;

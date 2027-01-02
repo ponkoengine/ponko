@@ -62,6 +62,7 @@ metal, roughness 0.5. Files are named from the folder of the material.
 | `tile_size`, `tile_follows_model` | How large the images are in the world, in metres; see [Floors and walls of any size](#floors-and-walls-of-any-size). |
 | `blend` | `"opaque"`, `"transparent"`, `"cutout"` (leaves, fences) or `"additive"` (flames); `alpha_cutoff` is where a cutout ends. |
 | `double_sided`, `unlit`, `weathering` | Seen from behind too; drawn in its own colours; how much [rain and snow](3d-sky.md#rain-and-snow) show. |
+| `sway`, `light_through` | How far [the wind](grass.md#trees-and-bushes) moves it, 1 as a tree; how much of the light behind it comes through, 0.5 for a leaf. |
 | `clearcoat`, `clearcoat_roughness` | Varnish: car paint, a wet floor. |
 | `sheen`, `sheen_roughness` | The soft edge of velvet and moss. |
 | `transmission`, `ior` | Glass and water: how much light goes through, and how much it bends. |

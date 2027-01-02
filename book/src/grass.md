@@ -154,4 +154,60 @@ up to you, so a density painted by hand works too.
   another layer there. With a `GrassField` of your own, leave out such places in
   what you tell it of the ground.
 - Collisions and hiding in it are the game's: it is only seen.
-- Other plants, cloth and particles don't take the wind by themselves yet.
+- Cloth and particles don't take the wind by themselves yet; trees and bushes
+  do, as the next part says.
+
+## Trees and bushes
+
+Trees, bushes and flowers bend in the same wind and the same gusts as the
+grass, and their shadows with them. Say it of the models in the
+[`import.json`](import.md#models) next to them:
+
+```json
+"files": {
+  "trees/*.glb": { "sway": 1.0 },
+  "fern.glb": { "sway": 2.0, "light_through": 0.7 }
+}
+```
+
+It then holds wherever the model is used: placed in a level, in a prefab, or
+[scattered](terrain.md#forests-rocks-and-grass) a thousand times. In the editor it
+is *Moves in wind* in the model's settings, and scattering trees or plants turns
+it on.
+
+- `sway` is how far the wind moves it: 1 as a tree, 0 not at all, up to 4. The
+  higher a point is above the model's origin, the more it bends, so the origin
+  belongs at the foot of the trunk, and one file holds one tree: a whole grove in
+  one model moves as one.
+- `light_through` is how much light comes through the leaves, in their colour, so
+  that a crown with the low sun or a lamp behind it glows. It counts for the
+  materials of the file that are cut out or double-sided, and is 0.5 for what
+  sways if nothing is said.
+
+A [material](materials.md) has the same two settings, for models made in code:
+
+```rust
+# use ponko::prelude::*;
+# use ponko::render::{MaterialDesc, Wind};
+# fn f(ctx: &mut Ctx) {
+let leaves = ctx.gfx.create_material(
+    MaterialDesc::color(Color::hex(0x4F7A2C))
+        .with_double_sided(true)
+        .with_sway(1.0)
+        .with_light_through(0.5),
+);
+ctx.scene3d.wind = Wind::new(vec2(9.0, 3.0));
+# }
+# fn main() {}
+```
+
+Give every material of a plant the same `sway`, or its crown comes off the trunk.
+A [shader of your own](3d-shaders.md#custom-shaders) moves its vertices itself:
+call `ponko_sway` in its `vertex`. Materials with layers, such as a clear coat,
+stand still.
+
+What sways is drawn into the shadow maps in every frame instead of being kept, so
+a forest costs more with it than without: 2,500 trees of 500 triangles at
+1280x720 took the GPU 2.1 ms standing still and 2.6 ms swaying, and 0.1 ms more
+with light through them (Apple M4 Max). Models that don't sway cost what they did.
+Only the picture moves: what bodies touch stays where it is.

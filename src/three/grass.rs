@@ -908,8 +908,6 @@ fn describe(ctx: &Ctx, look: &Grass, shader: Shader, trail: TextureArray) -> Mat
         let [r, g, b, _] = c.to_linear();
         Vec4::new(r as f32, g as f32, b as f32, w)
     };
-    let wind = ctx.scene3d.wind;
-    let velocity = calm(wind.velocity);
     let custom = [
         linear(look.root, look.width),
         linear(look.tip, look.height),
@@ -919,16 +917,11 @@ fn describe(ctx: &Ctx, look: &Grass, shader: Shader, trail: TextureArray) -> Mat
             look.match_ground,
             f32::from(u8::from(!look.picture.is_empty())),
         ),
-        Vec4::new(velocity.x, velocity.y, wind.gusts.clamp(0.0, 1.0), look.sway),
+        Vec4::new(look.sway, 0.0, 0.0, 0.0),
     ];
     let lasting = lasting(ctx.gfx.world_origin().position());
     let middle = state.trail.as_ref().map_or(Vec2::ZERO, |t| t.middle_in_game(lasting));
-    let inputs = MaterialInputs::default()
-        .with_value(
-            0,
-            Vec4::new(state.gone.x, state.gone.y, state.gone_before.x, state.gone_before.y),
-        )
-        .with_value(1, Vec4::new(lasting.x, lasting.y, middle.x, middle.y));
+    let inputs = MaterialInputs::default().with_value(0, Vec4::new(lasting.x, lasting.y, middle.x, middle.y));
     let mut desc = MaterialDesc::default()
         .with_roughness(0.75)
         .with_double_sided(true)
@@ -944,18 +937,9 @@ fn describe(ctx: &Ctx, look: &Grass, shader: Shader, trail: TextureArray) -> Mat
     desc
 }
 
-/// Wind the shader can work with.
-fn calm(velocity: Vec2) -> Vec2 {
-    if velocity.is_finite() {
-        velocity.clamp_length_max(60.0)
-    } else {
-        Vec2::ZERO
-    }
-}
-
 /// What to add to the game's x and z for coordinates that stay the same
 /// when the world's origin moves, as far as patterns in the grass need it.
-fn lasting(origin: DVec3) -> Vec2 {
+pub(super) fn lasting(origin: DVec3) -> Vec2 {
     let wrap = |v: f64| v.rem_euclid(8192.0) as f32;
     Vec2::new(wrap(origin.x), wrap(origin.z))
 }
@@ -967,9 +951,6 @@ fn lasting(origin: DVec3) -> Vec2 {
 pub(crate) struct GrassState {
     shader: Option<Shader>,
     trail: Option<Trail>,
-    /// How far the wind has gone, and had in the frame before.
-    gone: Vec2,
-    gone_before: Vec2,
     /// The frame it was last moved on in.
     frame: Option<u64>,
     /// The last quality preset the game had: with settings of its own the
@@ -1129,7 +1110,7 @@ fn shared(ctx: &mut Ctx) -> Option<(Shader, TextureArray)> {
     Some((state.shader?, state.trail.as_ref()?.array))
 }
 
-/// Moves the wind and the trail on, once a frame.
+/// Moves the trail on, once a frame.
 fn step(ctx: &mut Ctx) {
     let frame = ctx.time.frame();
     if ctx.gfx.files3d.grass.frame.replace(frame) == Some(frame) {
@@ -1137,14 +1118,6 @@ fn step(ctx: &mut Ctx) {
     }
     let dt = ctx.time.frame_dt();
     let state = &mut ctx.gfx.files3d.grass;
-    state.gone_before = state.gone;
-    // Gusts run faster than the air near the ground.
-    state.gone += calm(ctx.scene3d.wind.velocity) * dt * 1.6;
-    if state.gone.abs().max_element() > 8192.0 {
-        state.gone = Vec2::ZERO;
-        state.gone_before = Vec2::ZERO;
-    }
-
     let Some(mut trail) = state.trail.take() else { return };
     let mut pushers = std::mem::take(&mut state.pushers);
     let was_active = trail.active;

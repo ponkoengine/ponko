@@ -150,7 +150,7 @@ macro_rules! assert_header {
 // ---- material ---------------------------------------------------------------
 
 /// The version of `PonkoMaterialDescEx` this header describes.
-pub const PONKO_MATERIAL_DESC_EX_VERSION: u32 = 8;
+pub const PONKO_MATERIAL_DESC_EX_VERSION: u32 = 9;
 
 /// Layers over a material's surface (Rust `MaterialLayers`): clear coat,
 /// sheen, specular strength and color, index of refraction, anisotropy and
@@ -544,7 +544,8 @@ impl PonkoTextureTransformOverrides {
 /// `masked_tint`, version 3 `unlit` and `layers`, version 4 `transmission`.
 /// Version 5 adds the shared texture transform and per-map overrides.
 /// Version 6 adds the optional custom shader inputs, version 7 `tile_size` and
-/// `tile_follows_model`, version 8 `alpha_cutoff`, `weathering`, `fog_limit` and `in_front`.
+/// `tile_follows_model`, version 8 `alpha_cutoff`, `weathering`, `fog_limit` and `in_front`,
+/// version 9 `sway` and `light_through`.
 /// ```
 /// use ponko_ffi::*;
 /// let mut d = PonkoMaterialDescEx { struct_size: size_of::<PonkoMaterialDescEx>() as u32, version: PONKO_MATERIAL_DESC_EX_VERSION, ..unsafe { std::mem::zeroed() } };
@@ -607,6 +608,12 @@ pub struct PonkoMaterialDescEx {
     /// over everything, and in between whole where nothing hides it and at
     /// this share of its strength where something does.
     pub in_front: f32,
+    /// Version 9: how far the wind moves it, 0 to 4 (Rust
+    /// `MaterialDesc::sway`): 1 as a tree. Default 0.
+    pub sway: f32,
+    /// Version 9: how much of the light behind it comes through, 0 to 1 (Rust
+    /// `MaterialDesc::light_through`). Default 0.
+    pub light_through: f32,
 }
 assert_header!(PonkoMaterialDescEx);
 
@@ -684,6 +691,7 @@ impl Versioned for PonkoMaterialDescEx {
             6 => Some(end_of!(Self, custom_inputs: PonkoMaterialInputs)),
             7 => Some(end_of!(Self, tile_follows_model: bool)),
             8 => Some(end_of!(Self, in_front: f32)),
+            9 => Some(end_of!(Self, light_through: f32)),
             _ => None,
         }
     }
@@ -715,6 +723,8 @@ fn material_defaults() -> PonkoMaterialDescEx {
         weathering: 0.0,
         fog_limit: 1.0,
         in_front: 0.0,
+        sway: 0.0,
+        light_through: 0.0,
     }
 }
 
@@ -746,14 +756,19 @@ fn material_ex(c: &ponko::prelude::Ctx, d: &PonkoMaterialDescEx) -> Result<ponko
         .with_tile_size(d.tile_size)
         .with_tile_follows_model(d.tile_follows_model);
     let share = |v: f32| (0.0..=1.0).contains(&v);
-    if ![d.alpha_cutoff, d.weathering, d.fog_limit, d.in_front]
+    if ![d.alpha_cutoff, d.weathering, d.fog_limit, d.in_front, d.light_through]
         .into_iter()
         .all(share)
     {
         return Err(invalid(
-            "alpha_cutoff, weathering, fog_limit and in_front must be 0 to 1",
+            "alpha_cutoff, weathering, fog_limit, in_front and light_through must be 0 to 1",
         ));
     }
+    if !(0.0..=4.0).contains(&d.sway) {
+        return Err(invalid("sway must be 0 to 4"));
+    }
+    desc.sway = d.sway;
+    desc.light_through = d.light_through;
     desc.alpha_cutoff = d.alpha_cutoff;
     desc.weathering = d.weathering;
     desc.fog_limit = d.fog_limit;
@@ -795,7 +810,8 @@ fn material_ex(c: &ponko::prelude::Ctx, d: &PonkoMaterialDescEx) -> Result<ponko
 /// from version 2 `masked_tint`, from version 3 `unlit` and `layers`, from
 /// version 4 `transmission`, from version 5 texture transforms, from version 6
 /// custom shader inputs, from version 7 `tile_size` and from version 8
-/// `alpha_cutoff`, `weathering`, `fog_limit` and `in_front` (each 0 to 1). Layers out of range, with a
+/// `alpha_cutoff`, `weathering`, `fog_limit` and `in_front` (each 0 to 1), from version 9 `sway` (0 to 4)
+/// and `light_through` (0 to 1). Layers out of range, with a
 /// custom shader or reading more than two images are refused with
 /// `PONKO_INVALID_ARGUMENT`.
 /// # Safety
@@ -1208,7 +1224,11 @@ mod tests {
             PonkoMaterialDescEx::len_of(8),
             Some(offset_of!(PonkoMaterialDescEx, in_front) + 4)
         );
-        assert_eq!(PonkoMaterialDescEx::len_of(9), None);
+        assert_eq!(
+            PonkoMaterialDescEx::len_of(9),
+            Some(offset_of!(PonkoMaterialDescEx, light_through) + 4)
+        );
+        assert_eq!(PonkoMaterialDescEx::len_of(10), None);
         assert!(PonkoNavBakeSettingsEx::len_of(1).unwrap() <= size_of::<PonkoNavBakeSettingsEx>());
         assert_eq!(
             PonkoLightingEx::len_of(2),
@@ -1221,7 +1241,7 @@ mod tests {
         assert_eq!(PonkoLightingEx::len_of(4), None);
     }
 
-    /// Version 8's fields reach the engine's material, and what no share is
+    /// The fields of versions 8 and 9 reach the engine's material, and what no share is
     /// is refused.
     #[test]
     fn the_newest_material_fields_reach_the_engine() {
@@ -1235,15 +1255,23 @@ mod tests {
                 weathering: 0.75,
                 fog_limit: 0.5,
                 in_front: 0.35,
+                sway: 1.5,
+                light_through: 0.5,
                 ..material_defaults()
             };
             let set = material_ex(ctx, &d).ok().expect("all are shares");
             assert_eq!((set.alpha_cutoff, set.weathering, set.fog_limit), (0.25, 0.75, 0.5));
             assert_eq!(set.in_front, InFront::Faint(0.35));
+            assert_eq!((set.sway, set.light_through), (1.5, 0.5));
             d.in_front = 1.0;
             assert_eq!(material_ex(ctx, &d).ok().map(|m| m.in_front), Some(InFront::Always));
             for wrong in [-0.1, 1.5, f32::NAN] {
                 d.in_front = wrong;
+                assert!(material_ex(ctx, &d).is_err(), "{wrong}");
+            }
+            d.in_front = 0.0;
+            for wrong in [-0.1, 4.5, f32::NAN] {
+                d.sway = wrong;
                 assert!(material_ex(ctx, &d).is_err(), "{wrong}");
             }
         });

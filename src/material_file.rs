@@ -153,6 +153,16 @@ pub struct MaterialFile {
     #[field(limit = 0.0..=1.0)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub weathering: Option<f32>,
+    /// How far the wind moves it: 1 as a tree, 0 not at all. Every material
+    /// of a plant needs the same, or its parts come apart.
+    #[field(range = 0.0..=2.0)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sway: Option<f32>,
+    /// How much of the light behind it comes through: half for a leaf, 0 for
+    /// what is thick.
+    #[field(limit = 0.0..=1.0)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub light_through: Option<f32>,
     /// Whether it has the outlines of the level's style. Off for what would
     /// be all lines: leaves, hair, wires.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -303,6 +313,8 @@ impl MaterialFile {
             double_sided: self.double_sided.or(Some(false)),
             unlit: self.unlit.or(Some(false)),
             weathering: self.weathering.or(Some(1.0)),
+            sway: self.sway.or(Some(0.0)),
+            light_through: self.light_through.or(Some(0.0)),
             outlined: self.outlined.or(Some(true)),
             clearcoat: self.clearcoat.or(Some(0.0)),
             clearcoat_roughness: self.clearcoat_roughness.or(Some(0.1)),
@@ -466,7 +478,7 @@ fn own_keys(path: &str, text: &str, problems: &mut Vec<String>) -> Result<Map<St
 }
 
 /// Every key of a material but its format and version.
-const KEYS: [&str; 35] = [
+const KEYS: [&str; 37] = [
     "based_on",
     "base_color",
     "base_color_texture",
@@ -492,6 +504,8 @@ const KEYS: [&str; 35] = [
     "double_sided",
     "unlit",
     "weathering",
+    "sway",
+    "light_through",
     "outlined",
     "clearcoat",
     "clearcoat_roughness",

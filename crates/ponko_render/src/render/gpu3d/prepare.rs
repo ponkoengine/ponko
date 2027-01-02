@@ -1766,6 +1766,7 @@ impl Renderer3D {
                 toon
             },
             outline: crate::three::Outline::uniform(post.outline, size.1, post.retro.is_some()),
+            wind: frame.wind.uniform(),
         };
         if self.screen.ssr_transparent {
             // Reflections on transparent surfaces: their strength and reach.

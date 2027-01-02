@@ -1,0 +1,9 @@
+{
+  "format": "ponko-import",
+  "version": 1,
+  "files": {
+    "tree_single_*.glb": { "sway": 1.0 },
+    "trees_A_medium.glb": { "sway": 0.6 },
+    "waterplant_B.glb": { "sway": 1.0 }
+  }
+}

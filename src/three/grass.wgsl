@@ -9,9 +9,8 @@
 //
 // custom[0]: root color, blade width     custom[1]: tip color, blade height
 // custom[2]: distance, variation, share of the ground's color, picture (1)
-// custom[3]: wind along x and z, gusts, how far the wind bends it
-// custom_extra[0]: how far the wind has gone: now (xy), last frame (zw)
-// custom_extra[1]: local to lasting coordinates (xy), middle of the trail (zw)
+// custom[3]: how far the wind bends it
+// custom_extra[0]: local to lasting coordinates (xy), middle of the trail (zw)
 
 const SPREAD: f32 = 1.15;
 
@@ -19,7 +18,7 @@ fn vertex(v_in: Vertex) -> Vertex {
     var v = v_in;
     let root = v.position;
     let local = root.xz + ponko_render_origin().xz;
-    let lasting = local + custom_extra[1].xy;
+    let lasting = local + custom_extra[0].xy;
     let rank = v.uv1.x;
     let chance = v.uv1.y;
     let across = v.uv.x * 2.0 - 1.0;
@@ -51,22 +50,18 @@ fn vertex(v_in: Vertex) -> Vertex {
     // away from what walks there.
     let turn = chance * 6.2831853 * 7.0;
     let own = vec2<f32>(cos(turn), sin(turn));
-    let wind = material.custom[3].xy;
+    let wind = frame.wind[0].xy;
     let speed = length(wind);
-    let gone = select(custom_extra[0].xy, custom_extra[0].zw, drawing_last_frame());
-    let gust = noise2((lasting - gone) * 0.11);
-    let ripple = noise2((lasting - gone * 1.3) * 0.7 + 31.0);
-    let gusts = material.custom[3].z;
     let time = motion_frame_time().x;
     let strength = 1.0 - exp(-speed * 0.09);
-    let blown = mix(0.55, gust * gust * 1.5 + ripple * 0.25, gusts);
+    let blown = ponko_gust(root.xz);
     var lean = own * select(0.45, 0.12, is_picture) * (0.4 + 0.6 * fract(chance * 13.0));
     if speed > 0.0 {
         let along = wind / speed;
         let shiver = sin(time * (5.0 + 3.0 * chance) + chance * 40.0) * 0.10 * strength;
-        lean += (along * blown * 1.5 * strength + vec2<f32>(-along.y, along.x) * shiver + own * shiver) * material.custom[3].w;
+        lean += (along * blown * 1.5 * strength + vec2<f32>(-along.y, along.x) * shiver + own * shiver) * material.custom[3].x;
     }
-    let off = abs(local - custom_extra[1].zw);
+    let off = abs(local - custom_extra[0].zw);
     let near_trail = 1.0 - smoothstep(13.0, 15.5, max(off.x, off.y));
     var pressed = 0.0;
     if near_trail > 0.0 {

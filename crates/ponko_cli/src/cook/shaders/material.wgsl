@@ -785,7 +785,11 @@ fn surface_at(corner: VertexOut, front: bool) -> Surface {
     ponko_instance_emissive_value = in.emissive;
     // INSTANCE_CUSTOM_IN
     s.emissive *= in.emissive;
+    // The material's (`MaterialDesc::light_through`), or what `surface` sets.
     ponko_translucency_value = vec3<f32>(0.0);
+    if !MATERIAL_LAYERS {
+        ponko_translucency_value = s.albedo * material.layers[2].w;
+    }
     ponko_specular_occlusion_value = 1.0;
     s = surface(s);
     s = ponko_weathered(s, geometric);
@@ -1139,9 +1143,6 @@ fn shade(s: Surface) -> vec3<f32> {
         sun = select(0.0, mix(shade_left, 1.0, ponko_toon_shadow(lit, toon)), sun > 0.0);
     }
     var direct = direct_light(s, frame.sun_dir.xyz, frame.sun_color.rgb * sun) + punctual_light(s);
-    if translucent {
-        direct += ponko_translucent_light(s, sun);
-    }
 
     bounced_light = gi_light(s.world, n, s.view);
     // Baked light: a lightmap always, the probes where the real-time
@@ -1151,6 +1152,9 @@ fn shade(s: Surface) -> vec3<f32> {
         bounced_light = baked;
     }
     let ambient = environment_light(s, f0);
+    if translucent {
+        direct += ponko_translucent_light(s, sun);
+    }
 
     // Linear HDR light; the post pass maps it to the screen.
     return direct + ambient + s.emissive + ponko_toon_rim(s, sun, toon);
