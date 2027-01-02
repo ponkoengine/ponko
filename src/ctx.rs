@@ -314,6 +314,8 @@ pub struct Ctx {
     /// Scene loads so far, so tools holding entity ids (the inspector's
     /// selection) can tell the world was replaced.
     pub(crate) scene_loads: u64,
+    /// The levels that have just begun, for `Game::on_level`.
+    pub(crate) beginnings: crate::level_began::Beginnings,
     /// The scene file the world was last loaded from or saved to (by
     /// `load_scene`, the editor or the control endpoint), where the editor
     /// saves back to.
@@ -757,6 +759,7 @@ impl Ctx {
             console_overlay: crate::console::Overlay::default(),
             in_setup: false,
             scene_loads: 0,
+            beginnings: crate::level_began::Beginnings::default(),
             scene_file: None,
             open_levels: Vec::new(),
             loaded: Vec::new(),
@@ -1245,6 +1248,8 @@ impl Ctx {
         self.debug.begin_frame(self.time.elapsed());
         #[cfg(feature = "3d")]
         self.unlink_freed_gpu_buffers();
+        // What a tool or the host of a game loaded between the frames.
+        self.get_levels_ready();
     }
 
     pub(crate) fn set_scale_factor(&mut self, scale: f32) {
@@ -1478,6 +1483,7 @@ impl Ctx {
     /// Engine side: what the system that just ran left to be done after it.
     pub(crate) fn apply_commands(&mut self) {
         self.apply_world_commands();
+        self.get_levels_ready();
         if !self.later.is_empty() {
             crate::later::work_off(self);
             self.perf.entities = self.world.len();
@@ -2057,6 +2063,9 @@ impl Ctx {
                 }
                 Asset::Level => {
                     let applied = self.reload_level(&name);
+                    if applied.is_ok() {
+                        self.entered_reloaded(&name);
+                    }
                     self.assets.report_reload(name, applied);
                     continue;
                 }
@@ -2131,6 +2140,7 @@ impl Ctx {
         }
         self.check_normal_map_sizes(&resized);
         self.assets.reload_pending = changed;
+        self.get_levels_ready();
     }
 
     /// Hands one frame's timings to the profiler. `true` when a benchmark

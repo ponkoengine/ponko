@@ -871,7 +871,10 @@ impl App {
             let ran = run_setups(std::mem::take(&mut self.config.setups), &mut self.ctx);
             self.ctx.set_in_setup(false);
             match ran {
-                Ok(frame_fns) => frame_fns.into_iter().for_each(|f| self.config.add_setup_closure(f)),
+                Ok(frame_fns) => {
+                    frame_fns.into_iter().for_each(|f| self.config.add_setup_closure(f));
+                    self.ctx.apply_commands();
+                }
                 Err(error) => {
                     self.error = Some(error);
                     return;

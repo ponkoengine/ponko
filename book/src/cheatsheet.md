@@ -172,6 +172,7 @@ ctx.set_state(Screen::Playing);             // at the end of this tick
 ctx.state::<Screen>();                      // the one it is now
 # let _ = Game::new("t", 1, 1).state(Screen::Title)
     .on_enter(Screen::Playing, |ctx: &mut Ctx| ctx.time.resume()) // on the Game
+    .on_level(|ctx, level| { ctx.ui.toast(&level.path); }) // a level begins, whichever way it came
     .pause_in(Screen::Paused)
     .add(Phase::AfterPhysics, play.run_if(in_state(Screen::Playing)));
 

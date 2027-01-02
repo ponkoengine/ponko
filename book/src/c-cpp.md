@@ -609,6 +609,8 @@ check builds and runs.
   a state is on the stack, `ponko_ctx_go_to_level` (`go_to_level`) goes to a
   level that is as it was left, and `ponko_ctx_forget_levels`
   (`forget_levels`) begins a new game.
+- `ponko_game_on_level` (`game::on_level`) runs for every level that begins,
+  [whichever way it came](scenes.md#when-a-level-begins).
 - `ponko_ctx_bake_nav_grid` (`nav_grid::bake_level`) makes the 2D grid for
   flow fields from the walls of the level that is in the world.
 - Camera rigs expose the active target, an entity's held-item offset, and the

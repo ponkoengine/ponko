@@ -15,12 +15,12 @@ pub struct Players;
 
 impl Plugin for Players {
     fn build(&self, game: Game) -> Game {
-        game.system(look)
+        game.on_level(look_ahead)
+            .system(look)
             .add(Phase::BeforePhysics, walk.run_if(in_state(Screen::Playing)))
     }
 
     fn setup(&self, ctx: &mut Ctx) {
-        ctx.world.track_changes::<Player>(); // for `Added` below
         ctx.world.insert_resource(ThirdPersonCamera {
             pitch: -0.3,
             distance: 7.0,
@@ -31,26 +31,24 @@ impl Plugin for Players {
     }
 }
 
+/// A level begins with the camera behind the player, not on the way there.
+fn look_ahead(ctx: &mut Ctx, _: &LevelBegan) {
+    let players = ctx.world.query::<&Transform>().filter::<With<Player>>().single();
+    let Ok(front) = players.map(|t| t.rotation * Vec3::Z) else {
+        return;
+    };
+    let camera = ctx.world.resource_mut::<ThirdPersonCamera>();
+    camera.yaw = (-front.x).atan2(-front.z);
+    camera.snap();
+}
+
 /// The camera, turned by the mouse, the right stick or a finger. The engine
 /// keeps it behind the `CameraTarget` and in front of walls.
 fn look(ctx: &mut Ctx) {
     let playing = *ctx.state::<Screen>() == Screen::Playing;
     ctx.input.capture_mouse(playing);
-    let new = ctx
-        .world
-        .query::<&Transform>()
-        .filter::<Added<Player>>()
-        .iter()
-        .next()
-        .copied();
-    let camera = ctx.world.resource_mut::<ThirdPersonCamera>();
-    if let Some(player) = new {
-        // Another level: begin behind the player, not on the way there.
-        let front = player.rotation * Vec3::Z;
-        camera.yaw = (-front.x).atan2(-front.z);
-        camera.snap();
-    }
     if playing {
+        let camera = ctx.world.resource_mut::<ThirdPersonCamera>();
         camera.look_input(&ctx.input);
     }
 }

@@ -68,13 +68,13 @@ impl Plugin for Players {
         game.add(Phase::BeforePhysics, control.run_if(in_state(Screen::Playing)))
             .add(Phase::AfterPhysics, swing.run_if(in_state(Screen::Playing)))
             .sim_system(pose)
+            .on_level(look_ahead)
             .system(look)
     }
 
     fn setup(&self, ctx: &mut Ctx) {
         ctx.assets.load_resource::<Numbers>(&mut ctx.world, "player.json");
         ctx.world.reflect_resource::<Numbers>();
-        ctx.world.track_changes::<Player>();
         ctx.world.insert_resource(ThirdPersonCamera {
             pitch: -0.32,
             // Keeps out of the leaves of trees. Smaller than the player, who
@@ -97,20 +97,25 @@ pub fn find(ctx: &mut Ctx) -> Option<(Entity, Vec3)> {
     player.ok().map(|(e, t)| (e, t.position))
 }
 
+/// A level begins with the camera behind the player.
+fn look_ahead(ctx: &mut Ctx, level: &LevelBegan) {
+    if level.why == LevelWhy::Reloaded {
+        return; // It was saved in the editor, and the game goes on.
+    }
+    let Ok(player) = ctx.world.query::<&Transform>().filter::<With<Player>>().single() else { return };
+    let front = player.rotation * Vec3::Z;
+    let camera = ctx.world.resource_mut::<ThirdPersonCamera>();
+    camera.yaw = (-front.x).atan2(-front.z);
+    camera.snap();
+}
+
 /// The camera: turned by the mouse, the right stick or a finger.
 fn look(ctx: &mut Ctx) {
     let playing = *ctx.state::<Screen>() == Screen::Playing;
     ctx.input.capture_mouse(playing);
     let distance = ctx.world.resource::<Numbers>().camera_distance;
-    // It starts behind a player who has just come.
-    let new = ctx.world.query::<&Transform>().filter::<Added<Player>>().iter().next().copied();
     let camera = ctx.world.resource_mut::<ThirdPersonCamera>();
     camera.distance = distance;
-    if let Some(player) = new {
-        let front = player.rotation * Vec3::Z;
-        camera.yaw = (-front.x).atan2(-front.z);
-        camera.snap();
-    }
     if playing {
         camera.look_input(&ctx.input);
     }

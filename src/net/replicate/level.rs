@@ -25,7 +25,10 @@ use crate::net::{NetMessages, NetStatus, PeerId, SpawnPlayer};
 #[serde(default)]
 pub struct Shared {}
 
-/// Event, on every machine: the players are in the level, and it begins.
+/// Event, on every machine: the players are in the level, and the round
+/// begins. The level itself was there before: for what it needs (the ways of
+/// the enemies, the camera) there is
+/// [`Game::on_level`](crate::game::Game::on_level).
 ///
 /// ```
 /// use ponko::net::LevelStarted;

@@ -9,7 +9,7 @@ use ponko::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::effects::{self, Sounds};
-use crate::{Level, Player, Screen, player, things};
+use crate::{Player, Screen, player, things};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, Describe)]
 pub enum Mood {
@@ -78,18 +78,14 @@ pub struct Guards;
 
 impl Plugin for Guards {
     fn build(&self, game: Game) -> Game {
-        game.add(Phase::BeforePhysics, find_ways)
+        game.on_level(find_ways)
             .add(Phase::AfterPhysics, think.run_if(in_state(Screen::Playing)))
             .system(show_noticed)
     }
 }
 
-/// Where the guards can walk: everything that stands still in a new level.
-fn find_ways(ctx: &mut Ctx) {
-    let new = !ctx.world.query::<&Level>().filter::<Added<Level>>().is_empty();
-    if !new {
-        return;
-    }
+/// Where the guards can walk: round everything that stands still in a level.
+fn find_ways(ctx: &mut Ctx, _: &LevelBegan) {
     let settings = NavBakeSettings::default().with_agent_radius(0.5);
     match NavMesh::bake_level(ctx, settings) {
         Ok(mesh) => ctx.world.insert_resource(mesh),

@@ -121,14 +121,17 @@ fn a_level_file_leaves_the_rig_alone() {
 
 /// Plays along as one of two players who look another way each, and says
 /// which way the player looked in their first tick and at the end, with the
-/// hash of the world then.
-fn player_looking(yaw: f32, net: Lockstep) -> (f32, f32, u64) {
+/// hash of the world then, and how the levels of that machine began.
+fn player_looking(yaw: f32, net: Lockstep) -> (f32, f32, u64, Vec<LevelWhy>) {
     const END: u64 = 400;
     let too_long = Instant::now() + Duration::from_secs(30);
     let mut joined = None;
     let (tell, told) = std::sync::mpsc::channel();
+    let began = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = began.clone();
     Game::new("rigs", 1, 1)
         .lockstep(net)
+        .on_level(move |_, level| log.borrow_mut().push(level.why))
         .sim_system(move |ctx: &mut Ctx| {
             assert!(Instant::now() < too_long, "the two never got to the end");
             ctx.net.lockstep.set_input(&0u8);
@@ -136,7 +139,7 @@ fn player_looking(yaw: f32, net: Lockstep) -> (f32, f32, u64) {
             let joined = *joined.get_or_insert(looks);
             if ctx.time.sim_tick() == END {
                 let hash = ponko::reflect::world_hash(&ctx.world);
-                tell.send((joined, looks, hash)).unwrap();
+                tell.send((joined, looks, hash, began.borrow().clone())).unwrap();
                 ctx.quit();
             }
             // Slow enough for the second player to get in.
@@ -164,4 +167,6 @@ fn who_joins_a_game_looks_their_own_way() {
     assert_eq!((host.0, joins.0), (1.0, 2.0), "the host's world came without its view");
     assert_eq!((host.1, joins.1), (1.0, 2.0));
     assert_eq!(host.2, joins.2, "where a player looks isn't part of the shared world");
+    assert_eq!(host.3, [], "no level for who was there");
+    assert_eq!(joins.3, [LevelWhy::Joined]);
 }

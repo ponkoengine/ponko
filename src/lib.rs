@@ -330,6 +330,7 @@ pub mod import;
 #[cfg(feature = "inspector")]
 mod inspector;
 pub mod later;
+pub mod level_began;
 pub mod level_memory;
 mod light2d;
 mod logs;

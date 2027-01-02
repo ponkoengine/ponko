@@ -78,7 +78,9 @@ fn spawn_players(ctx: &mut Ctx) {
   10 seconds without the last ones, who come in when they are ready.
   `Replication::level_start` sets another time, or `LevelStart::AtOnce`. Every
   machine gets the event `LevelStarted` then, and the server a `SpawnPlayer`
-  for each player who is there.
+  for each player who is there. What a machine has to get ready for the level
+  (the ways of the enemies, the camera) is done before that, in
+  [`on_level`](scenes.md#when-a-level-begins), as in a game played alone.
 - **The rules run on the server while others load.** If your enemies shouldn't,
   return early while `ctx.net.level_loading()` is `Some`.
 - **Hand things over.** Who takes the wheel of the level's car gets it with

@@ -4,7 +4,7 @@
 use ponko::flow::{FlowField, NavGrid};
 use ponko::prelude::*;
 
-use crate::{Enemy, Level, player};
+use crate::{Enemy, player};
 
 /// How wide a cell is, in pixels: as wide as a tile.
 const CELL: f32 = 16.0;
@@ -23,7 +23,7 @@ pub struct WaysPlugin;
 
 impl Plugin for WaysPlugin {
     fn build(&self, game: Game) -> Game {
-        game.add(Phase::BeforePhysics, find)
+        game.on_level(bake).add(Phase::BeforePhysics, find)
     }
 
     fn setup(&self, ctx: &mut Ctx) {
@@ -31,12 +31,14 @@ impl Plugin for WaysPlugin {
     }
 }
 
+/// The grid of a level that begins.
+fn bake(ctx: &mut Ctx, _: &LevelBegan) {
+    let area = ctx.world.get_resource::<LevelLook>().and_then(|look| look.camera_2d.bounds);
+    let grid = area.map(|area| NavGrid::bake_level(ctx, area, CELL, RADIUS));
+    ctx.world.insert_resource(Ways { grid, ..Ways::default() });
+}
+
 fn find(ctx: &mut Ctx) {
-    if !ctx.world.query::<&Level>().filter::<Added<Level>>().is_empty() {
-        let area = ctx.world.get_resource::<LevelLook>().and_then(|look| look.camera_2d.bounds);
-        let grid = area.map(|area| NavGrid::bake_level(ctx, area, CELL, RADIUS));
-        ctx.world.insert_resource(Ways { grid, ..Ways::default() });
-    }
     let Some((_, at)) = player::find(ctx) else { return };
     let physics = &ctx.physics;
     ctx.world.resource_scope(|world, ways: &mut Ways| {

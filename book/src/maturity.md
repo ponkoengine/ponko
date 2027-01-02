@@ -218,6 +218,7 @@ from. What the others rest on is below the table.
 | `ponko::interact` | **tested** | below |
 | `ponko::inventory` | **tested** | [Handles: freeing what you made](handles.md) |
 | `ponko::later` | **tested** | [Systems and the frame](systems.md) |
+| `ponko::level_began` | **tested** | [Scenes and prefabs](scenes.md) |
 | `ponko::level_memory` | **tested** | [Sprite sheets, animation, tilemaps](tiles.md) |
 | `ponko::locale` | **tested** | [Localization](localization.md) |
 | `ponko::look` | **tested** | [The look of a level](looks.md) |

@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use crate::error::{Error, ErrorKind};
 use crate::hierarchy::PrefabInstance;
+use crate::level_began::LevelWhy;
 use crate::look::show::Show;
 use crate::look::{LevelLook, LookChange};
 use crate::stand_in::Missing;
@@ -164,6 +165,14 @@ impl Ctx {
     ///
     /// Those of [`load_scene`](Self::load_scene).
     pub fn load_scene_with(&mut self, path: &str, look: LookChange) -> Result<(), crate::error::Error> {
+        let path = self.load_scene_file(path, look)?;
+        self.level_began(&path, None, LevelWhy::Loaded);
+        Ok(())
+    }
+
+    /// Makes the world what the level `path` is, and gives the path of the
+    /// file it was: the editor's Play has its own first level.
+    pub(crate) fn load_scene_file(&mut self, path: &str, look: LookChange) -> Result<String, crate::error::Error> {
         let _loading = crate::slow_frames::loading("load_scene", path);
         let starting = self.scene_file.is_none() || self.time.sim_tick() == 0;
         let path = &*crate::played::level(starting, path);
@@ -178,7 +187,7 @@ impl Ctx {
         #[cfg(feature = "physics3d")]
         crate::physics3d_impl::warn_if_off(self, path);
         self.scene_file = Some(path.to_string());
-        Ok(())
+        Ok(path.to_string())
     }
 
     /// Saves the world (its reflected components and resources) as a scene

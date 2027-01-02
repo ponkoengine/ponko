@@ -924,6 +924,7 @@ fn frame_timing_at(speed: f64, clock: &mut Clock, ctx: &mut Ctx, frame_dt: f64) 
 
 /// Before the systems of tick `tick`: platforms go on along their way.
 fn before_tick(ctx: &mut Ctx, tick: u64) {
+    ctx.get_levels_ready();
     ctx.wipe_before_tick();
     let dt = ctx.time.dt();
     let time = ctx.net.replication.level_time();

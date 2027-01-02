@@ -4,9 +4,10 @@
 mod common;
 use common::{last_error, run_game};
 use ponko_ffi::*;
-use std::ffi::{CStr, CString, c_char};
+use std::ffi::{CStr, CString, c_char, c_void};
 use std::ptr::{null, null_mut};
 
+use PonkoLevelWhy::*;
 use PonkoStatus::*;
 
 fn fixture(name: &str) -> CString {
@@ -501,5 +502,71 @@ fn a_level_one_goes_back_to_is_as_it_was_left_until_a_new_game() {
         assert_eq!(go(&village), PONKO_OK, "{}", last_error());
         assert_eq!(placed(ctx, &village).len(), 2);
     });
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What `ponko_game_on_level` was told, and the levels to go to.
+struct Journey {
+    levels: Vec<CString>,
+    told: Vec<(String, bool, PonkoLevelWhy)>,
+}
+
+unsafe extern "C" fn travel(ctx: *mut PonkoCtx, user: *mut c_void) {
+    unsafe {
+        let journey = &mut *user.cast::<Journey>();
+        if !journey.levels.is_empty() {
+            let level = journey.levels.remove(0);
+            assert_eq!(ponko_ctx_go_to_level(ctx, level.as_ptr(), null()), PONKO_OK);
+        }
+    }
+}
+
+unsafe extern "C" fn arrived(ctx: *mut PonkoCtx, level: *const PonkoLevelBegan, user: *mut c_void) {
+    unsafe {
+        let (level, journey) = (&*level, &mut *user.cast::<Journey>());
+        let path = CStr::from_ptr(level.path).to_str().unwrap();
+        if level.has_root {
+            let mut there = false;
+            assert_eq!(ponko_is_alive(ponko_ctx_world(ctx), level.root, &mut there), PONKO_OK);
+            assert!(there, "the level is there when its work runs");
+        }
+        let name = path.rsplit('/').next().unwrap();
+        journey.told.push((name.into(), level.has_root, level.why));
+    }
+}
+
+#[test]
+fn work_for_every_level_that_begins() {
+    let dir = std::env::temp_dir().join(format!("ponko-ffi-on-level-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = |name: &str| {
+        let json = r#"{ "format": "ponko-world", "version": 1, "entities": [
+            { "entity": 4294967296, "components": { "Transform2D": { "position": [10, 0] } } } ] }"#;
+        std::fs::write(dir.join(name), json).unwrap();
+        CString::new(dir.join(name).to_str().unwrap().replace('\\', "/")).unwrap()
+    };
+    let (village, crypt) = (file("village.json"), file("crypt.json"));
+    let mut journey = Journey {
+        levels: vec![village.clone(), crypt, village],
+        told: Vec::new(),
+    };
+    let user = (&raw mut journey).cast::<c_void>();
+    unsafe {
+        let g = ponko_game_new(c"levels".as_ptr(), 1, 1);
+        assert_eq!(ponko_game_on_level(g, Some(arrived), user), PONKO_OK);
+        assert_eq!(ponko_game_on_level(g, None, user), PONKO_INVALID_ARGUMENT);
+        let travels = ponko_game_sim_system(g, c"travel".as_ptr(), 1, Some(travel), user);
+        assert_eq!(travels, PONKO_OK);
+        ponko_world_free(run_game(g, 4, |_| {}));
+    }
+    let told = |name: &str, why| (name.to_string(), true, why);
+    assert_eq!(
+        journey.told,
+        [
+            told("village.json", PONKO_LEVEL_ENTERED),
+            told("crypt.json", PONKO_LEVEL_ENTERED),
+            told("village.json", PONKO_LEVEL_CAME_BACK),
+        ]
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -47,6 +47,7 @@ interact: tested. Game: none. Tests: `tests/interact.rs`. Platforms: Linux, macO
     test. Missing: a reference game that uses it.
 inventory: handles.md
 later: systems.md
+level_began: scenes.md
 level_memory: tiles.md
 locale: localization.md
 look: looks.md

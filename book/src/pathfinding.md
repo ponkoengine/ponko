@@ -81,7 +81,8 @@ let way = to_player.direction_at(slime);
 # let _ = way; }
 ```
 
-Bake it once when the level is there, and again after a door opened. (Rust
+Bake it when a level begins, in [`on_level`](scenes.md#when-a-level-begins), and
+again after a door opened. (Rust
 only so far. In 3D, [`NavMesh::bake_level`](navigation3d.md) does this.)
 
 Paths move in 8 directions. Diagonal steps cost √2 times a straight one,
